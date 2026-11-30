@@ -619,6 +619,26 @@ try {
     }
   });
   assert.deepEqual(minimumRow, [4, 2240, 3], "Firefox's Wasm keeps the row at its explicit minimum height");
+  const lineSpacing = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedPages(await bytes("physical-minimum-line-spacing.docx"));
+    const geometry = opened.geometry();
+    try {
+      const beta = geometry.caretBox({ paragraph: 1, offset: 6 }, "downstream");
+      const after = geometry.caretBox({ paragraph: 2, offset: 0 }, "downstream");
+      return [geometry.pageCount, beta.page, beta.bottom - beta.top, after.top - beta.top,
+        geometry.hitTest(1, beta.x, beta.bottom + 1) === undefined];
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  });
+  assert.deepEqual(lineSpacing, [2, 1, 894, 1280, true],
+    "Firefox's Wasm distinguishes reserved line space from text hits");
 
   const colorFixture = "physical-direct-run-colors.docx";
   const colorResponse = await fetch(new URL(colorFixture, url));

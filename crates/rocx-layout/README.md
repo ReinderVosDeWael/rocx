@@ -199,6 +199,10 @@ two-row split is possible. It preserves wrapping and existing carets and
 falls back to ordinary splitting if the available height cannot satisfy
 the rule. Inherited and implicit widow control are not resolved.
 
+An explicit positive `atLeast` paragraph line spacing reserves a
+minimum row height for pagination without enlarging caret or hit boxes.
+Exact and automatic line spacing are not supported by this profile.
+
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters
 and missing glyphs are errors with paragraph and scalar locations. LF starts

@@ -148,6 +148,7 @@ def check(args, target):
         check_direct_run_colors(session, target)
         check_direct_hyperlinks(session, target)
         check_inline_png(session, target)
+        check_minimum_line_spacing(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -673,6 +674,28 @@ def check_inline_png(session, target):
             assert set(before.namelist()) == set(after.namelist())
             assert snapshot.image_png(image["part_name"]) == before.read(image["part_name"])
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_minimum_line_spacing(session, target):
+    from docx import Document
+    from docx.enum.text import WD_LINE_SPACING
+
+    path = TESTS / "fixtures" / "physical-minimum-line-spacing.docx"
+    opened = session.open_sized_pages(path.read_bytes())
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert snapshot.page_count == len(native) == 2
+    for page, output in enumerate(native):
+        assert json.loads(snapshot.page_json(page)) == output["rows"]
+    beta = snapshot.caret_box(1, 6, downstream=True)
+    after = snapshot.caret_box(2, 2, downstream=True)
+    assert (beta.page, beta.bottom - beta.top, after.top - beta.top) == (1, 894, 1280)
+    assert snapshot.hit_test(1, beta.x, beta.bottom + 1) is None
+    edited = opened.preview_insert(after.page, after.x, after.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--spacing-edit")
+    formatting = Document(BytesIO(edited)).paragraphs[1].paragraph_format
+    assert formatting.line_spacing_rule == WD_LINE_SPACING.AT_LEAST
+    assert formatting.line_spacing.pt == 20
 
 
 if __name__ == "__main__":

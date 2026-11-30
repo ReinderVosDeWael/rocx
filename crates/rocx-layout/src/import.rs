@@ -586,6 +586,17 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
             (SpaceAfter, Integer(twips)) if profile != Profile::Plain => {
                 style.after = layout_measure(*twips, "paragraph spaceAfter")?;
             }
+            (LineHeight, Integer(twips))
+                if profile != Profile::Plain
+                    && matches!(paragraph.layout.get(&LineRule), Some(Token(rule)) if rule == "atLeast") =>
+            {
+                style.line_minimum = layout_measure(*twips, "paragraph minimum line height")?;
+            }
+            (LineRule, Token(rule))
+                if profile != Profile::Plain
+                    && rule == "atLeast"
+                    && matches!(paragraph.layout.get(&LineHeight), Some(Integer(height)) if *height > 0) =>
+                {}
             (LeftIndent, Integer(twips)) if profile != Profile::Plain => {
                 style.left = layout_measure(*twips, "paragraph leftIndent")?;
             }
