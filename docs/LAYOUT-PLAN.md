@@ -212,6 +212,23 @@ paragraph size. The browser must paint with each glyph's resolved size,
 and any effective size change must invalidate cached shaping even if text
 and page metrics did not change.
 
+For [#105](https://github.com/ReinderVosDeWael/rocx/issues/105), add an
+opt-in opening for single-column `NextPage` sections, including omitted
+section type (the default). Each section requires explicit page dimensions
+and margins and starts a fresh sheet. Keep a real empty boundary paragraph
+and its caret; reject an actually empty final range. The section's typed
+body range is authoritative, and a boundary paragraph belongs to the
+section it terminates. Body indices and scalar offsets stay global and
+paragraph-relative, respectively.
+
+Report each physical page's section ordinal and page specification. Shape
+paragraphs independently of section assignment, wrap at the owning
+section width, and validate cached page placement against geometry and
+section bounds. If an earlier section gains a page without shifting body
+ranges, unchanged later sheets can reuse their page-local rows. Initially
+retain native one-shot previews against the original source; section-aware
+working drafts, stories, and other transition types are later slices.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

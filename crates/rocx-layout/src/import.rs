@@ -244,6 +244,9 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
             (PageBreakBefore, Boolean(value)) if profile != Profile::Plain => {
                 style.page_break_before = *value;
             }
+            (KeepTogether, Boolean(value)) if profile != Profile::Plain => {
+                style.keep_lines = *value;
+            }
             (SpaceBefore, Integer(twips)) if profile != Profile::Plain => {
                 style.before = layout_measure(*twips, "paragraph spaceBefore")?;
             }

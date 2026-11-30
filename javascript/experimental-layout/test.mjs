@@ -463,6 +463,24 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("kept paragraphs and scalar hits match native", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-keep-lines.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openPages(docx);
+  const geometry = opened.geometry();
+  try {
+    checkPhysical(geometry, fixture.keepLines, 1);
+    assert.equal(geometry.pageCount, 2);
+    assert.equal(geometry.page(0).rows.length / 6, 2);
+    assert.equal(geometry.page(1).rows.length / 6, 3);
+  } finally {
+    geometry.free();
+    opened.free();
+    session.free();
+  }
+});
+
 test("direct paragraph page breaks and scalar hits match native", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-page-breaks.docx", import.meta.url));

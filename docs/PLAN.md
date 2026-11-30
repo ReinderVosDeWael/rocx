@@ -67,12 +67,13 @@ after hosted qualification. See the
 
 Expand the experimental profile using the
 [layout feature coverage order](LAYOUT-PLAN.md#feature-coverage-after-the-working-text-slice).
-The next visible slice is direct and inherited font sizes with one pinned face
-([#99](https://github.com/ReinderVosDeWael/rocx/issues/99)); the independent
-fixture and opt-in size-aware layout pass native, installed Python, Wasm
-parity and Firefox paint checks locally ([PR #101](https://github.com/ReinderVosDeWael/rocx/pull/101)).
-Direct paragraph page breaks ([#102](https://github.com/ReinderVosDeWael/rocx/issues/102))
-are the next pagination slice. PDF is not in scope.
+Direct and inherited Latin font sizes with one pinned face landed in
+[PR #101](https://github.com/ReinderVosDeWael/rocx/pull/101). The opt-in
+profile passed native, installed Python, Wasm and Firefox checks.
+Direct paragraph page breaks landed in [PR #103](https://github.com/ReinderVosDeWael/rocx/pull/103).
+The next slice is [direct keep-lines pagination](https://github.com/ReinderVosDeWael/rocx/issues/104);
+the [NextPage section profile](https://github.com/ReinderVosDeWael/rocx/issues/105)
+is being prepared in parallel. PDF is not in scope.
 
 ## Active interface milestone: local MCP server (#52)
 
