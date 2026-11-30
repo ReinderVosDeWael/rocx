@@ -44,14 +44,7 @@ pub(crate) fn validate(
             }
             end = span.end;
             for offset in [span.start, span.end] {
-                let index = lines.partition_point(|line| line.end <= offset);
-                if let Some(line) = lines.get(index)
-                    && offset > line.start
-                    && line
-                        .glyphs
-                        .binary_search_by_key(&offset, |glyph| glyph.cluster)
-                        .is_err()
-                {
+                if cuts_cluster(lines, offset) {
                     return Err(format!(
                         "body block {paragraph}: direct color at scalar {offset} cuts a shaped cluster"
                     ));
@@ -60,6 +53,17 @@ pub(crate) fn validate(
         }
     }
     Ok(())
+}
+
+pub(crate) fn cuts_cluster(lines: &[Line], offset: u32) -> bool {
+    let index = lines.partition_point(|line| line.end <= offset);
+    lines.get(index).is_some_and(|line| {
+        offset > line.start
+            && line
+                .glyphs
+                .binary_search_by_key(&offset, |glyph| glyph.cluster)
+                .is_err()
+    })
 }
 
 pub(crate) fn paint(
@@ -154,7 +158,14 @@ mod tests {
             rgb: [100, 150, 50],
         }]];
         let layout = |session: &mut LayoutSession, colors: &[Vec<ColorSpan>]| {
-            session.layout_sectioned_painted_pages(&input, &sections, &styles, &sizes, &[], colors)
+            session.layout_sectioned_painted_pages(
+                &input,
+                &sections,
+                &styles,
+                &sizes,
+                &[],
+                crate::hyperlinks::BodyPaint { colors, links: &[] },
+            )
         };
         let first = layout(&mut session, &colors).unwrap();
         assert_eq!(

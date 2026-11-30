@@ -12,11 +12,13 @@ use crate::{
 type Check = std::result::Result<(), String>;
 
 mod font_sizes;
+mod hyperlinks;
 mod numbering;
 mod sectioned;
 mod stories;
 mod tables;
 
+pub use hyperlinks::ResolvedBodyHyperlink;
 pub use numbering::{DecimalListSpec, decimal_list_specs};
 pub use stories::resolve_story_font_sizes;
 pub use tables::{
@@ -65,7 +67,7 @@ impl Profile {
     }
 }
 
-/// Effective sizes of direct runs in a paragraph, in 1/64 point.
+/// Effective sizes of eligible runs in paragraph order, in 1/64 point.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedParagraphSizes {
     pub default_size: i32,
@@ -297,6 +299,9 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
         match child.name.as_str() {
             "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
             "w:r" => run(child, profile).map_err(|e| format!("run {index}: {e}"))?,
+            "w:hyperlink" if matches!(profile, Profile::SectionedTableFlow) => {
+                hyperlinks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
             _ => return Err(format!("unsupported {}", child.name)),
         }
     }

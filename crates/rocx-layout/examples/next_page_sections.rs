@@ -6,7 +6,7 @@ use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: next_page_sections FONT INPUT [--edit|--story-edit|--list-edit|--table-edit|--color-edit|--keep-oversized]";
+    let usage = "usage: next_page_sections FONT INPUT [--edit|--story-edit|--list-edit|--table-edit|--color-edit|--link-edit|--keep-oversized]";
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
     let edit = match args.next() {
@@ -27,10 +27,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             paragraph: 2,
             offset: 2,
         }),
-        Some(mode) if mode == "--color-edit" && args.next().is_none() => Some(TextPoint {
-            paragraph: 1,
-            offset: 2,
-        }),
+        Some(mode)
+            if (mode == "--color-edit" || mode == "--link-edit") && args.next().is_none() =>
+        {
+            Some(TextPoint {
+                paragraph: 1,
+                offset: 2,
+            })
+        }
         Some(mode) if mode == "--keep-oversized" && args.next().is_none() => {
             let source = LayoutSession::new(font, 768)?.open_sized_section_pages(&input)?;
             io::stdout().lock().write_all(&source.preview_replace(
@@ -75,6 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "tables": geometry.page_table_rows(page),
                     "colors": geometry.page_glyph_colors(page),
                     "parityBlank": geometry.is_parity_blank(page),
+                    "links": geometry.page_links(page),
                 })
             })
             .collect();

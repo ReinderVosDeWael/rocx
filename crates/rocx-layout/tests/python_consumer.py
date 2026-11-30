@@ -146,6 +146,7 @@ def check(args, target):
         check_vertical_table_merge(session, target)
         check_minimum_table_row_height(session, target)
         check_direct_run_colors(session, target)
+        check_direct_hyperlinks(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -612,6 +613,36 @@ def check_odd_page_section(session, target):
     doc = Document(BytesIO(edited))
     assert doc.sections[1].start_type == WD_SECTION_START.ODD_PAGE
     assert doc.paragraphs[7].text == "!Row 8"
+
+
+def check_direct_hyperlinks(session, target):
+    from docx import Document
+
+    for suffix in ("", "-alternate"):
+        path = TESTS / "fixtures" / f"physical-direct-hyperlink{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_links_json(page)) == output["links"]
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+        assert snapshot.page_links_json(snapshot.page_count) is None
+        first, second = native[0]["links"]
+        assert [(r["start"], r["end"]) for r in (first, second)] == [(4, 15), (4, 15)]
+        rect = first["rect"]
+        assert snapshot.hit_test(rect["page"], rect["left"], rect["top"]) == (0, 4)
+        expect_value_error(opened.preview_insert, rect["page"], rect["left"], rect["top"], "!")
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--link-edit")
+        doc = Document(BytesIO(edited))
+        assert doc.paragraphs[0].hyperlinks[0].url == first["target"]
+        assert doc.paragraphs[1].text == "Af!ter"
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert set(before.namelist()) == set(after.namelist())
+            changed = {n for n in before.namelist() if before.read(n) != after.read(n)}
+            assert changed == {"word/document.xml"}
 
 
 if __name__ == "__main__":

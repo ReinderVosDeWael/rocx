@@ -3,6 +3,7 @@ import init, {
   plainSection,
   type ExperimentalLayoutCaretBox,
   type ExperimentalLayoutGlyphColorSpan,
+  type ExperimentalLayoutLinkRegion,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
   type ExperimentalLayoutPageStory,
@@ -124,6 +125,26 @@ physical.pageGlyphColors(0).length;
 physical.pageGlyphColors("0");
 // @ts-expect-error Only physical snapshots have glyph colors.
 snapshot.pageGlyphColors(0);
+const links: readonly ExperimentalLayoutLinkRegion[] | undefined = physical.pageLinks(0);
+const link = links?.[0];
+if (link) {
+  const { paragraph, start, end }: { paragraph: number; start: number; end: number } = link;
+  const target: string = link.target;
+  const rect: ExperimentalLayoutSelectionRect = link.rect;
+  // @ts-expect-error Link fields are read-only.
+  link.target = "";
+  // @ts-expect-error Nested link geometry is read-only.
+  link.rect.left = 0;
+  void [paragraph, start, end, target, rect];
+}
+// @ts-expect-error The link array is read-only.
+links?.pop();
+// @ts-expect-error A missing sheet returns undefined.
+physical.pageLinks(0).length;
+// @ts-expect-error Link regions require a numeric sheet index.
+physical.pageLinks("0");
+// @ts-expect-error Only physical snapshots have link regions.
+snapshot.pageLinks(0);
 const hit = physical.hitTest(0, 0, 0);
 if (hit) {
   const caret: ExperimentalLayoutCaretBox | undefined = physical.caretBox(hit, "upstream");

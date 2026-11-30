@@ -12,7 +12,8 @@ const spanned = document.querySelector("#spanned");
 const tableheaders = document.querySelector("#tableheaders");
 const verticalmerge = document.querySelector("#verticalmerge");
 const colored = document.querySelector("#colored");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored];
+const linked = document.querySelector("#linked");
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -108,7 +109,17 @@ function renderPage(page, source) {
   const highlight = svg("g");
   const ink = svg("g");
   const cursor = svg("g");
-  root.append(defs, highlight, ink);
+  root.append(defs);
+  if (page.linkRects.length) {
+    const links = svg("g", { "data-link-regions": "", "pointer-events": "none", "aria-hidden": "true" });
+    for (const { left, right, top, bottom } of page.linkRects) {
+      links.append(svg("rect", {
+        class: "link-region", x: left, y: top, width: right - left, height: bottom - top,
+      }));
+    }
+    root.append(links);
+  }
+  root.append(highlight, ink);
 
   // Outline paths depend on glyph ID alone; every ink layer shares the page's defs.
   const defined = new Set();
@@ -197,6 +208,7 @@ function requestLayout({
   repeatedTableHeaders = false,
   verticalTableMerge = false,
   runColors = false,
+  hyperlinks = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
@@ -207,7 +219,7 @@ function requestLayout({
   syncEditor();
   worker.postMessage({
     ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
-    repeatedTableHeaders, verticalTableMerge, runColors, alternate,
+    repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, alternate,
   });
 }
 
@@ -329,6 +341,7 @@ spanned.addEventListener("click", () => requestLayout({ docx: true, tableSpan: t
 tableheaders.addEventListener("click", () => requestLayout({ docx: true, repeatedTableHeaders: true }));
 verticalmerge.addEventListener("click", () => requestLayout({ docx: true, verticalTableMerge: true }));
 colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
+linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

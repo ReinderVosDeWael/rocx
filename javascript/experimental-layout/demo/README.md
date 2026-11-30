@@ -41,6 +41,10 @@ text. This sample is read-only; click or drag across colored and uncolored
 text to inspect the same scalar carets and selections. Colors are not applied
 to margin stories, list labels, or table cells.
 
+Choose **Open hyperlink DOCX sample** to see the rectangles of a direct link
+that wraps across body rows. The sample is read-only. Click and drag place
+ordinary body carets and selections; the demo never visits or fetches targets.
+
 ## Build and serve
 
 From the checkout root in Bash, with the `wasm32-unknown-unknown` Rust target,
@@ -71,6 +75,7 @@ cp crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx "$scratc
 cp crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx "$scratch/physical-decimal-lists.docx"
 cp crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx "$scratch/physical-fixed-grid-table.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-run-colors.docx "$scratch/physical-direct-run-colors.docx"
+cp crates/rocx-layout/tests/fixtures/physical-direct-hyperlink.docx "$scratch/physical-direct-hyperlink.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
   -- "$scratch/font.ttf" > "$scratch/font-atlas.json"
@@ -99,7 +104,8 @@ node --test javascript/experimental-layout/demo/protocol.test.mjs
 They exercise failed switches, stale replies, draft-edit rollback and no-op
 behavior, downloads that overlap an edit, and shared outlines for body,
 margin, list label, and table cell ink. Body glyph colors are checked without
-changing those outlines or selection. No browser or server is needed.
+changing those outlines or selection. The link-paint regression checks that
+link rectangles do not replace body selection. No browser or server is needed.
 
 From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
 test Python environment installed, run the whole check (including build,
@@ -142,6 +148,9 @@ sheet, and verifies that clicks in table cells do not yield body hits.
 For the [direct run colors fixture](../../../crates/rocx-layout/tests/fixtures/direct-run-colors.md),
 it compares the served bytes, checks colored and uncolored glyphs against the
 row-local spans, and drags across colored text to verify scalar selection.
+For the [direct hyperlink fixture](../../../crates/rocx-layout/tests/fixtures/direct-hyperlinks.md),
+it compares link regions with both the painted rectangles and scalar selection
+geometry, and clicks and drags inside the link without navigating.
 
 The smoke also traces calls from the real worker to the Wasm API. It checks
 that stale requests do not mutate or export, edits call `apply` rather than
@@ -200,3 +209,8 @@ shares the page's outline definitions but does not participate in body navigatio
 are a half-open glyph range local to the indexed row's line, not scalar
 offsets. The worker posts these spans separately from the geometry buffers;
 each painted glyph sets its own SVG fill without changing its shared outline.
+`pageLinks(index)` (`page_links` in Rust; `page_links_json` in Python) returns
+`{ paragraph, start, end, target, rect }` records. Each fragment keeps the
+full link's half-open body scalar range; its rectangle uses page-local
+1/64 pt. The worker sends only rectangles to the painter, which marks them
+in a separate, pointer-inert layer.

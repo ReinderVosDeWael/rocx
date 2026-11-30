@@ -141,13 +141,23 @@ impl LayoutSession {
             even_page_stories,
             tables,
             colors,
+            links,
             ..
         } = crate::import::sectioned_flow(&source, self.size)?;
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
         let stories =
             self.prepare_page_stories(&source, &sections, &story_margins, even_page_stories)?;
-        let mut geometry = self
-            .layout_sectioned_painted_pages(&text, &sections, &styles, &sizes, &tables, &colors)?;
+        let mut geometry = self.layout_sectioned_painted_pages(
+            &text,
+            &sections,
+            &styles,
+            &sizes,
+            &tables,
+            crate::hyperlinks::BodyPaint {
+                colors: &colors,
+                links: &links,
+            },
+        )?;
         geometry.stories = stories;
         geometry.place_list_labels(&list_labels);
         Ok(SectionedPages(BoundPages {
@@ -172,6 +182,7 @@ impl LayoutSession {
                 even_page_stories: false,
                 tables: Vec::new(),
                 colors: Vec::new(),
+                links: Vec::new(),
             })
         }
     }
@@ -422,6 +433,9 @@ impl BoundPages {
             .geometry
             .hit_test(page, x, y)
             .ok_or("no text at page point")?;
+        if self.geometry.has_hyperlink(index) {
+            return Err("hyperlink paragraphs are read-only in this layout profile".into());
+        }
         let Some(BodyBlock::Paragraph(p)) = self.source.body().get(index) else {
             return Err("source paragraph not found".into());
         };
@@ -453,6 +467,9 @@ impl BoundPages {
         } else {
             (focus, anchor)
         };
+        if self.geometry.has_hyperlink(start.paragraph) {
+            return Err("hyperlink paragraphs are read-only in this layout profile".into());
+        }
         for endpoint in [start, end] {
             self.geometry
                 .caret_box(endpoint, Affinity::Upstream)
