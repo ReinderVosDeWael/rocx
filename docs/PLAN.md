@@ -101,9 +101,12 @@ Firefox verifies the painted cells and body-only selection
 ([PR #118](https://github.com/ReinderVosDeWael/rocx/pull/118)).
 [Horizontal cell spans (#117)](https://github.com/ReinderVosDeWael/rocx/issues/117)
 reuse the same renderer with cell widths taken from the covered grid
-columns. [Repeated table headers (#119)](https://github.com/ReinderVosDeWael/rocx/issues/119)
-will reserve space for leading header rows on continuation sheets.
-Vertical merges and row fragmentation remain separate slices.
+columns ([PR #120](https://github.com/ReinderVosDeWael/rocx/pull/120)).
+[Repeated table headers (#119)](https://github.com/ReinderVosDeWael/rocx/issues/119)
+reserve space for leading header rows on continuation sheets.
+[Vertical table merges (#121)](https://github.com/ReinderVosDeWael/rocx/issues/121)
+are next; the first profile will keep connected row groups on one sheet.
+General row fragmentation remains a separate slice.
 
 ## Active interface milestone: local MCP server (#52)
 

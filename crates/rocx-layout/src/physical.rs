@@ -1,4 +1,4 @@
-use crate::table_layout::{PreparedTables, TableInput, TableRow};
+use crate::table_layout::{PreparedTable, PreparedTables, TableInput, TableRow};
 use std::{
     collections::{HashMap, hash_map::Entry},
     sync::{Arc, OnceLock, Weak},
@@ -92,7 +92,7 @@ struct CachedSection {
 struct CachedParagraph {
     lines: Weak<Vec<Line>>,
     style: FlowStyle,
-    table: Option<Arc<Vec<TableRow>>>,
+    table: Option<Arc<PreparedTable>>,
 }
 
 #[derive(Clone, Copy)]
@@ -218,13 +218,15 @@ struct FlowLines<'a> {
 }
 
 impl<'a> FlowLines<'a> {
-    fn table(self, block: usize) -> Option<&'a Arc<Vec<TableRow>>> {
+    fn table(self, block: usize) -> Option<&'a Arc<PreparedTable>> {
         self.tables?.get(&block)
     }
 
     fn next(self, (mut block, mut line): Cursor) -> Option<Cursor> {
         while let Some(text) = self.paragraphs.get(block) {
-            let count = self.table(block).map_or(text.len(), |rows| rows.len());
+            let count = self
+                .table(block)
+                .map_or(text.len(), |table| table.rows.len());
             if line < count {
                 return Some((block, line));
             }
@@ -771,14 +773,20 @@ impl ComposedPage {
                     let end = if block == last_block {
                         last_line + 1
                     } else {
-                        table.len()
+                        table.rows.len()
                     };
                     // Interior tables must still end at the same row, but
                     // changes to other pages of a split table need not
                     // invalidate the unchanged rows on this page.
                     return old.table.as_ref().is_none_or(|previous| {
-                        (block != last_block && previous.len() != table.len())
-                            || previous.get(begin..end) != table.get(begin..end)
+                        previous.header_rows != table.header_rows
+                            || (block != last_block && previous.rows.len() != table.rows.len())
+                            || previous.rows.get(begin..end) != table.rows.get(begin..end)
+                            || (block == first
+                                && begin > 0
+                                && table.header_rows != 0
+                                && previous.rows[..previous.header_rows]
+                                    != table.rows[..table.header_rows])
                     });
                 }
                 let style = styles.get(block);
@@ -810,7 +818,7 @@ impl ComposedPage {
         }
         if let Some(table) = flow.table(paragraph) {
             let top = following_top(last, paragraph, styles, 0);
-            return Ok(top + i64::from(table[line].bottom) > i64::from(page.limit));
+            return Ok(top + table.start_height(line) > i64::from(page.limit));
         }
         let style = styles.get(paragraph);
         if line == 0 && style.page_break_before {
@@ -965,13 +973,30 @@ fn compose_page(
     let mut tail: Option<FlowTail> = None;
     let mut widow_stop = None;
     let mut widow_split = false;
+    if let Some(table) = flow.table(start.0)
+        && start.1 >= table.header_rows
+    {
+        let mut top = page.top;
+        for header in &table.rows[..table.header_rows] {
+            let mut placed = header.placed(page.left, top);
+            placed.repeated_header = true;
+            top = placed.bottom;
+            tail = Some(FlowTail {
+                cursor: (start.0, header.row),
+                bottom: top,
+                gap: 0,
+                table: true,
+            });
+            tables.push(placed);
+        }
+    }
     while let Some((paragraph, line)) = next {
         if let Some(table) = flow.table(paragraph) {
-            let row = &table[line];
+            let row = &table.rows[line];
             let top = tail.map_or(i64::from(page.top), |previous| {
                 following_top(previous, paragraph, styles, 0)
             });
-            if top + i64::from(row.bottom) > i64::from(page.limit) {
+            if top + table.start_height(line) > i64::from(page.limit) {
                 if tail.is_none() {
                     return Err(format!(
                         "body block {paragraph}, table row {line}: row does not fit on a page"

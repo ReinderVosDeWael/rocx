@@ -278,6 +278,19 @@ interval; require exact grid coverage and `tcW` matching the covered width.
 Reuse one cell text layer at that union width. Vertical merges, legacy
 horizontal merge markers, and omitted grid columns remain unsupported.
 
+[#119](https://github.com/ReinderVosDeWael/rocx/issues/119) keeps a direct
+leading header group with its first data row, then repeats the group's
+paint on continuation sheets. A cached continuation depends on both its
+own rows and the leading header rows, even if the header has not changed
+height. Repeated paint has source table row identity but no text carets.
+
+For [#121](https://github.com/ReinderVosDeWael/rocx/issues/121), validate
+vertical continuations by their exact column intervals. Paint text only
+at the restart; grow the last covered row if the merged cell is taller
+than the available region. Place overlapping row intervals together and
+reject groups that cannot fit on a fresh sheet or cross a repeating
+header boundary. This slice does not split a cell across sheets.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

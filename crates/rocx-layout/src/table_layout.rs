@@ -22,12 +22,15 @@ pub struct TableRow {
     pub x: i32,
     pub top: i32,
     pub bottom: i32,
+    /// True for a painted copy on a continuation sheet.
+    pub repeated_header: bool,
     pub cells: Vec<TableCell>,
 }
 
 pub(crate) struct TableInput {
     pub(crate) body_index: usize,
     pub(crate) width: i32,
+    pub(crate) header_rows: usize,
     pub(crate) margins: [i32; 4],
     pub(crate) rows: Vec<Vec<CellInput>>,
 }
@@ -38,7 +41,26 @@ pub(crate) struct CellInput {
     pub(crate) width: i32,
 }
 
-pub(crate) type PreparedTables = BTreeMap<usize, Arc<Vec<TableRow>>>;
+pub(crate) type PreparedTables = BTreeMap<usize, Arc<PreparedTable>>;
+
+#[derive(Debug)]
+pub(crate) struct PreparedTable {
+    pub rows: Vec<TableRow>,
+    pub header_rows: usize,
+    header_height: i64,
+}
+
+impl PreparedTable {
+    pub fn start_height(&self, row: usize) -> i64 {
+        let body = if row == 0 { self.header_rows } else { row };
+        let height = i64::from(self.rows[body].bottom);
+        if row == 0 {
+            height + self.header_height
+        } else {
+            height
+        }
+    }
+}
 
 impl LayoutSession {
     pub(crate) fn prepare_tables(
@@ -49,6 +71,7 @@ impl LayoutSession {
         let mut prepared = BTreeMap::new();
         let mut total_cells = 0;
         let mut total_text = 0;
+        let mut repeated_glyphs = 0;
         for input in inputs {
             let block = input.body_index;
             let page = sections
@@ -126,11 +149,45 @@ impl LayoutSession {
                     x: 0,
                     top: 0,
                     bottom: deepest,
+                    repeated_header: false,
                     cells,
                 });
             }
-            if rows.is_empty() || prepared.insert(block, Arc::new(rows)).is_some() {
+            if rows.is_empty() || input.header_rows >= rows.len() {
                 return Err(format!("body block {block}: expected one nonempty table"));
+            }
+            let (headers, body) = rows.split_at(input.header_rows);
+            let header_height = headers.iter().map(|r| i64::from(r.bottom)).sum::<i64>();
+            if !headers.is_empty() {
+                if let Some(row) = body
+                    .iter()
+                    .find(|row| header_height + i64::from(row.bottom) > i64::from(height))
+                {
+                    return Err(format!(
+                        "body block {block}, table row {}: header and row do not fit together",
+                        row.row
+                    ));
+                }
+                let glyph_count = headers
+                    .iter()
+                    .flat_map(|r| &r.cells)
+                    .flat_map(|cell| cell.lines.iter())
+                    .map(|line| line.glyphs.len())
+                    .sum::<usize>();
+                repeated_glyphs += glyph_count * (body.len() - 1);
+                if repeated_glyphs > 1_000_000 {
+                    return Err(
+                        "too many repeated table header glyphs for this layout profile".into(),
+                    );
+                }
+            }
+            let prepared_table = PreparedTable {
+                rows,
+                header_rows: input.header_rows,
+                header_height,
+            };
+            if prepared.insert(block, Arc::new(prepared_table)).is_some() {
+                return Err(format!("body block {block}: duplicate table geometry"));
             }
         }
         Ok(prepared)
@@ -175,6 +232,87 @@ mod tests {
     const FONT: &[u8] = include_bytes!("../tests/fonts/DejaVuSans-subset.ttf");
 
     #[test]
+    fn repeated_header_changes_invalidate_continuations_without_reflowing_unrelated_sheets() {
+        let spec = PageSpec {
+            width: 7040,
+            height: 4000,
+            left: 640,
+            right: 640,
+            top: 640,
+            bottom: 640,
+            space_before: 0,
+            space_after: 0,
+        };
+        let sections = [SectionPages { end: 3, spec }];
+        let size = ParagraphSize {
+            default: 768,
+            spans: Vec::new(),
+        };
+        let sizes = [size.clone(), size.clone(), size.clone()];
+        let styles = [FlowStyle::default(); 3];
+        let text = ["Before", "", "After"].map(str::to_string);
+        let mut tables = [TableInput {
+            body_index: 1,
+            width: 2560,
+            header_rows: 1,
+            margins: [128; 4],
+            rows: ["Head", "First", "Last"]
+                .map(|s| {
+                    vec![CellInput {
+                        text: s.into(),
+                        size: size.clone(),
+                        width: 2560,
+                    }]
+                })
+                .into(),
+        }];
+        let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+        let layout = |session: &mut LayoutSession, tables: &[TableInput]| {
+            session.layout_sectioned_table_pages(&text, &sections, &styles, &sizes, tables)
+        };
+        let initial = layout(&mut session, &tables).unwrap();
+        assert_eq!(
+            initial.rows.iter().map(|r| r.len()).collect::<Vec<_>>(),
+            [1, 0, 0, 1]
+        );
+        assert!(!initial.table_rows[1][0].repeated_header);
+        assert!(initial.table_rows[2][0].repeated_header);
+        assert_eq!(
+            initial.table_rows[2]
+                .iter()
+                .map(|r| r.row)
+                .collect::<Vec<_>>(),
+            [0, 2]
+        );
+        let warm = layout(&mut session, &tables).unwrap();
+        assert_eq!(warm.layout.reuse.page_hits, 4);
+        tables[0].rows[0][0].text = "Help".into();
+        let edited = layout(&mut session, &tables).unwrap();
+        assert_eq!(edited.layout.reuse.page_hits, 2);
+        let cold = layout(
+            &mut LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0).unwrap(),
+            &tables,
+        )
+        .unwrap();
+        assert_eq!(edited.table_rows, cold.table_rows);
+        tables[0].rows[0][0].text = "Alpha Delta".into();
+        assert!(
+            layout(&mut session, &tables)
+                .unwrap_err()
+                .contains("header and row do not fit together")
+        );
+        tables[0].rows[0][0].text = "Help".into();
+        assert_eq!(
+            layout(&mut session, &tables)
+                .unwrap()
+                .layout
+                .reuse
+                .page_hits,
+            4
+        );
+    }
+
+    #[test]
     fn changed_cell_height_revalidates_the_previous_page_and_warm_geometry_matches_cold() {
         let page = PageSpec {
             width: 7040,
@@ -197,6 +335,7 @@ mod tests {
         let mut input = [TableInput {
             body_index: 1,
             width: 2560,
+            header_rows: 0,
             margins: [128; 4],
             rows: vec![
                 vec![CellInput {

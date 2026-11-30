@@ -94,6 +94,7 @@ export interface ExperimentalLayoutListLabelGlyph {
 
 /** Read-only body table geometry in page-local 1/64 pt, separate from body text. */
 export interface ExperimentalLayoutTableRow {
+  readonly repeated_header: boolean;
   /** Zero-based block index in the DOCX body, including non-paragraph blocks. */
   readonly body_index: number;
   /** Zero-based row index within the table. */

@@ -140,6 +140,7 @@ def check(args, target):
         check_decimal_lists(session, target)
         check_fixed_grid_tables(session, target)
         check_horizontal_table_span(session, target)
+        check_repeated_table_headers(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -446,6 +447,35 @@ def check_horizontal_table_span(session, target):
     document = Document(BytesIO(edited))
     assert document.paragraphs[1].text == "Af!ter"
     assert document.tables[0].cell(0, 0).grid_span == 2
+
+
+def check_repeated_table_headers(session, target):
+    from xml.etree import ElementTree
+
+    path = TESTS / "fixtures" / "physical-repeated-table-headers.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    pages = [json.loads(snapshot.page_table_rows_json(page)) for page in range(snapshot.page_count)]
+    assert pages == [page["tables"] for page in native]
+    assert [[(row["row"], row["repeated_header"]) for row in page] for page in pages] == [
+        [], [(0, False), (1, False)], [(0, True), (2, False)], [],
+    ]
+    repeated = pages[2][0]["cells"][0]["rows"][0]
+    assert snapshot.hit_test(2, repeated["x"], repeated["top"]) is None
+    caret = snapshot.caret_box(2, 2, downstream=True)
+    assert caret.page == 3
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+    main = "word/document.xml"
+    tag = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl"
+    with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+        assert set(before.namelist()) == set(after.namelist())
+        assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {main}
+        assert ElementTree.tostring(ElementTree.fromstring(before.read(main)).find(f".//{tag}")) == (
+            ElementTree.tostring(ElementTree.fromstring(after.read(main)).find(f".//{tag}"))
+        )
 
 
 if __name__ == "__main__":

@@ -146,6 +146,8 @@ Each cell contains page-local row coordinates and its own line geometry;
 table-only sheets have an empty body row buffer. Existing pages without
 tables return `[]`; missing pages return `undefined`. Cell text is not
 included in body hit testing or editing.
+Repeated leading header rows retain the original `row` index and are
+identified by `repeated_header`.
 
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
