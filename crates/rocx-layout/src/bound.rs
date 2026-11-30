@@ -5,7 +5,8 @@ use rocx::editor::{BodyBlock, EditBatch, ImportedDocument, TextInsertion, TextRa
 use std::sync::Arc;
 
 use crate::{
-    Affinity, FlowStyle, LayoutSession, PageSpec, PhysicalSnapshot, TextPoint, VisualPosition,
+    Affinity, FlowStyle, LayoutSession, PageSpec, ParagraphSize, PhysicalSnapshot, SizeSpan,
+    TextPoint, VisualPosition, import::Projection,
 };
 
 mod working_text;
@@ -28,6 +29,8 @@ pub struct WorkingPages {
     original: String,
     text: Vec<String>,
     styles: Vec<FlowStyle>,
+    sizes: Vec<ParagraphSize>,
+    draft_size: Option<i32>,
     spec: PageSpec,
     geometry: Arc<PhysicalSnapshot>,
 }
@@ -39,8 +42,32 @@ impl LayoutSession {
         bytes: &[u8],
         paragraph: usize,
     ) -> Result<WorkingPages, String> {
+        self.open_working_profile(bytes, paragraph, false)
+    }
+
+    /// Open one draft paragraph in the guarded size-aware DOCX profile.
+    pub fn open_sized_working_pages(
+        &mut self,
+        bytes: &[u8],
+        paragraph: usize,
+    ) -> Result<WorkingPages, String> {
+        self.open_working_profile(bytes, paragraph, true)
+    }
+
+    fn open_working_profile(
+        &mut self,
+        bytes: &[u8],
+        paragraph: usize,
+        sized: bool,
+    ) -> Result<WorkingPages, String> {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
-        let (text, spec, styles) = crate::import::section_flow(&source)?;
+        let Projection {
+            text,
+            page: spec,
+            styles,
+            sizes,
+            draft_sizes,
+        } = self.project(&source, sized)?;
         let Some(BodyBlock::Paragraph(target)) = source.body().get(paragraph) else {
             return Err("source paragraph not found".into());
         };
@@ -49,7 +76,7 @@ impl LayoutSession {
         if text.get(paragraph) != Some(&original) {
             return Err("source paragraph differs from its layout projection".into());
         }
-        let geometry = Arc::new(self.layout_flow_pages(&text, spec, &styles)?);
+        let geometry = Arc::new(self.layout_bound_pages(&text, spec, &styles, &sizes)?);
         Ok(WorkingPages {
             source_bytes: bytes.to_vec(),
             source,
@@ -58,6 +85,8 @@ impl LayoutSession {
             original,
             text,
             styles,
+            sizes,
+            draft_size: draft_sizes.get(paragraph).copied(),
             spec,
             geometry,
         })
@@ -65,14 +94,58 @@ impl LayoutSession {
 
     /// Open a supported DOCX with its direct paragraph alignment and spacing.
     pub fn open_pages(&mut self, bytes: &[u8]) -> Result<OpenedPages, String> {
+        self.open_profile(bytes, false)
+    }
+
+    /// Open a supported DOCX using inherited and direct Latin font sizes.
+    pub fn open_sized_pages(&mut self, bytes: &[u8]) -> Result<OpenedPages, String> {
+        self.open_profile(bytes, true)
+    }
+
+    fn open_profile(&mut self, bytes: &[u8], sized: bool) -> Result<OpenedPages, String> {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
-        let (text, spec, styles) = crate::import::section_flow(&source)?;
-        let geometry = Arc::new(self.layout_flow_pages(&text, spec, &styles)?);
+        let Projection {
+            text,
+            page: spec,
+            styles,
+            sizes,
+            ..
+        } = self.project(&source, sized)?;
+        let geometry = Arc::new(self.layout_bound_pages(&text, spec, &styles, &sizes)?);
         Ok(OpenedPages {
             source,
             spec,
             geometry,
         })
+    }
+
+    fn project(&self, doc: &ImportedDocument, sized: bool) -> Result<Projection, String> {
+        if sized {
+            crate::import::section_sized_flow(doc, self.size)
+        } else {
+            let (text, page, styles) = crate::import::section_flow(doc)?;
+            Ok(Projection {
+                text,
+                page,
+                styles,
+                sizes: Vec::new(),
+                draft_sizes: Vec::new(),
+            })
+        }
+    }
+
+    fn layout_bound_pages(
+        &mut self,
+        text: &[String],
+        spec: PageSpec,
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+    ) -> Result<PhysicalSnapshot, String> {
+        if sizes.is_empty() {
+            self.layout_flow_pages(text, spec, styles)
+        } else {
+            self.layout_sized_pages(text, spec, styles, sizes)
+        }
     }
 }
 
@@ -99,6 +172,43 @@ impl WorkingPages {
             return Err("stale or foreign draft geometry".into());
         }
         Ok(())
+    }
+
+    fn reflow_candidate<T>(
+        &mut self,
+        session: &mut LayoutSession,
+        candidate: String,
+        accept: impl FnOnce(&PhysicalSnapshot) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let previous_spans = if let Some(size) = self.draft_size {
+            let profile = &mut self.sizes[self.paragraph];
+            let end = u32::try_from(candidate.chars().count()).map_err(|_| "too many scalars")?;
+            let spans = if end > 0 && size != profile.default {
+                vec![SizeSpan { end, size }]
+            } else {
+                Vec::new()
+            };
+            Some(std::mem::replace(&mut profile.spans, spans))
+        } else {
+            None
+        };
+        let previous = std::mem::replace(&mut self.text[self.paragraph], candidate);
+        match session
+            .layout_bound_pages(&self.text, self.spec, &self.styles, &self.sizes)
+            .and_then(|geometry| accept(&geometry).map(|value| (geometry, value)))
+        {
+            Ok((geometry, value)) => {
+                self.geometry = Arc::new(geometry);
+                Ok(value)
+            }
+            Err(error) => {
+                self.text[self.paragraph] = previous;
+                if let Some(spans) = previous_spans {
+                    self.sizes[self.paragraph].spans = spans;
+                }
+                Err(error)
+            }
+        }
     }
 
     /// Splice current scalar caret stops and reflow without touching the DOCX.
@@ -139,38 +249,19 @@ impl WorkingPages {
             .ok()
             .and_then(|count| start.checked_add(count))
             .ok_or("draft caret offset overflow")?;
-        let previous = std::mem::replace(&mut self.text[self.paragraph], candidate);
-        let result = session
-            .layout_flow_pages(&self.text, self.spec, &self.styles)
-            .and_then(|geometry| {
-                let offset = geometry.layout.paragraphs[self.paragraph]
-                    .iter()
-                    .flat_map(|line| &line.carets)
-                    .find(|stop| stop.offset >= offset)
-                    .ok_or("no caret after draft edit")?
-                    .offset;
-                let caret = geometry
-                    .visual_position(
-                        TextPoint {
-                            paragraph: self.paragraph,
-                            offset,
-                        },
-                        Affinity::Downstream,
-                        None,
-                    )
-                    .ok_or("no visual caret after draft edit")?;
-                Ok((geometry, caret))
-            });
-        match result {
-            Ok((geometry, caret)) => {
-                self.geometry = Arc::new(geometry);
-                Ok(Some(caret))
-            }
-            Err(error) => {
-                self.text[self.paragraph] = previous;
-                Err(error)
-            }
-        }
+        let paragraph = self.paragraph;
+        self.reflow_candidate(session, candidate, |geometry| {
+            let offset = geometry.layout.paragraphs[paragraph]
+                .iter()
+                .flat_map(|line| &line.carets)
+                .find(|stop| stop.offset >= offset)
+                .ok_or("no caret after draft edit")?
+                .offset;
+            geometry
+                .visual_position(TextPoint { paragraph, offset }, Affinity::Downstream, None)
+                .map(Some)
+                .ok_or_else(|| "no visual caret after draft edit".into())
+        })
     }
 
     /// Restore the original paragraph with fresh geometry and caret ownership.
@@ -181,17 +272,7 @@ impl WorkingPages {
     ) -> Result<(), String> {
         self.check_session(session)?;
         self.check_geometry(current)?;
-        let previous = std::mem::replace(&mut self.text[self.paragraph], self.original.clone());
-        match session.layout_flow_pages(&self.text, self.spec, &self.styles) {
-            Ok(geometry) => {
-                self.geometry = Arc::new(geometry);
-                Ok(())
-            }
-            Err(error) => {
-                self.text[self.paragraph] = previous;
-                Err(error)
-            }
-        }
+        self.reflow_candidate(session, self.original.clone(), |_| Ok(()))
     }
 
     /// Export from the immutable source, without rebasing or changing the draft.
@@ -240,6 +321,9 @@ impl OpenedPages {
 
     /// Produce DOCX bytes by inserting at a hit on this specific snapshot.
     /// The underlying editor checks whether this paragraph is editable.
+    /// This one-shot preview validates the native edit, not whether the
+    /// result still meets this layout profile. Use a working draft to
+    /// require successful reflow before accepting an edit.
     pub fn preview_insert(
         &self,
         page: usize,
@@ -271,6 +355,7 @@ impl OpenedPages {
     /// Replace or delete a selection within one editable paragraph. Endpoints
     /// count source scalars and must be valid visual caret stops in this
     /// snapshot. Multi-paragraph selections can be drawn but not replaced.
+    /// Like [`Self::preview_insert`], this does not validate the result's layout.
     pub fn preview_replace(
         &self,
         anchor: TextPoint,

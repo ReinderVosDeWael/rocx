@@ -20,7 +20,9 @@ const offset: number | undefined = snapshot.hitRow(0, 0, 0)?.offset;
 const shapedHits: number = snapshot.reuse.shapedHits;
 const page = snapshot.page(0);
 if (page) {
-  const transfer: Transferable[] = [page.lines.buffer, page.glyphs.buffer, page.carets.buffer];
+  const transfer: Transferable[] = [
+    page.lines.buffer, page.glyphs.buffer, page.glyphSizes.buffer, page.carets.buffer,
+  ];
   void transfer;
 }
 // @ts-expect-error Page arrays contain numbers, not glyph objects.
@@ -37,7 +39,8 @@ const physical = session.layoutPages(section.paragraphs, section.spec);
 const physicalPage = physical.page(0);
 if (physicalPage) {
   const rows: Int32Array<ArrayBuffer> = physicalPage.rows;
-  const transfer: Transferable[] = [rows.buffer, physicalPage.glyphs.buffer];
+  const sizes: Int32Array<ArrayBuffer> = physicalPage.glyphSizes;
+  const transfer: Transferable[] = [rows.buffer, physicalPage.glyphs.buffer, sizes.buffer];
   void transfer;
 }
 const hit = physical.hitTest(0, 0, 0);
@@ -82,6 +85,14 @@ session.openPages([0]);
 opened.free();
 openedGeometry.free();
 void [openedRevision, openedWidth, inserted, replaced];
+const sized = session.openSizedPages(new Uint8Array());
+const sizedGeometry = sized.geometry();
+const firstSize: number | undefined = sizedGeometry.page(0)?.glyphSizes[0];
+// @ts-expect-error Sized opening also takes a byte buffer.
+session.openSizedPages([0]);
+sizedGeometry.free();
+sized.free();
+void firstSize;
 const draft: ExperimentalWorkingPages = session.openWorkingPages(new Uint8Array(), 0);
 const current = draft.geometry();
 const paragraph: number = draft.paragraph;
@@ -104,6 +115,10 @@ draft.exportDocx(current.revision);
 session.openWorkingPages(new Uint8Array());
 current.free();
 draft.free();
+const sizedDraft: ExperimentalWorkingPages = session.openSizedWorkingPages(new Uint8Array(), 0);
+// @ts-expect-error A sized draft also requires a target paragraph.
+session.openSizedWorkingPages(new Uint8Array());
+sizedDraft.free();
 void [paragraph, draftWidth, exported];
 physical.free();
 snapshot.free();

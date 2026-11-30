@@ -134,9 +134,25 @@ impl Session {
             .map(Opened)
             .map_err(PyValueError::new_err)
     }
+    /// Open a DOCX with resolved font sizes.
+    fn open_sized_pages(&mut self, docx: &[u8]) -> PyResult<Opened> {
+        self.0
+            .open_sized_pages(docx)
+            .map(Mutex::new)
+            .map(Opened)
+            .map_err(PyValueError::new_err)
+    }
     fn open_working_pages(&mut self, docx: &[u8], paragraph: usize) -> PyResult<Working> {
         self.0
             .open_working_pages(docx, paragraph)
+            .map(Mutex::new)
+            .map(Working)
+            .map_err(PyValueError::new_err)
+    }
+    /// Open a working-text draft in the resolved font-size profile.
+    fn open_sized_working_pages(&mut self, docx: &[u8], paragraph: usize) -> PyResult<Working> {
+        self.0
+            .open_sized_working_pages(docx, paragraph)
             .map(Mutex::new)
             .map(Working)
             .map_err(PyValueError::new_err)
@@ -282,6 +298,7 @@ impl Physical {
         self.0.rows.len()
     }
 
+    /// Page rows paired with line geometry, including line and glyph sizes in 1/64 pt.
     fn page_json(&self, index: usize) -> PyResult<String> {
         let rows = self
             .0
@@ -387,7 +404,7 @@ impl Snapshot {
         self.0.pages.len()
     }
 
-    /// Page placements paired with the geometry of the referenced line.
+    /// Page placements paired with line geometry, including line and glyph sizes in 1/64 pt.
     fn page_json(&self, index: usize) -> PyResult<String> {
         let page = self
             .0

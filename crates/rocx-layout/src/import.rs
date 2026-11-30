@@ -1,8 +1,10 @@
-use crate::{FlowAlign, FlowStyle, PageSpec};
+use crate::{FlowAlign, FlowStyle, PageSpec, ParagraphSize, SizeSpan};
 use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
     ImportedSection, LayoutField, LayoutValue,
-    layout_bridge::{verify_direct_flow, verify_plain_flow},
+    layout_bridge::{
+        ResolvedParagraphSizes, resolve_font_sizes, verify_direct_flow, verify_plain_flow,
+    },
 };
 use rocx::{BreakType, RunFormat};
 
@@ -10,9 +12,18 @@ use rocx::{BreakType, RunFormat};
 enum Profile {
     Plain,
     Direct,
+    Sized(i32),
 }
 
 type SectionFlow = (Vec<String>, PageSpec, Vec<FlowStyle>);
+
+pub(crate) struct Projection {
+    pub text: Vec<String>,
+    pub page: PageSpec,
+    pub styles: Vec<FlowStyle>,
+    pub sizes: Vec<ParagraphSize>,
+    pub(crate) draft_sizes: Vec<i32>,
+}
 
 /// Project a plain, single-section, single-column DOCX body into prototype
 /// layout input. The returned paragraph indices are also indices into
@@ -37,8 +48,8 @@ type SectionFlow = (Vec<String>, PageSpec, Vec<FlowStyle>);
 /// flow does not depend on those features. The layout session separately
 /// checks character and font coverage.
 pub fn plain_section(doc: &ImportedDocument) -> Result<(Vec<String>, PageSpec), String> {
-    let (text, page, _) = project_section(doc, Profile::Plain)?;
-    Ok((text, page))
+    let projection = project_section(doc, Profile::Plain)?;
+    Ok((projection.text, projection.page))
 }
 
 /// The bound DOCX profile adds direct `left`, `center`, and `right` alignment
@@ -53,10 +64,18 @@ pub fn plain_section(doc: &ImportedDocument) -> Result<(Vec<String>, PageSpec), 
 /// page the larger spacing wins. Other paragraph properties retain the
 /// [`plain_section`] restrictions.
 pub(crate) fn section_flow(doc: &ImportedDocument) -> Result<SectionFlow, String> {
-    project_section(doc, Profile::Direct)
+    let projection = project_section(doc, Profile::Direct)?;
+    Ok((projection.text, projection.page, projection.styles))
 }
 
-fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<SectionFlow, String> {
+pub(crate) fn section_sized_flow(
+    doc: &ImportedDocument,
+    baseline: i32,
+) -> Result<Projection, String> {
+    project_section(doc, Profile::Sized(baseline))
+}
+
+fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projection, String> {
     let sections = doc.sections().map_err(|e| format!("section layout: {e}"))?;
     let [section] = sections.as_slice() else {
         return Err("expected exactly one section".into());
@@ -70,10 +89,27 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<SectionFl
         return Err("section 0: headers and footers are unsupported".into());
     }
     let body = doc.body();
+    let resolved = if let Profile::Sized(baseline) = profile {
+        let resolved = resolve_font_sizes(doc, baseline).map_err(|e| e.to_string())?;
+        if resolved.len() != body.len() {
+            return Err("sized source and body projection differ".into());
+        }
+        resolved
+    } else {
+        Vec::new()
+    };
+    let mut sizes = Vec::with_capacity(resolved.len());
+    let draft_sizes = resolved
+        .iter()
+        .map(|size| match size.run_sizes.as_slice() {
+            [size] => *size,
+            _ => size.default_size,
+        })
+        .collect();
     let mut paragraphs = Vec::with_capacity(body.len());
     let mut styles = match profile {
         Profile::Plain => Vec::new(),
-        Profile::Direct => Vec::with_capacity(body.len()),
+        Profile::Direct | Profile::Sized(_) => Vec::with_capacity(body.len()),
     };
     for (index, block) in body.iter().enumerate() {
         let paragraph = match block {
@@ -89,17 +125,29 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<SectionFl
         };
         let contextualize = |e| format!("body block {index}: {e}");
         let style = paragraph_style(paragraph, profile).map_err(contextualize)?;
-        paragraphs.push(paragraph_text(doc, paragraph).map_err(contextualize)?);
-        if profile == Profile::Direct {
+        let (text, size) =
+            paragraph_text(doc, paragraph, resolved.get(index)).map_err(contextualize)?;
+        paragraphs.push(text);
+        if let Some(size) = size {
+            sizes.push(size);
+        }
+        if profile != Profile::Plain {
             styles.push(style);
         }
     }
     match profile {
         Profile::Plain => verify_plain_flow(doc),
         Profile::Direct => verify_direct_flow(doc),
+        Profile::Sized(_) => Ok(()),
     }
     .map_err(|e| e.to_string())?;
-    Ok((paragraphs, page, styles))
+    Ok(Projection {
+        text: paragraphs,
+        page,
+        styles,
+        sizes,
+        draft_sizes,
+    })
 }
 
 fn layout_measure(twips: i32, name: &str) -> Result<i32, String> {
@@ -178,10 +226,10 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
     }
     let align = match (profile, paragraph.alignment_xml.as_deref()) {
         (_, None | Some("left")) => FlowAlign::Left,
-        (Profile::Direct, Some("center")) => FlowAlign::Center,
-        (Profile::Direct, Some("right")) => FlowAlign::Right,
+        (_, Some("center")) if profile != Profile::Plain => FlowAlign::Center,
+        (_, Some("right")) if profile != Profile::Plain => FlowAlign::Right,
         (Profile::Plain, _) => return Err("unsupported paragraph alignment (expected left)".into()),
-        (Profile::Direct, _) => {
+        (_, _) => {
             return Err("unsupported paragraph alignment (expected left, center, or right)".into());
         }
     };
@@ -192,19 +240,20 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
     for (&field, value) in &paragraph.layout {
         match (field, value) {
             (Alignment, Token(token)) if paragraph.alignment_xml.as_deref() == Some(token) => (),
-            (SpaceBefore, Integer(twips)) if profile == Profile::Direct => {
+            (StyleId, Token(_)) if matches!(profile, Profile::Sized(_)) => (),
+            (SpaceBefore, Integer(twips)) if profile != Profile::Plain => {
                 style.before = layout_measure(*twips, "paragraph spaceBefore")?;
             }
-            (SpaceAfter, Integer(twips)) if profile == Profile::Direct => {
+            (SpaceAfter, Integer(twips)) if profile != Profile::Plain => {
                 style.after = layout_measure(*twips, "paragraph spaceAfter")?;
             }
-            (LeftIndent, Integer(twips)) if profile == Profile::Direct => {
+            (LeftIndent, Integer(twips)) if profile != Profile::Plain => {
                 style.left = layout_measure(*twips, "paragraph leftIndent")?;
             }
-            (RightIndent, Integer(twips)) if profile == Profile::Direct => {
+            (RightIndent, Integer(twips)) if profile != Profile::Plain => {
                 style.right = layout_measure(*twips, "paragraph rightIndent")?;
             }
-            (FirstLineIndent, Integer(twips)) if profile == Profile::Direct => {
+            (FirstLineIndent, Integer(twips)) if profile != Profile::Plain => {
                 style.first_line = signed_layout_measure(*twips, "paragraph firstLineIndent")?;
             }
             (
@@ -218,8 +267,17 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
     Ok(style)
 }
 
-fn paragraph_text(doc: &ImportedDocument, paragraph: &ImportedParagraph) -> Result<String, String> {
+fn paragraph_text(
+    doc: &ImportedDocument,
+    paragraph: &ImportedParagraph,
+    metrics: Option<&ResolvedParagraphSizes>,
+) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
+    let mut spans: Vec<SizeSpan> = Vec::new();
+    let mut end = 0u32;
+    if metrics.is_some_and(|m| m.run_sizes.len() != paragraph.inline_structure.len()) {
+        return Err("resolved run sizes differ from the paragraph projection".into());
+    }
     for (index, node) in paragraph.inline_structure.iter().enumerate() {
         let ImportedInlineNode::Run(run) = node else {
             let kind = match node {
@@ -231,18 +289,37 @@ fn paragraph_text(doc: &ImportedDocument, paragraph: &ImportedParagraph) -> Resu
             };
             return Err(format!("inline {index}: unsupported {kind}"));
         };
+        let expected_format = RunFormat {
+            size: metrics.and(run.format.size),
+            ..RunFormat::default()
+        };
         if run.has_opaque_formatting
             || run.property_revision.is_some()
             || run.hidden.is_some()
-            || run.format != RunFormat::default()
+            || run.format != expected_format
         {
             return Err(format!("run {index}: unsupported run formatting"));
         }
+        let first_byte = text.len();
         for item in &run.items {
             match item {
                 ImportedInline::Text(s) if !s.chars().any(char::is_control) => text.push_str(s),
                 ImportedInline::Break(BreakType::Line | BreakType::TextWrapping) => text.push('\n'),
                 _ => return Err(format!("run {index}: unsupported run content")),
+            }
+        }
+        if let Some(metrics) = metrics
+            && text.len() != first_byte
+        {
+            end = u32::try_from(text[first_byte..].chars().count())
+                .ok()
+                .and_then(|count| end.checked_add(count))
+                .ok_or("too many scalars")?;
+            let size = metrics.run_sizes[index];
+            if let Some(previous) = spans.last_mut().filter(|span| span.size == size) {
+                previous.end = end;
+            } else {
+                spans.push(SizeSpan { end, size });
             }
         }
     }
@@ -253,5 +330,14 @@ fn paragraph_text(doc: &ImportedDocument, paragraph: &ImportedParagraph) -> Resu
     {
         return Err("unsupported paragraph numbering".into());
     }
-    Ok(text)
+    let size = metrics.map(|metrics| {
+        if spans.len() == 1 && spans[0].size == metrics.default_size {
+            spans.clear();
+        }
+        ParagraphSize {
+            default: metrics.default_size,
+            spans,
+        }
+    });
+    Ok((text, size))
 }

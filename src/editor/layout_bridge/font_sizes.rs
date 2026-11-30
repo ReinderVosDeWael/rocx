@@ -1,0 +1,552 @@
+//! Size-only cascade for the opt-in layout profile, not a Word style engine.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::{
+    Diagnostic, Result, Rule,
+    xml::{Content, Node},
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ParagraphSizes {
+    /// Size for empty lines, in 1/64 point.
+    pub default_size: i32,
+    /// One size per direct run, even if it has no text.
+    pub run_sizes: Vec<i32>,
+}
+
+/// Read sizes from a relationship-selected styles root and the main body.
+/// Direct paragraph/run geometry and other body markup are checked by the caller.
+pub(super) fn resolve_sizes(
+    styles: Option<&Node>,
+    body: &Node,
+    baseline: i32,
+) -> Result<Vec<ParagraphSizes>> {
+    if baseline <= 0 {
+        return Err(unsupported("font size baseline", "expected a positive size").into());
+    }
+    let (mut catalog, document_size) =
+        Catalog::read(styles, baseline).map_err(|message| unsupported("styles", message))?;
+    let mut output = Vec::new();
+    for (index, paragraph) in body.elements().enumerate().filter(|(_, n)| n.name == "w:p") {
+        let location = format!("body block {index}");
+        let explicit =
+            paragraph_style(paragraph).map_err(|message| unsupported(&location, message))?;
+        let style = match explicit {
+            Some(id) => Some(id),
+            None => catalog
+                .default_paragraph()
+                .map_err(|message| unsupported("styles", message))?,
+        };
+        let default_size = match style {
+            Some(id) => catalog
+                .resolve(id, document_size)
+                .map_err(|message| unsupported(&location, message))?,
+            None => document_size,
+        };
+        let mut run_sizes = Vec::new();
+        for run in paragraph.elements().filter(|n| n.name == "w:r") {
+            let size = one(run, "w:rPr")
+                .and_then(|props| props.map_or(Ok(None), run_size))
+                .map_err(|message| {
+                    unsupported(&format!("{location} run {}", run_sizes.len()), message)
+                })?;
+            run_sizes.push(size.unwrap_or(default_size));
+        }
+        output.push(ParagraphSizes {
+            default_size,
+            run_sizes,
+        });
+    }
+    Ok(output)
+}
+
+type Check<T> = std::result::Result<T, String>;
+const IGNORABLE: &str = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";
+
+fn unsupported(location: &str, message: impl Into<String>) -> Diagnostic {
+    Diagnostic::new(Rule::UnsupportedProfile, message).at(location)
+}
+
+#[derive(Default)]
+struct Catalog<'a> {
+    // None marks a duplicate ID. A collision matters only if the ID is selected.
+    by_id: BTreeMap<&'a str, Option<&'a Node>>,
+    default_candidates: Vec<&'a Node>,
+    default_id: Option<Option<&'a str>>,
+    resolved: BTreeMap<&'a str, i32>,
+}
+
+impl<'a> Catalog<'a> {
+    fn read(root: Option<&'a Node>, baseline: i32) -> Check<(Self, i32)> {
+        let mut catalog = Self::default();
+        let Some(root) = root else {
+            return Ok((catalog, baseline));
+        };
+        if root.name != "w:styles" {
+            return Err(format!("expected w:styles, found {}", root.name));
+        }
+        // Ignorable does not permit skipping unknown root children; those could
+        // wrap another active style or another set of defaults.
+        shape(root, &[IGNORABLE], true)?;
+        let defaults = one(root, "w:docDefaults")?;
+        for child in root.elements() {
+            match child.name.as_str() {
+                "w:docDefaults" | "w:latentStyles" => (),
+                "w:style" => {
+                    if let Some(id) = child.get("w:styleId") {
+                        catalog
+                            .by_id
+                            .entry(id)
+                            .and_modify(|old| *old = None)
+                            .or_insert(Some(child));
+                    }
+                    if paragraph_kind(child) && child.get("w:default").is_some() {
+                        catalog.default_candidates.push(child);
+                    }
+                }
+                _ => return Err(format!("unsupported {} in w:styles", child.name)),
+            }
+        }
+        let size = defaults
+            .map_or(Ok(None), document_default_size)?
+            .unwrap_or(baseline);
+        Ok((catalog, size))
+    }
+
+    fn default_paragraph(&mut self) -> Check<Option<&'a str>> {
+        if let Some(id) = self.default_id {
+            return Ok(id);
+        }
+        let mut id = None;
+        for node in &self.default_candidates {
+            if style_default(node)? {
+                if id.is_some() {
+                    return Err("duplicate default paragraph styles".into());
+                }
+                id = Some(required_id(node, "w:styleId")?);
+            }
+        }
+        self.default_id = Some(id);
+        Ok(id)
+    }
+
+    fn resolve(&mut self, id: &'a str, document_size: i32) -> Check<i32> {
+        // Walk towards the base iteratively (no input-dependent call stack).
+        // Even a base whose size is overridden must have supported markup.
+        let mut pending = Vec::new();
+        let mut visited = BTreeSet::new();
+        let mut current = Some(id);
+        let mut size = document_size;
+        while let Some(id) = current {
+            if let Some(&cached) = self.resolved.get(id) {
+                size = cached;
+                break;
+            }
+            if !visited.insert(id) {
+                return Err(format!("cyclic paragraph style basedOn chain at {id:?}"));
+            }
+            let style = match self.by_id.get(id) {
+                Some(Some(style)) => *style,
+                Some(None) => return Err(format!("duplicate active style ID {id:?}")),
+                None => return Err(format!("missing paragraph style {id:?}")),
+            };
+            let (base, own_size) = paragraph_style_data(style)
+                .map_err(|message| format!("paragraph style {id:?}: {message}"))?;
+            pending.push((id, own_size));
+            current = base;
+        }
+        for (id, own_size) in pending.into_iter().rev() {
+            size = own_size.unwrap_or(size);
+            self.resolved.insert(id, size);
+        }
+        Ok(size)
+    }
+}
+
+fn paragraph_kind(style: &Node) -> bool {
+    // OOXML defaults an omitted style kind to paragraph.
+    matches!(style.get("w:type"), None | Some("paragraph"))
+}
+
+fn style_default(style: &Node) -> Check<bool> {
+    match style.get("w:default") {
+        None | Some("0" | "false" | "off") => Ok(false),
+        Some("1" | "true" | "on") => Ok(true),
+        Some(_) => Err("invalid w:default on paragraph style".into()),
+    }
+}
+
+fn paragraph_style_data(style: &Node) -> Check<(Option<&str>, Option<i32>)> {
+    if !paragraph_kind(style) {
+        return Err("expected a paragraph style".into());
+    }
+    shape(
+        style,
+        &["w:type", "w:styleId", "w:default", "w:customStyle"],
+        true,
+    )?;
+    style_default(style)?;
+    let base = one(style, "w:basedOn")?.map(reference).transpose()?;
+    let size = one(style, "w:rPr")?.map_or(Ok(None), inherited_run_size)?;
+    for child in style.elements() {
+        match child.name.as_str() {
+            "w:basedOn" | "w:rPr" => (),
+            "w:pPr" => shape(child, &[], false)?,
+            // UI metadata, revision-session ID, and link/next declarations do
+            // not apply any formatting to an already selected paragraph.
+            "w:name" | "w:aliases" | "w:next" | "w:link" | "w:autoRedefine" | "w:hidden"
+            | "w:uiPriority" | "w:semiHidden" | "w:unhideWhenUsed" | "w:qFormat" | "w:locked"
+            | "w:personal" | "w:personalCompose" | "w:personalReply" | "w:rsid" => {
+                shape(child, &["w:val"], false)?
+            }
+            _ => return Err(format!("unsupported {} in w:style", child.name)),
+        }
+    }
+    one(style, "w:pPr")?;
+    Ok((base, size))
+}
+
+fn document_default_size(defaults: &Node) -> Check<Option<i32>> {
+    shape(defaults, &[], true)?;
+    let run = one(defaults, "w:rPrDefault")?;
+    let paragraph = one(defaults, "w:pPrDefault")?;
+    for child in defaults.elements() {
+        let name = match child.name.as_str() {
+            "w:rPrDefault" => "w:rPr",
+            "w:pPrDefault" => "w:pPr",
+            _ => return Err(format!("unsupported {} in w:docDefaults", child.name)),
+        };
+        shape(child, &[], true)?;
+        for property in child.elements() {
+            if property.name != name {
+                return Err(format!("unsupported {} in {}", property.name, child.name));
+            }
+        }
+    }
+    if let Some(props) = paragraph.map(|p| one(p, "w:pPr")).transpose()?.flatten() {
+        shape(props, &[], false)?;
+    }
+    match run {
+        Some(run) => one(run, "w:rPr")?.map_or(Ok(None), inherited_run_size),
+        None => Ok(None),
+    }
+}
+
+fn inherited_run_size(props: &Node) -> Check<Option<i32>> {
+    shape(props, &[], true)?;
+    // No inherited geometry other than w:sz. In particular, a fixed face is
+    // not permission to silently approximate language, script or font markup.
+    for child in props.elements() {
+        if child.name != "w:sz" {
+            return Err(format!("unsupported inherited run property {}", child.name));
+        }
+    }
+    run_size(props)
+}
+
+fn run_size(props: &Node) -> Check<Option<i32>> {
+    one(props, "w:sz")?
+        .map(|size| {
+            shape(size, &["w:val"], false)?;
+            size.get("w:val")
+                .and_then(|value| value.parse::<i32>().ok())
+                .filter(|&value| value > 0)
+                .and_then(|value| value.checked_mul(32))
+                .ok_or_else(|| {
+                    "w:sz requires a positive half-point integer representable in 1/64 point".into()
+                })
+        })
+        .transpose()
+}
+
+fn paragraph_style(paragraph: &Node) -> Check<Option<&str>> {
+    match one(paragraph, "w:pPr")? {
+        Some(props) => one(props, "w:pStyle")?.map(reference).transpose(),
+        None => Ok(None),
+    }
+}
+
+fn reference(node: &Node) -> Check<&str> {
+    shape(node, &["w:val"], false)?;
+    required_id(node, "w:val")
+}
+
+fn required_id<'a>(node: &'a Node, attr: &str) -> Check<&'a str> {
+    node.get(attr)
+        .filter(|id| !id.trim_matches(xml_space).is_empty())
+        .ok_or_else(|| format!("{} requires a nonempty {attr}", node.name))
+}
+
+fn one<'a>(node: &'a Node, name: &str) -> Check<Option<&'a Node>> {
+    let mut matching = node.elements().filter(|child| child.name == name);
+    let first = matching.next();
+    if matching.next().is_some() {
+        return Err(format!("duplicate {name} in {}", node.name));
+    }
+    Ok(first)
+}
+
+fn xml_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\r' | '\n')
+}
+
+fn shape(node: &Node, allowed_attrs: &[&str], elements: bool) -> Check<()> {
+    for (name, _) in &node.attrs {
+        if name.declaration().is_none() && !allowed_attrs.contains(&name.as_str()) {
+            return Err(format!("unsupported {} attribute {name}", node.name));
+        }
+    }
+    for child in &node.children {
+        match child {
+            Content::Element(_) if elements => (),
+            Content::Element(child) => {
+                return Err(format!("unsupported {} in {}", child.name, node.name));
+            }
+            Content::Text(text) if text.chars().all(xml_space) => (),
+            Content::Raw(raw) if raw.starts_with("<!--") => (),
+            _ => return Err(format!("unsupported content in {}", node.name)),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::xml::W;
+
+    fn parse(root: &str, contents: &str) -> Node {
+        Node::parse(format!(r#"<w:{root} xmlns:w="{W}">{contents}</w:{root}>"#).as_bytes()).unwrap()
+    }
+
+    fn resolve(styles: &str, body: &str) -> Result<Vec<ParagraphSizes>> {
+        resolve_sizes(Some(&parse("styles", styles)), &parse("body", body), 641)
+    }
+
+    fn expect_rejection(styles: &str, body: &str, message: &str) {
+        let error = resolve(styles, body).unwrap_err();
+        assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+        assert!(error.to_string().contains(message), "{error}");
+    }
+
+    #[test]
+    fn cascade_and_run_cardinality() {
+        let sizes = resolve(
+            r#"
+            <w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="21"/></w:rPr></w:rPrDefault></w:docDefaults>
+            <w:style w:type="paragraph" w:default="on" w:styleId="Normal">
+                <w:name w:val="Normal"/><w:qFormat/><w:rPr><w:sz w:val="22"/></w:rPr>
+            </w:style>
+            <w:style w:type="paragraph" w:styleId="Base"><w:rPr><w:sz w:val="25"/></w:rPr></w:style>
+            <w:style w:type="paragraph" w:styleId="Middle"><w:basedOn w:val="Base"/></w:style>
+            <w:style w:styleId="Leaf"><w:basedOn w:val="Middle"/><w:rPr><w:sz w:val="26"/></w:rPr></w:style>
+            <w:style w:type="paragraph" w:styleId="Unrelated"/>
+            "#,
+            r#"
+            <w:p/>
+            <w:tbl><w:p><w:pPr><w:pStyle w:val="ignored"/></w:pPr></w:p></w:tbl>
+            <w:p><w:pPr><w:pStyle w:val="Leaf"/><w:jc w:val="center"/></w:pPr>
+                <w:r><w:t>a</w:t><w:t>b</w:t></w:r>
+                <w:r><w:rPr><w:sz w:val="+33"/></w:rPr><w:br/></w:r>
+                <w:r><w:rPr><w:sz w:val="40"/></w:rPr></w:r>
+                <w:r/>
+            </w:p>
+            <w:p><w:pPr><w:pStyle w:val="Middle"/></w:pPr><w:r/></w:p>
+            <w:p><w:pPr><w:pStyle w:val="Unrelated"/></w:pPr><w:r/></w:p>
+            "#,
+        )
+        .unwrap();
+        assert_eq!(
+            sizes,
+            [
+                ParagraphSizes {
+                    default_size: 704,
+                    run_sizes: vec![]
+                },
+                ParagraphSizes {
+                    default_size: 832,
+                    run_sizes: vec![832, 1056, 1280, 832]
+                },
+                ParagraphSizes {
+                    default_size: 800,
+                    run_sizes: vec![800]
+                },
+                ParagraphSizes {
+                    default_size: 672,
+                    run_sizes: vec![672]
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn absent_styles_use_baseline_but_cannot_supply_a_reference() {
+        let body = parse("body", "<w:p><w:r/></w:p>");
+        let sizes = resolve_sizes(None, &body, 641).unwrap();
+        assert_eq!(sizes[0].default_size, 641);
+        assert_eq!(sizes[0].run_sizes, [641]);
+        assert!(resolve_sizes(None, &body, 0).is_err());
+        let body = parse(
+            "body",
+            r#"<w:p><w:pPr><w:pStyle w:val="Normal"/></w:pPr></w:p>"#,
+        );
+        assert!(
+            resolve_sizes(None, &body, 641)
+                .unwrap_err()
+                .to_string()
+                .contains("missing paragraph style")
+        );
+    }
+
+    #[test]
+    fn padded_sizes_are_rejected_consistently_in_both_sources() {
+        expect_rejection(
+            "",
+            r#"<w:p><w:r><w:rPr><w:sz w:val=" +33 "/></w:rPr><w:t>A</w:t></w:r></w:p>"#,
+            "positive half-point",
+        );
+        expect_rejection(
+            r#"<w:style w:type="paragraph" w:default="on" w:styleId="Normal"><w:rPr><w:sz w:val=" +33 "/></w:rPr></w:style>"#,
+            r#"<w:p><w:r><w:t>A</w:t></w:r></w:p>"#,
+            "positive half-point",
+        );
+    }
+
+    #[test]
+    fn only_selected_styles_participate() {
+        let styles = r#"
+            <w:style w:type="paragraph" w:default="true" w:styleId="Ambiguous"><w:pPr><w:spacing/></w:pPr></w:style>
+            <w:style w:type="paragraph" w:default="1" w:styleId="Duplicate"/>
+            <w:style w:type="character" w:default="1" w:styleId="Duplicate"/>
+            <w:style w:type="paragraph" w:styleId="Selected"><w:link w:val="MissingChar"/></w:style>
+        "#;
+        let body = r#"<w:p><w:pPr><w:pStyle w:val="Selected"/></w:pPr></w:p>"#;
+        assert_eq!(resolve(styles, body).unwrap()[0].default_size, 641);
+        expect_rejection(styles, "<w:p/>", "duplicate default paragraph styles");
+        expect_rejection(
+            styles,
+            r#"<w:p><w:pPr><w:pStyle w:val="Duplicate"/></w:pPr></w:p>"#,
+            "duplicate active style ID",
+        );
+    }
+
+    #[test]
+    fn active_chain_is_validated_even_when_overridden() {
+        let body = r#"<w:p><w:pPr><w:pStyle w:val="Leaf"/></w:pPr></w:p>"#;
+        let leaf = r#"<w:style w:type="paragraph" w:styleId="Leaf">
+            <w:basedOn w:val="Base"/><w:rPr><w:sz w:val="22"/></w:rPr></w:style>"#;
+        for (base, message) in [
+            ("", "missing paragraph style"),
+            (
+                r#"<w:style w:type="character" w:styleId="Base"/>"#,
+                "expected a paragraph style",
+            ),
+            (
+                r#"<w:style w:styleId="Base"><w:basedOn w:val="Leaf"/></w:style>"#,
+                "cyclic",
+            ),
+            (
+                r#"<w:style w:styleId="Base"><w:basedOn w:val="Base"/></w:style>"#,
+                "cyclic",
+            ),
+            (
+                r#"<w:style w:styleId="Base"><w:basedOn/><w:basedOn/></w:style>"#,
+                "duplicate w:basedOn",
+            ),
+            (
+                r#"<w:style w:styleId="Base"><w:pPr><w:numPr/></w:pPr></w:style>"#,
+                "unsupported w:numPr",
+            ),
+            (
+                r#"<w:style w:styleId="Base"><w:rPr><w:vanish/></w:rPr></w:style>"#,
+                "unsupported inherited run property w:vanish",
+            ),
+            (
+                r#"<w:style w:styleId="Base"><w:rPr><w:sz w:val="0"/></w:rPr></w:style>"#,
+                "positive half-point",
+            ),
+        ] {
+            expect_rejection(&format!("{leaf}{base}"), body, message);
+        }
+    }
+
+    #[test]
+    fn unmodeled_document_defaults_are_rejected_not_approximated() {
+        for (defaults, message) in [
+            (
+                "<w:docDefaults/><w:docDefaults/>",
+                "duplicate w:docDefaults",
+            ),
+            (
+                "<w:docDefaults><w:rPrDefault/><w:rPrDefault/></w:docDefaults>",
+                "duplicate w:rPrDefault",
+            ),
+            (
+                "<w:docDefaults><w:rPrDefault><w:rPr/><w:rPr/></w:rPrDefault></w:docDefaults>",
+                "duplicate w:rPr",
+            ),
+            (
+                r#"<w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after="200" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>"#,
+                "unsupported w:spacing",
+            ),
+        ] {
+            expect_rejection(defaults, "<w:p/>", message);
+        }
+        for (markup, property) in [
+            (
+                r#"<w:rFonts w:asciiTheme="minorHAnsi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/>"#,
+                "w:rFonts",
+            ),
+            (r#"<w:szCs w:val="22"/>"#, "w:szCs"),
+            (
+                r#"<w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/>"#,
+                "w:lang",
+            ),
+        ] {
+            let defaults = format!(
+                "<w:docDefaults><w:rPrDefault><w:rPr>{markup}</w:rPr></w:rPrDefault></w:docDefaults>"
+            );
+            expect_rejection(
+                &defaults,
+                "<w:p/>",
+                &format!("unsupported inherited run property {property}"),
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_or_marked_size_and_style_selectors_are_rejected() {
+        for (markup, message) in [
+            ("<w:sz/>", "positive half-point"),
+            (r#"<w:sz w:val="-1"/>"#, "positive half-point"),
+            (r#"<w:sz w:val="10pt"/>"#, "positive half-point"),
+            (r#"<w:sz w:val="67108864"/>"#, "positive half-point"),
+            (r#"<w:sz w:val="22"/><w:sz w:val="22"/>"#, "duplicate w:sz"),
+            (
+                r#"<w:sz w:val="22" w:other="0"/>"#,
+                "unsupported w:sz attribute",
+            ),
+            (
+                r#"<w:sz w:val="22"><w:other/></w:sz>"#,
+                "unsupported w:other",
+            ),
+        ] {
+            expect_rejection(
+                "",
+                &format!("<w:p><w:r><w:rPr>{markup}</w:rPr></w:r></w:p>"),
+                message,
+            );
+        }
+        expect_rejection(
+            "",
+            r#"<w:p><w:pPr><w:pStyle w:val="A"/><w:pStyle w:val="B"/></w:pPr></w:p>"#,
+            "duplicate w:pStyle",
+        );
+        expect_rejection(
+            "",
+            r#"<w:p><w:pPr><w:pStyle w:val="A" w:other="0"/></w:pPr></w:p>"#,
+            "unsupported w:pStyle attribute",
+        );
+    }
+}

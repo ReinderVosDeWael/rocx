@@ -123,6 +123,7 @@ mod tests {
         Arc::new(
             (0..count)
                 .map(|start| Line {
+                    font_size: 768,
                     start,
                     end: start + 1,
                     width: 64,

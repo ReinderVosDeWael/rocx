@@ -31,11 +31,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let result = source.geometry();
     let rows = result.rows.get(page).ok_or("page outside document")?;
     let face = Face::parse(&font, 0).map_err(|_| "invalid outline font")?;
-    let scale = f64::from(size) / f64::from(face.units_per_em());
     let mut outlines = BTreeMap::new();
     let mut body = String::new();
     for row in rows.iter() {
         for g in &result.layout.paragraphs[row.paragraph][row.line].glyphs {
+            let scale = f64::from(g.font_size) / f64::from(face.units_per_em());
             outlines
                 .entry(g.id)
                 .or_insert_with(|| outline::svg_path(&face, g.id as u16));

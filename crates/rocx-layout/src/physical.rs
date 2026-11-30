@@ -1,8 +1,14 @@
-use std::sync::{Arc, OnceLock, Weak};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    sync::{Arc, OnceLock, Weak},
+};
 
 use serde::Serialize;
 
-use crate::{FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, PlacedLine, Widths};
+use crate::{
+    FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, ParagraphSize, PlacedLine,
+    Widths,
+};
 
 /// Page dimensions, margin insets and paragraph spacing, all in 1/64 point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -46,7 +52,7 @@ impl PhysicalSnapshot {
 
 #[derive(Debug, Default)]
 pub(crate) struct PhysicalCache {
-    metrics: OnceLock<Result<Metrics, String>>,
+    font_metrics: OnceLock<Result<FontMetrics, String>>,
     geometry: Option<PageGeometry>,
     paragraphs: Vec<CachedParagraph>,
     pages: Vec<ComposedPage>,
@@ -182,20 +188,64 @@ struct Metrics {
 }
 
 impl Metrics {
-    fn from_font(font: &[u8], size: i32) -> Result<Self, String> {
+    fn height(self) -> i64 {
+        self.ascent + self.descent
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct FontMetrics {
+    units: Metrics,
+    em: i64,
+}
+
+impl FontMetrics {
+    fn from_font(font: &[u8]) -> Result<Self, String> {
         let face = rustybuzz::Face::from_slice(font, 0).ok_or("invalid font face at index 0")?;
-        let em = i64::from(face.units_per_em());
-        let scale = |units: i64| (units * i64::from(size) + em / 2) / em;
-        let metrics = Self {
-            ascent: scale(i64::from(face.ascender()).max(0)),
-            descent: scale((-i64::from(face.descender())).max(0)),
-            // Negative leading would overlap row hit boxes.
-            gap: scale(i64::from(face.line_gap()).max(0)),
+        Ok(Self {
+            em: i64::from(face.units_per_em()),
+            units: Metrics {
+                ascent: i64::from(face.ascender()).max(0),
+                descent: (-i64::from(face.descender())).max(0),
+                // Negative leading would overlap row hit boxes.
+                gap: i64::from(face.line_gap()).max(0),
+            },
+        })
+    }
+
+    fn scale(self, size: i32) -> Result<Metrics, String> {
+        let scale = |units: i64| (units * i64::from(size) + self.em / 2) / self.em;
+        let metrics = Metrics {
+            ascent: scale(self.units.ascent),
+            descent: scale(self.units.descent),
+            gap: scale(self.units.gap),
         };
-        if !(1..=i64::from(i32::MAX)).contains(&(metrics.ascent + metrics.descent)) {
+        if !(1..=i64::from(i32::MAX)).contains(&metrics.height()) {
             return Err("font row height is zero or overflows layout coordinates".into());
         }
         Ok(metrics)
+    }
+}
+
+struct RowMetrics {
+    font: FontMetrics,
+    // Only sizes encountered in this pass; edits do not grow the session cache.
+    by_size: HashMap<i32, Metrics>,
+}
+
+impl RowMetrics {
+    fn new(font: FontMetrics) -> Self {
+        Self {
+            font,
+            by_size: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, size: i32) -> Result<Metrics, String> {
+        match self.by_size.entry(size) {
+            Entry::Occupied(entry) => Ok(*entry.get()),
+            Entry::Vacant(entry) => Ok(*entry.insert(self.font.scale(size)?)),
+        }
     }
 }
 
@@ -219,6 +269,7 @@ impl LayoutSession {
                 after: spec.space_after,
                 ..FlowStyle::default()
             }),
+            None,
         )
     }
 
@@ -230,10 +281,19 @@ impl LayoutSession {
         spec: PageSpec,
         styles: &[FlowStyle],
     ) -> Result<PhysicalSnapshot, String> {
-        if styles.len() != text.len() {
-            return Err("expected one flow style per paragraph".into());
-        }
-        self.layout_styled_pages(text, spec, Styles::Explicit(styles))
+        self.layout_styled_pages(text, spec, Styles::Explicit(styles), None)
+    }
+
+    /// Lay out resolved size profiles with the same spacing and alignment
+    /// rules as uniform flow.
+    pub(crate) fn layout_sized_pages(
+        &mut self,
+        text: &[String],
+        spec: PageSpec,
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+    ) -> Result<PhysicalSnapshot, String> {
+        self.layout_styled_pages(text, spec, Styles::Explicit(styles), Some(sizes))
     }
 
     fn layout_styled_pages(
@@ -241,18 +301,31 @@ impl LayoutSession {
         paragraphs: &[String],
         spec: PageSpec,
         styles: Styles<'_>,
+        sizes: Option<&[ParagraphSize]>,
     ) -> Result<PhysicalSnapshot, String> {
+        if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
+            return Err("expected one flow style per paragraph".into());
+        }
         let page = PageGeometry::try_from(spec)?;
         styles.validate()?;
-        let metrics = self
+        let font_metrics = self
             .physical
-            .metrics
-            .get_or_init(|| Metrics::from_font(&self.font, self.size))
+            .font_metrics
+            .get_or_init(|| FontMetrics::from_font(&self.font))
             .clone()?;
-        let (geometry, mut reuse) = self.paragraph_geometry_for(paragraphs, |index| {
-            page.paragraph_widths(styles.get(index), index)
-        })?;
-        reuse.page_hits = self.physical.paginate(&geometry, styles, page, metrics)?;
+        let mut metrics = RowMetrics::new(font_metrics);
+        let width_for = |index| page.paragraph_widths(styles.get(index), index);
+        let (geometry, mut reuse) = match sizes {
+            Some(sizes) => self.paragraph_geometry_sized(paragraphs, width_for, sizes)?,
+            None => {
+                // Legacy validation also applies to a document with no rows.
+                metrics.get(self.size)?;
+                self.paragraph_geometry_for(paragraphs, width_for)?
+            }
+        };
+        reuse.page_hits = self
+            .physical
+            .paginate(&geometry, styles, page, &mut metrics)?;
         Ok(PhysicalSnapshot {
             owner: Arc::new(()),
             layout: LayoutSnapshot {
@@ -281,7 +354,7 @@ impl PhysicalCache {
         paragraphs: &[Arc<Vec<Line>>],
         styles: Styles<'_>,
         geometry: PageGeometry,
-        metrics: Metrics,
+        metrics: &mut RowMetrics,
     ) -> Result<usize, String> {
         let previous: &[_] = if self.geometry == Some(geometry) {
             &self.pages
@@ -296,12 +369,13 @@ impl PhysicalCache {
             while previous.peek().is_some_and(|p| p.start() < start) {
                 previous.next();
             }
-            if let Some(cached) = previous.next_if(|p| {
-                p.start() == start
-                    && p.matches(paragraphs, styles, &self.paragraphs, geometry, metrics)
-            }) {
+            if let Some(cached) = previous.peek()
+                && cached.start() == start
+                && cached.matches(paragraphs, styles, &self.paragraphs, geometry, metrics)?
+            {
                 next = cached.next;
-                pages.push(cached.clone());
+                pages.push((*cached).clone());
+                previous.next();
                 hits += 1;
             } else {
                 let page = compose_page(paragraphs, styles, geometry, metrics, start)?;
@@ -336,29 +410,40 @@ impl ComposedPage {
         styles: Styles<'_>,
         old: &[CachedParagraph],
         page: PageGeometry,
-        metrics: Metrics,
-    ) -> bool {
+        metrics: &mut RowMetrics,
+    ) -> Result<bool, String> {
         let last = self.rows.last().unwrap();
         let first = self.start().0;
         let range = first..=last.paragraph;
         let (Some(current_range), Some(old_range)) = (current.get(range.clone()), old.get(range))
         else {
-            return false;
+            return Ok(false);
         };
-        current_range
+        if current_range
             .iter()
             .zip(old_range)
             .enumerate()
-            .all(|(index, (lines, old))| {
-                Arc::as_ptr(lines) == old.lines.as_ptr() && styles.get(first + index) == old.style
+            .any(|(index, (lines, old))| {
+                Arc::as_ptr(lines) != old.lines.as_ptr() || styles.get(first + index) != old.style
             })
-            && self.next == next_line(current, (last.paragraph, last.line + 1))
-            // Only the lookahead row's vertical fit can change this page.
-            // A lookahead style edit that still forces a break is harmless.
-            && self.next.is_none_or(|(paragraph, _)| {
-                following_top(last, paragraph, styles, metrics.gap) + metrics.ascent + metrics.descent
-                    > i64::from(page.limit)
-            })
+            || self.next != next_line(current, (last.paragraph, last.line + 1))
+        {
+            return Ok(false);
+        }
+        // Only the lookahead row's vertical fit can change this page. Its
+        // geometry need not match the old geometry if it still forces a break.
+        let Some((paragraph, line)) = self.next else {
+            return Ok(true);
+        };
+        let last_metrics = metrics.get(current[last.paragraph][last.line].font_size)?;
+        let next_metrics = metrics.get(current[paragraph][line].font_size)?;
+        let top = following_top(
+            last,
+            paragraph,
+            styles,
+            last_metrics.gap.max(next_metrics.gap),
+        );
+        Ok(top + next_metrics.height() > i64::from(page.limit))
     }
 }
 
@@ -377,15 +462,18 @@ fn compose_page(
     paragraphs: &[Arc<Vec<Line>>],
     styles: Styles<'_>,
     page: PageGeometry,
-    metrics: Metrics,
+    metrics: &mut RowMetrics,
     start: Cursor,
 ) -> Result<ComposedPage, String> {
     let mut rows: Vec<Row> = Vec::new();
     let mut next = Some(start);
+    let mut previous_gap = 0;
     while let Some((paragraph, line)) = next {
         let style = styles.get(paragraph);
+        let wrapped = &paragraphs[paragraph][line];
+        let metrics = metrics.get(wrapped.font_size)?;
         let top = if let Some(previous) = rows.last() {
-            following_top(previous, paragraph, styles, metrics.gap)
+            following_top(previous, paragraph, styles, previous_gap.max(metrics.gap))
         } else {
             i64::from(page.top)
                 + if line == 0 {
@@ -404,7 +492,7 @@ fn compose_page(
             }
             break;
         }
-        let width = i64::from(paragraphs[paragraph][line].width);
+        let width = i64::from(wrapped.width);
         let line_box = page.line_box(style, line == 0);
         let spare = (line_box.width() - width).max(0);
         let offset = match style.align {
@@ -425,6 +513,7 @@ fn compose_page(
             baseline: baseline as i32,
             bottom: bottom as i32,
         });
+        previous_gap = metrics.gap;
         next = next_line(paragraphs, (paragraph, line + 1));
     }
     let lines = rows
@@ -454,6 +543,7 @@ fn following_top(previous: &Row, paragraph: usize, styles: Styles<'_>, gap: i64)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SizeSpan;
 
     const FONT: &[u8] = include_bytes!("../tests/fonts/DejaVuSans-subset.ttf");
     const SIZE: i32 = 12 * 64;
@@ -461,9 +551,38 @@ mod tests {
     const ASCENT: i32 = 713;
     const DESCENT: i32 = 181;
     const ROW_HEIGHT: i32 = ASCENT + DESCENT;
+    const LARGE_SIZE: i32 = 2 * SIZE;
+    const LARGE_ASCENT: i32 = 1426;
+    const LARGE_DESCENT: i32 = 362;
+    const LARGE_HEIGHT: i32 = LARGE_ASCENT + LARGE_DESCENT;
+    const LEADING: i32 = 9;
+    const LARGE_LEADING: i32 = 18;
 
     fn session() -> LayoutSession {
         LayoutSession::new(FONT.to_vec(), SIZE).unwrap()
+    }
+
+    fn session_with_leading() -> LayoutSession {
+        // The fixture has zero line gap. Set hhea.lineGap to 24 design
+        // units (9 layout units at SIZE), leaving shaping data intact.
+        let mut font = FONT.to_vec();
+        let tables = usize::from(u16::from_be_bytes(font[4..6].try_into().unwrap()));
+        let hhea = font[12..12 + 16 * tables]
+            .as_chunks::<16>()
+            .0
+            .iter()
+            .find(|entry| &entry[..4] == b"hhea")
+            .unwrap();
+        let hhea = u32::from_be_bytes(hhea[8..12].try_into().unwrap()) as usize;
+        font[hhea + 8..hhea + 10].copy_from_slice(&24i16.to_be_bytes());
+        LayoutSession::new(font, SIZE).unwrap()
+    }
+
+    fn uniform_size(size: i32) -> ParagraphSize {
+        ParagraphSize {
+            default: size,
+            spans: Vec::new(),
+        }
     }
 
     fn spec(content_height: i32) -> PageSpec {
@@ -710,16 +829,8 @@ mod tests {
 
     #[test]
     fn leading_is_between_rows_not_in_the_hit_box_or_at_the_end_of_a_page() {
-        let mut engine = session();
-        let first = engine
-            .layout_pages(&input(&["A\nB", "C"]), spec(3 * ROW_HEIGHT))
-            .unwrap();
-        let metrics = Metrics {
-            ascent: ASCENT.into(),
-            descent: DESCENT.into(),
-            gap: 9,
-        };
-        let page = spec(3 * ROW_HEIGHT + 18);
+        let mut engine = session_with_leading();
+        let page = spec(3 * ROW_HEIGHT + 2 * LEADING);
         let styles = [
             FlowStyle {
                 after: 5,
@@ -730,18 +841,128 @@ mod tests {
                 ..FlowStyle::default()
             },
         ];
-        let composed = compose_page(
-            &first.layout.paragraphs,
-            Styles::Explicit(&styles),
-            PageGeometry::try_from(page).unwrap(),
-            metrics,
-            (0, 0),
-        )
-        .unwrap();
-        assert_eq!(composed.next, None);
-        assert_eq!(composed.rows[1].top - composed.rows[0].bottom, 9);
-        assert_eq!(composed.rows[2].top - composed.rows[1].bottom, 9);
-        assert_eq!(composed.rows[2].bottom, page.height - page.bottom);
+        let composed = engine
+            .layout_flow_pages(&input(&["A\nB", "C"]), page, &styles)
+            .unwrap();
+        assert_eq!(composed.rows.len(), 1);
+        let rows = &composed.rows[0];
+        assert_eq!(rows[1].top - rows[0].bottom, LEADING);
+        assert_eq!(rows[2].top - rows[1].bottom, LEADING);
+        assert_eq!(rows[2].bottom, page.height - page.bottom);
+    }
+
+    #[test]
+    fn mixed_rows_use_per_line_ascenders_and_max_leading_at_exact_fit() {
+        let mut engine = session_with_leading();
+        let text = input(&["aB\nc\n", "D"]);
+        let sizes = [
+            ParagraphSize {
+                default: LARGE_SIZE,
+                spans: vec![
+                    SizeSpan { end: 1, size: SIZE },
+                    SizeSpan {
+                        end: 2,
+                        size: LARGE_SIZE,
+                    },
+                    SizeSpan { end: 5, size: SIZE },
+                ],
+            },
+            uniform_size(SIZE),
+        ];
+        let styles = [
+            FlowStyle {
+                before: 5,
+                after: 15,
+                ..FlowStyle::default()
+            },
+            FlowStyle {
+                before: 11,
+                after: 23,
+                ..FlowStyle::default()
+            },
+        ];
+        let page = spec(styles[0].before + 2 * (LARGE_HEIGHT + ROW_HEIGHT) + 3 * LARGE_LEADING);
+        let exact = engine
+            .layout_sized_pages(&text, page, &styles, &sizes)
+            .unwrap();
+        assert_eq!(exact.rows.len(), 1);
+        let rows = &exact.rows[0];
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].top, page.top + styles[0].before);
+        // The first row mixes two sizes; the trailing empty row uses the
+        // paragraph default, not the last text size or the session size.
+        for (row, (ascent, descent)) in rows.iter().zip([
+            (LARGE_ASCENT, LARGE_DESCENT),
+            (ASCENT, DESCENT),
+            (LARGE_ASCENT, LARGE_DESCENT),
+            (ASCENT, DESCENT),
+        ]) {
+            assert_eq!(row.baseline - row.top, ascent);
+            assert_eq!(row.bottom - row.baseline, descent);
+        }
+        for pair in rows.windows(2) {
+            assert_eq!(pair[1].top - pair[0].bottom, LARGE_LEADING);
+        }
+        assert_eq!(rows[3].bottom, page.height - page.bottom);
+
+        let split = engine
+            .layout_sized_pages(
+                &text,
+                PageSpec {
+                    bottom: page.bottom + 1,
+                    ..page
+                },
+                &styles,
+                &sizes,
+            )
+            .unwrap();
+        assert_eq!(split.layout.reuse.line_hits, 2);
+        assert_eq!(split.layout.reuse.page_hits, 0);
+        assert_eq!(split.rows.len(), 2);
+        assert_eq!(&*split.rows[0], &rows[..3]);
+        assert_eq!(split.rows[1][0].top, page.top + styles[1].before);
+    }
+
+    #[test]
+    fn cached_break_uses_new_lookahead_size_even_when_lookahead_is_rewrapped() {
+        let mut engine = session_with_leading();
+        let page = spec(LARGE_HEIGHT + LARGE_LEADING + ROW_HEIGHT);
+        let text = input(&["A", "B"]);
+        let mut styles = [FlowStyle::default(); 2];
+        let mut sizes = [uniform_size(LARGE_SIZE), uniform_size(LARGE_SIZE)];
+        let first = engine
+            .layout_sized_pages(&text, page, &styles, &sizes)
+            .unwrap();
+        assert_eq!(first.rows.len(), 2);
+
+        sizes[1].default = SIZE + 1; // Rounding adds one unit to the ascent.
+        styles[1].left = 17; // A different line box, not just a metrics change.
+        let still_breaks = engine
+            .layout_sized_pages(&text, page, &styles, &sizes)
+            .unwrap();
+        assert_eq!(still_breaks.layout.reuse.line_hits, 1);
+        assert_eq!(still_breaks.layout.reuse.page_hits, 1);
+        assert!(Arc::ptr_eq(&first.rows[0], &still_breaks.rows[0]));
+        assert_eq!(still_breaks.rows.len(), 2);
+        assert_eq!(still_breaks.rows[1][0].baseline, page.top + ASCENT + 1);
+
+        sizes[1].default = SIZE;
+        let exact = engine
+            .layout_sized_pages(&text, page, &styles, &sizes)
+            .unwrap();
+        let cold = session_with_leading()
+            .layout_sized_pages(&text, page, &styles, &sizes)
+            .unwrap();
+        assert_eq!(exact.layout.reuse.page_hits, 0);
+        assert_eq!(exact.rows, cold.rows);
+        assert_eq!(exact.layout.pages, cold.layout.pages);
+        assert_eq!(exact.rows.len(), 1);
+        assert_eq!(exact.rows[0][1].bottom, page.height - page.bottom);
+        let warm = engine
+            .layout_sized_pages(&text, page, &styles, &sizes)
+            .unwrap();
+        assert_eq!(warm.layout.reuse.page_hits, 1);
+        assert!(Arc::ptr_eq(&exact.rows[0], &warm.rows[0]));
     }
 
     #[test]

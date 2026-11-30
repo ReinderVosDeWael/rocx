@@ -49,6 +49,7 @@ fn main() {
         .unwrap();
     let opened = opened_fixture(font.clone(), font_size);
     let working = working_fixture(font.clone(), font_size);
+    let sized = sized_fixture(font.clone(), font_size);
     let indented = LayoutSession::new(font.clone(), font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -69,11 +70,40 @@ fn main() {
             "imported": { "paragraphs": input, "spec": page_spec(spec), "snapshot": physical_result(&imported) },
             "opened": opened,
             "working": working,
+            "sized": sized,
             "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},
             "indented": {"spec": page_spec(indented.spec()), "snapshot":physical_result(indented.geometry())},
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn sized_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-font-sizes.docx");
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let opened = session.open_sized_pages(input).unwrap();
+    let mut draft = session.open_sized_working_pages(input, 2).unwrap();
+    let caret = draft
+        .geometry()
+        .visual_position(
+            TextPoint {
+                paragraph: 2,
+                offset: 13,
+            },
+            Affinity::Downstream,
+            None,
+        )
+        .unwrap();
+    draft
+        .apply(&mut session, &caret, &caret, " well")
+        .unwrap()
+        .unwrap();
+    json!({
+        "snapshot": physical_result(opened.geometry()),
+        "edited": physical_result(draft.geometry()),
+        "export": draft.export_docx(draft.geometry()).unwrap(),
+    })
 }
 
 fn vertical_fixture(session: &mut LayoutSession) -> Value {

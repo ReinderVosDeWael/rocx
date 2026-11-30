@@ -120,9 +120,15 @@ and publishes fresh geometry, invalidating the previous positions. Both
 accept any live handle from the active revision. Free the draft and its
 geometry handles separately when done; old geometry remains readable.
 
+`openSizedPages` and `openSizedWorkingPages` opt into the guarded inherited
+and direct Latin-size profile. The session still supplies one pinned face.
+The sized draft keeps the original single run's effective size across edits.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies
-one page into owned, packed typed arrays: `lines`, `glyphs`, `carets` and,
-for physical pages only, `rows`. Transfer them to a main thread if needed;
+one page into owned, packed typed arrays: `lines`, `glyphs`, `carets`,
+`glyphSizes`, `lineSizes`, and, for physical pages only, `rows`. The two
+size arrays use 1/64-point units and keep the packed record strides unchanged.
+Transfer them to a main thread if needed;
 they remain valid after `free()`. No rendering backend is included.

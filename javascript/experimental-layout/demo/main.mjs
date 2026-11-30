@@ -1,6 +1,7 @@
 const pages = document.querySelector("#pages");
 const change = document.querySelector("#change");
 const open = document.querySelector("#open");
+const styled = document.querySelector("#styled");
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -29,7 +30,7 @@ function svg(tag, attributes = {}) {
   return node;
 }
 
-function renderPage({ index, lines, glyphs, rows }, { width, height }, source, scale) {
+function renderPage({ index, lines, glyphs, glyphSizes, rows }, { width, height }, source) {
   const root = svg("svg", {
     class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
     role: "img", "aria-label": `Layout page ${index + 1}`,
@@ -46,7 +47,8 @@ function renderPage({ index, lines, glyphs, rows }, { width, height }, source, s
     const count = lines[i * lineStride + 6];
     const x = rows[i * rowStride + 2];
     const baseline = rows[i * rowStride + 4];
-    for (let j = first * glyphStride; j < (first + count) * glyphStride; j += glyphStride) {
+    for (let glyph = first; glyph < first + count; glyph++) {
+      const j = glyph * glyphStride;
       const id = glyphs[j];
       const path = atlas.paths[id];
       if (path === undefined) throw new Error(`missing glyph outline ${id}`);
@@ -60,6 +62,7 @@ function renderPage({ index, lines, glyphs, rows }, { width, height }, source, s
       // Only the font outline needs its y axis flipped.
       const gx = x + (glyphs[j + 1] | 0);
       const gy = baseline + (glyphs[j + 2] | 0);
+      const scale = glyphSizes[glyph] / atlas.unitsPerEm;
       ink.append(svg("use", {
         href: `#${name}`, transform: `translate(${gx} ${gy}) scale(${scale} ${-scale})`,
       }));
@@ -75,7 +78,7 @@ function sourceStatus() {
 }
 
 function syncEditor() {
-  if (current) change.disabled = open.disabled = !!pending && pending.type !== "layout";
+  if (current) change.disabled = open.disabled = styled.disabled = !!pending && pending.type !== "layout";
   editor.hidden = !current?.source;
   apply.disabled = editor.hidden || !!pending || pointer !== undefined || !picked;
   cancel.disabled = editor.hidden || !!pending || pointer !== undefined;
@@ -104,7 +107,7 @@ function showGeometry({ caret, focus, selection }) {
   syncEditor();
 }
 
-function requestLayout(docx = false) {
+function requestLayout(docx = false, sized = false) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
   }
@@ -112,12 +115,12 @@ function requestLayout(docx = false) {
   pending = { type: "layout", id: ++requestId };
   diagnostic.textContent = "";
   syncEditor();
-  worker.postMessage({ ...pending, docx, alternate });
+  worker.postMessage({ ...pending, docx, sized, alternate });
 }
 
 function fail(message) {
   status.textContent = `Layout demo error: ${message}`;
-  change.disabled = open.disabled = true;
+  change.disabled = open.disabled = styled.disabled = true;
   current = undefined;
   unpaintedLayout = pendingDownload = undefined;
   syncEditor();
@@ -134,8 +137,7 @@ function matchesDownload({ id, layoutId, revision }) {
 }
 
 function paintLayout(data) {
-  const scale = data.fontSize / atlas.unitsPerEm;
-  views = data.pages.map((page) => renderPage(page, data.spec, data.source, scale));
+  views = data.pages.map((page) => renderPage(page, data.spec, data.source));
   pages.replaceChildren(...views.map(({ root }) => root));
   const { id, revision, source, edition } = data;
   current = { id, revision, source, edition };
@@ -170,7 +172,7 @@ worker.addEventListener("message", ({ data }) => {
   try {
     if (data.type === "ready") {
       atlas = data.atlas;
-      change.disabled = open.disabled = false;
+      change.disabled = open.disabled = styled.disabled = false;
       requestLayout();
     } else if (data.type === "layout") {
       if (pending?.type === "layout" && data.requestId === undefined) {
@@ -223,6 +225,7 @@ change.addEventListener("click", () => {
   requestLayout();
 });
 open.addEventListener("click", () => requestLayout(true));
+styled.addEventListener("click", () => requestLayout(true, true));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

@@ -13,6 +13,11 @@ current DOCX** exports the draft for the revision visible at click time.
 Reopening the sample starts again from the original fixture. There is no
 arbitrary upload, keyboard editing on the page, or text copying.
 
+Choose **Open styled DOCX sample** to see inherited 10.5 pt and direct
+19.5 pt runs on the same pages. Paragraph 3 is the draft target; mixed-size
+split runs are rendered but not editable. The painter uses the size attached
+to each shaped glyph rather than estimating it from browser text.
+
 ## Build and serve
 
 From the checkout root in Bash, with the `wasm32-unknown-unknown` Rust target,
@@ -37,6 +42,7 @@ printf '%s  %s\n' ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11
 cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs} "$scratch/"
 cp "$font" "$scratch/font.ttf"
 cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
+cp crates/rocx-layout/tests/fixtures/physical-font-sizes.docx "$scratch/physical-font-sizes.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
   -- "$scratch/font.ttf" > "$scratch/font-atlas.json"

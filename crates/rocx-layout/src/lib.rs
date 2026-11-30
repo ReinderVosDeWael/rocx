@@ -38,7 +38,11 @@ pub(crate) struct Widths {
 }
 mod text;
 
-use std::{mem::size_of, sync::Arc};
+use std::{
+    hash::{BuildHasher, RandomState},
+    mem::size_of,
+    sync::Arc,
+};
 
 use lru::LruCache;
 use serde::Serialize;
@@ -50,6 +54,8 @@ pub struct Glyph {
     pub y: i32,
     pub advance: i32,
     pub cluster: u32,
+    /// Resolved font size in 1/64 point for painting this outline.
+    pub font_size: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -63,6 +69,8 @@ pub struct Line {
     pub start: u32,
     pub end: u32,
     pub width: i32,
+    /// Largest contributing font size, or the paragraph default if empty.
+    pub font_size: i32,
     pub glyphs: Vec<Glyph>,
     pub carets: Vec<Caret>,
 }
@@ -135,6 +143,9 @@ fn nearest_caret(line: &Line, x: i32) -> Option<&Caret> {
 }
 
 struct Entry {
+    text: Arc<str>,
+    default_size: i32,
+    sizes: Vec<SizeSpan>,
     shaped: text::Shaped,
     // MRU first. A repeated string can occur in several differently indented
     // paragraphs in the same revision without the widths evicting each other.
@@ -150,6 +161,10 @@ struct Wrapped {
 }
 
 impl Entry {
+    fn matches(&self, text: &str, default_size: i32, sizes: &[SizeSpan]) -> bool {
+        self.text.as_ref() == text && self.default_size == default_size && self.sizes == sizes
+    }
+
     fn lines(&mut self, widths: Widths) -> Option<Arc<Vec<Line>>> {
         let index = self
             .wraps
@@ -193,13 +208,26 @@ impl Entry {
 
 type ParagraphGeometry = Vec<Arc<Vec<Line>>>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SizeSpan {
+    pub end: u32,
+    pub size: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ParagraphSize {
+    pub default: i32,
+    pub spans: Vec<SizeSpan>,
+}
+
 /// A font and size are immutable session inputs. A different font needs a new
 /// session; within a session paragraph text keys the shaping cache exactly.
 pub struct LayoutSession {
     owner: Arc<()>,
     font: Vec<u8>,
     size: i32,
-    entries: LruCache<Arc<str>, Entry>,
+    entries: LruCache<u64, Entry>,
+    cache_hash: RandomState,
     used: usize,
     budget: usize,
     pages: pages::PageCache,
@@ -247,6 +275,7 @@ impl LayoutSession {
             // Grow on demand. Enforce both limits at insertion, without
             // allocating a full hash table for a one-paragraph session.
             entries: LruCache::unbounded(),
+            cache_hash: RandomState::new(),
             budget,
             used: 0,
             pages: Default::default(),
@@ -291,36 +320,64 @@ impl LayoutSession {
         paragraphs: &[String],
         width_for: impl Fn(usize) -> Result<Widths, String>,
     ) -> Result<(ParagraphGeometry, Reuse), String> {
+        self.paragraph_geometry_sized(paragraphs, width_for, &[])
+    }
+
+    fn paragraph_geometry_sized(
+        &mut self,
+        paragraphs: &[String],
+        width_for: impl Fn(usize) -> Result<Widths, String>,
+        sizes: &[ParagraphSize],
+    ) -> Result<(ParagraphGeometry, Reuse), String> {
+        if !sizes.is_empty() && sizes.len() != paragraphs.len() {
+            return Err("expected one size profile per paragraph".into());
+        }
         let mut reuse = Reuse::default();
         let mut geometry = Vec::with_capacity(paragraphs.len());
         for (index, paragraph) in paragraphs.iter().enumerate() {
             let text = paragraph.as_str();
             let widths = width_for(index)?;
-            if let Some(lines) = self.entries.get_mut(text).and_then(|e| e.lines(widths)) {
+            let (default_size, spans) = sizes.get(index).map_or((self.size, &[][..]), |size| {
+                (size.default, size.spans.as_slice())
+            });
+            let key = self.cache_hash.hash_one((text, default_size, spans));
+            if let Some(lines) = self
+                .entries
+                .get_mut(&key)
+                .filter(|e| e.matches(text, default_size, spans))
+                .and_then(|e| e.lines(widths))
+            {
                 reuse.shaped_hits += 1;
                 reuse.line_hits += 1;
                 geometry.push(lines);
                 continue;
             }
-            let (key, mut entry) = match self.entries.pop_entry(text) {
-                Some((key, entry)) => {
-                    self.used -= entry.cost;
+            let cached = self.entries.pop(&key);
+            if let Some(entry) = &cached {
+                self.used -= entry.cost;
+            }
+            // A hash collision may evict an unrelated entry, never reuse it.
+            let mut entry = match cached.filter(|e| e.matches(text, default_size, spans)) {
+                Some(entry) => {
                     reuse.shaped_hits += 1;
-                    (key, entry)
+                    entry
                 }
                 None => {
-                    let shaped = text::shape(text, &self.font, self.size)
+                    let shaped = text::shape_sized(text, &self.font, default_size, spans)
                         .map_err(|e| format!("paragraph {index}: {e}"))?;
-                    let cost = size_of::<Entry>() + text.len() + shaped.heap_bytes();
-                    (
-                        Arc::from(text),
-                        Entry {
-                            shaped,
-                            wraps: std::array::from_fn(|_| None),
-                            base_cost: cost,
-                            cost,
-                        },
-                    )
+                    let cost = size_of::<Entry>()
+                        + text.len()
+                        + std::mem::size_of_val(spans)
+                        + shaped.heap_bytes();
+                    Entry {
+                        text: Arc::from(text),
+                        default_size,
+                        sizes: spans.to_vec(),
+                        shaped,
+                        wraps: std::array::from_fn(|_| None),
+                        base_cost: cost,
+                        cost,
+                    }
                 }
             };
             let lines = Arc::new(
@@ -409,6 +466,7 @@ mod cache_tests {
     #[test]
     fn nearest_caret_uses_first_coincident_stop_at_an_exact_hit_or_tie() {
         let line = Line {
+            font_size: 768,
             start: 0,
             end: 3,
             width: 10,
@@ -446,7 +504,10 @@ mod cache_tests {
         let mut probe = make();
         let costs = ["aaa", "bbb", "ccc"].map(|s| {
             probe.layout(&input(s), 10_000, 1).unwrap();
-            probe.entries.peek(s).unwrap().cost
+            let key = probe
+                .cache_hash
+                .hash_one((s, probe.size, &[] as &[SizeSpan]));
+            probe.entries.peek(&key).unwrap().cost
         });
         let budget = costs.iter().sum::<usize>() - costs.iter().min().unwrap();
         let mut session = LayoutSession::with_cache_budget(font.to_vec(), 12 * 64, budget).unwrap();

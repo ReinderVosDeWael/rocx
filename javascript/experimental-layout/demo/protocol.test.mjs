@@ -6,13 +6,15 @@ function element() {
   const listeners = new Map();
   return {
     dataset: {},
+    attributes: {},
+    children: [],
     addEventListener(type, listener) { listeners.set(type, listener); },
     emit(type, event) { listeners.get(type)?.(event); },
     click() { if (!this.disabled) this.emit("click"); },
-    append() {},
+    append(...nodes) { this.children.push(...nodes); },
     remove() {},
-    replaceChildren() {},
-    setAttribute() {},
+    replaceChildren(...nodes) { this.children = nodes; },
+    setAttribute(name, value) { this.attributes[name] = String(value); },
     hasPointerCapture() { return false; },
     setPointerCapture() {},
   };
@@ -20,7 +22,7 @@ function element() {
 
 async function setup(t) {
   const controls = Object.fromEntries([
-    "pages", "change", "open", "editor", "replacement", "apply", "cancel", "download", "status",
+    "pages", "change", "open", "styled", "editor", "replacement", "apply", "cancel", "download", "status",
     "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -39,7 +41,7 @@ async function setup(t) {
       body: element(),
       querySelector: (selector) => controls[selector.slice(1)],
       elementFromPoint: () => root,
-      createElementNS: element,
+      createElementNS: (_namespace, tag) => ({ ...element(), tag }),
       createElement: () => ({
         click() { downloads.push(this.href); },
         remove() {},
@@ -61,12 +63,16 @@ async function setup(t) {
 
   await import(`./main.mjs?case=${encodeURIComponent(t.name)}`);
   const reply = (data) => worker.emit("message", { data });
-  const layout = (request, docx, requestId, geometry) => reply({
+  const emptyPage = {
+    index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
+    glyphSizes: new Int32Array(), rows: new Int32Array(),
+  };
+  const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
     type: "layout", id: request.id, revision: request.revision ?? request.id, requestId, geometry,
-    pages: [{ index: 0, lines: [], glyphs: [], rows: [] }], spec: { width: 3203, height: 4608 },
-    source: docx ? "working-text.docx" : undefined, edition: requestId ? 1 : 0, fontSize: 768,
+    pages: [page], spec: { width: 3203, height: 4608 },
+    source: docx ? "working-text.docx" : undefined, edition: requestId ? 1 : 0,
   });
-  reply({ type: "ready", atlas: { unitsPerEm: 2048 } });
+  reply({ type: "ready", atlas: { unitsPerEm: 2048, paths: ["M0 0L1 1Z"] } });
   layout(requests.at(-1));
   controls.open.click();
   const opened = requests.at(-1);
@@ -84,6 +90,24 @@ async function setup(t) {
   };
   return { controls, downloads, requests, blobs, reply, layout, pick, opened };
 }
+
+test("the same outline is painted at each glyph's resolved size", async (t) => {
+  const { controls, requests, layout } = await setup(t);
+  controls.open.click();
+  layout(requests.at(-1), true, undefined, undefined, {
+    index: 0,
+    lines: Uint32Array.of(0, 0, 0, 2, 600, 0, 2, 0, 0),
+    glyphs: Uint32Array.of(0, 0, 0, 200, 0, 0, 200, -20, 400, 1),
+    glyphSizes: Int32Array.of(512, 1024),
+    rows: Int32Array.of(0, 0, 100, 0, 800, 900),
+  });
+  const [page] = controls.pages.children;
+  const uses = page.children.flatMap(({ children }) => children.filter(({ tag }) => tag === "use"));
+  assert.deepEqual(uses.map(({ attributes }) => attributes), [
+    { href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)" },
+    { href: "#page-0-glyph-0", transform: "translate(300 780) scale(0.5 -0.5)" },
+  ]);
+});
 
 test("a failed reset paints the latest worker commit skipped during fast switching", async (t) => {
   const { controls, requests, reply, layout, opened } = await setup(t);

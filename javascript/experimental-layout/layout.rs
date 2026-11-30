@@ -50,7 +50,7 @@ pub fn plain_section(bytes: &[u8]) -> Result<JsValue, JsError> {
     })
 }
 
-/// Layout session for one supplied font face and size (in 1/64 pt).
+/// Layout session for one supplied font face and a default size (in 1/64 pt).
 #[wasm_bindgen]
 pub struct ExperimentalLayoutSession {
     session: LayoutSession,
@@ -151,16 +151,16 @@ impl ExperimentalLayoutSession {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
     ) -> Result<ExperimentalOpenedPages, JsError> {
-        let bytes = docx_bytes(bytes)?;
-        let revision = self.next_revision()?;
-        let opened = self.session.open_pages(&bytes.to_vec()).map_err(js_error)?;
-        let snapshot_id = next_physical_snapshot_id()?;
-        self.revision = revision;
-        Ok(ExperimentalOpenedPages {
-            opened,
-            revision,
-            snapshot_id,
-        })
+        self.open_pages_with(bytes, LayoutSession::open_pages)
+    }
+
+    /// Open a DOCX with resolved font sizes and bind its geometry and edit previews.
+    #[wasm_bindgen(js_name = openSizedPages)]
+    pub fn open_sized_pages(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
+    ) -> Result<ExperimentalOpenedPages, JsError> {
+        self.open_pages_with(bytes, LayoutSession::open_sized_pages)
     }
 
     /// Open a working-text draft for one zero-based editable paragraph.
@@ -170,13 +170,48 @@ impl ExperimentalLayoutSession {
         #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
         #[wasm_bindgen(unchecked_param_type = "number")] paragraph: JsValue,
     ) -> Result<ExperimentalWorkingPages, JsError> {
+        self.open_working_pages_with(bytes, paragraph, LayoutSession::open_working_pages)
+    }
+
+    /// Open a working-text draft in the resolved font-size profile.
+    #[wasm_bindgen(js_name = openSizedWorkingPages)]
+    pub fn open_sized_working_pages(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] paragraph: JsValue,
+    ) -> Result<ExperimentalWorkingPages, JsError> {
+        self.open_working_pages_with(bytes, paragraph, LayoutSession::open_sized_working_pages)
+    }
+}
+
+impl ExperimentalLayoutSession {
+    fn open_pages_with(
+        &mut self,
+        bytes: JsValue,
+        open: fn(&mut LayoutSession, &[u8]) -> Result<OpenedPages, String>,
+    ) -> Result<ExperimentalOpenedPages, JsError> {
+        let bytes = docx_bytes(bytes)?;
+        let revision = self.next_revision()?;
+        let opened = open(&mut self.session, &bytes.to_vec()).map_err(js_error)?;
+        let snapshot_id = next_physical_snapshot_id()?;
+        self.revision = revision;
+        Ok(ExperimentalOpenedPages {
+            opened,
+            revision,
+            snapshot_id,
+        })
+    }
+
+    fn open_working_pages_with(
+        &mut self,
+        bytes: JsValue,
+        paragraph: JsValue,
+        open: fn(&mut LayoutSession, &[u8], usize) -> Result<WorkingPages, String>,
+    ) -> Result<ExperimentalWorkingPages, JsError> {
         let bytes = docx_bytes(bytes)?;
         let paragraph = integer(&paragraph, "paragraph", 0, u32::MAX.into())? as usize;
         let revision = self.next_revision()?;
-        let working = self
-            .session
-            .open_working_pages(&bytes.to_vec(), paragraph)
-            .map_err(js_error)?;
+        let working = open(&mut self.session, &bytes.to_vec(), paragraph).map_err(js_error)?;
         let snapshot_id = next_physical_snapshot_id()?;
         self.revision = revision;
         Ok(ExperimentalWorkingPages {
@@ -185,9 +220,7 @@ impl ExperimentalLayoutSession {
             snapshot_id,
         })
     }
-}
 
-impl ExperimentalLayoutSession {
     fn next_revision(&self) -> Result<u32, JsError> {
         self.revision
             .checked_add(1)
@@ -587,9 +620,12 @@ fn page_geometry(
     };
     let mut lines = Vec::with_capacity(page.lines.len() * LINE_STRIDE);
     let mut glyphs = Vec::new();
+    let mut glyph_sizes = Vec::new();
+    let mut line_sizes = Vec::with_capacity(page.lines.len());
     let mut carets = Vec::new();
     for placement in page.lines.iter() {
         let line = &snapshot.paragraphs[placement.paragraph][placement.line];
+        line_sizes.push(line.font_size);
         lines.extend([
             placement.paragraph as u32,
             placement.line as u32,
@@ -609,6 +645,7 @@ fn page_geometry(
                 glyph.advance as u32,
                 glyph.cluster,
             ]);
+            glyph_sizes.push(glyph.font_size);
         }
         for caret in &line.carets {
             carets.extend([caret.offset, caret.x as u32]);
@@ -633,6 +670,8 @@ fn page_geometry(
         index,
         lines: Uint32Array::from(lines.as_slice()),
         glyphs: Uint32Array::from(glyphs.as_slice()),
+        glyph_sizes: Int32Array::from(glyph_sizes.as_slice()),
+        line_sizes: Int32Array::from(line_sizes.as_slice()),
         carets: Uint32Array::from(carets.as_slice()),
         rows,
     })
@@ -659,6 +698,7 @@ fn page_reuse(snapshot: &LayoutSnapshot) -> Result<JsValue, JsError> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Page {
     revision: u32,
     index: u32,
@@ -666,6 +706,10 @@ struct Page {
     lines: Uint32Array,
     #[serde(with = "serde_wasm_bindgen::preserve")]
     glyphs: Uint32Array,
+    #[serde(with = "serde_wasm_bindgen::preserve")]
+    glyph_sizes: Int32Array,
+    #[serde(with = "serde_wasm_bindgen::preserve")]
+    line_sizes: Int32Array,
     #[serde(with = "serde_wasm_bindgen::preserve")]
     carets: Uint32Array,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -14,6 +14,8 @@ await wasm.default({ module_or_path: await readFile(new URL("./rocx_bg.wasm", gl
 function unpack(page) {
   assert.ok(page.lines instanceof Uint32Array);
   assert.ok(page.glyphs instanceof Uint32Array);
+  assert.ok(page.glyphSizes instanceof Int32Array);
+  assert.ok(page.lineSizes instanceof Int32Array);
   assert.ok(page.carets instanceof Uint32Array);
   let expectedGlyph = 0;
   let expectedCaret = 0;
@@ -28,16 +30,23 @@ function unpack(page) {
     const glyphs = [];
     for (let index = glyphStart; index < expectedGlyph; index++) {
       const [id, x, y, advance, cluster] = page.glyphs.subarray(index * 5, index * 5 + 5);
-      glyphs.push({ id, x: x | 0, y: y | 0, advance: advance | 0, cluster });
+      glyphs.push({
+        id, x: x | 0, y: y | 0, advance: advance | 0, cluster, font_size: page.glyphSizes[index],
+      });
     }
     const carets = [];
     for (let index = caretStart; index < expectedCaret; index++) {
       const [offset, x] = page.carets.subarray(index * 2, index * 2 + 2);
       carets.push({ offset, x: x | 0 });
     }
-    rows.push({ paragraph, line, geometry: { start, end, width: width | 0, glyphs, carets } });
+    rows.push({
+      paragraph, line,
+      geometry: { start, end, width: width | 0, glyphs, carets, font_size: page.lineSizes[i / 9] },
+    });
   }
   assert.equal(page.glyphs.length, expectedGlyph * 5);
+  assert.equal(page.glyphSizes.length, expectedGlyph);
+  assert.equal(page.lineSizes.length, rows.length);
   assert.equal(page.carets.length, expectedCaret * 2);
   return rows;
 }
@@ -424,6 +433,36 @@ test("opened formatted DOCX rows and glyphs match native", async () => {
   }
 });
 
+test("sized opening and draft export match native run sizes and geometry", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-font-sizes.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openSizedPages(docx);
+  const draft = session.openSizedWorkingPages(docx, 2);
+  const before = opened.geometry();
+  const working = draft.geometry();
+  try {
+    checkPhysical(before, fixture.sized.snapshot, 1);
+    const box = working.caretBox({ paragraph: 2, offset: 13 }, "downstream");
+    const position = working.hitPosition(box.page, box.x, box.top);
+    const caret = draft.apply(session, position, position, " well");
+    assert.equal(caret.point.offset, 18);
+    const edited = draft.geometry();
+    try {
+      checkPhysical(edited, fixture.sized.edited, 3);
+      assert.deepEqual([...draft.exportDocx(edited)], fixture.sized.export);
+    } finally {
+      edited.free();
+    }
+  } finally {
+    before.free();
+    working.free();
+    opened.free();
+    draft.free();
+    session.free();
+  }
+});
+
 test("first-line and hanging indents match native glyphs, origins and hits", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-indents.docx", import.meta.url));
@@ -486,7 +525,10 @@ test("physical inputs are checked and transferred pages outlive their handles", 
       assert.equal(snapshot.caretBox({ paragraph: 0, offset: 2 ** 32 - 1 }, "upstream"), undefined);
       const page = snapshot.page(0);
       transferred = structuredClone(page, {
-        transfer: [page.rows.buffer, page.lines.buffer, page.glyphs.buffer, page.carets.buffer],
+        transfer: [
+          page.rows.buffer, page.lines.buffer, page.glyphs.buffer, page.carets.buffer,
+          page.glyphSizes.buffer, page.lineSizes.buffer,
+        ],
       });
       assert.equal(page.rows.byteLength, 0);
       assert.deepEqual(transferred, snapshot.page(0));
