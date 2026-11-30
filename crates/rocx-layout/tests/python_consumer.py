@@ -117,6 +117,19 @@ def check(args, target):
             assert len({row["x"] for page in pages for row, _ in page}) > 1
         check_working_text(session, target)
         check_sized_text(session, target)
+        path = TESTS / "fixtures" / "physical-page-breaks.docx"
+        forced = session.open_pages(path.read_bytes()).geometry
+        pages = [json.loads(forced.page_json(i)) for i in range(forced.page_count)]
+        assert pages == json.loads(native_output(target, "pages", path))
+        assert [[row["paragraph"] for row, _ in page] for page in pages] == [[0, 1], [2, 3]]
+        draft = session.open_working_pages(path.read_bytes(), 2)
+        position = draft.geometry.visual_position(2, 0)
+        draft.apply(session, position, position, "X")
+        exported = draft.export_docx(draft.geometry)
+        assert exported == native_output(target, "edit_page", path, "2", "0", "0", "X")
+        paragraphs = Document(BytesIO(exported)).paragraphs
+        assert paragraphs[2].text == "XNext"
+        assert [p.paragraph_format.page_break_before for p in paragraphs] == [True, False, True, None]
 
 
 def expect_value_error(call, *args):

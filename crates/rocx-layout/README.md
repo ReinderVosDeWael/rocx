@@ -61,6 +61,8 @@ insets, and first-line or hanging indents in twips. Indents must leave positive
 first-line and continuation widths and stay inside the horizontal content area.
 Only the first visual line in a paragraph uses the first-line adjustment;
 it does not restart at a new page or inline break.
+Direct `pageBreakBefore` starts a paragraph on a fresh page without
+creating a leading blank page. It does not restart on continuation rows.
 An alignment change moves rows without changing glyphs or line breaks.
 `open_pages` retains the source so `preview_insert` and
 `preview_replace` submit edits to the exact document that supplied the hit.

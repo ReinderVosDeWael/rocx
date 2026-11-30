@@ -23,6 +23,7 @@ pub(crate) enum FlowAlign {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FlowStyle {
+    pub page_break_before: bool,
     pub align: FlowAlign,
     pub before: i32,
     pub after: i32,
