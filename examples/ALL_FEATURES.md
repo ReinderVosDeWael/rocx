@@ -22,6 +22,8 @@ The decimal-list fixture paints independent counters for two interleaved
 instances without adding label text to the editable paragraph.
 The keep-with-next fixture moves a fitting paragraph pair to the next
 sheet and tests reflow when the trailing paragraph changes length.
+The widow-control fixture balances four wrapped rows across two sheets
+without changing line wraps or editable offsets.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

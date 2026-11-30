@@ -144,6 +144,11 @@ starts. An oversized chain can split; explicit page breaks and section
 boundaries end a chain. This applies to working-text reflow as well as
 one-shot openings.
 
+Explicit direct `widowControl` avoids a one-row page fragment when a
+two-row split is possible. It preserves wrapping and existing carets and
+falls back to ordinary splitting if the available height cannot satisfy
+the rule. Inherited and implicit widow control are not resolved.
+
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters
 and missing glyphs are errors with paragraph and scalar locations. LF starts

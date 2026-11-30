@@ -210,6 +210,7 @@ struct ComposedPage {
     rows: Arc<Vec<Row>>,
     layout: Page,
     next: Option<Cursor>,
+    widow_split: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -686,6 +687,11 @@ impl ComposedPage {
         let Some((paragraph, line)) = self.next else {
             return Ok(true);
         };
+        if self.widow_split {
+            // This continuation is within the last paragraph already matched
+            // above, so its wrap and the entire placed segment are unchanged.
+            return Ok(true);
+        }
         let style = styles.get(paragraph);
         if line == 0 && style.page_break_before {
             return Ok(true);
@@ -708,8 +714,17 @@ impl ComposedPage {
         if line == 0 && keep_next_break(style, page, top) {
             return Ok(true);
         }
-        if line == 0 && style.keep_lines {
-            return keep_lines_break(&current[paragraph], style, page, metrics, next_metrics, top);
+        if line == 0
+            && style.keep_lines
+            && keep_lines_break(&current[paragraph], style, page, metrics, next_metrics, top)?
+        {
+            return Ok(true);
+        }
+        if style.widow_control && last.paragraph != paragraph {
+            return Ok(
+                widow_limit(&current[paragraph], line, style, page, metrics, top, true)?
+                    == Some(line),
+            );
         }
         Ok(false)
     }
@@ -728,6 +743,78 @@ fn next_line(paragraphs: &[Arc<Vec<Line>>], (mut paragraph, mut line): Cursor) -
 
 fn keep_next_break(style: FlowStyle, page: PageGeometry, top: i64) -> bool {
     style.keep_next_height > 0 && top + style.keep_next_height > i64::from(page.limit)
+}
+
+/// Return the first line to defer, or no constraint beyond regular row fit.
+/// If the remaining paragraph cannot satisfy two rows per page, ordinary
+/// splitting still guarantees progress on a fresh page.
+fn widow_limit(
+    lines: &[Line],
+    start: usize,
+    style: FlowStyle,
+    page: PageGeometry,
+    metrics: &mut RowMetrics,
+    top: i64,
+    has_previous: bool,
+) -> Result<Option<usize>, String> {
+    let remaining = lines.len() - start;
+    if remaining < 2 {
+        return Ok(None);
+    }
+    let limit = i64::from(page.limit);
+    let fit = fit_rows(lines, start, style, metrics, top, limit)?;
+    if fit == remaining {
+        return Ok(None);
+    }
+    let last_pair = lines.len() - 2;
+    let fresh_top = i64::from(page.top)
+        + if start == 0 {
+            i64::from(style.before)
+        } else {
+            0
+        };
+    if fit >= 3
+        && remaining - fit == 1
+        && fit_rows(lines, last_pair, style, metrics, i64::from(page.top), limit)? == 2
+    {
+        return Ok(Some(last_pair));
+    }
+    if has_previous && (fit == 1 || fit == 2 && remaining == 3) {
+        let needed = if remaining == 3 { 3 } else { 2 };
+        if fit_rows(
+            &lines[..start + needed],
+            start,
+            style,
+            metrics,
+            fresh_top,
+            limit,
+        )? == needed
+        {
+            return Ok(Some(start));
+        }
+    }
+    Ok(None)
+}
+
+fn fit_rows(
+    lines: &[Line],
+    start: usize,
+    style: FlowStyle,
+    metrics: &mut RowMetrics,
+    top: i64,
+    limit: i64,
+) -> Result<usize, String> {
+    let mut bottom = top;
+    let mut previous_gap = None;
+    for (index, line) in lines.iter().enumerate().skip(start) {
+        let row = metrics.get(style.row_size(index, line))?;
+        bottom += previous_gap.map_or(0, |gap| row.gap.max(gap)) + row.height();
+        if bottom > limit {
+            return Ok(index - start);
+        }
+        previous_gap = Some(row.gap);
+    }
+    Ok(lines.len() - start)
 }
 
 // The first row already fits in the current remainder, whose first-row top
@@ -767,6 +854,8 @@ fn compose_page(
     let mut rows: Vec<Row> = Vec::new();
     let mut next = Some(start);
     let mut previous_gap = 0;
+    let mut widow_stop = None;
+    let mut widow_split = false;
     while let Some((paragraph, line)) = next {
         let style = styles.get(paragraph);
         if line == 0 && style.page_break_before && !rows.is_empty() {
@@ -811,6 +900,28 @@ fn compose_page(
                 break;
             }
         }
+        if style.widow_control {
+            if widow_stop == Some((paragraph, line)) {
+                widow_split = true;
+                break;
+            }
+            if rows.last().is_none_or(|row| row.paragraph != paragraph)
+                && let Some(stop) = widow_limit(
+                    &paragraphs[paragraph],
+                    line,
+                    style,
+                    page,
+                    metrics,
+                    top,
+                    !rows.is_empty(),
+                )?
+            {
+                if stop == line {
+                    break;
+                }
+                widow_stop = Some((paragraph, stop));
+            }
+        }
         let width = i64::from(wrapped.width);
         let line_box = page.line_box(style, line == 0);
         let spare = (line_box.width() - width).max(0);
@@ -846,6 +957,7 @@ fn compose_page(
         rows: Arc::new(rows),
         layout: Page { lines },
         next,
+        widow_split,
     })
 }
 
@@ -1425,6 +1537,60 @@ mod tests {
         assert_eq!(warm.rows, flagged.rows);
         assert!(Arc::ptr_eq(&unflagged.rows[0], &warm.rows[0]));
         assert!(Arc::ptr_eq(&unflagged.rows[1], &warm.rows[1]));
+    }
+
+    #[test]
+    fn widow_control_balances_a_final_single_row_and_reuses_stable_pages() {
+        let mut engine = session();
+        let text = input(&["a\nb\nc\nd\ne\nf\ng"]);
+        let styles = [FlowStyle {
+            widow_control: true,
+            ..FlowStyle::default()
+        }];
+        let page = spec(3 * ROW_HEIGHT);
+        let rows =
+            |snapshot: &PhysicalSnapshot| snapshot.rows.iter().map(|r| r.len()).collect::<Vec<_>>();
+        let cold = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(rows(&cold), [3, 2, 2]);
+        assert_eq!(cold.rows[2][0].line, 5);
+        let warm = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(warm.layout.reuse.page_hits, 3);
+        assert_eq!(cold.rows, warm.rows);
+        assert_eq!(
+            rows(
+                &engine
+                    .layout_flow_pages(&text, spec(ROW_HEIGHT), &styles)
+                    .unwrap()
+            ),
+            [1; 7]
+        );
+    }
+
+    #[test]
+    fn widow_control_can_defer_an_unstarted_paragraph_and_revalidate_lookahead() {
+        let mut engine = session();
+        let styles = [
+            FlowStyle::default(),
+            FlowStyle::default(),
+            FlowStyle {
+                widow_control: true,
+                ..FlowStyle::default()
+            },
+        ];
+        let page = spec(3 * ROW_HEIGHT);
+        let text = input(&["a", "b", "c\nd\ne"]);
+        let before = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!([before.rows[0].len(), before.rows[1].len()], [2, 3]);
+        let warm = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(warm.layout.reuse.page_hits, 2);
+        let shorter = input(&["a", "b", "c"]);
+        let after = engine.layout_flow_pages(&shorter, page, &styles).unwrap();
+        let cold = session()
+            .layout_flow_pages(&shorter, page, &styles)
+            .unwrap();
+        assert_eq!(after.layout.reuse.page_hits, 0);
+        assert_eq!(after.rows, cold.rows);
+        assert_eq!(after.rows[0].len(), 3);
     }
 
     #[test]

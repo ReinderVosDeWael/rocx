@@ -566,6 +566,28 @@ test("next-page sections retain native geometry, metrics and preview bytes", asy
   }
 });
 
+test("widow control balances and reuses native paragraph splits", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-widow-control.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [index, key] of ["cold", "warm"].entries()) {
+      const source = session.openSizedSectionPages(docx);
+      const snapshot = source.geometry();
+      try {
+        checkPhysical(snapshot, fixture.widowControl[key], index + 1);
+        assert.deepEqual([snapshot.page(0).rows.length, snapshot.page(1).rows.length], [12, 12]);
+        assert.equal(snapshot.reuse.pageHits, index * 2);
+      } finally {
+        snapshot.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("keep-with-next revalidates pages before an edited tail", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-keep-next.docx", import.meta.url));

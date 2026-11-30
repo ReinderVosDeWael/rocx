@@ -16,9 +16,9 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 PARAGRAPHS = (("First", None), ("Second", None), ("Lead", True), ("Tail", False))
 
 
-def generate():
+def base_document(title):
     doc = Document()
-    doc.core_properties.title = "Physical keep-with-next fixture (#111)"
+    doc.core_properties.title = title
     stamp = datetime(2000, 1, 1, tzinfo=timezone.utc)
     doc.core_properties.created = doc.core_properties.modified = stamp
     section = doc.sections[0]
@@ -32,10 +32,10 @@ def generate():
     doc.styles["Normal"].font.size = Pt(12)
     # python-docx's stock settings omit the schema-required zoom percentage.
     doc.settings.element.find(qn("w:zoom")).set(qn("w:percent"), "100")
-    for text, keep in PARAGRAPHS:
-        p = doc.add_paragraph(text)
-        if keep is not None:
-            p.paragraph_format.keep_with_next = keep
+    return doc
+
+
+def deterministic_docx(doc):
     raw = BytesIO()
     doc.save(raw)
     result = BytesIO()
@@ -46,6 +46,15 @@ def generate():
             entry.external_attr = 0o600 << 16
             target.writestr(entry, source.read(name), ZIP_DEFLATED, compresslevel=9)
     return result.getvalue()
+
+
+def generate():
+    doc = base_document("Physical keep-with-next fixture (#111)")
+    for text, keep in PARAGRAPHS:
+        p = doc.add_paragraph(text)
+        if keep is not None:
+            p.paragraph_format.keep_with_next = keep
+    return deterministic_docx(doc)
 
 
 def verify(data):

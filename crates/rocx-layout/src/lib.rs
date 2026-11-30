@@ -31,6 +31,7 @@ pub(crate) struct FlowStyle {
     pub page_break_before: bool,
     pub keep_lines: bool,
     pub keep_next: bool,
+    pub widow_control: bool,
     // Composed from current section geometry; zero means no movable chain.
     pub keep_next_height: i64,
     pub align: FlowAlign,
