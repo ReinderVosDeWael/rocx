@@ -138,6 +138,7 @@ def check(args, target):
         check_next_page_sections(session, target)
         check_page_stories(session, target)
         check_decimal_lists(session, target)
+        check_keep_next(session, target)
 
 
 def expect_value_error(call, *args):
@@ -349,6 +350,29 @@ def check_decimal_lists(session, target):
     with ZipFile(BytesIO(source)) as saved, ZipFile(BytesIO(edited)) as preview:
         assert set(saved.namelist()) == set(preview.namelist())
         assert {n for n in saved.namelist() if saved.read(n) != preview.read(n)} == {"word/document.xml"}
+
+
+def check_keep_next(session, target):
+    from docx import Document
+
+    path = TESTS / "fixtures" / "physical-keep-next.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_pages(source)
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert [[row["paragraph"] for row, _ in page["rows"]] for page in native] == [[0, 1], [2, 3]]
+    edited = opened.preview_replace((3, 0), (3, 4), "Alpha Delta Alpha Delta")
+    assert edited == native_output(target, "next_page_sections", path, "--keep-oversized")
+    document = Document(BytesIO(edited))
+    assert document.paragraphs[2].paragraph_format.keep_with_next is True
+    assert document.paragraphs[3].paragraph_format.keep_with_next is False
+    assert document.paragraphs[3].text == "Alpha Delta Alpha Delta"
+    oversized = session.open_sized_pages(edited).geometry
+    assert [row["paragraph"] for row, _ in json.loads(oversized.page_json(0))] == [0, 1, 2]
+    final = session.open_sized_pages(source).geometry
+    for page, output in enumerate(native):
+        assert json.loads(final.page_json(page)) == output["rows"]
+    caret = final.caret_box(3, 2, downstream=True)
+    assert caret.page == 1 and final.hit_test(caret.page, caret.x, caret.top) == (3, 2)
 
 
 if __name__ == "__main__":

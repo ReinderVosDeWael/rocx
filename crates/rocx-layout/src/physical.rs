@@ -476,6 +476,15 @@ impl LayoutSession {
                 self.paragraph_geometry_for(paragraphs, width_for)?
             }
         };
+        let resolved_styles = match styles {
+            Styles::Explicit(styles) if styles.iter().any(|style| style.keep_next) => {
+                let mut resolved = styles.to_vec();
+                resolve_keep_next(&geometry, &mut resolved, &plan, &mut metrics)?;
+                Some(resolved)
+            }
+            _ => None,
+        };
+        let styles = resolved_styles.as_deref().map_or(styles, Styles::Explicit);
         reuse.page_hits =
             self.physical
                 .paginate(&geometry, styles, &plan, sectioned, &mut metrics)?;
@@ -506,6 +515,60 @@ impl LayoutSession {
             list_labels: Vec::new(),
         })
     }
+}
+
+/// For each linked paragraph, compute its movable suffix height starting at
+/// the top of its first row. Work backwards so chains cost one pass, and cap
+/// accumulated heights beyond the available area.
+fn resolve_keep_next(
+    paragraphs: &[Arc<Vec<Line>>],
+    styles: &mut [FlowStyle],
+    plan: &[SectionGeometry],
+    metrics: &mut RowMetrics,
+) -> Result<(), String> {
+    for section in plan {
+        let room = i64::from(section.page.limit) - i64::from(section.page.top);
+        let overflow = room + 1;
+        let mut next: Option<(FlowStyle, Metrics, i64)> = None;
+        for i in (section.start..section.end).rev() {
+            let style = styles[i];
+            let following = next.filter(|(style, _, _)| !style.page_break_before);
+            let links_forward = style.keep_next && following.is_some();
+            let linked_from_previous =
+                i > section.start && styles[i - 1].keep_next && !style.page_break_before;
+            if !links_forward && !linked_from_previous {
+                next = None;
+                continue;
+            }
+            let Some((first, rest)) = paragraphs[i].split_first() else {
+                next = None;
+                continue;
+            };
+            let first = metrics.get(style.row_size(0, first))?;
+            let mut height = first.height();
+            let mut last_gap = first.gap;
+            for line in rest {
+                if height >= overflow {
+                    break;
+                }
+                let row = metrics.get(line.font_size)?;
+                height += last_gap.max(row.gap) + row.height();
+                last_gap = row.gap;
+            }
+            if let Some((following, first, tail)) = following.filter(|_| links_forward) {
+                let gap = last_gap
+                    .max(first.gap)
+                    .max(i64::from(style.after))
+                    .max(i64::from(following.before));
+                height += gap + tail;
+                if height + i64::from(style.before) <= room {
+                    styles[i].keep_next_height = height;
+                }
+            }
+            next = Some((style, first, height.min(overflow)));
+        }
+    }
+    Ok(())
 }
 
 impl PhysicalCache {
@@ -642,6 +705,9 @@ impl ComposedPage {
         if top + next_metrics.height() > i64::from(page.limit) {
             return Ok(true);
         }
+        if line == 0 && keep_next_break(style, page, top) {
+            return Ok(true);
+        }
         if line == 0 && style.keep_lines {
             return keep_lines_break(&current[paragraph], style, page, metrics, next_metrics, top);
         }
@@ -658,6 +724,10 @@ fn next_line(paragraphs: &[Arc<Vec<Line>>], (mut paragraph, mut line): Cursor) -
         line = 0;
     }
     None
+}
+
+fn keep_next_break(style: FlowStyle, page: PageGeometry, top: i64) -> bool {
+    style.keep_next_height > 0 && top + style.keep_next_height > i64::from(page.limit)
 }
 
 // The first row already fits in the current remainder, whose first-row top
@@ -724,19 +794,22 @@ fn compose_page(
             }
             break;
         }
-        if line == 0
-            && style.keep_lines
-            && !rows.is_empty()
-            && keep_lines_break(
-                &paragraphs[paragraph],
-                style,
-                page,
-                metrics,
-                row_metrics,
-                top,
-            )?
-        {
-            break;
+        if line == 0 && !rows.is_empty() {
+            if keep_next_break(style, page, top) {
+                break;
+            }
+            if style.keep_lines
+                && keep_lines_break(
+                    &paragraphs[paragraph],
+                    style,
+                    page,
+                    metrics,
+                    row_metrics,
+                    top,
+                )?
+            {
+                break;
+            }
         }
         let width = i64::from(wrapped.width);
         let line_box = page.line_box(style, line == 0);
@@ -1352,6 +1425,43 @@ mod tests {
         assert_eq!(warm.rows, flagged.rows);
         assert!(Arc::ptr_eq(&unflagged.rows[0], &warm.rows[0]));
         assert!(Arc::ptr_eq(&unflagged.rows[1], &warm.rows[1]));
+    }
+
+    #[test]
+    fn keep_next_respects_exact_fit_explicit_breaks_and_section_boundaries() {
+        let mut engine = session();
+        let text = input(&["a", "b", "c", "d"]);
+        let mut styles = [FlowStyle::default(); 4];
+        styles[1].keep_next = true;
+        styles[2].keep_next = true;
+        styles[2].after = 17;
+        styles[3].before = 11;
+        let page = spec(3 * ROW_HEIGHT + styles[2].after);
+        let exact = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!([exact.rows[0].len(), exact.rows[1].len()], [1, 3]);
+        assert_eq!(exact.rows[1][2].bottom, page.height - page.bottom);
+        let shorter = PageSpec {
+            bottom: page.bottom + 1,
+            ..page
+        };
+        let oversized = engine.layout_flow_pages(&text, shorter, &styles).unwrap();
+        assert_eq!([oversized.rows[0].len(), oversized.rows[1].len()], [2, 2]);
+        assert_eq!(oversized.layout.reuse.line_hits, text.len());
+
+        styles[2].page_break_before = true;
+        let forced = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!([forced.rows[0].len(), forced.rows[1].len()], [2, 2]);
+        styles[2].page_break_before = false;
+        let sections = [
+            crate::SectionPages { end: 2, spec: page },
+            crate::SectionPages { end: 4, spec: page },
+        ];
+        let sized = [SIZE; 4].map(uniform_size);
+        let sectioned = engine
+            .layout_sectioned_pages(&text, &sections, &styles, &sized)
+            .unwrap();
+        assert_eq!([sectioned.rows[0].len(), sectioned.rows[1].len()], [2, 2]);
+        assert_eq!(sectioned.page_metrics(1).unwrap().section, 1);
     }
 
     #[test]

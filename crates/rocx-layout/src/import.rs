@@ -310,6 +310,9 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
             (KeepTogether, Boolean(value)) if profile != Profile::Plain => {
                 style.keep_lines = *value;
             }
+            (KeepWithNext, Boolean(value)) if profile != Profile::Plain => {
+                style.keep_next = *value;
+            }
             (SpaceBefore, Integer(twips)) if profile != Profile::Plain => {
                 style.before = layout_measure(*twips, "paragraph spaceBefore")?;
             }
