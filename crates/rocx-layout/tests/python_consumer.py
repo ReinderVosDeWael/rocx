@@ -141,6 +141,7 @@ def check(args, target):
         check_fixed_grid_tables(session, target)
         check_horizontal_table_span(session, target)
         check_repeated_table_headers(session, target)
+        check_vertical_table_merge(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -476,6 +477,30 @@ def check_repeated_table_headers(session, target):
         assert ElementTree.tostring(ElementTree.fromstring(before.read(main)).find(f".//{tag}")) == (
             ElementTree.tostring(ElementTree.fromstring(after.read(main)).find(f".//{tag}"))
         )
+
+
+def check_vertical_table_merge(session, target):
+    from docx import Document
+
+    path = TESTS / "fixtures" / "physical-vertical-table-merge.docx"
+    opened = session.open_sized_section_pages(path.read_bytes())
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert snapshot.page_count == len(native) == 3
+    for page, output in enumerate(native):
+        assert json.loads(snapshot.page_table_rows_json(page)) == output["tables"]
+        assert json.loads(snapshot.page_json(page)) == output["rows"]
+    restart, continuation = native[1]["tables"]
+    assert restart["cells"][0]["row_span"] == 2
+    assert continuation["cells"][0]["row_span"] == 0 and not continuation["cells"][0]["lines"]
+    row = restart["cells"][0]["rows"][-1]
+    assert snapshot.hit_test(1, row["x"], row["top"]) is None
+    caret = snapshot.caret_box(2, 2, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+    document = Document(BytesIO(edited))
+    assert document.paragraphs[1].text == "Af!ter"
+    assert document.tables[0].cell(1, 0).text == document.tables[0].cell(0, 0).text
 
 
 if __name__ == "__main__":

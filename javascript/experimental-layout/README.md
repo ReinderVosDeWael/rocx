@@ -148,6 +148,8 @@ tables return `[]`; missing pages return `undefined`. Cell text is not
 included in body hit testing or editing.
 Repeated leading header rows retain the original `row` index and are
 identified by `repeated_header`.
+Each cell's `row_span` is one for an ordinary cell, the covered row count
+for a vertical restart, or zero for an empty continuation.
 
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can

@@ -587,6 +587,19 @@ try {
   await mouse(move(repeated), down, up);
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no body hit on repeated header ink");
   console.log("Firefox repeated headers: paint repeats on the continuation sheet without text stops");
+
+  await click("#verticalmerge");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-vertical-table-merge.docx · read-only"),
+    "opened vertical merge DOCX");
+  const verticalRows = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) =>
+    Array.from(page.querySelectorAll("[data-table-row-span]"), (cell) =>
+      [Number(cell.dataset.tableRowSpan),
+        new Set([...cell.querySelectorAll("use")].map((glyph) => glyph.transform.baseVal.getItem(0).matrix.f)).size])));
+  assert.deepEqual(verticalRows, [[], [[2, 3], [0, 0]], []]);
+  const merged = await tablePoint('[data-table-row-span="2"] use', true);
+  await mouse(move(merged), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no body hit on vertically merged text");
+  console.log("Firefox vertical table merge: both rows stay together and the empty continuation adds no ink");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

@@ -11,6 +11,7 @@ const numbered = "physical-decimal-lists.docx";
 const tabled = "physical-fixed-grid-table.docx";
 const spanned = "physical-horizontal-table-span.docx";
 const tableheaders = "physical-repeated-table-headers.docx";
+const verticalmerge = "physical-vertical-table-merge.docx";
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -30,7 +31,8 @@ async function loadAsset(name, method) {
   return response[method]();
 }
 
-function layoutSource({ docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan, repeatedTableHeaders }) {
+function layoutSource({ docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan, repeatedTableHeaders, verticalTableMerge }) {
+  if (verticalTableMerge) return verticalmerge;
   if (repeatedTableHeaders) return tableheaders;
   if (tableSpan) return spanned;
   if (fixedGridTables) return tabled;
@@ -117,7 +119,7 @@ async function start() {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
     const next = { layoutId, source };
     try {
-      if ([sections, stories, numbered, tabled, spanned, tableheaders].includes(source)) {
+      if ([sections, stories, numbered, tabled, spanned, tableheaders, verticalmerge].includes(source)) {
         next.opened = docxSession.openSizedSectionPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {

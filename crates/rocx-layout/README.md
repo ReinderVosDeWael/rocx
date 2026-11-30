@@ -144,13 +144,17 @@ cell widths, table-wide cell margins, and direct `cantSplit` on each row.
 A cell contains one plain size-aware paragraph. A row advances body flow
 by the height of its tallest cell including margins, and starts a fresh
 sheet if it cannot fit in the remaining space. Unsupported table styles,
-auto-fit, vertical merges, nested tables, and rows too tall for a fresh sheet
+auto-fit, nested tables, and rows too tall for a fresh sheet
 are rejected. Direct horizontal spans are accepted when the row covers
 its grid exactly and each cell declares the width of the columns it covers.
 An explicitly marked leading header group stays with the first data row
 and paints again on continuation sheets. Each copy has the original
 source row index and `repeated_header: true`; header-plus-data rows that
 cannot fit on a fresh sheet are rejected.
+Direct vertical merges keep connected row groups on one sheet. A restart
+reports its `row_span`; an empty continuation reports zero and adds no
+glyphs. An unfit row group or a merge that crosses a repeating header
+boundary is rejected.
 Table paint is separate from body caret hits and editing.
 An existing page with no table rows returns an empty collection from the
 table query; missing pages return no result.

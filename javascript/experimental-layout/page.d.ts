@@ -107,6 +107,8 @@ export interface ExperimentalLayoutTableRow {
 
 /** Cell geometry in 1/64 pt; x is page-local. */
 export interface ExperimentalLayoutTableCell {
+  /** Physical rows covered, or zero for an empty continuation. */
+  readonly row_span: number;
   readonly x: number;
   readonly width: number;
   readonly rows: readonly ExperimentalLayoutTableCellRow[];

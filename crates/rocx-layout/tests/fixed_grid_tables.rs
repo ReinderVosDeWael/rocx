@@ -3,7 +3,32 @@ use rocx_layout::{Affinity, CaretMove, LayoutSession, TextPoint};
 const INPUT: &[u8] = include_bytes!("fixtures/physical-fixed-grid-table.docx");
 const SPAN: &[u8] = include_bytes!("fixtures/physical-horizontal-table-span.docx");
 const REPEATED: &[u8] = include_bytes!("fixtures/physical-repeated-table-headers.docx");
+const VERTICAL: &[u8] = include_bytes!("fixtures/physical-vertical-table-merge.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
+
+#[test]
+fn vertical_continuation_is_kept_with_its_restart_and_has_no_paint() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let source = session.open_sized_section_pages(VERTICAL).unwrap();
+    let geometry = source.geometry();
+    assert_eq!(
+        geometry.rows.iter().map(|r| r.len()).collect::<Vec<_>>(),
+        [1, 0, 1]
+    );
+    assert!(geometry.page_table_rows(0).unwrap().is_empty());
+    let table = geometry.page_table_rows(1).unwrap();
+    assert_eq!(table.len(), 2);
+    assert_eq!(table[0].bottom, table[1].top);
+    assert_eq!(table[1].bottom - table[0].top, 2938);
+    assert_eq!(table[0].cells[0].row_span, 2);
+    assert_eq!(table[0].cells[0].rows.len(), 3);
+    assert!(table[0].cells[0].rows.last().unwrap().bottom > table[0].bottom);
+    assert_eq!(table[1].cells[0].row_span, 0);
+    assert!(table[1].cells[0].rows.is_empty());
+    let warm = session.open_sized_section_pages(VERTICAL).unwrap();
+    assert_eq!(warm.geometry().layout.reuse.page_hits, 3);
+    assert_eq!(warm.geometry().page_table_rows(1).unwrap(), table);
+}
 
 #[test]
 fn continued_table_materializes_header_paint_not_extra_source_rows() {

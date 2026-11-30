@@ -253,7 +253,11 @@ fn project_table(
     table: &ImportedTable,
     checked: ResolvedFixedGridTable,
 ) -> Result<TableInput, String> {
-    let ResolvedFixedGridTable { geometry, rows } = checked;
+    let ResolvedFixedGridTable {
+        geometry,
+        rows,
+        row_spans,
+    } = checked;
     let widths = grid_widths(&geometry.columns_twips)?;
     let margins = geometry.margins;
     let margins = [
@@ -262,19 +266,20 @@ fn project_table(
         unsigned_layout_measure(margins.bottom, "bottom cell margin")?,
         unsigned_layout_measure(margins.left, "left cell margin")?,
     ];
-    if table.children.len() != rows.len() {
+    if table.children.len() != rows.len() || rows.len() != row_spans.len() {
         return Err("raw and typed table row counts differ".into());
     }
     let rows = table
         .children
         .iter()
         .zip(rows)
+        .zip(row_spans)
         .enumerate()
-        .map(|(r, (row, metrics))| {
+        .map(|(r, ((row, metrics), row_spans))| {
             let ImportedTableChild::Row(row) = row else {
                 return Err(format!("table row {r}: expected a direct row"));
             };
-            if row.children.len() != metrics.len() {
+            if row.children.len() != metrics.len() || metrics.len() != row_spans.len() {
                 return Err(format!("table row {r}: raw and typed cell counts differ"));
             }
             let mut column = 0_usize;
@@ -282,12 +287,21 @@ fn project_table(
                 .children
                 .iter()
                 .zip(metrics)
+                .zip(row_spans)
                 .enumerate()
-                .map(|(c, (cell, metrics))| {
+                .map(|(c, ((cell, metrics), row_span))| {
                     let context = |e| format!("table row {r} cell {c}: {e}");
                     let ImportedRowChild::Cell(cell) = cell else {
                         return Err(context("expected a direct cell".into()));
                     };
+                    let expected_merge = match row_span {
+                        0 => Some("continue"),
+                        1 => None,
+                        _ => Some("restart"),
+                    };
+                    if cell.vertical_merge.as_deref() != expected_merge {
+                        return Err(context("raw and typed vertical merges differ".into()));
+                    }
                     let span = cell.grid_span.unwrap_or(1) as usize;
                     let end = column
                         .checked_add(span)
@@ -307,6 +321,7 @@ fn project_table(
                         text,
                         size: size.ok_or_else(|| context("missing resolved cell size".into()))?,
                         width,
+                        row_span,
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
@@ -606,7 +621,35 @@ mod tests {
         assert_eq!(table.margins, [128; 4]);
         assert_eq!(table.rows[0][0].text, "Alpha Delta");
         assert_eq!(table.rows[0][0].size.default, 768);
+        assert!(table.rows.iter().flatten().all(|cell| cell.row_span == 1));
         assert_eq!(table.rows[1][1].text, "End");
+    }
+
+    #[test]
+    fn sectioned_table_projects_vertical_merge_and_keeps_the_physical_continuation() {
+        let doc = ImportedDocument::open(include_bytes!(
+            "../tests/fixtures/physical-vertical-table-merge.docx"
+        ))
+        .unwrap();
+        let flow = sectioned_flow(&doc, 640).unwrap();
+        assert_eq!(flow.text, ["Before", "", "After"]);
+        let table = &flow.tables[0];
+        let rows = table
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|cell| (cell.text.as_str(), cell.row_span, cell.width))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            rows,
+            [
+                vec![("Delta Delta Alpha", 2, 2560), ("Right", 1, 2560)],
+                vec![("", 0, 2560), ("End", 1, 2560)]
+            ]
+        );
     }
 
     #[test]

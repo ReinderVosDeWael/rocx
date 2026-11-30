@@ -73,6 +73,13 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-repeated-table-headers.docx"
         ),
     );
+    let vertical_table = table_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-vertical-table-merge.docx"
+        ),
+    );
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -129,6 +136,7 @@ fn main() {
             "tables": tables,
             "tableSpan": table_span,
             "tableHeaders": table_headers,
+            "verticalTable": vertical_table,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
