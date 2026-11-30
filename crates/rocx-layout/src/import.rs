@@ -1,9 +1,10 @@
-use crate::{FlowAlign, FlowStyle, PageSpec, ParagraphSize, SizeSpan};
+use crate::{FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SizeSpan};
 use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
     ImportedSection, LayoutField, LayoutValue,
     layout_bridge::{
-        ResolvedParagraphSizes, resolve_font_sizes, verify_direct_flow, verify_plain_flow,
+        ResolvedParagraphSizes, resolve_font_sizes, resolve_sectioned_font_sizes,
+        verify_direct_flow, verify_plain_flow,
     },
 };
 use rocx::{BreakType, RunFormat};
@@ -13,6 +14,7 @@ enum Profile {
     Plain,
     Direct,
     Sized(i32),
+    Sectioned(i32),
 }
 
 type SectionFlow = (Vec<String>, PageSpec, Vec<FlowStyle>);
@@ -23,6 +25,7 @@ pub(crate) struct Projection {
     pub styles: Vec<FlowStyle>,
     pub sizes: Vec<ParagraphSize>,
     pub(crate) draft_sizes: Vec<i32>,
+    pub(crate) sections: Vec<SectionPages>,
 }
 
 /// Project a plain, single-section, single-column DOCX body into prototype
@@ -75,12 +78,43 @@ pub(crate) fn section_sized_flow(
     project_section(doc, Profile::Sized(baseline))
 }
 
+pub(crate) fn sectioned_flow(doc: &ImportedDocument, baseline: i32) -> Result<Projection, String> {
+    project_section(doc, Profile::Sectioned(baseline))
+}
+
 fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projection, String> {
     let sections = doc.sections().map_err(|e| format!("section layout: {e}"))?;
-    let [section] = sections.as_slice() else {
-        return Err("expected exactly one section".into());
+    let mut page_sections = Vec::new();
+    let page = if matches!(profile, Profile::Sectioned(_)) {
+        let mut start = 0;
+        for (index, section) in sections.iter().enumerate() {
+            if section.body_start != start || section.body_end > doc.body().len() {
+                return Err(format!("section {index}: inconsistent body range"));
+            }
+            if section.body_end <= start {
+                return Err(format!(
+                    "section {index}: empty section range is unsupported"
+                ));
+            }
+            page_sections.push(SectionPages {
+                end: section.body_end,
+                spec: page_spec(section, index)?,
+            });
+            start = section.body_end;
+        }
+        if start != doc.body().len() {
+            return Err("section ranges do not cover the body".into());
+        }
+        page_sections
+            .first()
+            .ok_or("expected at least one section")?
+            .spec
+    } else {
+        let [section] = sections.as_slice() else {
+            return Err("expected exactly one section".into());
+        };
+        page_spec(section, 0)?
     };
-    let page = page_spec(section)?;
     if !doc
         .stories()
         .map_err(|e| format!("section 0: {e}"))?
@@ -89,8 +123,12 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         return Err("section 0: headers and footers are unsupported".into());
     }
     let body = doc.body();
-    let resolved = if let Profile::Sized(baseline) = profile {
-        let resolved = resolve_font_sizes(doc, baseline).map_err(|e| e.to_string())?;
+    let resolved = if let Profile::Sized(baseline) | Profile::Sectioned(baseline) = profile {
+        let resolved = match profile {
+            Profile::Sectioned(_) => resolve_sectioned_font_sizes(doc, baseline),
+            _ => resolve_font_sizes(doc, baseline),
+        }
+        .map_err(|e| e.to_string())?;
         if resolved.len() != body.len() {
             return Err("sized source and body projection differ".into());
         }
@@ -109,7 +147,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     let mut paragraphs = Vec::with_capacity(body.len());
     let mut styles = match profile {
         Profile::Plain => Vec::new(),
-        Profile::Direct | Profile::Sized(_) => Vec::with_capacity(body.len()),
+        _ => Vec::with_capacity(body.len()),
     };
     for (index, block) in body.iter().enumerate() {
         let paragraph = match block {
@@ -138,7 +176,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     match profile {
         Profile::Plain => verify_plain_flow(doc),
         Profile::Direct => verify_direct_flow(doc),
-        Profile::Sized(_) => Ok(()),
+        Profile::Sized(_) | Profile::Sectioned(_) => Ok(()),
     }
     .map_err(|e| e.to_string())?;
     Ok(Projection {
@@ -147,6 +185,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         styles,
         sizes,
         draft_sizes,
+        sections: page_sections,
     })
 }
 
@@ -164,13 +203,13 @@ fn signed_layout_measure(twips: i32, name: &str) -> Result<i32, String> {
         .map_err(|_| format!("{name} exceeds layout range"))
 }
 
-fn page_spec(section: &ImportedSection) -> Result<PageSpec, String> {
+fn page_spec(section: &ImportedSection, index: usize) -> Result<PageSpec, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
     if section.section_type_xml.is_some()
         && section.section_type != Some(rocx::SectionType::NextPage)
     {
-        return Err("section 0: unsupported section type".into());
+        return Err(format!("section {index}: unsupported section type"));
     }
     for (&field, value) in &section.layout {
         let supported = match (field, value) {
@@ -190,15 +229,18 @@ fn page_spec(section: &ImportedSection) -> Result<PageSpec, String> {
             _ => false,
         };
         if !supported {
-            return Err(format!("section 0: unsupported {}", field.name()));
+            return Err(format!("section {index}: unsupported {}", field.name()));
         }
     }
 
     let measure = |field: LayoutField| {
         let Some(Integer(twips)) = section.layout.get(&field) else {
-            return Err(format!("section 0: expected explicit {}", field.name()));
+            return Err(format!(
+                "section {index}: expected explicit {}",
+                field.name()
+            ));
         };
-        layout_measure(*twips, &field.name()).map_err(|e| format!("section 0: {e}"))
+        layout_measure(*twips, &field.name()).map_err(|e| format!("section {index}: {e}"))
     };
     let page = PageSpec {
         width: measure(PageWidth)?,
@@ -213,7 +255,7 @@ fn page_spec(section: &ImportedSection) -> Result<PageSpec, String> {
     if i64::from(page.left) + i64::from(page.right) >= i64::from(page.width)
         || i64::from(page.top) + i64::from(page.bottom) >= i64::from(page.height)
     {
-        return Err("section 0: margins leave no body area".into());
+        return Err(format!("section {index}: margins leave no body area"));
     }
     Ok(page)
 }
@@ -240,7 +282,8 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
     for (&field, value) in &paragraph.layout {
         match (field, value) {
             (Alignment, Token(token)) if paragraph.alignment_xml.as_deref() == Some(token) => (),
-            (StyleId, Token(_)) if matches!(profile, Profile::Sized(_)) => (),
+            (StyleId, Token(_)) if matches!(profile, Profile::Sized(_) | Profile::Sectioned(_)) => {
+            }
             (PageBreakBefore, Boolean(value)) if profile != Profile::Plain => {
                 style.page_break_before = *value;
             }

@@ -135,6 +135,7 @@ def check(args, target):
         pages = [json.loads(kept.page_json(i)) for i in range(kept.page_count)]
         assert pages == json.loads(native_output(target, "pages", path))
         assert [[row["paragraph"] for row, _ in page] for page in pages] == [[0, 0], [1, 1, 1]]
+        check_next_page_sections(session, target)
 
 
 def expect_value_error(call, *args):
@@ -238,6 +239,43 @@ def check_sized_text(session, target):
     with ZipFile(BytesIO(source)) as original, ZipFile(BytesIO(exported)) as edited:
         assert set(original.namelist()) == set(edited.namelist())
         assert {n for n in original.namelist() if original.read(n) != edited.read(n)} == {"word/document.xml"}
+
+
+def check_next_page_sections(session, target):
+    from docx import Document
+    from xml.etree import ElementTree
+
+    path = TESTS / "fixtures" / "physical-next-page-sections.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    geometry = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert geometry.page_count == len(native) == 2
+    assert geometry.page_metrics(2) is None
+    for page, output in enumerate(native):
+        metrics = geometry.page_metrics(page)
+        assert metrics.section == output["metrics"]["section"] == page
+        for name, value in output["metrics"]["spec"].items():
+            assert getattr(metrics.spec, name) == value
+        assert json.loads(geometry.page_json(page)) == output["rows"]
+    assert [geometry.page_metrics(i).spec.width for i in range(2)] == [5120, 7936]
+    caret = geometry.caret_box(3, 3, downstream=True)
+    assert geometry.hit_test(caret.page, caret.x, caret.top) == (3, 3)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--edit")
+    assert [p.text for p in Document(BytesIO(edited)).paragraphs] == [
+        "First", "Alpha Delta", "Alpha Delta", "Sec!ond",
+    ]
+    main = "word/document.xml"
+    with ZipFile(BytesIO(source)) as saved, ZipFile(BytesIO(edited)) as preview:
+        assert set(saved.namelist()) == set(preview.namelist())
+        assert {n for n in saved.namelist() if saved.read(n) != preview.read(n)} == {main}
+        section = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}sectPr"
+        first = ElementTree.fromstring(saved.read(main))
+        second = ElementTree.fromstring(preview.read(main))
+        assert [ElementTree.tostring(n) for n in first.iter(section)] == [
+            ElementTree.tostring(n) for n in second.iter(section)
+        ]
 
 
 if __name__ == "__main__":

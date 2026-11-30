@@ -1,7 +1,7 @@
 //! Checkout-only Python consumer of the same kernel.
 use kernel::{
     Affinity, CaretMove, LayoutSession, LayoutSnapshot, OpenedPages, PageSpec, PhysicalSnapshot,
-    TextPoint, VisualPosition, WorkingPages, plain_section as project,
+    SectionedPages, TextPoint, VisualPosition, WorkingPages, plain_section as project,
 };
 use pyo3::{
     exceptions::{PyIndexError, PyRuntimeError, PyValueError},
@@ -142,6 +142,14 @@ impl Session {
             .map(Opened)
             .map_err(PyValueError::new_err)
     }
+    /// Open a DOCX with resolved font sizes and NextPage sections.
+    fn open_sized_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
+        self.0
+            .open_sized_section_pages(docx)
+            .map(Mutex::new)
+            .map(Sectioned)
+            .map_err(PyValueError::new_err)
+    }
     fn open_working_pages(&mut self, docx: &[u8], paragraph: usize) -> PyResult<Working> {
         self.0
             .open_working_pages(docx, paragraph)
@@ -236,6 +244,53 @@ impl Opened {
     }
 }
 
+#[pyclass(name = "SectionedPages", module = "rocx_layout", frozen)]
+struct Sectioned(Mutex<SectionedPages>);
+
+impl Sectioned {
+    fn inner(&self) -> PyResult<MutexGuard<'_, SectionedPages>> {
+        self.0
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("document lock poisoned"))
+    }
+}
+
+#[pymethods]
+impl Sectioned {
+    #[getter]
+    fn geometry(&self) -> PyResult<Physical> {
+        Ok(Physical(Arc::clone(self.inner()?.geometry())))
+    }
+    fn preview_insert<'py>(
+        &self,
+        py: Python<'py>,
+        page: usize,
+        x: i32,
+        y: i32,
+        text: &str,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = self
+            .inner()?
+            .preview_insert(page, x, y, text)
+            .map_err(PyValueError::new_err)?;
+        Ok(PyBytes::new(py, &bytes))
+    }
+    fn preview_replace<'py>(
+        &self,
+        py: Python<'py>,
+        anchor: (usize, u32),
+        focus: (usize, u32),
+        text: &str,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let point = |(paragraph, offset)| TextPoint { paragraph, offset };
+        let bytes = self
+            .inner()?
+            .preview_replace(point(anchor), point(focus), text)
+            .map_err(PyValueError::new_err)?;
+        Ok(PyBytes::new(py, &bytes))
+    }
+}
+
 #[pyclass(name = "WorkingPages", module = "rocx_layout", frozen)]
 struct Working(Mutex<WorkingPages>);
 
@@ -296,6 +351,11 @@ impl Physical {
     #[getter]
     fn page_count(&self) -> usize {
         self.0.rows.len()
+    }
+
+    /// Section index and physical dimensions of a zero-based page, or None.
+    fn page_metrics(&self, index: usize) -> Option<PageMetrics> {
+        self.0.page_metrics(index).map(PageMetrics)
     }
 
     /// Page rows paired with line geometry, including line and glyph sizes in 1/64 pt.
@@ -430,6 +490,22 @@ impl Snapshot {
     }
 }
 
+#[pyclass(module = "rocx_layout", frozen)]
+struct PageMetrics(kernel::PageMetrics);
+
+#[pymethods]
+impl PageMetrics {
+    /// Zero-based section index.
+    #[getter]
+    fn section(&self) -> usize {
+        self.0.section
+    }
+    #[getter]
+    fn spec(&self) -> Spec {
+        self.0.spec.into()
+    }
+}
+
 // Python value records mirror the small immutable geometry/telemetry records;
 // the native kernel has no extension-module dependency or build flags.
 macro_rules! record {
@@ -470,8 +546,10 @@ fn rocx_layout(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Spec>()?;
     m.add_class::<Physical>()?;
     m.add_class::<Opened>()?;
+    m.add_class::<Sectioned>()?;
     m.add_class::<Working>()?;
     m.add_class::<Position>()?;
+    m.add_class::<PageMetrics>()?;
     m.add_class::<crate::CaretBox>()?;
     m.add_class::<crate::SelectionRect>()?;
     m.add_class::<crate::CacheStats>()?;

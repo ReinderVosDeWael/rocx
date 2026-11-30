@@ -71,9 +71,12 @@ Direct and inherited Latin font sizes with one pinned face landed in
 [PR #101](https://github.com/ReinderVosDeWael/rocx/pull/101). The opt-in
 profile passed native, installed Python, Wasm and Firefox checks.
 Direct paragraph page breaks landed in [PR #103](https://github.com/ReinderVosDeWael/rocx/pull/103).
-The next slice is [direct keep-lines pagination](https://github.com/ReinderVosDeWael/rocx/issues/104);
-the [NextPage section profile](https://github.com/ReinderVosDeWael/rocx/issues/105)
-is being prepared in parallel. PDF is not in scope.
+Direct keep-lines pagination passed local Rust, Python and Wasm qualification
+in [PR #106](https://github.com/ReinderVosDeWael/rocx/pull/106). The
+[NextPage section profile](https://github.com/ReinderVosDeWael/rocx/issues/105)
+adds per-page dimensions and source-bound previews in later sections.
+[Default header and footer stories](https://github.com/ReinderVosDeWael/rocx/issues/107)
+are being prepared next. PDF is not in scope.
 
 ## Active interface milestone: local MCP server (#52)
 

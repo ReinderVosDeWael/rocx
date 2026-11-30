@@ -13,6 +13,8 @@ The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
 The paragraph-break fixture verifies direct `pageBreakBefore` against
 physical geometry and preserves it when exporting a text edit.
+The NextPage fixture renders two differently sized sheets, keeps global
+body paragraph coordinates, and previews an edit in the later section.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

@@ -463,6 +463,37 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("next-page sections retain native geometry, metrics and preview bytes", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openSizedSectionPages(docx);
+  const geometry = opened.geometry();
+  try {
+    checkPhysical(geometry, fixture.sections.snapshot, 1);
+    assert.deepEqual([geometry.pageMetrics(0), geometry.pageMetrics(1)], fixture.sections.metrics);
+    assert.equal(geometry.pageMetrics(2), undefined);
+    const start = geometry.caretBox({ paragraph: 3, offset: 3 }, "downstream");
+    const point = geometry.hitPosition(start.page, start.x, start.top);
+    assert.deepEqual(point.point, { paragraph: 3, offset: 3 });
+    const edited = opened.previewInsert(start.page, start.x, start.top, "!");
+    assert.deepEqual([...edited], fixture.sections.export);
+    const reopened = session.openSizedSectionPages(edited);
+    const next = reopened.geometry();
+    try {
+      assert.throws(() => next.moveCaret(point, "right"));
+      assert.deepEqual(next.pageMetrics(1), geometry.pageMetrics(1));
+    } finally {
+      next.free();
+      reopened.free();
+    }
+  } finally {
+    geometry.free();
+    opened.free();
+    session.free();
+  }
+});
+
 test("kept paragraphs and scalar hits match native", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-keep-lines.docx", import.meta.url));

@@ -50,6 +50,7 @@ fn main() {
     let opened = opened_fixture(font.clone(), font_size);
     let working = working_fixture(font.clone(), font_size);
     let sized = sized_fixture(font.clone(), font_size);
+    let sections = next_page_fixture(font.clone(), font_size);
     let indented = LayoutSession::new(font.clone(), font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -87,6 +88,7 @@ fn main() {
             "opened": opened,
             "working": working,
             "sized": sized,
+            "sections": sections,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
             "keepLines": physical_result(kept.geometry()),
             "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},
@@ -94,6 +96,34 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn next_page_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let opened = session.open_sized_section_pages(input).unwrap();
+    let geometry = opened.geometry();
+    let metrics: Vec<_> = (0..geometry.rows.len())
+        .map(|page| {
+            let metrics = geometry.page_metrics(page).unwrap();
+            json!({"section": metrics.section, "spec": page_spec(metrics.spec)})
+        })
+        .collect();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 3,
+                offset: 3,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = opened
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"snapshot": physical_result(geometry), "metrics": metrics, "export": export})
 }
 
 fn sized_fixture(font: Vec<u8>, font_size: i32) -> Value {

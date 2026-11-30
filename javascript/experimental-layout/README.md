@@ -124,6 +124,12 @@ geometry handles separately when done; old geometry remains readable.
 and direct Latin-size profile. The session still supplies one pinned face.
 The sized draft keeps the original single run's effective size across edits.
 
+For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
+returns a source-bound handle without a document-wide `spec`. Query
+`geometry.pageMetrics(index)` for each sheet's section ordinal and `spec`.
+The handle has the same native one-shot preview methods as `openPages`;
+working drafts remain restricted to one section.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies

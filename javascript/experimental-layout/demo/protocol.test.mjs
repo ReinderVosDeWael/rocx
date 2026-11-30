@@ -22,8 +22,8 @@ function element() {
 
 async function setup(t) {
   const controls = Object.fromEntries([
-    "pages", "change", "open", "styled", "editor", "replacement", "apply", "cancel", "download", "status",
-    "diagnostic",
+    "pages", "change", "open", "styled", "sections", "editor", "replacement", "apply", "cancel",
+    "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
     dataset: { page: "0" },
@@ -66,10 +66,11 @@ async function setup(t) {
   const emptyPage = {
     index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
     glyphSizes: new Int32Array(), rows: new Int32Array(),
+    spec: { width: 3203, height: 4608 },
   };
   const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
     type: "layout", id: request.id, revision: request.revision ?? request.id, requestId, geometry,
-    pages: [page], spec: { width: 3203, height: 4608 },
+    pages: [{ ...emptyPage, ...page }], editable: !!docx,
     source: docx ? "working-text.docx" : undefined, edition: requestId ? 1 : 0,
   });
   reply({ type: "ready", atlas: { unitsPerEm: 2048, paths: ["M0 0L1 1Z"] } });
@@ -88,7 +89,7 @@ async function setup(t) {
     reply({ ...point, focus: { paragraph: 0, offset: 0 } });
     assert.equal(controls.apply.disabled, false);
   };
-  return { controls, downloads, requests, blobs, reply, layout, pick, opened };
+  return { controls, downloads, requests, blobs, reply, layout, pick, opened, emptyPage, root };
 }
 
 test("the same outline is painted at each glyph's resolved size", async (t) => {
@@ -141,6 +142,47 @@ test("a failed reset without a new commit keeps the current DOCX and caret", asy
   controls.apply.click();
   assert.equal(requests.at(-1).type, "edit");
   assert.equal(requests.at(-1).revision, opened.id);
+});
+
+test("a skipped sectioned layout recovered after a failed switch stays read-only and selectable", async (t) => {
+  const { controls, requests, reply, opened, emptyPage, root } = await setup(t);
+  controls.sections.click();
+  const sectioned = requests.at(-1);
+  assert.equal(sectioned.sectioned, true);
+  controls.styled.click();
+  const newest = requests.at(-1);
+  reply({
+    type: "layout", id: sectioned.id, revision: 1, source: "physical-next-page-sections.docx",
+    editable: false, pages: [emptyPage, { ...emptyPage, index: 1, spec: { width: 7936, height: 7040 } }],
+  });
+  assert.equal(controls.pages.dataset.revision, opened.id);
+  reply({
+    type: "error", id: newest.id, request: "layout", source: "physical-font-sizes.docx",
+    message: "load failed",
+  });
+  assert.match(controls.diagnostic.textContent, /^physical-font-sizes\.docx/);
+  assert.match(controls.status.textContent, /^physical-next-page-sections\.docx · read-only/);
+  assert.deepEqual(controls.pages.children.map((page) => page.attributes.viewBox), [
+    "0 0 3203 4608", "0 0 7936 7040",
+  ]);
+
+  root.dataset.page = "1";
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.page, point.layoutId, point.revision], ["point", 1, sectioned.id, 1]);
+  reply({
+    ...point, focus: { paragraph: 2, offset: 1 },
+    caret: { page: 1, x: 640, top: 600, bottom: 1400 },
+    selection: [{ page: 1, left: 600, right: 640, top: 600, bottom: 1400 }],
+  });
+  const [, second] = controls.pages.children;
+  assert.equal(second.children[1].children[0].attributes.class, "selection");
+  assert.equal(second.children[3].children[0].attributes.class, "caret");
+  assert.match(controls.status.textContent, /paragraph 3 · scalar offset 1$/);
+  assert.equal(controls.editor.hidden, true);
+  assert.ok(["apply", "cancel", "download"].every((id) => controls[id].disabled));
 });
 
 test("no-op and rejected edits keep the revision and selection for retry", async (t) => {

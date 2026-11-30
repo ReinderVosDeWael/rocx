@@ -93,6 +93,8 @@ unchanged draft exports the original bytes exactly.
 | Edit or reset draft | `apply`, `cancel` | `apply`, `cancel` | `apply`, `cancel` |
 | Export draft against original source | `export_docx` | `export_docx` | `exportDocx` |
 | Open with resolved Latin sizes | `open_sized_pages`, `open_sized_working_pages` | same spellings | `openSizedPages`, `openSizedWorkingPages` |
+| Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
+| Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,
@@ -107,6 +109,15 @@ One-shot previews still validate native edit eligibility, not the edited
 document's layout. For example, insertion at a run boundary can create a
 grapheme that spans two sizes. Use a working draft when an edit must reflow
 before it is accepted.
+
+The sectioned opening accepts single-column `NextPage` sections with an
+explicit page size and margins in each section. It resolves Latin sizes
+under the same guarded policy. For each sheet, `page_metrics` returns
+its zero-based section ordinal and page specification. Body paragraph
+indices stay global across sheets; a boundary paragraph belongs to the
+section it ends. Headers and footers, actual empty section ranges, and
+other transitions are rejected. Sectioned openings offer the existing
+one-shot insertion and replacement previews, but not working drafts.
 
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters

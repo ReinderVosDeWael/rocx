@@ -5,6 +5,7 @@ const fontSize = 13 * pt;
 const docxFontSize = 12 * pt;
 const sample = "working-text.docx";
 const styled = "physical-font-sizes.docx";
+const sections = "physical-next-page-sections.docx";
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -22,6 +23,11 @@ async function loadAsset(name, method) {
   const response = await fetch(new URL(name, import.meta.url));
   if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
   return response[method]();
+}
+
+function layoutSource({ docx, sized, sectioned }) {
+  if (sectioned) return sections;
+  if (docx) return sized ? styled : sample;
 }
 
 async function start() {
@@ -48,19 +54,22 @@ async function start() {
   function release(state) {
     state?.snapshot?.free();
     state?.draft?.free();
+    state?.opened?.free();
   }
 
-  function postLayout({ snapshot, layoutId, spec, source, edition }, requestId, geometry) {
+  function postLayout({ snapshot, layoutId, source, edition, draft }, requestId, geometry) {
     const pages = Array.from({ length: snapshot.pageCount }, (_, i) => {
       const { index, lines, glyphs, glyphSizes, rows } = snapshot.page(i);
-      return { index, lines, glyphs, glyphSizes, rows };
+      const metrics = snapshot.pageMetrics(i);
+      if (!metrics) throw new Error(`missing metrics for page ${index + 1}`);
+      return { index, spec: metrics.spec, lines, glyphs, glyphSizes, rows };
     });
     const transfer = pages.flatMap(({ lines, glyphs, glyphSizes, rows }) => [
       lines.buffer, glyphs.buffer, glyphSizes.buffer, rows.buffer,
     ]);
     self.postMessage({
-      type: "layout", id: layoutId, requestId, revision: snapshot.revision, pages, spec, source,
-      edition, geometry,
+      type: "layout", id: layoutId, requestId, revision: snapshot.revision, pages, source,
+      editable: !!draft, edition, geometry,
     }, transfer);
   }
 
@@ -77,15 +86,20 @@ async function start() {
     anchor = focus = undefined;
   }
 
-  function openDocx(sourceBytes, layoutId, sized) {
+  function openDocx(sourceBytes, layoutId, source) {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
-    const draft = sized
-      ? docxSession.openSizedWorkingPages(sourceBytes, 2)
-      : docxSession.openWorkingPages(sourceBytes, 0);
-    const next = { draft, layoutId, source: sized ? styled : sample, edition: 0 };
+    const next = { layoutId, source };
     try {
-      next.spec = draft.spec;
-      next.snapshot = draft.geometry();
+      if (source === sections) {
+        next.opened = docxSession.openSizedSectionPages(sourceBytes);
+        next.snapshot = next.opened.geometry();
+      } else {
+        next.draft = source === styled
+          ? docxSession.openSizedWorkingPages(sourceBytes, 2)
+          : docxSession.openWorkingPages(sourceBytes, 0);
+        next.edition = 0;
+        next.snapshot = next.draft.geometry();
+      }
       return next;
     } catch (error) {
       release(next);
@@ -141,15 +155,14 @@ async function start() {
         if (data.id <= latestLayoutId) return;
         latestLayoutId = data.id;
         opening = true;
-        if (data.docx) {
-          const sourceBytes = new Uint8Array(await loadAsset(
-            `./${data.sized ? styled : sample}`, "arrayBuffer",
-          ));
-          if (data.id === latestLayoutId) publish(openDocx(sourceBytes, data.id, data.sized));
+        const source = layoutSource(data);
+        if (source) {
+          const sourceBytes = new Uint8Array(await loadAsset(`./${source}`, "arrayBuffer"));
+          if (data.id === latestLayoutId) publish(openDocx(sourceBytes, data.id, source));
         } else {
           const text = paragraphs.slice();
           if (data.alternate) text[0] += " — second edition";
-          publish({ snapshot: session.layoutPages(text, spec), layoutId: data.id, spec });
+          publish({ snapshot: session.layoutPages(text, spec), layoutId: data.id });
         }
         return;
       }
@@ -188,8 +201,7 @@ async function start() {
       self.postMessage({
         type: "error", id: data.id, request: data.type, layoutId: data.layoutId,
         revision: data.revision,
-        source: data.type === "layout" && data.docx
-          ? (data.sized ? styled : sample) : current?.source,
+        source: data.type === "layout" ? layoutSource(data) : current?.source,
         focus: data.type === "edit" ? focus?.point : undefined,
         message: error.message,
       });

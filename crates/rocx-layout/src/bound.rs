@@ -14,8 +14,16 @@ mod working_text;
 /// Geometry and source for one opening of an imported package. Cloning the
 /// geometry does not reopen the DOCX or transfer its edit anchors.
 pub struct OpenedPages {
-    source: ImportedDocument,
+    bound: BoundPages,
     spec: PageSpec,
+}
+
+/// One source-bound opening with per-page section geometry instead of a
+/// document-wide page specification.
+pub struct SectionedPages(BoundPages);
+
+struct BoundPages {
+    source: ImportedDocument,
     geometry: Arc<PhysicalSnapshot>,
 }
 
@@ -67,6 +75,7 @@ impl LayoutSession {
             styles,
             sizes,
             draft_sizes,
+            ..
         } = self.project(&source, sized)?;
         let Some(BodyBlock::Paragraph(target)) = source.body().get(paragraph) else {
             return Err("source paragraph not found".into());
@@ -113,10 +122,24 @@ impl LayoutSession {
         } = self.project(&source, sized)?;
         let geometry = Arc::new(self.layout_bound_pages(&text, spec, &styles, &sizes)?);
         Ok(OpenedPages {
-            source,
             spec,
-            geometry,
+            bound: BoundPages { source, geometry },
         })
+    }
+
+    /// Open guarded single-column NextPage sections with resolved Latin sizes.
+    /// Use [`PhysicalSnapshot::page_metrics`] to size each sheet independently.
+    pub fn open_sized_section_pages(&mut self, bytes: &[u8]) -> Result<SectionedPages, String> {
+        let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
+        let Projection {
+            text,
+            sections,
+            styles,
+            sizes,
+            ..
+        } = crate::import::sectioned_flow(&source, self.size)?;
+        let geometry = Arc::new(self.layout_sectioned_pages(&text, &sections, &styles, &sizes)?);
+        Ok(SectionedPages(BoundPages { source, geometry }))
     }
 
     fn project(&self, doc: &ImportedDocument, sized: bool) -> Result<Projection, String> {
@@ -130,6 +153,7 @@ impl LayoutSession {
                 styles,
                 sizes: Vec::new(),
                 draft_sizes: Vec::new(),
+                sections: Vec::new(),
             })
         }
     }
@@ -316,7 +340,7 @@ impl OpenedPages {
         self.spec
     }
     pub fn geometry(&self) -> &Arc<PhysicalSnapshot> {
-        &self.geometry
+        &self.bound.geometry
     }
 
     /// Produce DOCX bytes by inserting at a hit on this specific snapshot.
@@ -331,6 +355,51 @@ impl OpenedPages {
         y: i32,
         text: &str,
     ) -> Result<Vec<u8>, String> {
+        self.bound.preview_insert(page, x, y, text)
+    }
+
+    /// Replace or delete a selection within one editable paragraph. Endpoints
+    /// count source scalars and must be valid visual caret stops.
+    /// Like [`Self::preview_insert`], this does not validate the result's layout.
+    pub fn preview_replace(
+        &self,
+        anchor: TextPoint,
+        focus: TextPoint,
+        text: &str,
+    ) -> Result<Vec<u8>, String> {
+        self.bound.preview_replace(anchor, focus, text)
+    }
+}
+
+impl SectionedPages {
+    pub fn geometry(&self) -> &Arc<PhysicalSnapshot> {
+        &self.0.geometry
+    }
+
+    /// Native insertion preview at a page-local hit in this opening.
+    pub fn preview_insert(
+        &self,
+        page: usize,
+        x: i32,
+        y: i32,
+        text: &str,
+    ) -> Result<Vec<u8>, String> {
+        self.0.preview_insert(page, x, y, text)
+    }
+
+    /// Native replacement or deletion preview in one source paragraph.
+    pub fn preview_replace(
+        &self,
+        anchor: TextPoint,
+        focus: TextPoint,
+        text: &str,
+    ) -> Result<Vec<u8>, String> {
+        self.0.preview_replace(anchor, focus, text)
+    }
+}
+
+impl BoundPages {
+    fn preview_insert(&self, page: usize, x: i32, y: i32, text: &str) -> Result<Vec<u8>, String> {
         let (index, offset) = self
             .geometry
             .hit_test(page, x, y)
@@ -352,11 +421,7 @@ impl OpenedPages {
             .map_err(|e| e.to_string())
     }
 
-    /// Replace or delete a selection within one editable paragraph. Endpoints
-    /// count source scalars and must be valid visual caret stops in this
-    /// snapshot. Multi-paragraph selections can be drawn but not replaced.
-    /// Like [`Self::preview_insert`], this does not validate the result's layout.
-    pub fn preview_replace(
+    fn preview_replace(
         &self,
         anchor: TextPoint,
         focus: TextPoint,

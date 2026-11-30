@@ -7,10 +7,10 @@ mod navigation;
 mod pages;
 mod physical;
 mod selection;
-pub use bound::{OpenedPages, WorkingPages};
+pub use bound::{OpenedPages, SectionedPages, WorkingPages};
 pub use import::plain_section;
 pub use navigation::{CaretMove, VisualPosition};
-pub use physical::{PageSpec, PhysicalSnapshot, Row};
+pub use physical::{PageMetrics, PageSpec, PhysicalSnapshot, Row};
 pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -220,6 +220,12 @@ pub(crate) struct SizeSpan {
 pub(crate) struct ParagraphSize {
     pub default: i32,
     pub spans: Vec<SizeSpan>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SectionPages {
+    pub end: usize,
+    pub spec: PageSpec,
 }
 
 /// A font and size are immutable session inputs. A different font needs a new

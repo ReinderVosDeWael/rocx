@@ -37,6 +37,13 @@ export interface ExperimentalLayoutPageSpec {
   readonly spaceAfter: number;
 }
 
+/** Physical dimensions and ownership of a page, separate from its packed geometry. */
+export interface ExperimentalLayoutPageMetrics {
+  /** Zero-based section index. */
+  readonly section: number;
+  readonly spec: ExperimentalLayoutPageSpec;
+}
+
 export interface ExperimentalPhysicalLayoutPage extends ExperimentalLayoutPage {
   /**
    * Six words per line, in the same order as `lines`: paragraph index, line

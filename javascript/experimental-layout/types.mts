@@ -2,8 +2,10 @@ import init, {
   ExperimentalLayoutSession,
   plainSection,
   type ExperimentalLayoutCaretBox,
+  type ExperimentalLayoutPageMetrics,
   type ExperimentalLayoutSelectionRect,
   type ExperimentalLayoutVisualPosition,
+  type ExperimentalSectionedPages,
   type ExperimentalWorkingPages,
 } from "./pkg/rocx.js";
 
@@ -93,6 +95,29 @@ session.openSizedPages([0]);
 sizedGeometry.free();
 sized.free();
 void firstSize;
+const sectioned: ExperimentalSectionedPages = session.openSizedSectionPages(new Uint8Array());
+const sectionedRevision: number = sectioned.revision;
+const sectionedGeometry = sectioned.geometry();
+const metrics: ExperimentalLayoutPageMetrics | undefined = sectionedGeometry.pageMetrics(0);
+const sectionIndex: number | undefined = metrics?.section;
+const sectionWidth: number | undefined = metrics?.spec.width;
+const sectionInserted: Uint8Array = sectioned.previewInsert(0, 0, 0, "A");
+const sectionReplaced: Uint8Array = sectioned.previewReplace(a, b, "");
+// @ts-expect-error Sectioned openings do not have one document-wide spec.
+sectioned.spec;
+// @ts-expect-error Sectioned opening requires DOCX bytes.
+session.openSizedSectionPages([0]);
+// @ts-expect-error Page metrics require a numeric index.
+sectionedGeometry.pageMetrics("0");
+// @ts-expect-error An out-of-range page has no metrics.
+sectionedGeometry.pageMetrics(0).spec;
+// @ts-expect-error Only physical snapshots have page metrics.
+snapshot.pageMetrics(0);
+// @ts-expect-error Previews take text, not bytes.
+sectioned.previewReplace(a, b, new Uint8Array());
+sectioned.free();
+sectionedGeometry.free();
+void [sectionedRevision, sectionIndex, sectionWidth, sectionInserted, sectionReplaced];
 const draft: ExperimentalWorkingPages = session.openWorkingPages(new Uint8Array(), 0);
 const current = draft.geometry();
 const paragraph: number = draft.paragraph;
