@@ -23,6 +23,13 @@ pub struct PageSpec {
     pub space_after: i32,
 }
 
+/// Owning section ordinal and page specification for a physical sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct PageMetrics {
+    pub section: usize,
+    pub spec: PageSpec,
+}
+
 /// Page-local line bounds. Leading lies outside the half-open row box.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Row {
@@ -39,10 +46,17 @@ pub struct PhysicalSnapshot {
     pub layout: LayoutSnapshot,
     pub rows: Vec<Arc<Vec<Row>>>,
     #[serde(skip)]
+    page_metrics: Vec<PageMetrics>,
+    #[serde(skip)]
     pub(crate) owner: Arc<()>,
 }
 
 impl PhysicalSnapshot {
+    /// Return the geometry of the zero-based physical page, if it exists.
+    pub fn page_metrics(&self, index: usize) -> Option<PageMetrics> {
+        self.page_metrics.get(index).copied()
+    }
+
     /// Hit a row by page-local point and resolve the nearest scalar caret.
     pub fn hit_test(&self, page: usize, x: i32, y: i32) -> Option<(usize, u32)> {
         self.hit_position(page, x, y)
@@ -53,8 +67,15 @@ impl PhysicalSnapshot {
 #[derive(Debug, Default)]
 pub(crate) struct PhysicalCache {
     font_metrics: OnceLock<Result<FontMetrics, String>>,
-    geometry: Option<PageGeometry>,
     paragraphs: Vec<CachedParagraph>,
+    sections: Vec<CachedSection>,
+}
+
+#[derive(Debug)]
+struct CachedSection {
+    geometry: PageGeometry,
+    // Legacy one-section layouts can revalidate pages across append/truncate.
+    bounds: Option<(usize, usize)>,
     pages: Vec<ComposedPage>,
 }
 
@@ -99,6 +120,13 @@ struct PageGeometry {
     left: i32,
     top: i32,
     limit: i32,
+}
+
+struct SectionGeometry {
+    start: usize,
+    end: usize,
+    spec: PageSpec,
+    page: PageGeometry,
 }
 
 struct LineBox {
@@ -299,6 +327,17 @@ impl LayoutSession {
         self.layout_styled_pages(text, spec, Styles::Explicit(styles), Some(sizes))
     }
 
+    /// Lay out nonempty consecutive NextPage sections using global body indices.
+    pub(crate) fn layout_sectioned_pages(
+        &mut self,
+        text: &[String],
+        sections: &[crate::SectionPages],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+    ) -> Result<PhysicalSnapshot, String> {
+        self.layout_page_plan(text, sections, Styles::Explicit(styles), Some(sizes), true)
+    }
+
     fn layout_styled_pages(
         &mut self,
         paragraphs: &[String],
@@ -306,10 +345,55 @@ impl LayoutSession {
         styles: Styles<'_>,
         sizes: Option<&[ParagraphSize]>,
     ) -> Result<PhysicalSnapshot, String> {
+        self.layout_page_plan(
+            paragraphs,
+            &[crate::SectionPages {
+                end: paragraphs.len(),
+                spec,
+            }],
+            styles,
+            sizes,
+            false,
+        )
+    }
+
+    fn layout_page_plan(
+        &mut self,
+        paragraphs: &[String],
+        sections: &[crate::SectionPages],
+        styles: Styles<'_>,
+        sizes: Option<&[ParagraphSize]>,
+        sectioned: bool,
+    ) -> Result<PhysicalSnapshot, String> {
         if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
             return Err("expected one flow style per paragraph".into());
         }
-        let page = PageGeometry::try_from(spec)?;
+        if sections.last().map(|s| s.end) != Some(paragraphs.len()) {
+            return Err("expected sections covering all paragraphs".into());
+        }
+        let mut plan = Vec::with_capacity(sections.len());
+        let mut start = 0;
+        for (index, section) in sections.iter().enumerate() {
+            if sectioned && (section.end <= start || section.end > paragraphs.len()) {
+                return Err(format!(
+                    "section {index}: expected a nonempty paragraph range within the body"
+                ));
+            }
+            let page = PageGeometry::try_from(section.spec).map_err(|e| {
+                if sectioned {
+                    format!("section {index}: {e}")
+                } else {
+                    e
+                }
+            })?;
+            plan.push(SectionGeometry {
+                start,
+                end: section.end,
+                spec: section.spec,
+                page,
+            });
+            start = section.end;
+        }
         styles.validate()?;
         let font_metrics = self
             .physical
@@ -317,7 +401,10 @@ impl LayoutSession {
             .get_or_init(|| FontMetrics::from_font(&self.font))
             .clone()?;
         let mut metrics = RowMetrics::new(font_metrics);
-        let width_for = |index| page.paragraph_widths(styles.get(index), index);
+        let width_for = |index| {
+            let section = &plan[plan.partition_point(|section| section.end <= index)];
+            section.page.paragraph_widths(styles.get(index), index)
+        };
         let (geometry, mut reuse) = match sizes {
             Some(sizes) => self.paragraph_geometry_sized(paragraphs, width_for, sizes)?,
             None => {
@@ -326,27 +413,32 @@ impl LayoutSession {
                 self.paragraph_geometry_for(paragraphs, width_for)?
             }
         };
-        reuse.page_hits = self
-            .physical
-            .paginate(&geometry, styles, page, &mut metrics)?;
+        reuse.page_hits =
+            self.physical
+                .paginate(&geometry, styles, &plan, sectioned, &mut metrics)?;
+        let count = self.physical.sections.iter().map(|s| s.pages.len()).sum();
+        let mut pages = Vec::with_capacity(count);
+        let mut rows = Vec::with_capacity(count);
+        let mut page_metrics = Vec::with_capacity(count);
+        for (section, (plan, cached)) in plan.iter().zip(&self.physical.sections).enumerate() {
+            for page in &cached.pages {
+                pages.push(page.layout.clone());
+                rows.push(Arc::clone(&page.rows));
+                page_metrics.push(PageMetrics {
+                    section,
+                    spec: plan.spec,
+                });
+            }
+        }
         Ok(PhysicalSnapshot {
             owner: Arc::new(()),
             layout: LayoutSnapshot {
                 paragraphs: geometry,
-                pages: self
-                    .physical
-                    .pages
-                    .iter()
-                    .map(|p| p.layout.clone())
-                    .collect(),
+                pages,
                 reuse,
             },
-            rows: self
-                .physical
-                .pages
-                .iter()
-                .map(|p| Arc::clone(&p.rows))
-                .collect(),
+            rows,
+            page_metrics,
         })
     }
 }
@@ -356,39 +448,52 @@ impl PhysicalCache {
         &mut self,
         paragraphs: &[Arc<Vec<Line>>],
         styles: Styles<'_>,
-        geometry: PageGeometry,
+        plan: &[SectionGeometry],
+        sectioned: bool,
         metrics: &mut RowMetrics,
     ) -> Result<usize, String> {
-        let previous: &[_] = if self.geometry == Some(geometry) {
-            &self.pages
-        } else {
-            &[]
-        };
-        let mut previous = previous.iter().peekable();
-        let mut pages = Vec::new();
+        let mut sections = Vec::with_capacity(plan.len());
         let mut hits = 0;
-        let mut next = next_line(paragraphs, (0, 0));
-        while let Some(start) = next {
-            while previous.peek().is_some_and(|p| p.start() < start) {
-                previous.next();
+        for (index, section) in plan.iter().enumerate() {
+            let geometry = section.page;
+            let bounds = sectioned.then_some((section.start, section.end));
+            let previous = self
+                .sections
+                .get(index)
+                .filter(|old| old.geometry == geometry && old.bounds == bounds)
+                .map_or(&[][..], |old| &old.pages);
+            let mut previous = previous.iter().peekable();
+            let mut pages = Vec::new();
+            // Slice at the exclusive end but keep the global index base;
+            // composition and cached lookahead walk only forward from start.
+            let lines = &paragraphs[..section.end];
+            let mut next = next_line(lines, (section.start, 0));
+            while let Some(start) = next {
+                while previous.peek().is_some_and(|p| p.start() < start) {
+                    previous.next();
+                }
+                if let Some(cached) = previous.peek()
+                    && cached.start() == start
+                    && cached.matches(lines, styles, &self.paragraphs, geometry, metrics)?
+                {
+                    next = cached.next;
+                    pages.push((*cached).clone());
+                    previous.next();
+                    hits += 1;
+                } else {
+                    let page = compose_page(lines, styles, geometry, metrics, start)?;
+                    next = page.next;
+                    pages.push(page);
+                }
             }
-            if let Some(cached) = previous.peek()
-                && cached.start() == start
-                && cached.matches(paragraphs, styles, &self.paragraphs, geometry, metrics)?
-            {
-                next = cached.next;
-                pages.push((*cached).clone());
-                previous.next();
-                hits += 1;
-            } else {
-                let page = compose_page(paragraphs, styles, geometry, metrics, start)?;
-                next = page.next;
-                pages.push(page);
-            }
+            sections.push(CachedSection {
+                geometry,
+                bounds,
+                pages,
+            });
         }
         // Preserve the previous successful layout on errors. Weak identities
         // let the paragraph cache evict geometry independently of these rows.
-        self.geometry = Some(geometry);
         self.paragraphs = paragraphs
             .iter()
             .enumerate()
@@ -397,7 +502,7 @@ impl PhysicalCache {
                 style: styles.get(index),
             })
             .collect();
-        self.pages = pages;
+        self.sections = sections;
         Ok(hits)
     }
 }
@@ -671,6 +776,220 @@ mod tests {
 
     fn input(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).into()).collect()
+    }
+
+    #[test]
+    fn next_page_sections_wrap_and_place_with_owning_geometry() {
+        let wide = spec(5 * ROW_HEIGHT);
+        let prefix = session().layout_pages(&input(&["a "]), wide).unwrap();
+        let prefix_width = prefix.layout.paragraphs[0][0].width;
+        let narrow = PageSpec {
+            width: 220 + prefix_width + wide.right,
+            left: 220,
+            top: 88,
+            ..wide
+        };
+        let text = input(&["a a", "", "a a", "b"]);
+        let mut styles = [FlowStyle::default(); 4];
+        styles[1].after = 2 * ROW_HEIGHT;
+        styles[2].before = 13;
+        let sizes = [(); 4].map(|_| uniform_size(SIZE));
+        let mut sections = [
+            crate::SectionPages { end: 2, spec: wide },
+            crate::SectionPages {
+                end: 4,
+                spec: narrow,
+            },
+        ];
+        let mut engine = session();
+        let first = engine
+            .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+            .unwrap();
+        assert_eq!(first.rows.len(), 2);
+        assert_eq!(first.rows[0].len(), 2);
+        assert_eq!(first.rows[1].len(), 3);
+        assert_eq!(first.layout.paragraphs[0][0].end, 3);
+        assert_eq!(first.layout.paragraphs[2][0].end, 2);
+        let empty = &first.rows[0][1];
+        assert_eq!(first.hit_test(0, empty.x, empty.top), Some((1, 0)));
+        let second_start = &first.rows[1][0];
+        assert_eq!(second_start.paragraph, 2);
+        assert_eq!(second_start.x, narrow.left);
+        assert_eq!(second_start.top, narrow.top + styles[2].before);
+        assert_eq!(
+            first.hit_test(1, narrow.left, second_start.top),
+            Some((2, 0))
+        );
+        assert_eq!(
+            first.page_metrics(0),
+            Some(PageMetrics {
+                section: 0,
+                spec: wide
+            })
+        );
+        assert_eq!(
+            first.page_metrics(1),
+            Some(PageMetrics {
+                section: 1,
+                spec: narrow
+            })
+        );
+        assert_eq!(first.page_metrics(2), None);
+
+        sections[1].spec.width = wide.width;
+        let changed = engine
+            .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+            .unwrap();
+        let cold = session()
+            .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+            .unwrap();
+        assert_eq!(changed.rows, cold.rows);
+        assert_eq!(changed.layout.pages, cold.layout.pages);
+        assert_eq!(changed.layout.paragraphs, cold.layout.paragraphs);
+        assert_eq!(changed.layout.reuse.page_hits, 1);
+        assert!(Arc::ptr_eq(&first.rows[0], &changed.rows[0]));
+        assert_eq!(changed.rows[1].len(), 2);
+        assert_eq!(changed.page_metrics(1), cold.page_metrics(1));
+        assert_eq!(changed.page_metrics(1).unwrap().spec.width, wide.width);
+    }
+
+    #[test]
+    fn section_pages_reuse_rows_when_an_earlier_section_gains_a_sheet() {
+        let page = spec(2 * ROW_HEIGHT);
+        let page2 = PageSpec {
+            top: page.top + 20,
+            height: page.height + 20,
+            ..page
+        };
+        let sections = [
+            crate::SectionPages { end: 1, spec: page },
+            crate::SectionPages {
+                end: 2,
+                spec: page2,
+            },
+        ];
+        let styles = [FlowStyle::default(); 2];
+        let sizes = [(); 2].map(|_| uniform_size(SIZE));
+        let mut text = input(&["a\nb", "c\nd\ne"]);
+        let mut engine = session();
+        let first = engine
+            .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+            .unwrap();
+        assert_eq!(first.rows.len(), 3);
+
+        text[0].push_str("\nx");
+        let changed = engine
+            .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+            .unwrap();
+        let cold = session()
+            .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+            .unwrap();
+        assert_eq!(changed.layout.reuse.page_hits, 2);
+        assert_eq!(changed.rows.len(), 4);
+        assert_eq!(changed.rows, cold.rows);
+        assert_eq!(changed.layout.pages, cold.layout.pages);
+        assert_eq!(changed.layout.paragraphs, cold.layout.paragraphs);
+        for i in 1..=2 {
+            assert!(Arc::ptr_eq(&first.rows[i], &changed.rows[i + 1]));
+            assert_eq!(changed.page_metrics(i + 1), first.page_metrics(i));
+        }
+        assert_eq!(changed.page_metrics(1), first.page_metrics(0));
+    }
+
+    #[test]
+    fn rejects_empty_and_invalid_section_ranges_but_keeps_legacy_empty_layouts() {
+        let page = spec(ROW_HEIGHT);
+        let text = input(&["a", "b", "c"]);
+        let styles = [FlowStyle::default(); 3];
+        let sizes = [(); 3].map(|_| uniform_size(SIZE));
+        let mut engine = session();
+        for ends in [
+            &[][..],
+            &[0, 3],
+            &[1, 1, 3],
+            &[3, 3],
+            &[2],
+            &[4],
+            &[2, 1, 3],
+            &[4, 3],
+        ] {
+            let sections = ends
+                .iter()
+                .map(|&end| crate::SectionPages { end, spec: page })
+                .collect::<Vec<_>>();
+            assert!(
+                engine
+                    .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+                    .is_err(),
+                "accepted ends {ends:?}"
+            );
+        }
+        assert!(
+            engine
+                .layout_sectioned_pages(
+                    &[],
+                    &[crate::SectionPages { end: 0, spec: page }],
+                    &[],
+                    &[]
+                )
+                .is_err()
+        );
+        for empty in [
+            engine.layout_pages(&[], page).unwrap(),
+            engine.layout_flow_pages(&[], page, &[]).unwrap(),
+            engine.layout_sized_pages(&[], page, &[], &[]).unwrap(),
+        ] {
+            assert!(empty.rows.is_empty());
+            assert_eq!(empty.page_metrics(0), None);
+        }
+        let legacy = engine.layout_pages(&text, page).unwrap();
+        assert_eq!(
+            legacy.page_metrics(2),
+            Some(PageMetrics {
+                section: 0,
+                spec: page
+            })
+        );
+    }
+
+    #[test]
+    fn section_cache_checks_bounds_and_preserves_last_success_after_late_failure() {
+        let page = spec(ROW_HEIGHT);
+        let text = input(&["a", "b", "c"]);
+        let styles = [FlowStyle::default(); 3];
+        let sizes = [(); 3].map(|_| uniform_size(SIZE));
+        let mut sections = [
+            crate::SectionPages { end: 1, spec: page },
+            crate::SectionPages { end: 3, spec: page },
+        ];
+        let mut engine = session();
+        let first = engine
+            .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+            .unwrap();
+        sections[0].end = 2;
+        sections[1].spec.height -= 1;
+        let error = engine
+            .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+            .unwrap_err();
+        assert!(error.contains("paragraph 2, line 0: row does not fit"));
+        sections[0].end = 1;
+        sections[1].spec = page;
+        let repeated = engine
+            .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+            .unwrap();
+        assert_eq!(repeated.layout.reuse.page_hits, 3);
+        for (old, new) in first.rows.iter().zip(&repeated.rows) {
+            assert!(Arc::ptr_eq(old, new));
+        }
+
+        sections[0].end = 2;
+        let rebound = engine
+            .layout_sectioned_pages(&text, &sections, &styles, &sizes)
+            .unwrap();
+        assert_eq!(rebound.layout.reuse.page_hits, 0);
+        assert_eq!(rebound.rows, first.rows);
+        assert_eq!(rebound.page_metrics(1).unwrap().section, 0);
+        assert_eq!(first.page_metrics(1).unwrap().section, 1);
     }
 
     #[test]

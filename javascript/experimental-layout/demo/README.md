@@ -18,6 +18,10 @@ Choose **Open styled DOCX sample** to see inherited 10.5 pt and direct
 split runs are rendered but not editable. The painter uses the size attached
 to each shaped glyph rather than estimating it from browser text.
 
+Choose **Open multi-section DOCX sample** to see two NextPage sections
+with different page sizes and margins. Click or drag to inspect scalar carets
+and selections. This sample is read-only; it has no draft or download controls.
+
 ## Build and serve
 
 From the checkout root in Bash, with the `wasm32-unknown-unknown` Rust target,
@@ -43,6 +47,7 @@ cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs} "$scratch/"
 cp "$font" "$scratch/font.ttf"
 cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
 cp crates/rocx-layout/tests/fixtures/physical-font-sizes.docx "$scratch/physical-font-sizes.docx"
+cp crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx "$scratch/physical-next-page-sections.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
   -- "$scratch/font.ttf" > "$scratch/font-atlas.json"
@@ -97,6 +102,8 @@ independently checks text with `python-docx`, exact source and rollback
 bytes, unchanged XML outside the edited paragraph, and unchanged non-main ZIP
 payloads. Firefox downloads to a run-owned directory in `$HOME` so Firefox
 Snap can see it; the smoke removes it on completion or failure.
+It also checks the multi-section fixture's distinct visible SVG page bounds
+and uses a real pointer to hit and select text on the later section's page.
 
 The smoke also traces calls from the real worker to the Wasm API. It checks
 that stale requests do not mutate or export, edits call `apply` rather than
@@ -134,3 +141,7 @@ the existing selection and revision; a rejection reports the source and scalar
 location. Only **Download current DOCX** calls `draft.exportDocx`, against the
 geometry that was visible when clicked. Cancel uses `draft.cancel` and
 publishes a fresh revision with no selection.
+
+The read-only sample uses `openSizedSectionPages` and transfers each page's
+dimensions from its geometry's `pageMetrics(index)`. The painter uses those
+dimensions for the SVG `viewBox`, including the pointer transform.

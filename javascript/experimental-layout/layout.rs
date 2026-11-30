@@ -7,7 +7,7 @@ use js_sys::{Array, Int32Array, JsString, Reflect, Uint8Array, Uint32Array};
 use rocx::editor::ImportedDocument;
 use rocx_layout::{
     Affinity, CaretMove, LayoutSession, LayoutSnapshot, OpenedPages, PageSpec, PhysicalSnapshot,
-    Row, TextPoint, VisualPosition, WorkingPages,
+    Row, SectionedPages, TextPoint, VisualPosition, WorkingPages,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -161,6 +161,27 @@ impl ExperimentalLayoutSession {
         #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
     ) -> Result<ExperimentalOpenedPages, JsError> {
         self.open_pages_with(bytes, LayoutSession::open_sized_pages)
+    }
+
+    /// Open a DOCX with resolved font sizes and NextPage sections.
+    #[wasm_bindgen(js_name = openSizedSectionPages)]
+    pub fn open_sized_section_pages(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
+    ) -> Result<ExperimentalSectionedPages, JsError> {
+        let bytes = docx_bytes(bytes)?;
+        let revision = self.next_revision()?;
+        let opened = self
+            .session
+            .open_sized_section_pages(&bytes.to_vec())
+            .map_err(js_error)?;
+        let snapshot_id = next_physical_snapshot_id()?;
+        self.revision = revision;
+        Ok(ExperimentalSectionedPages {
+            opened,
+            revision,
+            snapshot_id,
+        })
     }
 
     /// Open a working-text draft for one zero-based editable paragraph.
@@ -326,6 +347,22 @@ impl ExperimentalPhysicalLayoutSnapshot {
         page_geometry(&self.snapshot.layout, self.revision, index, rows)
     }
 
+    /// Return the section index and dimensions of one zero-based page, or undefined.
+    #[wasm_bindgen(js_name = pageMetrics, unchecked_return_type = "ExperimentalLayoutPageMetrics | undefined")]
+    pub fn page_metrics(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(metrics) = self.snapshot.page_metrics(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&PageMetrics {
+            section: metrics.section,
+            spec: metrics.spec.into(),
+        })
+    }
+
     /// Find the nearest scalar caret at page-relative coordinates.
     #[wasm_bindgen(js_name = hitTest, unchecked_return_type = "ExperimentalLayoutHit | undefined")]
     pub fn hit_test(
@@ -483,10 +520,7 @@ impl ExperimentalOpenedPages {
         #[wasm_bindgen(unchecked_param_type = "number")] y: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
     ) -> Result<Vec<u8>, JsError> {
-        let page = integer(&page, "page", 0, u32::MAX.into())? as usize;
-        let x = coordinate(&x, "x")?;
-        let y = coordinate(&y, "y")?;
-        let text = edit_text(text)?;
+        let (page, x, y, text) = read_insert(page, x, y, text)?;
         self.opened
             .preview_insert(page, x, y, &text)
             .map_err(js_error)
@@ -500,9 +534,61 @@ impl ExperimentalOpenedPages {
         #[wasm_bindgen(unchecked_param_type = "ExperimentalLayoutTextPoint")] focus: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
     ) -> Result<Vec<u8>, JsError> {
-        let anchor = read_point(&anchor, "anchor")?;
-        let focus = read_point(&focus, "focus")?;
-        let text = edit_text(text)?;
+        let (anchor, focus, text) = read_replace(anchor, focus, text)?;
+        self.opened
+            .preview_replace(anchor, focus, &text)
+            .map_err(js_error)
+    }
+}
+
+/// DOCX source with immutable sectioned layout. Call `free()` when no longer needed.
+#[wasm_bindgen]
+pub struct ExperimentalSectionedPages {
+    opened: SectionedPages,
+    revision: u32,
+    snapshot_id: u32,
+}
+
+#[wasm_bindgen]
+impl ExperimentalSectionedPages {
+    #[wasm_bindgen(getter)]
+    pub fn revision(&self) -> u32 {
+        self.revision
+    }
+
+    /// Return a separately owned handle sharing this opening's immutable geometry.
+    pub fn geometry(&self) -> ExperimentalPhysicalLayoutSnapshot {
+        ExperimentalPhysicalLayoutSnapshot {
+            snapshot: Arc::clone(self.opened.geometry()),
+            revision: self.revision,
+            snapshot_id: self.snapshot_id,
+        }
+    }
+
+    /// Insert text at the scalar hit in this opening. Returns a new DOCX.
+    #[wasm_bindgen(js_name = previewInsert)]
+    pub fn preview_insert(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] page: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] x: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] y: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
+    ) -> Result<Vec<u8>, JsError> {
+        let (page, x, y, text) = read_insert(page, x, y, text)?;
+        self.opened
+            .preview_insert(page, x, y, &text)
+            .map_err(js_error)
+    }
+
+    /// Replace a nonempty selection in one editable paragraph; empty text deletes.
+    #[wasm_bindgen(js_name = previewReplace)]
+    pub fn preview_replace(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "ExperimentalLayoutTextPoint")] anchor: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "ExperimentalLayoutTextPoint")] focus: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
+    ) -> Result<Vec<u8>, JsError> {
+        let (anchor, focus, text) = read_replace(anchor, focus, text)?;
         self.opened
             .preview_replace(anchor, focus, &text)
             .map_err(js_error)
@@ -753,6 +839,12 @@ struct Section {
 }
 
 #[derive(Serialize)]
+struct PageMetrics {
+    section: usize,
+    spec: SectionSpec,
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SectionSpec {
     width: i32,
@@ -789,6 +881,28 @@ fn edit_text(value: JsValue) -> Result<String, JsError> {
         return Err(JsError::new("text: malformed UTF-16 (unpaired surrogate)"));
     }
     Ok(String::from(text))
+}
+
+fn read_insert(
+    page: JsValue,
+    x: JsValue,
+    y: JsValue,
+    text: JsValue,
+) -> Result<(usize, i32, i32, String), JsError> {
+    let page = integer(&page, "page", 0, u32::MAX.into())? as usize;
+    let x = coordinate(&x, "x")?;
+    let y = coordinate(&y, "y")?;
+    Ok((page, x, y, edit_text(text)?))
+}
+
+fn read_replace(
+    anchor: JsValue,
+    focus: JsValue,
+    text: JsValue,
+) -> Result<(TextPoint, TextPoint, String), JsError> {
+    let anchor = read_point(&anchor, "anchor")?;
+    let focus = read_point(&focus, "focus")?;
+    Ok((anchor, focus, edit_text(text)?))
 }
 
 fn docx_bytes(value: JsValue) -> Result<Uint8Array, JsError> {

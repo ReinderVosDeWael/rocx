@@ -2,6 +2,8 @@ const pages = document.querySelector("#pages");
 const change = document.querySelector("#change");
 const open = document.querySelector("#open");
 const styled = document.querySelector("#styled");
+const sections = document.querySelector("#sections");
+const layoutButtons = [change, open, styled, sections];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -30,7 +32,7 @@ function svg(tag, attributes = {}) {
   return node;
 }
 
-function renderPage({ index, lines, glyphs, glyphSizes, rows }, { width, height }, source) {
+function renderPage({ index, lines, glyphs, glyphSizes, rows, spec: { width, height } }, source) {
   const root = svg("svg", {
     class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
     role: "img", "aria-label": `Layout page ${index + 1}`,
@@ -72,14 +74,17 @@ function renderPage({ index, lines, glyphs, glyphSizes, rows }, { width, height 
 }
 
 function sourceStatus() {
-  const { source, edition, revision } = current;
-  const label = source ? `${source} · ${edition ? `draft ${edition}` : "original"} · ` : "";
+  const { source, editable, edition, revision } = current;
+  const state = editable ? (edition ? `draft ${edition}` : "original") : "read-only";
+  const label = source ? `${source} · ${state} · ` : "";
   return `${label}Revision ${revision}`;
 }
 
 function syncEditor() {
-  if (current) change.disabled = open.disabled = styled.disabled = !!pending && pending.type !== "layout";
-  editor.hidden = !current?.source;
+  if (current) {
+    for (const button of layoutButtons) button.disabled = !!pending && pending.type !== "layout";
+  }
+  editor.hidden = !current?.editable;
   apply.disabled = editor.hidden || !!pending || pointer !== undefined || !picked;
   cancel.disabled = editor.hidden || !!pending || pointer !== undefined;
   download.disabled = editor.hidden || !!pending || !!pendingDownload;
@@ -107,7 +112,7 @@ function showGeometry({ caret, focus, selection }) {
   syncEditor();
 }
 
-function requestLayout(docx = false, sized = false) {
+function requestLayout(docx = false, sized = false, sectioned = false) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
   }
@@ -115,12 +120,12 @@ function requestLayout(docx = false, sized = false) {
   pending = { type: "layout", id: ++requestId };
   diagnostic.textContent = "";
   syncEditor();
-  worker.postMessage({ ...pending, docx, sized, alternate });
+  worker.postMessage({ ...pending, docx, sized, sectioned, alternate });
 }
 
 function fail(message) {
   status.textContent = `Layout demo error: ${message}`;
-  change.disabled = open.disabled = styled.disabled = true;
+  for (const button of layoutButtons) button.disabled = true;
   current = undefined;
   unpaintedLayout = pendingDownload = undefined;
   syncEditor();
@@ -137,10 +142,10 @@ function matchesDownload({ id, layoutId, revision }) {
 }
 
 function paintLayout(data) {
-  views = data.pages.map((page) => renderPage(page, data.spec, data.source));
+  views = data.pages.map((page) => renderPage(page, data.source));
   pages.replaceChildren(...views.map(({ root }) => root));
-  const { id, revision, source, edition } = data;
-  current = { id, revision, source, edition };
+  const { id, revision, source, editable, edition } = data;
+  current = { id, revision, source, editable, edition };
   pages.dataset.revision = revision;
   status.textContent = `${sourceStatus()} · ${views.length} pages`;
   unpaintedLayout = pending = picked = undefined;
@@ -172,7 +177,7 @@ worker.addEventListener("message", ({ data }) => {
   try {
     if (data.type === "ready") {
       atlas = data.atlas;
-      change.disabled = open.disabled = styled.disabled = false;
+      for (const button of layoutButtons) button.disabled = false;
       requestLayout();
     } else if (data.type === "layout") {
       if (pending?.type === "layout" && data.requestId === undefined) {
@@ -226,6 +231,7 @@ change.addEventListener("click", () => {
 });
 open.addEventListener("click", () => requestLayout(true));
 styled.addEventListener("click", () => requestLayout(true, true));
+sections.addEventListener("click", () => requestLayout(true, false, true));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

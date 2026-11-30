@@ -348,6 +348,34 @@ try {
       Number(ink.getAttribute("transform").match(/scale\(([^ ]+)/)[1])),
   )].sort((a, b) => a - b)), [672 / 2048, 1248 / 2048]);
   console.log("Firefox styled DOCX: inherited and direct font sizes painted from Wasm glyphs");
+
+  await click("#sections");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-next-page-sections.docx · read-only"),
+    "opened multi-section DOCX");
+  // Fixture sizes in twips: 1600 × 1800, then 2480 × 2200; viewBoxes use 1/64 pt.
+  assert.deepEqual(await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => {
+    const ink = page.querySelector("use")?.getBoundingClientRect();
+    return ink?.width > 0 && ink.height > 0 ? page.getAttribute("viewBox") : null;
+  })), ["0 0 5120 5760", "0 0 7936 7040"]);
+
+  await evaluate(() => document.querySelector('svg[data-page="1"]').scrollIntoView({ block: "center" }));
+  // Paragraph 3 ("Alpha Delta") starts at (12 pt, 14 pt) on this page.
+  const afterA = await evaluate(pagePoint, 1, 20, 20);
+  await mouse(move(afterA), down, up);
+  await waitFor(() => document.querySelector('svg[data-page="1"] .caret') &&
+    document.querySelector("#status").textContent.endsWith("paragraph 3 · scalar offset 1"),
+    "scalar hit on later section");
+  const insideWord = await evaluate(pagePoint, 1, 38, 20);
+  await mouse(move(afterA), down, move(insideWord), up);
+  await waitFor(() => document.querySelector('svg[data-page="1"] .selection'),
+    "selection on later section");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+  await click("#open");
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original") &&
+    !document.querySelector("#editor").hidden && !document.querySelector(".caret, .selection"),
+    "switch from read-only section pages back to working draft");
+  console.log("Firefox multi-section DOCX: different visible page sizes, later-page scalar hit and selection");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

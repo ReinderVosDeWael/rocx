@@ -36,8 +36,8 @@ def stage(dest):
         shutil.copyfile(EXPERIMENT / "demo" / name, dest / name)
     shutil.copyfile(font, dest / "font.ttf")
     shutil.copyfile(FIXTURES / "fonts/LICENSE.txt", dest / "FONT-LICENSE.txt")
-    shutil.copyfile(FIXTURES / "fixtures/working-text.docx", dest / "working-text.docx")
-    shutil.copyfile(FIXTURES / "fixtures/physical-font-sizes.docx", dest / "physical-font-sizes.docx")
+    for name in ("working-text.docx", "physical-font-sizes.docx", "physical-next-page-sections.docx"):
+        shutil.copyfile(FIXTURES / "fixtures" / name, dest / name)
     with (dest / "font-atlas.json").open("wb") as atlas:
         subprocess.run(
             ["cargo", "run", "--locked", "--quiet", "-p", "rocx-layout",
@@ -106,7 +106,7 @@ def main():
     parser.add_argument("--port", type=int, default=8000, help="HTTP port (default: 8000)")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--check", action="store_true", help="Build and verify staging, then exit")
-    modes.add_argument("--smoke", action="store_true", help="Verify real Firefox edits and downloads (requires python-docx, Node and geckodriver)")
+    modes.add_argument("--smoke", action="store_true", help="Verify real Firefox layout, edits and downloads (requires python-docx, Node and geckodriver)")
     args = parser.parse_args()
     preferred = Path("/tmp/opencode")
     with tempfile.TemporaryDirectory(prefix="rocx-layout-demo.", dir=preferred if preferred.is_dir() else None) as tmp:

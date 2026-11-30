@@ -12,6 +12,27 @@ use crate::{
 type Check = std::result::Result<(), String>;
 
 mod font_sizes;
+mod sectioned;
+
+const IGNORABLE: &str = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";
+
+#[derive(Clone, Copy)]
+enum Profile {
+    Plain,
+    Direct,
+    FontSizes,
+    SectionedFontSizes,
+}
+
+impl Profile {
+    fn allows_direct(self) -> bool {
+        !matches!(self, Self::Plain)
+    }
+
+    fn allows_sizes(self) -> bool {
+        matches!(self, Self::FontSizes | Self::SectionedFontSizes)
+    }
+}
 
 /// Effective sizes of direct runs in a paragraph, in 1/64 point.
 pub struct ResolvedParagraphSizes {
@@ -24,9 +45,33 @@ pub fn resolve_font_sizes(
     doc: &ImportedDocument,
     baseline: i32,
 ) -> Result<Vec<ResolvedParagraphSizes>> {
+    resolve_profile_sizes(doc, baseline, Profile::FontSizes)
+}
+
+/// As in [`resolve_font_sizes`], but accept direct paragraph section boundaries.
+///
+/// Caller must check typed section ranges, transitions, geometry, and stories.
+/// Reject active mirrored margins, top gutter, book-fold printing, and
+/// two-pages-per-sheet printing in the relationship-selected settings part.
+/// Other settings (such as layout compatibility, hyphenation, and printer
+/// metrics), alternate style catalogs, and other parts are not inspected.
+pub fn resolve_sectioned_font_sizes(
+    doc: &ImportedDocument,
+    baseline: i32,
+) -> Result<Vec<ResolvedParagraphSizes>> {
+    resolve_profile_sizes(doc, baseline, Profile::SectionedFontSizes)
+}
+
+fn resolve_profile_sizes(
+    doc: &ImportedDocument,
+    baseline: i32,
+    profile: Profile,
+) -> Result<Vec<ResolvedParagraphSizes>> {
     let root = doc.package.word(&doc.main)?;
-    verify_document_profile(&root, true, true)?;
-    let body = root.child("w:body").ok_or_else(missing_body)?;
+    let body = verify_document_profile(&root, profile)?;
+    if matches!(profile, Profile::SectionedFontSizes) {
+        sectioned::verify_settings(doc)?;
+    }
     let styles = doc.style_part()?;
     Ok(
         font_sizes::resolve_sizes(styles.as_ref().map(|(_, root)| root), body, baseline)?
@@ -72,15 +117,19 @@ fn verify_flow(doc: &ImportedDocument, allow_direct: bool) -> Result<()> {
 }
 
 fn verify_document(root: &Node, allow_direct: bool) -> Result<()> {
-    verify_document_profile(root, allow_direct, false)
+    let profile = if allow_direct {
+        Profile::Direct
+    } else {
+        Profile::Plain
+    };
+    verify_document_profile(root, profile).map(|_| ())
 }
 
-fn verify_document_profile(root: &Node, allow_direct: bool, allow_sizes: bool) -> Result<()> {
+fn verify_document_profile(root: &Node, profile: Profile) -> Result<&Node> {
     let error_at =
         |location: &str, message| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);
     // Ignorable only names namespaces: their markup is still checked below.
-    let ignorable = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";
-    attrs(root, &[ignorable]).map_err(|e| error_at("main document", e))?;
+    attrs(root, &[IGNORABLE]).map_err(|e| error_at("main document", e))?;
     content(root, Children::Elements).map_err(|e| error_at("main document", e))?;
     let mut children = root.elements();
     let body = children.next().ok_or_else(missing_body)?;
@@ -90,10 +139,15 @@ fn verify_document_profile(root: &Node, allow_direct: bool, allow_sizes: bool) -
     attrs(body, &[]).map_err(|e| error_at("body", e))?;
     content(body, Children::Elements).map_err(|e| error_at("body", e))?;
     let mut section_seen = false;
+    let terminal_location = if matches!(profile, Profile::SectionedFontSizes) {
+        "terminal section"
+    } else {
+        "section 0"
+    };
     for (index, block) in body.elements().enumerate() {
         if section_seen {
             return Err(error_at(
-                "section 0",
+                terminal_location,
                 "section properties must be unique and terminal".into(),
             )
             .into());
@@ -101,9 +155,9 @@ fn verify_document_profile(root: &Node, allow_direct: bool, allow_sizes: bool) -
         match block.name.as_str() {
             "w:sectPr" => {
                 section_seen = true;
-                section(block).map_err(|e| error_at("section 0", e))?;
+                section(block).map_err(|e| error_at(terminal_location, e))?;
             }
-            "w:p" => paragraph(block, allow_direct, allow_sizes)
+            "w:p" => paragraph(block, profile)
                 .map_err(|e| error_at(&format!("body block {index}"), e))?,
             _ => {
                 return Err(error_at(
@@ -114,7 +168,7 @@ fn verify_document_profile(root: &Node, allow_direct: bool, allow_sizes: bool) -
             }
         }
     }
-    Ok(())
+    Ok(body)
 }
 
 fn attrs(node: &Node, allowed: &[&str]) -> Check {
@@ -174,30 +228,31 @@ const PARAGRAPH_IDS: &[&str] = &[
     "{http://schemas.microsoft.com/office/word/2010/wordml}textId",
 ];
 
-fn paragraph(node: &Node, allow_direct: bool, allow_sizes: bool) -> Check {
+fn paragraph(node: &Node, profile: Profile) -> Check {
     attrs(node, PARAGRAPH_IDS)?;
     content(node, Children::Elements)?;
     let mut children = node.elements().peekable();
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
-        paragraph_properties(children.next().unwrap(), allow_direct, allow_sizes)?;
+        paragraph_properties(children.next().unwrap(), profile)?;
     }
     for (index, child) in children.enumerate() {
         match child.name.as_str() {
             "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
-            "w:r" => run(child, allow_sizes).map_err(|e| format!("run {index}: {e}"))?,
+            "w:r" => run(child, profile.allows_sizes()).map_err(|e| format!("run {index}: {e}"))?,
             _ => return Err(format!("unsupported {}", child.name)),
         }
     }
     Ok(())
 }
 
-fn paragraph_properties(props: &Node, allow_direct: bool, allow_sizes: bool) -> Check {
+fn paragraph_properties(props: &Node, profile: Profile) -> Check {
     use LayoutField::*;
     attrs(props, &[])?;
     content(props, Children::Elements)?;
     unique_properties(props)?;
     let values = layout::inspect(Some(props), false);
-    for prop in props.elements() {
+    let mut properties = props.elements().peekable();
+    while let Some(prop) = properties.next() {
         let field = match prop.name.as_str() {
             "w:jc" => Alignment,
             "w:keepNext" => KeepWithNext,
@@ -209,7 +264,7 @@ fn paragraph_properties(props: &Node, allow_direct: bool, allow_sizes: bool) -> 
             "w:snapToGrid" => SnapToGrid,
             "w:contextualSpacing" => ContextualSpacing,
             "w:mirrorIndents" => MirrorIndents,
-            "w:spacing" if allow_direct => {
+            "w:spacing" if profile.allows_direct() => {
                 attrs(prop, &["w:before", "w:after"])?;
                 content(prop, Children::Empty)?;
                 for (attr, field) in [("w:before", SpaceBefore), ("w:after", SpaceAfter)] {
@@ -219,11 +274,11 @@ fn paragraph_properties(props: &Node, allow_direct: bool, allow_sizes: bool) -> 
                 }
                 continue;
             }
-            "w:ind" if allow_direct => {
+            "w:ind" if profile.allows_direct() => {
                 indents(prop)?;
                 continue;
             }
-            "w:pStyle" if allow_sizes => {
+            "w:pStyle" if profile.allows_sizes() => {
                 attrs(prop, &["w:val"])?;
                 content(prop, Children::Empty)?;
                 continue;
@@ -232,6 +287,13 @@ fn paragraph_properties(props: &Node, allow_direct: bool, allow_sizes: bool) -> 
             "w:rPr" => {
                 attrs(prop, &[])?;
                 content(prop, Children::Empty)?;
+                continue;
+            }
+            "w:sectPr" if matches!(profile, Profile::SectionedFontSizes) => {
+                if properties.peek().is_some() {
+                    return Err("w:sectPr must be the last property in w:pPr".into());
+                }
+                section(prop)?;
                 continue;
             }
             _ => return Err(format!("unsupported paragraph property {}", prop.name)),
