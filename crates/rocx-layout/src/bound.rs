@@ -134,14 +134,16 @@ impl LayoutSession {
         let Projection {
             text,
             sections,
-            styles,
+            mut styles,
             sizes,
             story_margins,
             ..
         } = crate::import::sectioned_flow(&source, self.size)?;
+        let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
         let stories = self.prepare_page_stories(&source, &sections, &story_margins)?;
         let mut geometry = self.layout_sectioned_pages(&text, &sections, &styles, &sizes)?;
         geometry.stories = stories;
+        geometry.place_list_labels(&list_labels);
         Ok(SectionedPages(BoundPages {
             source,
             geometry: Arc::new(geometry),

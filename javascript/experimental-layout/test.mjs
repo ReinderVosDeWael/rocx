@@ -463,6 +463,40 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("list labels match native paint and preserve body edit coordinates", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedSectionPages(docx);
+  const geometry = source.geometry();
+  try {
+    checkPhysical(geometry, fixture.lists.snapshot, 1);
+    const numbered = [];
+    for (const [page, labels] of fixture.lists.labels.entries()) {
+      const actual = geometry.pageListLabels(page);
+      assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
+        ...label,
+        glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
+      })));
+      for (const label of actual) {
+        numbered.push([label.paragraph, label.text]);
+        const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+        assert.equal(geometry.hitTest(page, label.x, caret.top), undefined);
+        assert.deepEqual(geometry.hitPosition(page, caret.x, caret.top).point,
+          { paragraph: label.paragraph, offset: 0 });
+      }
+    }
+    assert.deepEqual(numbered, [[1, "1."], [3, "2."], [4, "1."], [5, "3."], [6, "2."]]);
+    assert.equal(geometry.pageListLabels(geometry.pageCount), undefined);
+    const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], fixture.lists.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("default page stories match native buffers without becoming body hits", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx", import.meta.url));

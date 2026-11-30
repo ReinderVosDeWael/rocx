@@ -6,8 +6,8 @@ use std::sync::{
 use js_sys::{Array, Int32Array, JsString, Reflect, Uint8Array, Uint32Array};
 use rocx::editor::ImportedDocument;
 use rocx_layout::{
-    Affinity, CaretMove, LayoutSession, LayoutSnapshot, OpenedPages, PageSpec, PhysicalSnapshot,
-    Row, SectionedPages, StoryKind, TextPoint, VisualPosition, WorkingPages,
+    Affinity, CaretMove, LayoutSession, LayoutSnapshot, ListLabel, OpenedPages, PageSpec,
+    PhysicalSnapshot, Row, SectionedPages, StoryKind, TextPoint, VisualPosition, WorkingPages,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -379,6 +379,20 @@ impl ExperimentalPhysicalLayoutSnapshot {
                 Some(story.rows.as_slice()),
             ),
         })
+    }
+
+    /// Copy list labels for a zero-based sheet: [] if empty, undefined if missing.
+    #[wasm_bindgen(js_name = pageListLabels, unchecked_return_type = "readonly ExperimentalLayoutListLabel[] | undefined")]
+    pub fn page_list_labels(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(labels) = self.snapshot.page_list_labels(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        let labels: Vec<_> = labels.iter().map(PageListLabel::from).collect();
+        to_js(&labels)
     }
 
     /// Return the section index and dimensions of one zero-based page, or undefined.
@@ -852,6 +866,49 @@ struct PageStory<'a> {
     part_name: &'a str,
     inherited: bool,
     geometry: PackedPage,
+}
+
+#[derive(Serialize)]
+struct PageListLabel<'a> {
+    paragraph: usize,
+    text: &'a str,
+    x: i32,
+    baseline: i32,
+    glyphs: Vec<ListLabelGlyph>,
+}
+
+impl<'a> From<&'a ListLabel> for PageListLabel<'a> {
+    fn from(label: &'a ListLabel) -> Self {
+        Self {
+            paragraph: label.paragraph,
+            text: &label.text,
+            x: label.x,
+            baseline: label.baseline,
+            glyphs: label
+                .glyphs
+                .iter()
+                .map(|glyph| ListLabelGlyph {
+                    id: glyph.id,
+                    x: glyph.x,
+                    y: glyph.y,
+                    advance: glyph.advance,
+                    cluster: glyph.cluster,
+                    font_size: glyph.font_size,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ListLabelGlyph {
+    id: u32,
+    x: i32,
+    y: i32,
+    advance: i32,
+    cluster: u32,
+    font_size: i32,
 }
 
 #[derive(Serialize)]

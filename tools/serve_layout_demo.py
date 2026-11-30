@@ -38,7 +38,7 @@ def stage(dest):
     shutil.copyfile(FIXTURES / "fonts/LICENSE.txt", dest / "FONT-LICENSE.txt")
     for name in (
         "working-text.docx", "physical-font-sizes.docx", "physical-next-page-sections.docx",
-        "physical-default-page-stories.docx",
+        "physical-default-page-stories.docx", "physical-decimal-lists.docx",
     ):
         shutil.copyfile(FIXTURES / "fixtures" / name, dest / name)
     with (dest / "font-atlas.json").open("wb") as atlas:

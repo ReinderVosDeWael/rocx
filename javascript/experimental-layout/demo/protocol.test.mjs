@@ -22,8 +22,8 @@ function element() {
 
 async function setup(t) {
   const controls = Object.fromEntries([
-    "pages", "change", "open", "styled", "sections", "stories", "editor", "replacement", "apply", "cancel",
-    "download", "status", "diagnostic",
+    "pages", "change", "open", "styled", "sections", "stories", "numbered", "editor", "replacement",
+    "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
     dataset: { page: "0" },
@@ -65,7 +65,7 @@ async function setup(t) {
   const reply = (data) => worker.emit("message", { data });
   const emptyPage = {
     index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
-    glyphSizes: new Int32Array(), rows: new Int32Array(),
+    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [],
     spec: { width: 3203, height: 4608 },
   };
   const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
@@ -146,6 +146,60 @@ test("margin stories share outlines with body ink without sharing selection laye
   assert.equal(highlight.children[0].attributes.class, "selection");
   assert.equal(cursor.children[0].attributes.class, "caret");
   assert.equal(controls.editor.hidden, true);
+});
+
+test("copied list labels share outlines without adding selectable text", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.numbered.click();
+  const request = requests.at(-1);
+  assert.equal(request.decimalLists, true);
+  reply({
+    type: "layout", id: request.id, revision: 5, source: "physical-decimal-lists.docx",
+    editable: false,
+    pages: [{
+      ...emptyPage,
+      lines: Uint32Array.of(0, 0, 0, 1, 200, 0, 1, 0, 0),
+      glyphs: Uint32Array.of(0, 0, 0, 200, 0),
+      glyphSizes: Int32Array.of(1024),
+      rows: Int32Array.of(0, 0, 1000, 600, 800, 900),
+      listLabels: [{
+        paragraph: 0, text: "1.", x: 650, baseline: 800,
+        glyphs: [{ id: 0, x: -7, y: -11, advance: 100, cluster: 0, fontSize: 512 }],
+      }],
+    }, { ...emptyPage, index: 1 }],
+    geometry: {
+      focus: { paragraph: 0, offset: 1 },
+      caret: { page: 0, x: 1200, top: 600, bottom: 900 },
+      selection: [{ page: 0, left: 1000, right: 1200, top: 600, bottom: 900 }],
+    },
+  });
+  const [first, second] = controls.pages.children;
+  const [defs, highlight, body, labelInk, cursor] = first.children;
+  const [label] = labelInk.children;
+  assert.deepEqual(label.attributes, { "data-list-label": "1.", "data-paragraph": "0" });
+  assert.equal(labelInk.attributes["pointer-events"], "none");
+  assert.equal(defs.children.length, 1);
+  assert.equal(body.children[0].attributes.href, "#page-0-glyph-0");
+  assert.deepEqual(label.children.map(({ attributes }) => attributes), [
+    { href: "#page-0-glyph-0", transform: "translate(643 789) scale(0.25 -0.25)" },
+  ]);
+  assert.equal(second.children.length, 4, "empty list-label arrays add no layer");
+  assert.equal(controls.editor.hidden, true);
+  assert.ok(["apply", "cancel", "download"].every((id) => controls[id].disabled));
+  assert.equal(cursor.children.length, 1);
+  assert.equal(highlight.children.length, 1);
+
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  assert.deepEqual(requests.at(-1), {
+    type: "point", id: 1, layoutId: request.id, revision: 5, begin: true,
+    page: 0, x: 643, y: 640,
+  });
+  controls.pages.emit("pointerup", pointer);
+  reply({ ...requests.at(-1), selection: [] });
+  assert.equal(cursor.children.length, 0);
+  assert.equal(highlight.children.length, 0);
+  assert.match(controls.status.textContent, /^physical-decimal-lists\.docx · read-only.*no text hit$/);
 });
 
 test("a failed reset paints the latest worker commit skipped during fast switching", async (t) => {

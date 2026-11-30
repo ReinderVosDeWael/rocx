@@ -3,6 +3,7 @@
 
 mod bound;
 mod import;
+mod list_labels;
 mod navigation;
 mod pages;
 mod physical;
@@ -10,6 +11,7 @@ mod selection;
 mod stories;
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
 pub use import::plain_section;
+pub use list_labels::ListLabel;
 pub use navigation::{CaretMove, VisualPosition};
 pub use physical::{PageMetrics, PageSpec, PhysicalSnapshot, Row};
 pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
@@ -34,6 +36,17 @@ pub(crate) struct FlowStyle {
     pub left: i32,
     pub right: i32,
     pub first_line: i32,
+    pub first_line_min_size: i32,
+}
+
+impl FlowStyle {
+    fn row_size(self, index: usize, line: &Line) -> i32 {
+        if index == 0 {
+            line.font_size.max(self.first_line_min_size)
+        } else {
+            line.font_size
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

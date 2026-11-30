@@ -53,6 +53,7 @@ fn main() {
     let sized = sized_fixture(font.clone(), font_size);
     let sections = next_page_fixture(font.clone(), font_size);
     let stories = story_fixture(font.clone(), font_size);
+    let lists = decimal_list_fixture(font.clone(), font_size);
     let indented = LayoutSession::new(font.clone(), font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -92,6 +93,7 @@ fn main() {
             "sized": sized,
             "sections": sections,
             "stories": stories,
+            "lists": lists,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
             "keepLines": physical_result(kept.geometry()),
             "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},
@@ -99,6 +101,30 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn decimal_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx");
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_section_pages(input).unwrap();
+    let geometry = source.geometry();
+    let labels: Vec<_> = (0..geometry.rows.len())
+        .map(|page| geometry.page_list_labels(page).unwrap())
+        .collect();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 3,
+                offset: 5,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = source
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"snapshot": physical_result(geometry), "labels": labels, "export": export})
 }
 
 fn story_fixture(font: Vec<u8>, font_size: i32) -> Value {

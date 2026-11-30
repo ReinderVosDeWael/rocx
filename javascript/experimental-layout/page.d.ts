@@ -69,6 +69,29 @@ export interface ExperimentalLayoutPageStory {
   readonly geometry: ExperimentalPhysicalLayoutPage;
 }
 
+/** Read-only label geometry, separate from body rows, caret offsets and stories. */
+export interface ExperimentalLayoutListLabel {
+  /** Zero-based body paragraph index. */
+  readonly paragraph: number;
+  readonly text: string;
+  /** Page-local horizontal origin, in 1/64 pt. */
+  readonly x: number;
+  /** Page-local baseline, in 1/64 pt, increasing down from the top. */
+  readonly baseline: number;
+  readonly glyphs: readonly ExperimentalLayoutListLabelGlyph[];
+}
+
+/** Glyph geometry in 1/64 pt; add the label's x/baseline to paint x/y. */
+export interface ExperimentalLayoutListLabelGlyph {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly advance: number;
+  /** Local to label text, not an offset into the body paragraph. */
+  readonly cluster: number;
+  readonly fontSize: number;
+}
+
 /** Inputs extracted from a DOCX in the supported plain-section profile. */
 export interface ExperimentalLayoutSection {
   readonly paragraphs: readonly string[];

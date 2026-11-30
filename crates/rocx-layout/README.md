@@ -96,6 +96,7 @@ unchanged draft exports the original bytes exactly.
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
 | Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
+| Read decimal list label paint geometry | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,
@@ -128,6 +129,14 @@ body hits or body editing. First/even variants, objects, fields, and other
 unsupported story formatting are rejected. The profile limits story work
 to 256 effective slots and 32 physical parts, with at most 64 blocks,
 512 runs and 16 KiB of text per part.
+
+Sectioned openings also accept direct level-zero decimal lists with an
+explicit positive start, `%1.`, left-aligned labels, and an explicit
+numbering tab at the list text indent. The label must fit before the tab.
+Each concrete numbering instance advances independently in body order.
+Style-linked lists, overrides, other suffixes, and conflicting paragraph
+indents are outside this profile. Generated labels are paint-only, do not
+hit a text caret, and do not change the source paragraph's scalar offsets.
 
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters

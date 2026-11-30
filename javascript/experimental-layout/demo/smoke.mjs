@@ -1,7 +1,7 @@
 // Standalone Firefox WebDriver smoke; no npm dependencies.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -435,6 +435,72 @@ try {
       !document.querySelector(".caret, .selection"), `click on ${kind} ink clears body selection without a hit`);
   }
   console.log("Firefox header and footer DOCX: direct and inherited stories repeat without body hits");
+
+  const numberedFixture = "physical-decimal-lists.docx";
+  const response = await fetch(new URL(numberedFixture, url));
+  assert.equal(response.ok, true, `GET ${numberedFixture}: ${response.status}`);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(new URL(
+    `../../../crates/rocx-layout/tests/fixtures/${numberedFixture}`, import.meta.url,
+  )), "the served numbered DOCX matches the source fixture byte for byte");
+  await click("#numbered");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-decimal-lists.docx · read-only"),
+    "opened directly numbered DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+  // Match fixtures/decimal-lists.md exactly, including independent list instances
+  // and the single label on the wrapping fourth paragraph.
+  const listLabels = await evaluate(() => Array.from(document.querySelectorAll("[data-list-label]"), (label) => {
+    const page = label.ownerSVGElement;
+    const glyphs = [...label.querySelectorAll("use")];
+    const firstGlyph = glyphs[0]?.transform.baseVal.getItem(0).matrix;
+    return {
+      paragraph: Number(label.dataset.paragraph), text: label.dataset.listLabel,
+      pageSpec: page.getAttribute("viewBox"), x: firstGlyph?.e, baseline: firstGlyph?.f,
+      glyphCount: glyphs.length,
+      visible: glyphs.every((glyph) => {
+        const { width, height } = glyph.getBBox();
+        return width > 0 && height > 0 && getComputedStyle(glyph).pointerEvents === "none" &&
+          glyph.transform.baseVal.getItem(1).matrix.a === 768 / 2048 &&
+          document.getElementById(glyph.getAttribute("href").slice(1))?.ownerSVGElement === page;
+      }),
+    };
+  }));
+  assert.deepEqual(listLabels.map(({ paragraph, text }) => [paragraph, text]), [
+    [1, "1."], [3, "2."], [4, "1."], [5, "3."], [6, "2."],
+  ]);
+  assert.ok(listLabels.every(({ pageSpec, x, glyphCount, visible }) =>
+    pageSpec === "0 0 7040 14080" && x === 16 * 64 && glyphCount === 2 && visible),
+  "12 pt outline glyphs start 6 pt into the body and cannot receive pointer events");
+
+  const firstLabelPage = await evaluate(() => {
+    const page = document.querySelector('[data-paragraph="1"][data-list-label]').ownerSVGElement;
+    page.scrollIntoView({ block: "center" });
+    return Number(page.dataset.page);
+  });
+  // The fixture's explicit tab stop puts "First" at 40 pt. Use the
+  // label baseline to aim inside the first row regardless of line height.
+  const y = listLabels[0].baseline / 64 - 4;
+  const listBodyStart = await evaluate(pagePoint, firstLabelPage, 41, y);
+  const listBodyEnd = await evaluate(pagePoint, firstLabelPage, 56, y);
+  const labelGlyph = await evaluate(() => {
+    const { x, y, width, height } = document.querySelector('[data-paragraph="1"][data-list-label] use')
+      .getBoundingClientRect();
+    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2), duration: 50 };
+  });
+  const tabGap = await evaluate(pagePoint, firstLabelPage, 35, y);
+  const leftMargin = await evaluate(pagePoint, firstLabelPage, 5, y);
+  await mouse(move(listBodyStart), down, up);
+  await waitFor(() => document.querySelector(".caret")?.getAttribute("x1") === "2560" &&
+    document.querySelector("#status").textContent.endsWith("paragraph 2 · scalar offset 0"),
+  "body starts at the tab stop with no synthetic scalar prefix");
+  for (const [area, point] of [["label ink", labelGlyph], ["tab gap", tabGap], ["left margin", leftMargin]]) {
+    await mouse(move(listBodyStart), down, move(listBodyEnd), up);
+    await waitFor(() => document.querySelector(".selection"), "selection in numbered body text");
+    await mouse(move(point), down, up);
+    await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+      !document.querySelector(".caret, .selection"), `click on ${area} clears body selection without a hit`);
+  }
+  console.log("Firefox numbered DOCX: exact decimal labels, selectable body and no margin hits");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

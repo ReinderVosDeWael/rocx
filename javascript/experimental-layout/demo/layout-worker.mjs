@@ -7,6 +7,7 @@ const sample = "working-text.docx";
 const styled = "physical-font-sizes.docx";
 const sections = "physical-next-page-sections.docx";
 const stories = "physical-default-page-stories.docx";
+const numbered = "physical-decimal-lists.docx";
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -26,7 +27,8 @@ async function loadAsset(name, method) {
   return response[method]();
 }
 
-function layoutSource({ docx, sized, sectioned, pageStories }) {
+function layoutSource({ docx, sized, sectioned, pageStories, decimalLists }) {
+  if (decimalLists) return numbered;
   if (pageStories) return stories;
   if (sectioned) return sections;
   if (docx) return sized ? styled : sample;
@@ -70,7 +72,10 @@ async function start() {
       const body = snapshot.page(i);
       const metrics = snapshot.pageMetrics(i);
       if (!metrics) throw new Error(`missing metrics for page ${i + 1}`);
-      const page = { index: body.index, spec: metrics.spec, ...pack(body) };
+      // Labels are copied JS data, not part of the transferable body buffers.
+      const page = {
+        index: body.index, spec: metrics.spec, ...pack(body), listLabels: snapshot.pageListLabels(i),
+      };
       if (opened) {
         for (const kind of ["header", "footer"]) {
           const story = snapshot.pageStory(i, kind);
@@ -105,7 +110,7 @@ async function start() {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
     const next = { layoutId, source };
     try {
-      if (source === sections || source === stories) {
+      if (source === sections || source === stories || source === numbered) {
         next.opened = docxSession.openSizedSectionPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {
