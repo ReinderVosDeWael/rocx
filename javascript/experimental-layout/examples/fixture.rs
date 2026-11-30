@@ -109,6 +109,7 @@ fn main() {
     let hyperlinks = hyperlink_fixture(font.clone(), font_size);
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
+    let underlines = underline_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -173,6 +174,7 @@ fn main() {
             "hyperlinks": hyperlinks,
             "images": images,
             "lineSpacing": line_spacing,
+            "underlines": underlines,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -182,6 +184,38 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn underline_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let original = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-direct-underlines.docx"
+    );
+    let plain = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-direct-underlines-plain.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let initial = session.open_sized_section_pages(plain).unwrap();
+    let edited = session.open_sized_section_pages(original).unwrap();
+    let describe = |geometry: &PhysicalSnapshot| {
+        let pages: Vec<_> = (0..geometry.rows.len())
+            .map(|page| geometry.page_underlines(page).unwrap())
+            .collect();
+        json!({ "snapshot": physical_result(geometry), "pages": pages })
+    };
+    let caret = edited
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = edited
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({ "plain": describe(initial.geometry()), "decorated": describe(edited.geometry()), "export": export })
 }
 
 fn line_spacing_fixture(font: Vec<u8>, font_size: i32) -> Value {

@@ -14,6 +14,7 @@ use crate::{
     glyph_colors::{self, GlyphColorSpan},
     hyperlinks::{self, BodyPaint, PageLinks},
     inline_images::{self, ImageInput, PageImages, PlacedImage, PreparedImages},
+    underlines::{self, UnderlineSegment},
 };
 
 /// Page dimensions, margin insets and paragraph spacing, all in 1/64 point.
@@ -71,6 +72,8 @@ pub struct PhysicalSnapshot {
     pub(crate) links: PageLinks,
     #[serde(skip)]
     pub(crate) images: PageImages,
+    #[serde(skip)]
+    pub(crate) underlines: Vec<Vec<UnderlineSegment>>,
 }
 
 impl PhysicalSnapshot {
@@ -479,7 +482,10 @@ impl LayoutSession {
         input: &[TableInput],
         paint: BodyPaint<'_>,
     ) -> Result<PhysicalSnapshot, String> {
-        if paint.colors.iter().all(Vec::is_empty) && paint.links.iter().all(Vec::is_empty) {
+        if paint.colors.iter().all(Vec::is_empty)
+            && paint.links.iter().all(Vec::is_empty)
+            && paint.underlines.iter().all(Vec::is_empty)
+        {
             return self.layout_sectioned_table_pages(text, sections, styles, sizes, input);
         }
         let tables = (!input.is_empty())
@@ -684,6 +690,7 @@ impl LayoutSession {
         };
         glyph_colors::validate(&geometry, paint.colors)?;
         hyperlinks::validate(&geometry, paint.links)?;
+        let underline_metrics = underlines::validate(&self.font, &geometry, paint.underlines)?;
         let resolved_styles = match styles {
             Styles::Explicit(styles) if styles.iter().any(|style| style.keep_next) => {
                 let mut resolved = styles.to_vec();
@@ -775,8 +782,12 @@ impl LayoutSession {
             parity_blanks,
             links: PageLinks::default(),
             images: page_images,
+            underlines: Vec::new(),
         };
         snapshot.links = hyperlinks::paint(&snapshot, paint.links);
+        if let Some(metrics) = underline_metrics {
+            snapshot.underlines = underlines::paint(&snapshot, paint.underlines, metrics);
+        }
         Ok(snapshot)
     }
 }

@@ -164,7 +164,10 @@ mod tests {
                 &styles,
                 &sizes,
                 &[],
-                crate::hyperlinks::BodyPaint { colors, links: &[] },
+                crate::hyperlinks::BodyPaint {
+                    colors,
+                    ..Default::default()
+                },
             )
         };
         let first = layout(&mut session, &colors).unwrap();

@@ -5,6 +5,7 @@ import init, {
   type ExperimentalLayoutGlyphColorSpan,
   type ExperimentalLayoutImagePlacement,
   type ExperimentalLayoutLinkRegion,
+  type ExperimentalLayoutUnderlineSegment,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
   type ExperimentalLayoutPageStory,
@@ -127,6 +128,11 @@ physical.pageGlyphColors("0");
 // @ts-expect-error Only physical snapshots have glyph colors.
 snapshot.pageGlyphColors(0);
 const links: readonly ExperimentalLayoutLinkRegion[] | undefined = physical.pageLinks(0);
+const underlines: readonly ExperimentalLayoutUnderlineSegment[] | undefined = physical.pageUnderlines(0);
+const underlineColor: readonly [number, number, number] | null | undefined = underlines?.[0]?.rgb;
+void underlineColor;
+// @ts-expect-error page indices are numbers
+physical.pageUnderlines("0");
 const link = links?.[0];
 if (link) {
   const { paragraph, start, end }: { paragraph: number; start: number; end: number } = link;

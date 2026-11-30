@@ -894,6 +894,20 @@ try {
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "parity blank does not admit a caret");
   console.log("Firefox odd section start: a fully blank fourth sheet precedes the authored fifth sheet");
   console.log("Firefox run colors: per-glyph RGB fills, shared outlines and scalar selection");
+
+  await click("#underlined");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-underlines.docx · read-only"),
+    "direct underlines sample");
+  const underlines = await evaluate(() => Array.from(document.querySelectorAll("[data-underline]"), (rect) => [
+    rect.closest("svg").getAttribute("data-page"),
+    rect.getAttribute("fill"),
+    Number(rect.getAttribute("width")) > 0 && Number(rect.getAttribute("height")) > 0,
+    getComputedStyle(rect).pointerEvents,
+  ]));
+  assert.deepEqual(underlines, [
+    ["0", null, true, "none"], ["0", "rgb(37,60,153)", true, "none"], ["0", "rgb(37,60,153)", true, "none"],
+  ]);
+  console.log("Firefox underlines: visible wrapped decoration with the run's color");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

@@ -102,6 +102,7 @@ unchanged draft exports the original bytes exactly.
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
 | Read atomic inline PNG paint | `page_images`, `image_png` | `page_images_json`, `image_png` | `pageImages`, `imagePng` |
+| Read direct single underline paint | `page_underlines` | `page_underlines_json` | `pageUnderlines` |
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,
@@ -187,6 +188,13 @@ text-position rows. The image metadata uses page-local coordinates and
 names an internal PNG payload; pixel-only replacements reuse placement.
 External, floating, cropped, transformed, or mixed text/image content
 is outside this profile.
+
+Direct single underlines on eligible sectioned body runs use the pinned
+font and run size. Each visible line fragment reports a separate paint
+rectangle with a half-open source scalar range. An absent RGB override
+uses the same default color as ordinary glyphs. Underline-only edits
+reuse geometry; other underline styles and inherited underlines are
+outside the profile.
 
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it

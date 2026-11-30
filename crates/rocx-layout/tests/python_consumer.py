@@ -149,6 +149,7 @@ def check(args, target):
         check_direct_hyperlinks(session, target)
         check_inline_png(session, target)
         check_minimum_line_spacing(session, target)
+        check_direct_underlines(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -696,6 +697,32 @@ def check_minimum_line_spacing(session, target):
     formatting = Document(BytesIO(edited)).paragraphs[1].paragraph_format
     assert formatting.line_spacing_rule == WD_LINE_SPACING.AT_LEAST
     assert formatting.line_spacing.pt == 20
+
+
+def check_direct_underlines(session, target):
+    from docx import Document
+
+    for suffix in ("-plain", ""):
+        path = TESTS / "fixtures" / f"physical-direct-underlines{suffix}.docx"
+        data = path.read_bytes()
+        source = session.open_sized_section_pages(data)
+        snapshot = source.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == 2
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_underlines_json(page)) == output["underlines"]
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+        assert snapshot.page_underlines_json(2) is None
+        if not suffix:
+            caret = snapshot.caret_box(1, 2, downstream=True)
+            edited = source.preview_insert(caret.page, caret.x, caret.top, "!")
+            assert edited == native_output(target, "next_page_sections", path, "--underline-edit")
+            doc = Document(BytesIO(edited))
+            assert [run.underline for run in doc.paragraphs[0].runs] == [True, True, None]
+            assert doc.paragraphs[1].text == "Af!ter"
+            with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+                assert before.namelist() == after.namelist()
+                assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
 
 
 if __name__ == "__main__":

@@ -124,7 +124,8 @@ add source-mapped regions without changing shape keys
 are the first atomic drawing layout slice
 ([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136)).
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
-reserves additional row space without rewrapping or enlarging text hit boxes.
+reserves additional row space without rewrapping or enlarging text hit boxes
+([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).
 [Single run underlines (#137)](https://github.com/ReinderVosDeWael/rocx/issues/137)
 are the next decoration-only paint layer.
 General table row fragmentation remains separate.

@@ -466,6 +466,13 @@ fn run(node: &Node, profile: Profile) -> Check {
                             "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
                                 direct_rgb(prop)?;
                             }
+                            "w:u" if matches!(profile, Profile::SectionedTableFlow) => {
+                                attrs(prop, &["w:val"])?;
+                                if prop.get("w:val") != Some("single") || !prop.children.is_empty()
+                                {
+                                    return Err("w:u requires an explicit single underline".into());
+                                }
+                            }
                             _ => return Err(format!("unsupported {}", prop.name)),
                         }
                     }
@@ -754,6 +761,36 @@ mod tests {
                 .unwrap_err()
                 .to_string();
             assert!(err.contains(expected), "{markup}: {err}");
+        }
+    }
+
+    #[test]
+    fn single_underline_is_allowed_only_with_direct_sectioned_run_format() {
+        let run_with = |format| {
+            Node::parse(
+                format!(
+                    "<w:r xmlns:w='{}'><w:rPr>{format}</w:rPr><w:t>Body</w:t></w:r>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let valid = run_with("<w:u w:val='single'/>");
+        assert!(run(&valid, Profile::SectionedTableFlow).is_ok());
+        assert!(run(&valid, Profile::FontSizes).is_err());
+        assert!(run(&valid, Profile::StoryFontSizes).is_err());
+        assert!(run(&valid, Profile::CellFontSizes).is_err());
+        for bad in [
+            "<w:u/>",
+            "<w:u w:val='double'/>",
+            "<w:u w:val='single' w:color='112233'/>",
+            "<w:u w:val='single'/><w:u w:val='single'/>",
+        ] {
+            assert!(
+                run(&run_with(bad), Profile::SectionedTableFlow).is_err(),
+                "{bad}"
+            );
         }
     }
 

@@ -434,6 +434,21 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&links)
     }
 
+    /// Copy body underline paint: [] if empty, undefined if the sheet is missing.
+    #[wasm_bindgen(js_name = pageUnderlines, unchecked_return_type = "readonly ExperimentalLayoutUnderlineSegment[] | undefined")]
+    pub fn page_underlines(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(underlines) = self.snapshot.page_underlines(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        underlines
+            .serialize(&serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true))
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// Copy body image placements for a zero-based sheet: [] if empty, undefined if missing.
     #[wasm_bindgen(js_name = pageImages, unchecked_return_type = "readonly ExperimentalLayoutImagePlacement[] | undefined")]
     pub fn page_images(
