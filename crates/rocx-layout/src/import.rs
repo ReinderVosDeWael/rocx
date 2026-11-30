@@ -55,8 +55,8 @@ pub fn plain_section(doc: &ImportedDocument) -> Result<(Vec<String>, PageSpec), 
 /// The bound DOCX profile adds direct `left`, `center`, and `right` alignment
 /// and direct `before`/`after` spacing in nonnegative twips. It also accepts
 /// nonnegative `left`/`right` indents and either `firstLine` or `hanging`.
-/// Only the first row uses the `firstLine` or `hanging` adjustment, even if
-/// the paragraph spans pages.
+/// Only the first row uses the `firstLine` or `hanging` adjustment or an
+/// explicit `pageBreakBefore`, even if the paragraph spans pages.
 /// Hanging subtracts from the left indent and cannot cross the page content's
 /// left edge. Missing values mean left alignment and zero spacing/indents;
 /// no inheritance or defaults are read.
@@ -241,6 +241,9 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
         match (field, value) {
             (Alignment, Token(token)) if paragraph.alignment_xml.as_deref() == Some(token) => (),
             (StyleId, Token(_)) if matches!(profile, Profile::Sized(_)) => (),
+            (PageBreakBefore, Boolean(value)) if profile != Profile::Plain => {
+                style.page_break_before = *value;
+            }
             (SpaceBefore, Integer(twips)) if profile != Profile::Plain => {
                 style.before = layout_measure(*twips, "paragraph spaceBefore")?;
             }

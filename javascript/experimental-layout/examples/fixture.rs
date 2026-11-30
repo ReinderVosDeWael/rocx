@@ -56,12 +56,22 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-indents.docx"
         ))
         .unwrap();
-    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
     let formatted = session
         .open_pages(include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-formatted.docx"
         ))
         .expect("open formatted fixture");
+    let breaks = LayoutSession::new(font, font_size)
+        .unwrap()
+        .open_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-page-breaks.docx"
+        ))
+        .unwrap();
+    let first_after_break = &breaks.geometry().rows[1][0];
+    let break_export = breaks
+        .preview_insert(1, first_after_break.x, first_after_break.top, "X")
+        .unwrap();
     println!(
         "{}",
         json!({
@@ -71,6 +81,7 @@ fn main() {
             "opened": opened,
             "working": working,
             "sized": sized,
+            "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
             "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},
             "indented": {"spec": page_spec(indented.spec()), "snapshot":physical_result(indented.geometry())},
             "navigation": vertical_fixture(&mut session),

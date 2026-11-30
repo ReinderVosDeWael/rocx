@@ -463,6 +463,25 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("direct paragraph page breaks and scalar hits match native", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-page-breaks.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openPages(docx);
+  const geometry = opened.geometry();
+  try {
+    checkPhysical(geometry, fixture.pageBreaks.snapshot, 1);
+    assert.equal(geometry.pageCount, 2);
+    assert.equal(geometry.page(1).rows[0], 2);
+    const [, , x, top] = geometry.page(1).rows;
+    assert.deepEqual([...opened.previewInsert(1, x, top, "X")], fixture.pageBreaks.export);
+  } finally {
+    geometry.free();
+    opened.free();
+    session.free();
+  }
+});
+
 test("first-line and hanging indents match native glyphs, origins and hits", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-indents.docx", import.meta.url));

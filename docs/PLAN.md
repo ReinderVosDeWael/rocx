@@ -51,7 +51,7 @@ revision-exact downloads during edits. The numbering inspection cache is
 private to the imported document; the compiled editor inventory is unchanged.
 The installed MCP acceptance suite passed locally (298 tests on Rust 1.88).
 
-## Interactive working text (#98, in development)
+## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
 interactive working text from package encoding and reopening. Start with
@@ -60,7 +60,9 @@ native draft now reflows without package work and exports byte-identically
 to a direct native transaction in the independent fixture. The installed
 Python and Wasm consumers match native geometry and export bytes. Firefox
 verified draft edits, rollback, cancel and click-time export; the worker
-trace distinguishes in-memory apply calls from explicit export calls. See the
+trace distinguishes in-memory apply calls from explicit export calls.
+[PR #100](https://github.com/ReinderVosDeWael/rocx/pull/100) landed on `main`
+after hosted qualification. See the
 [working-text contract](LAYOUT-PLAN.md#working-text-first-slice-98).
 
 Expand the experimental profile using the
@@ -68,7 +70,9 @@ Expand the experimental profile using the
 The next visible slice is direct and inherited font sizes with one pinned face
 ([#99](https://github.com/ReinderVosDeWael/rocx/issues/99)); the independent
 fixture and opt-in size-aware layout pass native, installed Python, Wasm
-parity and Firefox paint checks locally. PDF is not in scope.
+parity and Firefox paint checks locally ([PR #101](https://github.com/ReinderVosDeWael/rocx/pull/101)).
+Direct paragraph page breaks ([#102](https://github.com/ReinderVosDeWael/rocx/issues/102))
+are the next pagination slice. PDF is not in scope.
 
 ## Active interface milestone: local MCP server (#52)
 

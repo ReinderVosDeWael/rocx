@@ -274,7 +274,8 @@ impl LayoutSession {
     }
 
     /// Lay out one absolute placement style per paragraph, ignoring the
-    /// uniform spacing fields in `spec`.
+    /// uniform spacing fields in `spec`. A break-before flag starts the
+    /// paragraph on a new page only if the current page already has rows.
     pub(crate) fn layout_flow_pages(
         &mut self,
         text: &[String],
@@ -424,17 +425,29 @@ impl ComposedPage {
             .zip(old_range)
             .enumerate()
             .any(|(index, (lines, old))| {
-                Arc::as_ptr(lines) != old.lines.as_ptr() || styles.get(first + index) != old.style
+                let style = styles.get(first + index);
+                let placement = FlowStyle {
+                    page_break_before: old.style.page_break_before,
+                    ..style
+                };
+                // Only a paragraph starting inside these rows can change
+                // their placement via a break-before flag.
+                Arc::as_ptr(lines) != old.lines.as_ptr()
+                    || placement != old.style
+                    || (index != 0 && !lines.is_empty() && style.page_break_before)
             })
             || self.next != next_line(current, (last.paragraph, last.line + 1))
         {
             return Ok(false);
         }
-        // Only the lookahead row's vertical fit can change this page. Its
-        // geometry need not match the old geometry if it still forces a break.
+        // The lookahead row need not match its old geometry, but it must
+        // still force a break, either explicitly or by not fitting.
         let Some((paragraph, line)) = self.next else {
             return Ok(true);
         };
+        if line == 0 && styles.get(paragraph).page_break_before {
+            return Ok(true);
+        }
         let last_metrics = metrics.get(current[last.paragraph][last.line].font_size)?;
         let next_metrics = metrics.get(current[paragraph][line].font_size)?;
         let top = following_top(
@@ -470,6 +483,9 @@ fn compose_page(
     let mut previous_gap = 0;
     while let Some((paragraph, line)) = next {
         let style = styles.get(paragraph);
+        if line == 0 && style.page_break_before && !rows.is_empty() {
+            break;
+        }
         let wrapped = &paragraphs[paragraph][line];
         let metrics = metrics.get(wrapped.font_size)?;
         let top = if let Some(previous) = rows.last() {
@@ -630,6 +646,83 @@ mod tests {
         assert_eq!(split.rows.len(), 2);
         assert_eq!(split.rows[1][0].top, page.top);
         assert_eq!(split.hit_test(1, page.left, page.top), Some((0, 3)));
+    }
+
+    #[test]
+    fn page_break_before_can_be_set_and_cleared_at_exact_fit() {
+        let mut engine = session();
+        let page = spec(2 * ROW_HEIGHT);
+        let text = input(&["a\nb", "c", "d", "e\nf"]);
+        let mut styles = [FlowStyle::default(); 4];
+        styles[3].page_break_before = true;
+        let unbroken = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(unbroken.rows.len(), 3);
+        assert_eq!(unbroken.rows[1][1].paragraph, 2);
+        assert_eq!(unbroken.rows[1][1].bottom, page.height - page.bottom);
+
+        styles[2].page_break_before = true;
+        let split = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        let cold = session().layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(split.rows, cold.rows);
+        assert_eq!(split.layout.pages, cold.layout.pages);
+        assert_eq!(split.layout.paragraphs, cold.layout.paragraphs);
+        assert_eq!(split.layout.reuse.line_hits, text.len());
+        assert_eq!(split.layout.reuse.page_hits, 2);
+        assert_eq!(split.rows.len(), 4);
+        assert_eq!(split.rows[1].len(), 1);
+        assert_eq!(split.rows[2][0].paragraph, 2);
+        assert_eq!(split.rows[2][0].top, page.top);
+        assert!(Arc::ptr_eq(&unbroken.rows[0], &split.rows[0]));
+        assert!(Arc::ptr_eq(&unbroken.rows[2], &split.rows[3]));
+        let warm = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(warm.layout.reuse.page_hits, 4);
+
+        styles[2].page_break_before = false;
+        let cleared = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(cleared.rows, unbroken.rows);
+        assert_eq!(cleared.layout.pages, unbroken.layout.pages);
+        assert_eq!(cleared.layout.paragraphs, unbroken.layout.paragraphs);
+        assert_eq!(cleared.layout.reuse.line_hits, text.len());
+        assert_eq!(cleared.layout.reuse.page_hits, 2);
+        assert!(Arc::ptr_eq(&warm.rows[0], &cleared.rows[0]));
+        assert!(Arc::ptr_eq(&warm.rows[3], &cleared.rows[2]));
+
+        // The last paragraph already started on a new page by vertical fit.
+        styles[3].page_break_before = false;
+        let naturally_split = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(naturally_split.layout.reuse.page_hits, 3);
+        assert_eq!(naturally_split.rows, cleared.rows);
+        assert_eq!(naturally_split.layout.pages, cleared.layout.pages);
+    }
+
+    #[test]
+    fn first_paragraph_break_does_not_create_blank_or_split_continuation_rows() {
+        let mut engine = session();
+        let text = input(&["a a a"]);
+        let mut page = spec(2 * ROW_HEIGHT);
+        let prefix = engine.layout_pages(&input(&["a "]), page).unwrap();
+        page.width = page.left + prefix.layout.paragraphs[0][0].width + page.right;
+        let unflagged = engine.layout_pages(&text, page).unwrap();
+        let styles = [FlowStyle {
+            page_break_before: true,
+            ..FlowStyle::default()
+        }];
+        let flagged = session().layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(flagged.rows.len(), 2);
+        assert_eq!(flagged.rows[0].len(), 2);
+        assert_eq!(flagged.rows[0][0].line, 0);
+        assert_eq!(flagged.rows[0][1].line, 1);
+        assert_eq!(flagged.rows[1][0].line, 2);
+        assert_eq!(flagged.rows[1][0].top, page.top);
+        assert_eq!(flagged.rows, unflagged.rows);
+        assert_eq!(flagged.layout.pages, unflagged.layout.pages);
+        assert_eq!(flagged.layout.paragraphs, unflagged.layout.paragraphs);
+
+        let warm = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(warm.layout.reuse.page_hits, 2);
+        assert_eq!(warm.rows, flagged.rows);
+        assert!(Arc::ptr_eq(&unflagged.rows[0], &warm.rows[0]));
+        assert!(Arc::ptr_eq(&unflagged.rows[1], &warm.rows[1]));
     }
 
     #[test]
