@@ -59,6 +59,10 @@ impl Profile {
     fn allows_sections(self) -> bool {
         matches!(self, Self::SectionedFontSizes | Self::SectionedTableFlow)
     }
+
+    fn allows_story_variants(self) -> bool {
+        matches!(self, Self::SectionedTableFlow)
+    }
 }
 
 /// Effective sizes of direct runs in a paragraph, in 1/64 point.
@@ -102,7 +106,7 @@ fn resolve_profile_sizes(
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
     if profile.allows_sections() {
-        sectioned::verify_settings(doc, false)?;
+        sectioned::verify_settings(doc, profile, false)?;
         stories::verify_references(doc, body)?;
     }
     resolve_sizes(doc, body, baseline)
@@ -517,18 +521,41 @@ fn section(props: &Node, profile: Profile) -> Check {
     use LayoutField::*;
     attrs(props, SECTION_IDS)?;
     content(props, Children::Elements)?;
-    unique_properties(props)?;
+    let mut slots = BTreeSet::new();
+    for prop in props.elements() {
+        let name = prop.name.as_str();
+        let variant = if profile.allows_story_variants() && stories::reference_kind(prop).is_some()
+        {
+            Some(stories::verify_reference_shape(prop, profile)?)
+        } else {
+            None
+        };
+        if !slots.insert((name, variant)) {
+            return Err(match variant {
+                Some(variant) => {
+                    format!("duplicate {name} of type {:?} in w:sectPr", variant.xml())
+                }
+                None => format!("duplicate {name} in w:sectPr"),
+            });
+        }
+    }
     // Use the same lexical decoder as the typed view, but verify that it
     // produced a value for each explicit attribute rather than omitting it.
     let values = layout::inspect(Some(props), true);
     for prop in props.elements() {
         if profile.allows_sections() {
             if stories::reference_kind(prop).is_some() {
-                stories::verify_reference_shape(prop)?;
+                if !profile.allows_story_variants() {
+                    stories::verify_reference_shape(prop, profile)?;
+                }
                 continue;
             }
             if prop.name == "w:titlePg" {
-                sectioned::inactive_switch(prop, "section property")?;
+                if profile.allows_story_variants() {
+                    sectioned::on_off_switch(prop, "section property")?;
+                } else {
+                    sectioned::inactive_switch(prop, "section property")?;
+                }
                 continue;
             }
         }

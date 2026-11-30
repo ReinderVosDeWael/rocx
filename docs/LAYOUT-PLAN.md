@@ -311,6 +311,13 @@ use the even slot when even/odd stories are enabled and the physical
 one-based sheet number is even. An absent effective variant is blank.
 Do not include per-sheet story selection in the body cache key.
 
+For [#129](https://github.com/ReinderVosDeWael/rocx/issues/129), honor direct
+`oddPage` and `evenPage` starts in later sections. A parity sheet belongs
+to the preceding section's page geometry, but has no authored layout or
+caret stops. Insert it when publishing the physical page sequence, not
+into the section's reusable row checkpoints. First/even stories use
+the final physical sheet numbers.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

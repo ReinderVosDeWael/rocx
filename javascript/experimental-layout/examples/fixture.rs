@@ -52,7 +52,20 @@ fn main() {
     let working = working_fixture(font.clone(), font_size);
     let sized = sized_fixture(font.clone(), font_size);
     let sections = next_page_fixture(font.clone(), font_size);
-    let stories = story_fixture(font.clone(), font_size);
+    let stories = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx"
+        ),
+    );
+    let variants = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-variant-page-stories.docx"
+        ),
+    );
     let lists = decimal_list_fixture(font.clone(), font_size);
     let tables = table_fixture(
         font.clone(),
@@ -140,6 +153,7 @@ fn main() {
             "sized": sized,
             "sections": sections,
             "stories": stories,
+            "variants": variants,
             "lists": lists,
             "tables": tables,
             "tableSpan": table_span,
@@ -266,10 +280,7 @@ fn decimal_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!({"snapshot": physical_result(geometry), "labels": labels, "export": export})
 }
 
-fn story_fixture(font: Vec<u8>, font_size: i32) -> Value {
-    let input = include_bytes!(
-        "../../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx"
-    );
+fn story_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let source = session.open_sized_section_pages(input).unwrap();
     let geometry = source.geometry();

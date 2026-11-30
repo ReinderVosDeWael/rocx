@@ -44,10 +44,13 @@ pub struct ResolvedFixedGridTable {
 pub struct ResolvedSectionedFlow {
     pub paragraphs: Vec<ResolvedParagraphSizes>,
     pub tables: Vec<ResolvedFixedGridTable>,
+    /// Whether the relationship-selected settings enable even-page stories.
+    pub even_page_stories: bool,
 }
 
 /// Check sectioned markup with fixed-grid tables and direct RGB body runs.
 ///
+/// Allows default, first- and even-page header and footer references.
 /// Callers still check the typed section, story and numbering projections.
 /// For the tables, each resolved size list must match the typed cell runs.
 pub fn resolve_sectioned_table_flow(
@@ -57,7 +60,8 @@ pub fn resolve_sectioned_table_flow(
     let root = doc.package.word(&doc.main)?;
     let mut tables = Vec::new();
     let body = verify_document_markup(&root, Profile::SectionedTableFlow, Some(&mut tables))?;
-    sectioned::verify_settings(doc, !tables.is_empty())?;
+    let even_page_stories =
+        sectioned::verify_settings(doc, Profile::SectionedTableFlow, !tables.is_empty())?;
     stories::verify_references(doc, body)?;
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
@@ -73,7 +77,11 @@ pub fn resolve_sectioned_table_flow(
         .into_iter()
         .map(|table| table.resolve(&mut resolver))
         .collect::<Result<_>>()?;
-    Ok(ResolvedSectionedFlow { paragraphs, tables })
+    Ok(ResolvedSectionedFlow {
+        paragraphs,
+        tables,
+        even_page_stories,
+    })
 }
 
 #[derive(Debug)]

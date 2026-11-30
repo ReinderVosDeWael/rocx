@@ -1,4 +1,4 @@
-//! Default header/footer paint geometry, separate from body editing and flow.
+//! Selected header/footer paint geometry, separate from body editing and flow.
 use std::{collections::BTreeMap, sync::Arc};
 
 use rocx::{
@@ -29,24 +29,44 @@ pub struct StoryGeometry {
 
 #[derive(Clone, Default, Debug)]
 pub(crate) struct PageStories {
-    header: Option<StoryGeometry>,
-    footer: Option<StoryGeometry>,
+    slots: [Option<StoryGeometry>; 6],
+    title_page: bool,
+    even_pages: bool,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct StoryMargins {
     pub header: Option<i32>,
     pub footer: Option<i32>,
+    pub title_page: bool,
+}
+
+fn story_slot(kind: StoryKind, variant: HeaderFooterType) -> usize {
+    let variant = match variant {
+        HeaderFooterType::Default => 0,
+        HeaderFooterType::First => 1,
+        HeaderFooterType::Even => 2,
+    };
+    variant * 2 + usize::from(kind == StoryKind::Footer)
 }
 
 impl PhysicalSnapshot {
     /// Return a read-only story from the page's effective section.
     pub fn page_story(&self, page: usize, kind: StoryKind) -> Option<&StoryGeometry> {
-        let stories = self.stories.get(self.page_metrics(page)?.section)?;
-        match kind {
-            StoryKind::Header => stories.header.as_ref(),
-            StoryKind::Footer => stories.footer.as_ref(),
-        }
+        let section = self.page_metrics(page)?.section;
+        let stories = self.stories.get(section)?;
+        let first = page
+            .checked_sub(1)
+            .and_then(|previous| self.page_metrics(previous))
+            .is_none_or(|previous| previous.section != section);
+        let variant = if first && stories.title_page {
+            HeaderFooterType::First
+        } else if stories.even_pages && page % 2 == 1 {
+            HeaderFooterType::Even
+        } else {
+            HeaderFooterType::Default
+        };
+        stories.slots[story_slot(kind, variant)].as_ref()
     }
 }
 
@@ -62,6 +82,7 @@ impl LayoutSession {
         doc: &ImportedDocument,
         sections: &[SectionPages],
         distances: &[StoryMargins],
+        even_pages: bool,
     ) -> Result<Vec<PageStories>, String> {
         let stories = doc.stories().map_err(|error| error.to_string())?;
         if stories.is_empty() {
@@ -74,7 +95,17 @@ impl LayoutSession {
         }
         let mut contents = BTreeMap::new();
         let mut placements: Vec<(StoryKind, PageSpec, StoryGeometry)> = Vec::new();
-        let mut output = vec![PageStories::default(); sections.len()];
+        if sections.len() != distances.len() {
+            return Err("story flags and section projections differ".into());
+        }
+        let mut output: Vec<_> = distances
+            .iter()
+            .map(|distance| PageStories {
+                title_page: distance.title_page,
+                even_pages,
+                ..PageStories::default()
+            })
+            .collect();
         for story in &stories {
             let part = story.part_name.as_str();
             let kind = story.kind;
@@ -85,9 +116,6 @@ impl LayoutSession {
                     kind.as_str()
                 )
             };
-            if story.variant != HeaderFooterType::Default {
-                return Err(location("only default stories are supported".into()));
-            }
             let page = sections
                 .get(story.section_index)
                 .ok_or("unknown story section")?
@@ -95,6 +123,11 @@ impl LayoutSession {
             let distance = distances
                 .get(story.section_index)
                 .ok_or("missing story distances")?;
+            if (story.variant == HeaderFooterType::First && !distance.title_page)
+                || (story.variant == HeaderFooterType::Even && !even_pages)
+            {
+                continue;
+            }
             let band = story_band(page, *distance, kind).map_err(location)?;
             let geometry = if let Some((_, _, reused)) =
                 placements.iter().find(|(k, spec, existing)| {
@@ -132,10 +165,7 @@ impl LayoutSession {
                 geometry
             };
             let section = &mut output[story.section_index];
-            let slot = match kind {
-                StoryKind::Header => &mut section.header,
-                StoryKind::Footer => &mut section.footer,
-            };
+            let slot = &mut section.slots[story_slot(kind, story.variant)];
             if slot.replace(geometry).is_some() {
                 return Err(location("ambiguous effective story".into()));
             }

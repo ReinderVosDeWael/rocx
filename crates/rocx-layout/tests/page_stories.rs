@@ -4,7 +4,80 @@ use rocx::editor::{BodyBlock, ImportedDocument, LayoutEdit, LayoutField, LayoutV
 use rocx_layout::{Affinity, LayoutSession, StoryKind, TextPoint};
 
 const INPUT: &[u8] = include_bytes!("fixtures/physical-default-page-stories.docx");
+const VARIANTS: &[u8] = include_bytes!("fixtures/physical-variant-page-stories.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
+
+#[test]
+fn title_precedes_even_and_selection_tracks_physical_parity_after_repagination() {
+    use rocx::HeaderFooterType::{Default, Even, First};
+    let source = ImportedDocument::open(VARIANTS).unwrap();
+    let stories = source.stories().unwrap();
+    let physical_part = |variant| {
+        stories
+            .iter()
+            .find(|s| s.kind == StoryKind::Header && s.section_index == 0 && s.variant == variant)
+            .unwrap()
+            .part_name
+            .as_str()
+    };
+    let mut engine = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let opened = engine.open_sized_section_pages(VARIANTS).unwrap();
+    let original = opened.geometry();
+    assert_eq!(original.rows.len(), 4);
+    for (page, variant) in [First, Even, Default, First].into_iter().enumerate() {
+        let header = original.page_story(page, StoryKind::Header).unwrap();
+        assert_eq!(header.part_name.as_ref(), physical_part(variant));
+        assert_eq!(header.inherited, page == 3);
+        assert_eq!(
+            original.page_story(page, StoryKind::Footer).is_some(),
+            page == 2
+        );
+    }
+    let sections = source.sections().unwrap();
+    let title_off = || {
+        LayoutEdit::Section(
+            sections[1].anchor.clone(),
+            LayoutField::TitlePage,
+            Some(LayoutValue::Boolean(false)),
+        )
+    };
+    let no_title = source
+        .preview_layout(&[title_off()])
+        .unwrap()
+        .to_docx()
+        .unwrap();
+    let no_title = engine.open_sized_section_pages(&no_title).unwrap();
+    let before_move = no_title.geometry();
+    assert_eq!(before_move.layout.reuse.page_hits, 4);
+    assert_eq!(
+        before_move
+            .page_story(3, StoryKind::Header)
+            .unwrap()
+            .part_name
+            .as_ref(),
+        physical_part(Even)
+    );
+    let moved = source
+        .preview_layout(&[
+            title_off(),
+            LayoutEdit::Section(
+                sections[0].anchor.clone(),
+                LayoutField::PageHeight,
+                Some(LayoutValue::Integer(3080)),
+            ),
+        ])
+        .unwrap()
+        .to_docx()
+        .unwrap();
+    let moved = engine.open_sized_section_pages(&moved).unwrap();
+    let after_move = moved.geometry();
+    assert_eq!(after_move.rows.len(), 3);
+    assert!(Arc::ptr_eq(&before_move.rows[3], &after_move.rows[2]));
+    let header = after_move.page_story(2, StoryKind::Header).unwrap();
+    assert_eq!(header.part_name.as_ref(), physical_part(Default));
+    assert!(header.inherited);
+    assert!(after_move.page_story(2, StoryKind::Footer).is_some());
+}
 
 #[test]
 fn inherited_story_uses_each_sections_width_without_changing_body_hits() {

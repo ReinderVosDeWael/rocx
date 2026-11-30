@@ -123,12 +123,14 @@ section it ends. Actual empty section ranges and non-NextPage transitions
 are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
 
-Default text headers and footers are separate paint layers for sectioned
-openings. They repeat on each sheet of the effective section, wrap at that
+Text headers and footers are separate paint layers for sectioned openings.
+They wrap at the effective section's
 section's content width, and must fit between the explicit header/footer
 distance and the body margin. They cannot reflow the body or be targeted by
-body hits or body editing. First/even variants, objects, fields, and other
-unsupported story formatting are rejected. The profile limits story work
+body hits or body editing. Active first-page and even-page variants are
+selected by title-page precedence and physical sheet number; a missing
+effective variant stays blank. Objects, fields, and other unsupported
+story formatting are rejected. The profile limits story work
 to 256 effective slots and 32 physical parts, with at most 64 blocks,
 512 runs and 16 KiB of text per part.
 
