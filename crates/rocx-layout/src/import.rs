@@ -1,5 +1,6 @@
 use crate::{
-    FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SizeSpan, table_layout::TableInput,
+    FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SizeSpan,
+    table_layout::{CellInput, TableInput},
 };
 use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
@@ -276,7 +277,9 @@ fn project_table(
             if row.children.len() != metrics.len() {
                 return Err(format!("table row {r}: raw and typed cell counts differ"));
             }
-            row.children
+            let mut column = 0_usize;
+            let cells = row
+                .children
                 .iter()
                 .zip(metrics)
                 .enumerate()
@@ -285,22 +288,39 @@ fn project_table(
                     let ImportedRowChild::Cell(cell) = cell else {
                         return Err(context("expected a direct cell".into()));
                     };
+                    let span = cell.grid_span.unwrap_or(1) as usize;
+                    let end = column
+                        .checked_add(span)
+                        .ok_or_else(|| context("grid span overflows".into()))?;
+                    let covered = widths
+                        .get(column..end)
+                        .filter(|covered| !covered.is_empty())
+                        .ok_or_else(|| context("grid span does not match resolved row".into()))?;
+                    let width = covered.iter().sum();
+                    column = end;
                     let inlines = cell
                         .inline_structure(0)
                         .filter(|_| cell.blocks.len() == 1)
                         .ok_or_else(|| context("expected one direct paragraph".into()))?;
                     let (text, size) = project_runs(inlines, Some(&metrics)).map_err(context)?;
-                    Ok((
+                    Ok(CellInput {
                         text,
-                        size.ok_or_else(|| context("missing resolved cell size".into()))?,
-                    ))
+                        size: size.ok_or_else(|| context("missing resolved cell size".into()))?,
+                        width,
+                    })
                 })
-                .collect()
+                .collect::<Result<Vec<_>, _>>()?;
+            if column != widths.len() {
+                return Err(format!(
+                    "table row {r}: typed cells do not cover the resolved grid"
+                ));
+            }
+            Ok(cells)
         })
         .collect::<Result<_, _>>()?;
     Ok(TableInput {
         body_index: geometry.body_index,
-        widths,
+        width: widths.iter().sum(),
         margins,
         rows,
     })
@@ -580,11 +600,12 @@ mod tests {
             panic!("expected one table");
         };
         assert_eq!(table.body_index, 1);
-        assert_eq!(table.widths, [2560, 2560]);
+        assert_eq!(table.width, 5120);
+        assert_eq!(table.rows[0][0].width, 2560);
         assert_eq!(table.margins, [128; 4]);
-        assert_eq!(table.rows[0][0].0, "Alpha Delta");
-        assert_eq!(table.rows[0][0].1.default, 768);
-        assert_eq!(table.rows[1][1].0, "End");
+        assert_eq!(table.rows[0][0].text, "Alpha Delta");
+        assert_eq!(table.rows[0][0].size.default, 768);
+        assert_eq!(table.rows[1][1].text, "End");
     }
 
     #[test]

@@ -6,7 +6,8 @@ const sections = document.querySelector("#sections");
 const stories = document.querySelector("#stories");
 const numbered = document.querySelector("#numbered");
 const tabled = document.querySelector("#tabled");
-const layoutButtons = [change, open, styled, sections, stories, numbered, tabled];
+const spanned = document.querySelector("#spanned");
+const layoutButtons = [change, open, styled, sections, stories, numbered, tabled, spanned];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -175,6 +176,7 @@ function showGeometry({ caret, focus, selection }) {
 function requestLayout({
   docx = false, sized = false, sectioned = false, pageStories = false, decimalLists = false,
   fixedGridTables = false,
+  tableSpan = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
@@ -184,7 +186,7 @@ function requestLayout({
   diagnostic.textContent = "";
   syncEditor();
   worker.postMessage({
-    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, alternate,
+    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan, alternate,
   });
 }
 
@@ -300,6 +302,7 @@ sections.addEventListener("click", () => requestLayout({ docx: true, sectioned: 
 stories.addEventListener("click", () => requestLayout({ docx: true, pageStories: true }));
 numbered.addEventListener("click", () => requestLayout({ docx: true, decimalLists: true }));
 tabled.addEventListener("click", () => requestLayout({ docx: true, fixedGridTables: true }));
+spanned.addEventListener("click", () => requestLayout({ docx: true, tableSpan: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

@@ -463,6 +463,30 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("horizontal spans occupy their full grid and match native paint and export", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-horizontal-table-span.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedSectionPages(docx);
+  const geometry = source.geometry();
+  try {
+    checkPhysical(geometry, fixture.tableSpan.snapshot, 1);
+    for (const [page, rows] of fixture.tableSpan.pages.entries()) {
+      assert.deepEqual(geometry.pageTableRows(page), rows);
+    }
+    const [merged] = geometry.pageTableRows(0)[0].cells;
+    assert.equal(merged.width, 5120);
+    assert.equal(merged.lines.length, 1);
+    const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    assert.equal(caret.page, 1);
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], fixture.tableSpan.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("table-only pages match native cell paint without body text stops", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx", import.meta.url));
