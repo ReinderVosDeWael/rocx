@@ -49,6 +49,8 @@ pub struct PhysicalSnapshot {
     page_metrics: Vec<PageMetrics>,
     #[serde(skip)]
     pub(crate) owner: Arc<()>,
+    #[serde(skip)]
+    pub(crate) stories: Vec<crate::PageStories>,
 }
 
 impl PhysicalSnapshot {
@@ -338,6 +340,65 @@ impl LayoutSession {
         self.layout_page_plan(text, sections, Styles::Explicit(styles), Some(sizes), true)
     }
 
+    /// Compose one read-only story within a page band, independently of body
+    /// pagination. The first or last row box is flush with its anchored edge.
+    pub(crate) fn layout_story_band(
+        &mut self,
+        text: &[String],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        spec: PageSpec,
+        bottom_anchor: bool,
+    ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
+        if styles.len() != text.len() {
+            return Err("expected one flow style per paragraph".into());
+        }
+        let styles = Styles::Explicit(styles);
+        styles.validate()?;
+        let band = PageGeometry::try_from(spec)?;
+        let (paragraphs, reuse) = self.paragraph_geometry_sized(
+            text,
+            |index| band.paragraph_widths(styles.get(index), index),
+            sizes,
+        )?;
+        let start = next_line(&paragraphs, (0, 0)).ok_or("story band has no rows")?;
+        let font = self
+            .physical
+            .font_metrics
+            .get_or_init(|| FontMetrics::from_font(&self.font))
+            .clone()?;
+        let mut page = compose_page(
+            &paragraphs,
+            styles,
+            band,
+            &mut RowMetrics::new(font),
+            start,
+            0,
+        )?;
+        if page.next.is_some() {
+            return Err("story rows do not fit on one page within the band".into());
+        }
+        if bottom_anchor {
+            let offset = band.limit - page.rows.last().unwrap().bottom;
+            for row in Arc::make_mut(&mut page.rows) {
+                row.top += offset;
+                row.baseline += offset;
+                row.bottom += offset;
+            }
+        }
+        let face =
+            rustybuzz::Face::from_slice(&self.font, 0).ok_or("invalid font face at index 0")?;
+        validate_story_bounds(&paragraphs, &page.rows, styles, band, &face)?;
+        Ok((
+            LayoutSnapshot {
+                paragraphs,
+                pages: vec![page.layout],
+                reuse,
+            },
+            page.rows,
+        ))
+    }
+
     fn layout_styled_pages(
         &mut self,
         paragraphs: &[String],
@@ -439,6 +500,7 @@ impl LayoutSession {
             },
             rows,
             page_metrics,
+            stories: Vec::new(),
         })
     }
 }
@@ -481,7 +543,12 @@ impl PhysicalCache {
                     previous.next();
                     hits += 1;
                 } else {
-                    let page = compose_page(lines, styles, geometry, metrics, start)?;
+                    let first_before = if start.1 == 0 {
+                        styles.get(start.0).before
+                    } else {
+                        0
+                    };
+                    let page = compose_page(lines, styles, geometry, metrics, start, first_before)?;
                     next = page.next;
                     pages.push(page);
                 }
@@ -618,6 +685,7 @@ fn compose_page(
     page: PageGeometry,
     metrics: &mut RowMetrics,
     start: Cursor,
+    first_before: i32,
 ) -> Result<ComposedPage, String> {
     let mut rows: Vec<Row> = Vec::new();
     let mut next = Some(start);
@@ -637,12 +705,7 @@ fn compose_page(
                 previous_gap.max(row_metrics.gap),
             )
         } else {
-            i64::from(page.top)
-                + if line == 0 {
-                    i64::from(style.before)
-                } else {
-                    0
-                }
+            i64::from(page.top) + i64::from(first_before)
         };
         let baseline = top + row_metrics.ascent;
         let bottom = baseline + row_metrics.descent;
@@ -706,6 +769,56 @@ fn compose_page(
     })
 }
 
+fn validate_story_bounds(
+    paragraphs: &[Arc<Vec<Line>>],
+    rows: &[Row],
+    styles: Styles<'_>,
+    band: PageGeometry,
+    face: &rustybuzz::Face<'_>,
+) -> Result<(), String> {
+    let em = i64::from(face.units_per_em());
+    let left = i64::from(band.left) * em;
+    let right = left + i64::from(band.width) * em;
+    let top = i64::from(band.top) * em;
+    let bottom = i64::from(band.limit) * em;
+    for row in rows {
+        let line = &paragraphs[row.paragraph][row.line];
+        if i64::from(line.width)
+            > band
+                .line_box(styles.get(row.paragraph), row.line == 0)
+                .width()
+        {
+            return Err(format!(
+                "paragraph {}, line {}: story line exceeds its available width",
+                row.paragraph, row.line
+            ));
+        }
+        for glyph in &line.glyphs {
+            let id = rustybuzz::ttf_parser::GlyphId(glyph.id as u16);
+            let Some(bounds) = face.glyph_bounding_box(id) else {
+                // A space and other glyphs without outlines have no ink.
+                continue;
+            };
+            // Compare without rounding fractional ink edges inward. Glyph
+            // positions are y-down, but outline coordinates are y-up.
+            let x = (i64::from(row.x) + i64::from(glyph.x)) * em;
+            let y = (i64::from(row.baseline) + i64::from(glyph.y)) * em;
+            let size = i64::from(glyph.font_size);
+            if x + i64::from(bounds.x_min) * size < left
+                || x + i64::from(bounds.x_max) * size > right
+                || y - i64::from(bounds.y_max) * size < top
+                || y - i64::from(bounds.y_min) * size > bottom
+            {
+                return Err(format!(
+                    "paragraph {}, line {}: story glyph ink exceeds the band",
+                    row.paragraph, row.line
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn following_top(previous: &Row, paragraph: usize, styles: Styles<'_>, gap: i64) -> i64 {
     let gap = if previous.paragraph == paragraph {
         gap
@@ -741,6 +854,10 @@ mod tests {
     fn session_with_leading() -> LayoutSession {
         // The fixture has zero line gap. Set hhea.lineGap to 24 design
         // units (9 layout units at SIZE), leaving shaping data intact.
+        session_with_hhea(8, 24)
+    }
+
+    fn session_with_hhea(offset: usize, value: i16) -> LayoutSession {
         let mut font = FONT.to_vec();
         let tables = usize::from(u16::from_be_bytes(font[4..6].try_into().unwrap()));
         let hhea = font[12..12 + 16 * tables]
@@ -750,7 +867,7 @@ mod tests {
             .find(|entry| &entry[..4] == b"hhea")
             .unwrap();
         let hhea = u32::from_be_bytes(hhea[8..12].try_into().unwrap()) as usize;
-        font[hhea + 8..hhea + 10].copy_from_slice(&24i16.to_be_bytes());
+        font[hhea + offset..hhea + offset + 2].copy_from_slice(&value.to_be_bytes());
         LayoutSession::new(font, SIZE).unwrap()
     }
 
@@ -776,6 +893,135 @@ mod tests {
 
     fn input(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).into()).collect()
+    }
+
+    #[test]
+    fn story_band_exact_fit_and_one_unit_spill() {
+        let mut engine = session();
+        let text = input(&["A", "B"]);
+        let styles = [
+            FlowStyle {
+                before: 7,
+                after: 13,
+                ..FlowStyle::default()
+            },
+            FlowStyle::default(),
+        ];
+        let sizes = [(); 2].map(|_| uniform_size(SIZE));
+        let band = spec(2 * ROW_HEIGHT + 13);
+        let (layout, rows) = engine
+            .layout_story_band(&text, &styles, &sizes, band, false)
+            .unwrap();
+        assert_eq!(layout.pages.len(), 1);
+        assert_eq!(
+            &*layout.pages[0].lines,
+            &[
+                PlacedLine {
+                    paragraph: 0,
+                    line: 0
+                },
+                PlacedLine {
+                    paragraph: 1,
+                    line: 0
+                },
+            ]
+        );
+        assert_eq!(rows[0].top, band.top);
+        assert_eq!(rows[1].top - rows[0].bottom, 13);
+        assert_eq!(rows[1].bottom, band.height - band.bottom);
+
+        let spill = PageSpec {
+            bottom: band.bottom + 1,
+            ..band
+        };
+        let error = engine
+            .layout_story_band(&text, &styles, &sizes, spill, false)
+            .unwrap_err();
+        assert!(error.contains("do not fit on one page"));
+        assert!(
+            engine
+                .layout_story_band(&[], &[], &[], band, false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn footer_anchors_last_row_and_preserves_body_pagination_checkpoints() {
+        let mut engine = session();
+        let body_text = input(&["body\nbody", "last"]);
+        let body_spec = spec(2 * ROW_HEIGHT);
+        let body = engine.layout_pages(&body_text, body_spec).unwrap();
+        assert!(body.stories.is_empty());
+
+        let story = input(&["A\nB"]);
+        let styles = [FlowStyle {
+            align: FlowAlign::Right,
+            ..FlowStyle::default()
+        }];
+        let sizes = [uniform_size(SIZE)];
+        let slack = 42;
+        let band = spec(2 * ROW_HEIGHT + slack);
+        let (header, header_rows) = engine
+            .layout_story_band(&story, &styles, &sizes, band, false)
+            .unwrap();
+        let (footer, footer_rows) = engine
+            .layout_story_band(&story, &styles, &sizes, band, true)
+            .unwrap();
+        assert_eq!(footer_rows[1].bottom, band.height - band.bottom);
+        assert_eq!(footer.reuse.line_hits, 1);
+        assert_eq!(footer.reuse.page_hits, 0);
+        assert!(Arc::ptr_eq(&header.paragraphs[0], &footer.paragraphs[0]));
+        for (header, footer) in header_rows.iter().zip(footer_rows.iter()) {
+            assert_eq!(
+                *footer,
+                Row {
+                    top: header.top + slack,
+                    baseline: header.baseline + slack,
+                    bottom: header.bottom + slack,
+                    ..header.clone()
+                }
+            );
+        }
+        let repeated = engine.layout_pages(&body_text, body_spec).unwrap();
+        assert_eq!(repeated.layout.reuse.page_hits, body.rows.len());
+        for (old, new) in body.rows.iter().zip(&repeated.rows) {
+            assert!(Arc::ptr_eq(old, new));
+        }
+    }
+
+    #[test]
+    fn story_band_rejects_advance_overflow_and_ink_overhang() {
+        let mut engine = session();
+        let styles = [FlowStyle::default()];
+        let sizes = [uniform_size(SIZE)];
+        let band = spec(ROW_HEIGHT);
+        let narrow = PageSpec {
+            width: band.left + 1 + band.right,
+            ..band
+        };
+        let error = engine
+            .layout_story_band(&input(&["A"]), &styles, &sizes, narrow, false)
+            .unwrap_err();
+        assert!(error.contains("available width"));
+        // This pinned face's j has negative left side bearing.
+        let error = engine
+            .layout_story_band(&input(&["j"]), &styles, &sizes, band, false)
+            .unwrap_err();
+        assert!(error.contains("glyph ink"));
+
+        // Reduce ascender without modifying outlines: A's ink reaches
+        // above its row box. A footer has room for it above the shifted row.
+        let mut engine = session_with_hhea(4, 1000);
+        let text = input(&["A"]);
+        let error = engine
+            .layout_story_band(&text, &styles, &sizes, band, false)
+            .unwrap_err();
+        assert!(error.contains("glyph ink"));
+        assert!(
+            engine
+                .layout_story_band(&text, &styles, &sizes, band, true)
+                .is_ok()
+        );
     }
 
     #[test]

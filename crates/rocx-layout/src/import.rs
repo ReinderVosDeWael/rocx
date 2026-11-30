@@ -26,6 +26,7 @@ pub(crate) struct Projection {
     pub sizes: Vec<ParagraphSize>,
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
+    pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
 }
 
 /// Project a plain, single-section, single-column DOCX body into prototype
@@ -85,6 +86,7 @@ pub(crate) fn sectioned_flow(doc: &ImportedDocument, baseline: i32) -> Result<Pr
 fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projection, String> {
     let sections = doc.sections().map_err(|e| format!("section layout: {e}"))?;
     let mut page_sections = Vec::new();
+    let mut story_margins = Vec::new();
     let page = if matches!(profile, Profile::Sectioned(_)) {
         let mut start = 0;
         for (index, section) in sections.iter().enumerate() {
@@ -99,6 +101,16 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             page_sections.push(SectionPages {
                 end: section.body_end,
                 spec: page_spec(section, index)?,
+            });
+            let distance = |field| match section.layout.get(&field) {
+                Some(LayoutValue::Integer(twips)) => layout_measure(*twips, &field.name())
+                    .map(Some)
+                    .map_err(|error| format!("section {index}: {error}")),
+                _ => Ok(None),
+            };
+            story_margins.push(crate::stories::StoryMargins {
+                header: distance(LayoutField::MarginHeader)?,
+                footer: distance(LayoutField::MarginFooter)?,
             });
             start = section.body_end;
         }
@@ -115,10 +127,11 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         };
         page_spec(section, 0)?
     };
-    if !doc
-        .stories()
-        .map_err(|e| format!("section 0: {e}"))?
-        .is_empty()
+    if !matches!(profile, Profile::Sectioned(_))
+        && !doc
+            .stories()
+            .map_err(|e| format!("section 0: {e}"))?
+            .is_empty()
     {
         return Err("section 0: headers and footers are unsupported".into());
     }
@@ -186,6 +199,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         sizes,
         draft_sizes,
         sections: page_sections,
+        story_margins,
     })
 }
 
@@ -321,13 +335,28 @@ fn paragraph_text(
     paragraph: &ImportedParagraph,
     metrics: Option<&ResolvedParagraphSizes>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
+    let projected = project_runs(&paragraph.inline_structure, metrics)?;
+    if doc
+        .paragraph_numbering(&paragraph.anchor)
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        return Err("unsupported paragraph numbering".into());
+    }
+    Ok(projected)
+}
+
+pub(crate) fn project_runs(
+    inlines: &[ImportedInlineNode],
+    metrics: Option<&ResolvedParagraphSizes>,
+) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
     let mut spans: Vec<SizeSpan> = Vec::new();
     let mut end = 0u32;
-    if metrics.is_some_and(|m| m.run_sizes.len() != paragraph.inline_structure.len()) {
+    if metrics.is_some_and(|m| m.run_sizes.len() != inlines.len()) {
         return Err("resolved run sizes differ from the paragraph projection".into());
     }
-    for (index, node) in paragraph.inline_structure.iter().enumerate() {
+    for (index, node) in inlines.iter().enumerate() {
         let ImportedInlineNode::Run(run) = node else {
             let kind = match node {
                 ImportedInlineNode::Hyperlink(_) => "hyperlink",
@@ -371,13 +400,6 @@ fn paragraph_text(
                 spans.push(SizeSpan { end, size });
             }
         }
-    }
-    if doc
-        .paragraph_numbering(&paragraph.anchor)
-        .map_err(|e| e.to_string())?
-        .is_some()
-    {
-        return Err("unsupported paragraph numbering".into());
     }
     let size = metrics.map(|metrics| {
         if spans.len() == 1 && spans[0].size == metrics.default_size {

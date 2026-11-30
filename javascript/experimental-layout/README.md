@@ -130,6 +130,12 @@ returns a source-bound handle without a document-wide `spec`. Query
 The handle has the same native one-shot preview methods as `openPages`;
 working drafts remain restricted to one section.
 
+`geometry.pageStory(index, "header" | "footer")` returns an optional
+read-only layer with physical part identity, inheritance, and packed
+geometry. Story rows have page-local coordinates but separate story-local
+paragraph and line indices. Paint them separately from `geometry.page`;
+body hit testing and edits do not target them.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies

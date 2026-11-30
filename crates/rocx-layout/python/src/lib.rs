@@ -1,7 +1,7 @@
 //! Checkout-only Python consumer of the same kernel.
 use kernel::{
     Affinity, CaretMove, LayoutSession, LayoutSnapshot, OpenedPages, PageSpec, PhysicalSnapshot,
-    SectionedPages, TextPoint, VisualPosition, WorkingPages, plain_section as project,
+    SectionedPages, StoryKind, TextPoint, VisualPosition, WorkingPages, plain_section as project,
 };
 use pyo3::{
     exceptions::{PyIndexError, PyRuntimeError, PyValueError},
@@ -372,6 +372,20 @@ impl Physical {
         serde_json::to_string(&rows).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize page-local geometry for the "header" or "footer", or return None if absent.
+    fn page_story_json(&self, index: usize, kind: &str) -> PyResult<Option<String>> {
+        let kind = match kind {
+            "header" => StoryKind::Header,
+            "footer" => StoryKind::Footer,
+            _ => return Err(PyValueError::new_err("kind must be 'header' or 'footer'")),
+        };
+        self.0
+            .page_story(index, kind)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     fn hit_test(&self, page: usize, x: i32, y: i32) -> Option<(usize, u32)> {
         self.0.hit_test(page, x, y)
     }
@@ -555,4 +569,51 @@ fn rocx_layout(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<crate::CacheStats>()?;
     m.add_function(wrap_pyfunction!(plain_section, m)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_story_json_reports_repeated_and_inherited_geometry() {
+        let mut session = Session::new(
+            include_bytes!("../../tests/fonts/DejaVuSans-subset.ttf").to_vec(),
+            768,
+            1 << 20,
+        )
+        .unwrap();
+        let opened = session
+            .open_sized_section_pages(include_bytes!(
+                "../../tests/fixtures/physical-default-page-stories.docx"
+            ))
+            .unwrap();
+        let geometry = opened.geometry().unwrap();
+        let story = |index, kind| {
+            let json = geometry.page_story_json(index, kind).unwrap().unwrap();
+            serde_json::from_str::<serde_json::Value>(&json).unwrap()
+        };
+        for (index, header_rows) in [(0, 2), (1, 2), (2, 1)] {
+            for (kind, rows) in [("header", header_rows), ("footer", 1)] {
+                let value = story(index, kind);
+                assert_eq!(value["part_name"], format!("word/{kind}1.xml"));
+                assert_eq!(value["inherited"], index == 2);
+                assert_eq!(value["rows"].as_array().unwrap().len(), rows);
+                assert_eq!(value["layout"]["pages"].as_array().unwrap().len(), 1);
+                assert_eq!(value["rows"][0]["paragraph"], 0);
+                assert_eq!(value["rows"][0]["line"], 0);
+            }
+        }
+        assert!(geometry.page_story_json(3, "header").unwrap().is_none());
+        assert!(geometry.page_story_json(0, "default").is_err());
+
+        let without_stories = session
+            .open_sized_section_pages(include_bytes!(
+                "../../tests/fixtures/physical-next-page-sections.docx"
+            ))
+            .unwrap()
+            .geometry()
+            .unwrap();
+        assert_eq!(without_stories.page_story_json(0, "footer").unwrap(), None);
+    }
 }

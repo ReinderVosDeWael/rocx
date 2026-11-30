@@ -15,6 +15,9 @@ The paragraph-break fixture verifies direct `pageBreakBefore` against
 physical geometry and preserves it when exporting a text edit.
 The NextPage fixture renders two differently sized sheets, keeps global
 body paragraph coordinates, and previews an edit in the later section.
+The default-story fixture repeats shared header and footer text across
+sheets, wrapping the inherited header at each section's width. These
+margin layers are read-only and separate from body editing.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

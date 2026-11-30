@@ -13,6 +13,9 @@ type Check = std::result::Result<(), String>;
 
 mod font_sizes;
 mod sectioned;
+mod stories;
+
+pub use stories::resolve_story_font_sizes;
 
 const IGNORABLE: &str = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";
 
@@ -22,15 +25,22 @@ enum Profile {
     Direct,
     FontSizes,
     SectionedFontSizes,
+    StoryFontSizes,
 }
 
 impl Profile {
     fn allows_direct(self) -> bool {
-        !matches!(self, Self::Plain)
+        matches!(
+            self,
+            Self::Direct | Self::FontSizes | Self::SectionedFontSizes
+        )
     }
 
     fn allows_sizes(self) -> bool {
-        matches!(self, Self::FontSizes | Self::SectionedFontSizes)
+        matches!(
+            self,
+            Self::FontSizes | Self::SectionedFontSizes | Self::StoryFontSizes
+        )
     }
 }
 
@@ -48,11 +58,14 @@ pub fn resolve_font_sizes(
     resolve_profile_sizes(doc, baseline, Profile::FontSizes)
 }
 
-/// As in [`resolve_font_sizes`], but accept direct paragraph section boundaries.
+/// As in [`resolve_font_sizes`], but accept direct paragraph section boundaries
+/// and verify direct default header/footer relationships.
 ///
-/// Caller must check typed section ranges, transitions, geometry, and stories.
+/// Caller must check typed section ranges, transitions, geometry, and story
+/// content (see [`resolve_story_font_sizes`]).
 /// Reject active mirrored margins, top gutter, book-fold printing, and
-/// two-pages-per-sheet printing in the relationship-selected settings part.
+/// two-pages-per-sheet printing in the relationship-selected settings part,
+/// as well as different first-page or even-page story selection.
 /// Other settings (such as layout compatibility, hyphenation, and printer
 /// metrics), alternate style catalogs, and other parts are not inspected.
 pub fn resolve_sectioned_font_sizes(
@@ -71,10 +84,19 @@ fn resolve_profile_sizes(
     let body = verify_document_profile(&root, profile)?;
     if matches!(profile, Profile::SectionedFontSizes) {
         sectioned::verify_settings(doc)?;
+        stories::verify_references(doc, body)?;
     }
+    resolve_sizes(doc, body, baseline)
+}
+
+fn resolve_sizes(
+    doc: &ImportedDocument,
+    container: &Node,
+    baseline: i32,
+) -> Result<Vec<ResolvedParagraphSizes>> {
     let styles = doc.style_part()?;
     Ok(
-        font_sizes::resolve_sizes(styles.as_ref().map(|(_, root)| root), body, baseline)?
+        font_sizes::resolve_sizes(styles.as_ref().map(|(_, root)| root), container, baseline)?
             .into_iter()
             .map(|sizes| ResolvedParagraphSizes {
                 default_size: sizes.default_size,
@@ -155,7 +177,7 @@ fn verify_document_profile(root: &Node, profile: Profile) -> Result<&Node> {
         match block.name.as_str() {
             "w:sectPr" => {
                 section_seen = true;
-                section(block).map_err(|e| error_at(terminal_location, e))?;
+                section(block, profile).map_err(|e| error_at(terminal_location, e))?;
             }
             "w:p" => paragraph(block, profile)
                 .map_err(|e| error_at(&format!("body block {index}"), e))?,
@@ -238,7 +260,7 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     for (index, child) in children.enumerate() {
         match child.name.as_str() {
             "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
-            "w:r" => run(child, profile.allows_sizes()).map_err(|e| format!("run {index}: {e}"))?,
+            "w:r" => run(child, profile).map_err(|e| format!("run {index}: {e}"))?,
             _ => return Err(format!("unsupported {}", child.name)),
         }
     }
@@ -253,6 +275,22 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
     let values = layout::inspect(Some(props), false);
     let mut properties = props.elements().peekable();
     while let Some(prop) = properties.next() {
+        if matches!(profile, Profile::StoryFontSizes) {
+            attrs(prop, &["w:val"])?;
+            content(prop, Children::Empty)?;
+            match prop.name.as_str() {
+                "w:pStyle" => (),
+                "w:jc" if prop.get("w:val") == Some("left") => (),
+                "w:jc" => return Err("only explicit left story alignment is supported".into()),
+                _ => {
+                    return Err(format!(
+                        "unsupported story paragraph property {}",
+                        prop.name
+                    ));
+                }
+            }
+            continue;
+        }
         let field = match prop.name.as_str() {
             "w:jc" => Alignment,
             "w:keepNext" => KeepWithNext,
@@ -293,7 +331,7 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
                 if properties.peek().is_some() {
                     return Err("w:sectPr must be the last property in w:pPr".into());
                 }
-                section(prop)?;
+                section(prop, profile)?;
                 continue;
             }
             _ => return Err(format!("unsupported paragraph property {}", prop.name)),
@@ -336,14 +374,14 @@ fn indents(node: &Node) -> Check {
     Ok(())
 }
 
-fn run(node: &Node, allow_sizes: bool) -> Check {
+fn run(node: &Node, profile: Profile) -> Check {
     attrs(node, RUN_IDS)?;
     content(node, Children::Elements)?;
     for (index, child) in node.elements().enumerate() {
         match child.name.as_str() {
             "w:rPr" if index == 0 => {
                 attrs(child, &[])?;
-                if allow_sizes {
+                if profile.allows_sizes() {
                     content(child, Children::Elements)?;
                     unique_properties(child)?;
                     for prop in child.elements() {
@@ -361,6 +399,13 @@ fn run(node: &Node, allow_sizes: bool) -> Check {
             "w:t" => {
                 attrs(child, &["xml:space"])?;
                 content(child, Children::Text)?;
+                if matches!(profile, Profile::StoryFontSizes)
+                    && child.children.iter().any(
+                        |item| matches!(item, Content::Text(s) if s.chars().any(char::is_control)),
+                    )
+                {
+                    return Err("unsupported control character in w:t".into());
+                }
                 match child.get("xml:space") {
                     Some("preserve") => (),
                     None | Some("default") => {
@@ -383,6 +428,11 @@ fn run(node: &Node, allow_sizes: bool) -> Check {
                 if !matches!(child.get("w:clear"), None | Some("none")) {
                     return Err("unsupported w:br w:clear value".into());
                 }
+                if matches!(profile, Profile::StoryFontSizes)
+                    && !matches!(child.get("w:type"), None | Some("textWrapping"))
+                {
+                    return Err("only ordinary story line breaks are supported".into());
+                }
             }
             "w:cr" => {
                 attrs(child, &[])?;
@@ -394,7 +444,7 @@ fn run(node: &Node, allow_sizes: bool) -> Check {
     Ok(())
 }
 
-fn section(props: &Node) -> Check {
+fn section(props: &Node, profile: Profile) -> Check {
     use LayoutField::*;
     attrs(props, SECTION_IDS)?;
     content(props, Children::Elements)?;
@@ -403,6 +453,16 @@ fn section(props: &Node) -> Check {
     // produced a value for each explicit attribute rather than omitting it.
     let values = layout::inspect(Some(props), true);
     for prop in props.elements() {
+        if matches!(profile, Profile::SectionedFontSizes) {
+            if stories::reference_kind(prop).is_some() {
+                stories::verify_reference_shape(prop)?;
+                continue;
+            }
+            if prop.name == "w:titlePg" {
+                sectioned::inactive_switch(prop, "section property")?;
+                continue;
+            }
+        }
         let fields: &[(&str, LayoutField)] = match prop.name.as_str() {
             "w:pgSz" => &[
                 ("w:w", PageWidth),

@@ -378,6 +378,63 @@ try {
     !document.querySelector("#editor").hidden && !document.querySelector(".caret, .selection"),
     "switch from read-only section pages back to working draft");
   console.log("Firefox multi-section DOCX: different visible page sizes, later-page scalar hit and selection");
+
+  await click("#stories");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-default-page-stories.docx · read-only"),
+    "opened default header and footer DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+  const marginStories = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page, index) => {
+    const bodyTop = [3200, 3200, 3328][index];
+    const bodyBottom = [7552, 7552, 8320][index];
+    const height = page.viewBox.baseVal.height;
+    return Array.from(page.querySelectorAll("g[data-story]"), (group) => {
+      const { y, width, height: inkHeight } = group.getBBox();
+      const { story, partName, inherited } = group.dataset;
+      return {
+        story, partName, inherited,
+        insideMargin: width > 0 && inkHeight > 0 &&
+          (story === "header" ? y >= 0 && y + inkHeight <= bodyTop : y >= bodyBottom && y + inkHeight <= height),
+        transforms: Array.from(group.querySelectorAll("use"), (glyph) => glyph.getAttribute("transform")),
+      };
+    });
+  }));
+  const identity = (groups) => groups.map(({ transforms, ...story }) => story);
+  const local = [
+    { story: "header", partName: "word/header1.xml", inherited: "false", insideMargin: true },
+    { story: "footer", partName: "word/footer1.xml", inherited: "false", insideMargin: true },
+  ];
+  assert.deepEqual(marginStories.map(identity), [
+    local, local, local.map((story) => ({ ...story, inherited: "true" })),
+  ]);
+  assert.deepEqual(marginStories[0], marginStories[1], "stories repeat on the first section's continuation page");
+  assert.notDeepEqual(marginStories[0][0].transforms, marginStories[2][0].transforms,
+    "inherited header uses the later page's geometry");
+  assert.ok(await evaluate(() => {
+    const ids = Array.from(document.querySelectorAll("svg.docx defs path"), (outline) => outline.id);
+    return new Set(ids).size === ids.length && Array.from(document.querySelectorAll("svg.docx use"), (glyph) =>
+      document.getElementById(glyph.getAttribute("href").slice(1))?.ownerSVGElement === glyph.ownerSVGElement,
+    ).every(Boolean);
+  }), "every layer references unique, page-local outline definitions");
+
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  const bodyStart = await evaluate(pagePoint, 0, 12, 55);
+  const bodyEnd = await evaluate(pagePoint, 0, 35, 55);
+  for (const kind of ["header", "footer"]) {
+    await mouse(move(bodyStart), down, move(bodyEnd), up);
+    await waitFor(() => document.querySelector('svg[data-page="0"] .selection') &&
+      document.querySelector("#status").textContent.includes("paragraph 1 · scalar offset"),
+    "body selection with visible margin stories");
+    const marginGlyph = await evaluate((kind) => {
+      const { x, y, width, height } = document.querySelector(`svg[data-page="0"] [data-story="${kind}"] use`)
+        .getBoundingClientRect();
+      return { x: Math.round(x + width / 2), y: Math.round(y + height / 2), duration: 50 };
+    }, kind);
+    await mouse(move(marginGlyph), down, up);
+    await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+      !document.querySelector(".caret, .selection"), `click on ${kind} ink clears body selection without a hit`);
+  }
+  console.log("Firefox header and footer DOCX: direct and inherited stories repeat without body hits");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

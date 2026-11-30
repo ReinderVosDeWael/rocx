@@ -136,10 +136,16 @@ impl LayoutSession {
             sections,
             styles,
             sizes,
+            story_margins,
             ..
         } = crate::import::sectioned_flow(&source, self.size)?;
-        let geometry = Arc::new(self.layout_sectioned_pages(&text, &sections, &styles, &sizes)?);
-        Ok(SectionedPages(BoundPages { source, geometry }))
+        let stories = self.prepare_page_stories(&source, &sections, &story_margins)?;
+        let mut geometry = self.layout_sectioned_pages(&text, &sections, &styles, &sizes)?;
+        geometry.stories = stories;
+        Ok(SectionedPages(BoundPages {
+            source,
+            geometry: Arc::new(geometry),
+        }))
     }
 
     fn project(&self, doc: &ImportedDocument, sized: bool) -> Result<Projection, String> {
@@ -154,6 +160,7 @@ impl LayoutSession {
                 sizes: Vec::new(),
                 draft_sizes: Vec::new(),
                 sections: Vec::new(),
+                story_margins: Vec::new(),
             })
         }
     }

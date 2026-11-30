@@ -22,7 +22,7 @@ function element() {
 
 async function setup(t) {
   const controls = Object.fromEntries([
-    "pages", "change", "open", "styled", "sections", "editor", "replacement", "apply", "cancel",
+    "pages", "change", "open", "styled", "sections", "stories", "editor", "replacement", "apply", "cancel",
     "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -108,6 +108,44 @@ test("the same outline is painted at each glyph's resolved size", async (t) => {
     { href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)" },
     { href: "#page-0-glyph-0", transform: "translate(300 780) scale(0.5 -0.5)" },
   ]);
+});
+
+test("margin stories share outlines with body ink without sharing selection layers", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.stories.click();
+  const request = requests.at(-1);
+  assert.equal(request.pageStories, true);
+  const ink = (baseline, size) => ({
+    lines: Uint32Array.of(0, 0, 0, 1, 600, 0, 1, 0, 0),
+    glyphs: Uint32Array.of(0, 0, 0, 200, 0),
+    glyphSizes: Int32Array.of(size),
+    rows: Int32Array.of(0, 0, 100, 0, baseline, 900),
+  });
+  reply({
+    type: "layout", id: request.id, revision: 1, source: "physical-default-page-stories.docx",
+    editable: false,
+    pages: [{
+      ...emptyPage, ...ink(1600, 768),
+      header: { partName: "word/header1.xml", inherited: false, geometry: ink(800, 512) },
+      footer: { partName: "word/footer1.xml", inherited: false, geometry: ink(4000, 1024) },
+    }],
+    geometry: {
+      selection: [{ page: 0, left: 100, right: 300, top: 800, bottom: 1700 }],
+      caret: { page: 0, x: 100, top: 800, bottom: 1700 },
+    },
+  });
+  const [defs, highlight, body, header, footer, cursor] = controls.pages.children[0].children;
+  assert.equal(defs.children.length, 1);
+  assert.equal(defs.children[0].attributes.id, "page-0-glyph-0");
+  assert.deepEqual([body, header, footer].map((layer) => layer.children.map(({ attributes }) => attributes)), [
+    [{ href: "#page-0-glyph-0", transform: "translate(100 1600) scale(0.375 -0.375)" }],
+    [{ href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)" }],
+    [{ href: "#page-0-glyph-0", transform: "translate(100 4000) scale(0.5 -0.5)" }],
+  ]);
+  assert.deepEqual([header, footer].map(({ attributes }) => attributes["data-story"]), ["header", "footer"]);
+  assert.equal(highlight.children[0].attributes.class, "selection");
+  assert.equal(cursor.children[0].attributes.class, "caret");
+  assert.equal(controls.editor.hidden, true);
 });
 
 test("a failed reset paints the latest worker commit skipped during fast switching", async (t) => {

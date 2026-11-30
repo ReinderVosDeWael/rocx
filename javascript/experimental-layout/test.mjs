@@ -463,6 +463,44 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("default page stories match native buffers without becoming body hits", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedSectionPages(docx);
+  const geometry = source.geometry();
+  try {
+    checkPhysical(geometry, fixture.stories.snapshot, 1);
+    assert.equal(geometry.pageCount, 3);
+    for (const [index, page] of fixture.stories.pages.entries()) {
+      for (const kind of ["header", "footer"]) {
+        const expected = page[kind];
+        const { partName, inherited, geometry: layer } = geometry.pageStory(index, kind);
+        assert.equal(partName, expected.part_name);
+        assert.equal(inherited, index === 2);
+        assert.equal(layer.index, index);
+        assert.deepEqual([...layer.rows], expected.rows.flatMap(
+          ({ paragraph, line, x, top, baseline, bottom }) => [paragraph, line, x, top, baseline, bottom],
+        ));
+        assert.deepEqual(unpack(layer), expected.rows.map(({ paragraph, line }) => ({
+          paragraph, line, geometry: expected.layout.paragraphs[paragraph][line],
+        })));
+        const [, , x, top] = layer.rows;
+        assert.equal(geometry.hitTest(index, x, top), undefined);
+      }
+    }
+    assert.equal(geometry.pageStory(3, "header"), undefined);
+    assert.throws(() => geometry.pageStory(0, "body"), /header.*footer/);
+    const caret = geometry.caretBox({ paragraph: 7, offset: 0 }, "downstream");
+    const edited = source.previewInsert(caret.page, caret.x, caret.top, "!");
+    assert.deepEqual([...edited], fixture.stories.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("next-page sections retain native geometry, metrics and preview bytes", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx", import.meta.url));
