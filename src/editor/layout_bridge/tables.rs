@@ -25,6 +25,8 @@ pub struct FixedGridTable {
     pub margins: TableMarginsTwips,
     pub row_count: usize,
     pub header_rows: usize,
+    /// Direct minimum heights, with zero for rows without a minimum.
+    pub row_minimum_twips: Vec<u32>,
 }
 
 /// Size cascade for a guarded table, in physical row and cell order.
@@ -215,11 +217,12 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
     let mut row_spans: Vec<Vec<Option<usize>>> = Vec::new();
     let mut active = vec![None::<MergeOrigin>; columns_twips.len()];
     let mut header_rows = 0;
+    let mut row_minimum_twips = Vec::new();
     for (index, row) in parts.enumerate() {
         if index == 256 {
             return Err("too many rows in fixed-grid table".into());
         }
-        let (cells, header) = table_row(row, &columns_twips)
+        let (cells, header, minimum) = table_row(row, &columns_twips)
             .map_err(|error| format!("table row {index}: {error}"))?;
         if header {
             if header_rows != index {
@@ -265,6 +268,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
         }
         active = next;
         row_spans.push(spans);
+        row_minimum_twips.push(minimum);
         paragraphs.push(row_paragraphs);
     }
     if paragraphs.is_empty() {
@@ -297,6 +301,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             margins,
             row_count: paragraphs.len(),
             header_rows,
+            row_minimum_twips,
         },
         paragraphs,
         row_spans,
@@ -392,7 +397,7 @@ fn cell_margins(node: &Node) -> Check<TableMarginsTwips> {
     })
 }
 
-fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<GuardedCell<'a>>, bool)> {
+fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<GuardedCell<'a>>, bool, u32)> {
     if node.name != "w:tr" {
         return Err("expected only direct table rows".into());
     }
@@ -405,6 +410,7 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<GuardedCell<'a>>,
         .ok_or("expected explicit row properties")?;
     attrs(props, &[])?;
     content(props, Children::Elements)?;
+    unique_properties(props)?;
     let mut row_properties = props.elements();
     let keep = row_properties.next().ok_or("expected active w:cantSplit")?;
     attrs(keep, &["w:val"])?;
@@ -413,20 +419,33 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<GuardedCell<'a>>,
     {
         return Err("expected active w:cantSplit".into());
     }
-    let header = if let Some(header) = row_properties.next() {
-        attrs(header, &["w:val"])?;
-        content(header, Children::Empty)?;
-        if header.name != "w:tblHeader" || row_properties.next().is_some() {
-            return Err("expected only w:cantSplit and optional w:tblHeader".into());
+    let mut header = false;
+    let mut minimum = 0;
+    for prop in row_properties {
+        content(prop, Children::Empty)?;
+        match prop.name.as_str() {
+            "w:tblHeader" => {
+                attrs(prop, &["w:val"])?;
+                header = match prop.get("w:val") {
+                    None | Some("true" | "1" | "on") => true,
+                    Some("false" | "0" | "off") => false,
+                    _ => return Err("invalid w:tblHeader value".into()),
+                };
+            }
+            "w:trHeight" => {
+                attrs(prop, &["w:val", "w:hRule"])?;
+                if prop.get("w:hRule") != Some("atLeast") {
+                    return Err("expected explicit atLeast row height".into());
+                }
+                minimum = prop
+                    .get("w:val")
+                    .and_then(unsigned_decimal)
+                    .filter(|&n| n > 0)
+                    .ok_or("expected positive minimum row height")?;
+            }
+            _ => return Err(format!("unsupported row property {}", prop.name)),
         }
-        match header.get("w:val") {
-            None | Some("true" | "1" | "on") => true,
-            Some("false" | "0" | "off") => false,
-            _ => return Err("invalid w:tblHeader value".into()),
-        }
-    } else {
-        false
-    };
+    }
     let mut cells = Vec::with_capacity(widths.len());
     let mut column = 0;
     for (index, cell) in elements.enumerate() {
@@ -438,7 +457,7 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<GuardedCell<'a>>,
     if column != widths.len() {
         return Err("row does not cover its fixed grid".into());
     }
-    Ok((cells, header))
+    Ok((cells, header, minimum))
 }
 
 fn table_cell<'a>(node: &'a Node, widths: &[u32], column: usize) -> Check<GuardedCell<'a>> {
@@ -507,6 +526,40 @@ fn table_cell<'a>(node: &'a Node, widths: &[u32], column: usize) -> Check<Guarde
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_explicit_positive_minimum_row_height_is_supported() {
+        let input = include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
+        );
+        let doc = ImportedDocument::open(input).unwrap();
+        assert_eq!(
+            fixed_grid_tables(&doc).unwrap()[0].row_minimum_twips,
+            [0, 700]
+        );
+        let root = doc.package.word(&doc.main).unwrap();
+        let mut raw = root
+            .child("w:body")
+            .unwrap()
+            .child("w:tbl")
+            .unwrap()
+            .clone();
+        let height = raw
+            .elements_mut()
+            .filter(|n| n.name == "w:tr")
+            .nth(1)
+            .unwrap()
+            .child_mut("w:trPr")
+            .unwrap()
+            .child_mut("w:trHeight")
+            .unwrap();
+        height.set("w:hRule", "exact");
+        assert!(
+            table(&raw, 1)
+                .unwrap_err()
+                .contains("explicit atLeast row height")
+        );
+    }
     use crate::{opc::PackagePlan, xml::Content};
 
     const INPUT: &[u8] =
@@ -528,6 +581,7 @@ mod tests {
                 },
                 row_count: 2,
                 header_rows: 0,
+                row_minimum_twips: vec![0, 0],
             }]
         );
         use super::super::{

@@ -4,7 +4,36 @@ const INPUT: &[u8] = include_bytes!("fixtures/physical-fixed-grid-table.docx");
 const SPAN: &[u8] = include_bytes!("fixtures/physical-horizontal-table-span.docx");
 const REPEATED: &[u8] = include_bytes!("fixtures/physical-repeated-table-headers.docx");
 const VERTICAL: &[u8] = include_bytes!("fixtures/physical-vertical-table-merge.docx");
+const MINIMUM: &[u8] = include_bytes!("fixtures/physical-minimum-table-row-height.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
+
+#[test]
+fn direct_minimum_height_moves_later_text_without_changing_earlier_pages() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let ordinary = session.open_sized_section_pages(INPUT).unwrap();
+    let minimum = session.open_sized_section_pages(MINIMUM).unwrap();
+    let snapshot = minimum.geometry();
+    assert_eq!(ordinary.geometry().rows.len(), 3);
+    assert_eq!(
+        snapshot.rows.iter().map(|r| r.len()).collect::<Vec<_>>(),
+        [1, 0, 0, 1]
+    );
+    assert_eq!(snapshot.layout.reuse.page_hits, 2);
+    assert_eq!(snapshot.layout.reuse.line_hits, 2);
+    let row = &snapshot.page_table_rows(2).unwrap()[0];
+    assert_eq!(row.bottom - row.top, 2240);
+    assert_eq!(row.cells[0].rows[0].top - row.top, 128);
+    let point = TextPoint {
+        paragraph: 2,
+        offset: 2,
+    };
+    let after = snapshot.caret_box(point, Affinity::Downstream).unwrap();
+    assert_eq!(after.page, 3);
+    assert_eq!(
+        snapshot.hit_test(after.page, after.x, after.top),
+        Some((2, 2))
+    );
+}
 
 #[test]
 fn vertical_continuation_is_kept_with_its_restart_and_has_no_paint() {

@@ -33,6 +33,7 @@ pub(crate) struct TableInput {
     pub(crate) body_index: usize,
     pub(crate) width: i32,
     pub(crate) header_rows: usize,
+    pub(crate) row_minimum: Vec<i32>,
     pub(crate) margins: [i32; 4],
     pub(crate) rows: Vec<Vec<CellInput>>,
 }
@@ -92,7 +93,14 @@ impl LayoutSession {
             let [top, right, bottom, left] = input.margins;
             let mut rows = Vec::with_capacity(input.rows.len());
             let mut spans = Vec::new();
-            for (row, cell_inputs) in input.rows.iter().enumerate() {
+            if input.rows.len() != input.row_minimum.len() {
+                return Err(format!(
+                    "body block {block}: table row height count differs from rows"
+                ));
+            }
+            for (row, (cell_inputs, &minimum)) in
+                input.rows.iter().zip(&input.row_minimum).enumerate()
+            {
                 total_cells += cell_inputs.len();
                 if total_cells > 8192 {
                     return Err("too many table cells for this layout profile".into());
@@ -105,7 +113,7 @@ impl LayoutSession {
                 }
                 let mut cells = Vec::with_capacity(cell_inputs.len());
                 let mut x = 0;
-                let mut deepest = 0;
+                let mut deepest = minimum;
                 for (index, cell) in cell_inputs.iter().enumerate() {
                     let CellInput {
                         text,
@@ -207,7 +215,9 @@ impl LayoutSession {
                 .skip(input.header_rows)
                 .find(|(_, needed)| header_height + **needed > i64::from(height))
             {
-                let message = if headers.is_empty() {
+                let message = if headers.is_empty() && spans.is_empty() {
+                    "row does not fit on a page"
+                } else if headers.is_empty() {
                     "vertical row group does not fit together"
                 } else {
                     "header and row do not fit together"
@@ -359,6 +369,7 @@ mod tests {
             body_index: 1,
             width: 2560,
             header_rows: 1,
+            row_minimum: vec![0; 3],
             margins: [128; 4],
             rows: ["Head", "First", "Last"]
                 .map(|s| {
@@ -415,6 +426,16 @@ mod tests {
                 .page_hits,
             4
         );
+        tables[0].row_minimum[0] = 1200;
+        let taller = layout(&mut session, &tables).unwrap();
+        assert_eq!(
+            taller.table_rows[1][0].bottom - taller.table_rows[1][0].top,
+            1200
+        );
+        assert_eq!(
+            taller.table_rows[2][0].bottom - taller.table_rows[2][0].top,
+            1200
+        );
     }
 
     #[test]
@@ -441,6 +462,7 @@ mod tests {
             body_index: 1,
             width: 2560,
             header_rows: 0,
+            row_minimum: vec![0; 2],
             margins: [128; 4],
             rows: vec![
                 vec![CellInput {

@@ -463,6 +463,28 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("minimum table row height changes only physical row and following text placement", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedSectionPages(docx);
+  const geometry = source.geometry();
+  try {
+    const native = fixture.minTableRow;
+    checkPhysical(geometry, native.snapshot, 1);
+    assert.deepEqual(native.pages.map((_, page) => geometry.pageTableRows(page)), native.pages);
+    const [row] = geometry.pageTableRows(2);
+    assert.equal(row.bottom - row.top, 2240);
+    const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    assert.equal(caret.page, 3);
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("vertical continuations preserve cell identities without painting twice", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-vertical-table-merge.docx", import.meta.url));

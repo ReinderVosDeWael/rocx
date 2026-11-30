@@ -43,6 +43,7 @@ def stage(dest):
         "physical-horizontal-table-span.docx",
         "physical-repeated-table-headers.docx",
         "physical-vertical-table-merge.docx",
+        "physical-minimum-table-row-height.docx",
     ):
         shutil.copyfile(FIXTURES / "fixtures" / name, dest / name)
     with (dest / "font-atlas.json").open("wb") as atlas:
