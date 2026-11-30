@@ -6,6 +6,7 @@ import init, {
   type ExperimentalLayoutPageMetrics,
   type ExperimentalLayoutPageStory,
   type ExperimentalLayoutSelectionRect,
+  type ExperimentalLayoutTableRow,
   type ExperimentalLayoutVisualPosition,
   type ExperimentalSectionedPages,
   type ExperimentalWorkingPages,
@@ -70,6 +71,33 @@ physical.pageListLabels(0).length;
 physical.pageListLabels("0");
 // @ts-expect-error Only physical snapshots have list labels.
 snapshot.pageListLabels(0);
+const tableRows: readonly ExperimentalLayoutTableRow[] | undefined = physical.pageTableRows(0);
+const tableRow = tableRows?.[0];
+const cell = tableRow?.cells[0];
+const placement = cell?.rows[0];
+if (tableRow && cell && placement) {
+  const bodyIndex: number = tableRow.body_index;
+  const paragraph: 0 = placement.paragraph;
+  const line = cell.lines[placement.line];
+  const lineSize: number = line.font_size;
+  const glyphSize: number | undefined = line.glyphs[0]?.font_size;
+  const caretOffset: number | undefined = line.carets[0]?.offset;
+  // @ts-expect-error Rust table record keys are not camelCase.
+  tableRow.bodyIndex;
+  // @ts-expect-error Glyph keys are not camelCase either.
+  line.glyphs[0]?.fontSize;
+  // @ts-expect-error Nested table geometry is read-only.
+  line.glyphs[0]!.x = 0;
+  void [bodyIndex, paragraph, lineSize, glyphSize, caretOffset];
+}
+// @ts-expect-error The table row array is read-only.
+tableRows?.pop();
+// @ts-expect-error A missing sheet returns undefined.
+physical.pageTableRows(0).length;
+// @ts-expect-error Table rows require a numeric sheet index.
+physical.pageTableRows("0");
+// @ts-expect-error Only physical snapshots have table rows.
+snapshot.pageTableRows(0);
 const hit = physical.hitTest(0, 0, 0);
 if (hit) {
   const caret: ExperimentalLayoutCaretBox | undefined = physical.caretBox(hit, "upstream");

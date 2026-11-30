@@ -31,6 +31,11 @@ interleaved with ordinary paragraphs. Only the stored paragraph text is
 selectable: the labels and tab gaps do not yield scalar hits. This sample is
 read-only.
 
+Choose **Open fixed-grid table DOCX sample** to see a borderless two-column
+table with wrapped cell text. Rows stay together when moving to another sheet,
+including one sheet that contains only a table row. The sample is read-only,
+and only the body paragraphs outside the table participate in hits and selections.
+
 ## Build and serve
 
 From the checkout root in Bash, with the `wasm32-unknown-unknown` Rust target,
@@ -59,6 +64,7 @@ cp crates/rocx-layout/tests/fixtures/physical-font-sizes.docx "$scratch/physical
 cp crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx "$scratch/physical-next-page-sections.docx"
 cp crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx "$scratch/physical-default-page-stories.docx"
 cp crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx "$scratch/physical-decimal-lists.docx"
+cp crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx "$scratch/physical-fixed-grid-table.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
   -- "$scratch/font.ttf" > "$scratch/font-atlas.json"
@@ -86,7 +92,7 @@ node --test javascript/experimental-layout/demo/protocol.test.mjs
 
 They exercise failed switches, stale replies, draft-edit rollback and no-op
 behavior, downloads that overlap an edit, and shared outlines for body,
-margin and list label ink. No browser or server is needed.
+margin, list label, and table cell ink. No browser or server is needed.
 
 From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
 test Python environment installed, run the whole check (including build,
@@ -123,6 +129,9 @@ For the [decimal list fixture](../../../crates/rocx-layout/tests/fixtures/decima
 it compares the served bytes and exact labels, selects the numbered body text,
 and verifies that clicks on the label ink, tab gap and left margin produce no
 body hit.
+For the [fixed-grid table fixture](../../../crates/rocx-layout/tests/fixtures/fixed-grid-table.md),
+it compares the served bytes, checks wrapped cell outlines on a table-only
+sheet, and verifies that clicks in table cells do not yield body hits.
 
 The smoke also traces calls from the real worker to the Wasm API. It checks
 that stale requests do not mutate or export, edits call `apply` rather than
@@ -172,3 +181,7 @@ selection geometry.
 and shaped glyphs. The worker posts them alongside the page buffers, without
 adding them to the transfer list. Labels use the same glyph outlines as the
 body and stories in a separate, nonselectable layer.
+`pageTableRows(index)` provides copied table row and cell geometry without
+adding body rows. The painter combines each cell row's page-local origin and
+baseline with its shaped glyph offsets and sizes. The separate table layer
+shares the page's outline definitions but does not participate in body navigation.

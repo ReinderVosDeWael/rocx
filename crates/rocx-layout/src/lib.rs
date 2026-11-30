@@ -9,6 +9,7 @@ mod pages;
 mod physical;
 mod selection;
 mod stories;
+mod table_layout;
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
 pub use import::plain_section;
 pub use list_labels::ListLabel;
@@ -17,6 +18,7 @@ pub use physical::{PageMetrics, PageSpec, PhysicalSnapshot, Row};
 pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
 pub(crate) use stories::PageStories;
 pub use stories::{StoryGeometry, StoryKind};
+pub use table_layout::{TableCell, TableRow};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum FlowAlign {
@@ -357,12 +359,26 @@ impl LayoutSession {
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
     ) -> Result<(ParagraphGeometry, Reuse), String> {
+        self.paragraph_geometry_filtered(paragraphs, width_for, sizes, |_| false)
+    }
+
+    fn paragraph_geometry_filtered(
+        &mut self,
+        paragraphs: &[String],
+        width_for: impl Fn(usize) -> Result<Widths, String>,
+        sizes: &[ParagraphSize],
+        skip: impl Fn(usize) -> bool,
+    ) -> Result<(ParagraphGeometry, Reuse), String> {
         if !sizes.is_empty() && sizes.len() != paragraphs.len() {
             return Err("expected one size profile per paragraph".into());
         }
         let mut reuse = Reuse::default();
         let mut geometry = Vec::with_capacity(paragraphs.len());
         for (index, paragraph) in paragraphs.iter().enumerate() {
+            if skip(index) {
+                geometry.push(Arc::new(Vec::new()));
+                continue;
+            }
             let text = paragraph.as_str();
             let widths = width_for(index)?;
             let (default_size, spans) = sizes.get(index).map_or((self.size, &[][..]), |size| {

@@ -5,7 +5,8 @@ const styled = document.querySelector("#styled");
 const sections = document.querySelector("#sections");
 const stories = document.querySelector("#stories");
 const numbered = document.querySelector("#numbered");
-const layoutButtons = [change, open, styled, sections, stories, numbered];
+const tabled = document.querySelector("#tabled");
+const layoutButtons = [change, open, styled, sections, stories, numbered, tabled];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -60,6 +61,25 @@ function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline) {
   }
 }
 
+function paintTableRows(tableRows, outline) {
+  const ink = svg("g", { "pointer-events": "none" });
+  for (const { body_index, row, cells } of tableRows) {
+    const tableRow = svg("g", { "data-table-row": row, "data-body-index": body_index });
+    for (const [index, { rows, lines }] of cells.entries()) {
+      const cell = svg("g", { "data-table-cell": index });
+      // Cell row origins are already page-local, just like body row origins.
+      for (const { line, x, baseline } of rows) {
+        for (const glyph of lines[line].glyphs) {
+          paintGlyph(cell, outline, glyph.id, x + glyph.x, baseline + glyph.y, glyph.font_size);
+        }
+      }
+      tableRow.append(cell);
+    }
+    ink.append(tableRow);
+  }
+  return ink;
+}
+
 function renderPage(page, source) {
   const { index, spec: { width, height } } = page;
   const root = svg("svg", {
@@ -108,6 +128,7 @@ function renderPage(page, source) {
     }
     root.append(labelInk);
   }
+  if (page.tableRows.length) root.append(paintTableRows(page.tableRows, outline));
   root.append(cursor);
   return { root, highlight, cursor };
 }
@@ -153,6 +174,7 @@ function showGeometry({ caret, focus, selection }) {
 
 function requestLayout({
   docx = false, sized = false, sectioned = false, pageStories = false, decimalLists = false,
+  fixedGridTables = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
@@ -161,7 +183,9 @@ function requestLayout({
   pending = { type: "layout", id: ++requestId };
   diagnostic.textContent = "";
   syncEditor();
-  worker.postMessage({ ...pending, docx, sized, sectioned, pageStories, decimalLists, alternate });
+  worker.postMessage({
+    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, alternate,
+  });
 }
 
 function fail(message) {
@@ -275,6 +299,7 @@ styled.addEventListener("click", () => requestLayout({ docx: true, sized: true }
 sections.addEventListener("click", () => requestLayout({ docx: true, sectioned: true }));
 stories.addEventListener("click", () => requestLayout({ docx: true, pageStories: true }));
 numbered.addEventListener("click", () => requestLayout({ docx: true, decimalLists: true }));
+tabled.addEventListener("click", () => requestLayout({ docx: true, fixedGridTables: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

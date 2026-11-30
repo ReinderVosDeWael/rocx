@@ -24,6 +24,8 @@ The keep-with-next fixture moves a fitting paragraph pair to the next
 sheet and tests reflow when the trailing paragraph changes length.
 The widow-control fixture balances four wrapped rows across two sheets
 without changing line wraps or editable offsets.
+The fixed-grid table fixture moves a whole row onto a sheet with no
+editable body text and preserves the table when editing a later paragraph.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

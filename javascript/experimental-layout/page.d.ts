@@ -92,6 +92,65 @@ export interface ExperimentalLayoutListLabelGlyph {
   readonly fontSize: number;
 }
 
+/** Read-only body table geometry in page-local 1/64 pt, separate from body text. */
+export interface ExperimentalLayoutTableRow {
+  /** Zero-based block index in the DOCX body, including non-paragraph blocks. */
+  readonly body_index: number;
+  /** Zero-based row index within the table. */
+  readonly row: number;
+  readonly x: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly cells: readonly ExperimentalLayoutTableCell[];
+}
+
+/** Cell geometry in 1/64 pt; x is page-local. */
+export interface ExperimentalLayoutTableCell {
+  readonly x: number;
+  readonly width: number;
+  readonly rows: readonly ExperimentalLayoutTableCellRow[];
+  readonly lines: readonly ExperimentalLayoutTableCellLine[];
+}
+
+/** Page-local cell line placement in 1/64 pt. */
+export interface ExperimentalLayoutTableCellRow {
+  readonly paragraph: 0;
+  /** Index into the cell's `lines`. */
+  readonly line: number;
+  readonly x: number;
+  readonly top: number;
+  readonly baseline: number;
+  readonly bottom: number;
+}
+
+/** Cell line content; scalar offsets are local to the cell paragraph. */
+export interface ExperimentalLayoutTableCellLine {
+  readonly start: number;
+  /** Exclusive scalar end. */
+  readonly end: number;
+  readonly width: number;
+  readonly font_size: number;
+  readonly glyphs: readonly ExperimentalLayoutTableCellGlyph[];
+  readonly carets: readonly ExperimentalLayoutTableCellCaret[];
+}
+
+/** Glyph geometry in 1/64 pt; add the cell row's x/baseline to paint x/y. */
+export interface ExperimentalLayoutTableCellGlyph {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly advance: number;
+  /** Scalar offset within the cell paragraph. */
+  readonly cluster: number;
+  readonly font_size: number;
+}
+
+/** Cell-paragraph scalar offset and line-relative x in 1/64 pt. */
+export interface ExperimentalLayoutTableCellCaret {
+  readonly offset: number;
+  readonly x: number;
+}
+
 /** Inputs extracted from a DOCX in the supported plain-section profile. */
 export interface ExperimentalLayoutSection {
   readonly paragraphs: readonly string[];

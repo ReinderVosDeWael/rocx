@@ -25,6 +25,18 @@ pub struct VisualPosition {
 }
 
 impl PhysicalSnapshot {
+    pub(crate) fn next_text_page(&self, page: usize, forward: bool) -> Option<usize> {
+        match (&self.text_pages, forward) {
+            (Some(pages), true) => pages.get(pages.partition_point(|&p| p <= page)).copied(),
+            (Some(pages), false) => pages
+                .partition_point(|&p| p < page)
+                .checked_sub(1)
+                .map(|index| pages[index]),
+            (None, true) => (page + 1 < self.rows.len()).then_some(page + 1),
+            (None, false) => page.checked_sub(1),
+        }
+    }
+
     pub(crate) fn owns_position(&self, position: &VisualPosition) -> bool {
         Arc::ptr_eq(&position.owner, &self.owner)
     }
@@ -35,12 +47,13 @@ impl PhysicalSnapshot {
             if let Some(r) = rows.get(row + 1) {
                 Some((page, row + 1, r))
             } else {
-                Some((page + 1, 0, self.rows.get(page + 1)?.first()?))
+                let page = self.next_text_page(page, true)?;
+                Some((page, 0, self.rows[page].first()?))
             }
         } else if let Some(index) = row.checked_sub(1) {
             Some((page, index, rows.get(index)?))
         } else {
-            let page = page.checked_sub(1)?;
+            let page = self.next_text_page(page, false)?;
             let rows = &self.rows[page];
             Some((page, rows.len().checked_sub(1)?, rows.last()?))
         }

@@ -395,6 +395,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&labels)
     }
 
+    /// Copy table rows for a zero-based sheet: [] if empty, undefined if missing.
+    #[wasm_bindgen(js_name = pageTableRows, unchecked_return_type = "readonly ExperimentalLayoutTableRow[] | undefined")]
+    pub fn page_table_rows(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(rows) = self.snapshot.page_table_rows(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&rows)
+    }
+
     /// Return the section index and dimensions of one zero-based page, or undefined.
     #[wasm_bindgen(js_name = pageMetrics, unchecked_return_type = "ExperimentalLayoutPageMetrics | undefined")]
     pub fn page_metrics(

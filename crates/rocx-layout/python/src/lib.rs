@@ -397,6 +397,17 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize read-only table rows for a zero-based page; return `"[]"` if empty
+    /// or None if the page is missing. Cell row coordinates are page-local,
+    /// with line indices into that cell's lines. Geometry uses 1/64 pt.
+    fn page_table_rows_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_table_rows(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     fn hit_test(&self, page: usize, x: i32, y: i32) -> Option<(usize, u32)> {
         self.0.hit_test(page, x, y)
     }
@@ -585,6 +596,52 @@ fn rocx_layout(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_table_rows_json_serializes_cell_geometry_and_distinguishes_missing_pages() {
+        let mut session = Session::new(
+            include_bytes!("../../tests/fonts/DejaVuSans-subset.ttf").to_vec(),
+            768,
+            1 << 20,
+        )
+        .unwrap();
+        let geometry = session
+            .open_sized_section_pages(include_bytes!(
+                "../../tests/fixtures/physical-fixed-grid-table.docx"
+            ))
+            .unwrap()
+            .geometry()
+            .unwrap();
+        assert_eq!(
+            geometry.page_table_rows_json(0).unwrap().as_deref(),
+            Some("[]")
+        );
+        assert_eq!(
+            geometry
+                .page_table_rows_json(geometry.page_count())
+                .unwrap(),
+            None
+        );
+
+        let page = geometry.page_table_rows_json(1).unwrap().unwrap();
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&page).unwrap();
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
+        assert_eq!(row["body_index"], 1);
+        assert_eq!(row["row"], 0);
+        let cells = row["cells"].as_array().unwrap();
+        assert_eq!(cells.len(), 2);
+        let placements = cells[0]["rows"].as_array().unwrap();
+        let lines = cells[0]["lines"].as_array().unwrap();
+        assert_eq!(placements.len(), 2);
+        assert_eq!(lines.len(), placements.len());
+        for (index, placement) in placements.iter().enumerate() {
+            assert_eq!(placement["paragraph"], 0);
+            assert_eq!(placement["line"], index);
+            assert_eq!(lines[index]["font_size"], 768);
+            assert_eq!(lines[index]["glyphs"][0]["font_size"], 768);
+        }
+    }
 
     #[test]
     fn page_list_labels_json_distinguishes_empty_and_missing_pages() {

@@ -141,6 +141,12 @@ with page-local origins and label-relative glyphs. Existing sheets with
 no labels return `[]`; a missing sheet returns `undefined`. These labels
 are separate from body hit testing, selections, and text previews.
 
+`geometry.pageTableRows(index)` reads fixed-grid table row geometry.
+Each cell contains page-local row coordinates and its own line geometry;
+table-only sheets have an empty body row buffer. Existing pages without
+tables return `[]`; missing pages return `undefined`. Cell text is not
+included in body hit testing or editing.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies

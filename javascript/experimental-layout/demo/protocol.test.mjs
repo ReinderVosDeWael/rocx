@@ -22,8 +22,8 @@ function element() {
 
 async function setup(t) {
   const controls = Object.fromEntries([
-    "pages", "change", "open", "styled", "sections", "stories", "numbered", "editor", "replacement",
-    "apply", "cancel", "download", "status", "diagnostic",
+    "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled",
+    "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
     dataset: { page: "0" },
@@ -65,7 +65,7 @@ async function setup(t) {
   const reply = (data) => worker.emit("message", { data });
   const emptyPage = {
     index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
-    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [],
+    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [],
     spec: { width: 3203, height: 4608 },
   };
   const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
@@ -200,6 +200,59 @@ test("copied list labels share outlines without adding selectable text", async (
   assert.equal(cursor.children.length, 0);
   assert.equal(highlight.children.length, 0);
   assert.match(controls.status.textContent, /^physical-decimal-lists\.docx · read-only.*no text hit$/);
+});
+
+test("fixed-grid cells paint page-local outlines on a sheet without body rows", async (t) => {
+  const { controls, requests, reply, emptyPage, root } = await setup(t);
+  controls.tabled.click();
+  const request = requests.at(-1);
+  assert.equal(request.fixedGridTables, true);
+  const glyph = (x, y, font_size) => ({ id: 0, x, y, advance: 100, cluster: 0, font_size });
+  reply({
+    type: "layout", id: request.id, revision: 7, source: "physical-fixed-grid-table.docx",
+    editable: false,
+    pages: [emptyPage, {
+      ...emptyPage, index: 1, tableRows: [{
+        body_index: 1, row: 0, x: 500, top: 500, bottom: 1900,
+        cells: [{
+          x: 500, width: 1000,
+          rows: [{ line: 1, x: 618, baseline: 800 }, { line: 0, x: 620, baseline: 1600 }],
+          lines: [{ glyphs: [glyph(50, 0, 1024)] }, { glyphs: [glyph(-7, -11, 512)] }],
+        }, {
+          x: 1500, width: 1000,
+          rows: [{ line: 0, x: 1618, baseline: 800 }],
+          lines: [{ glyphs: [glyph(0, 0, 768)] }],
+        }],
+      }],
+    }],
+  });
+  const [first, second] = controls.pages.children;
+  assert.equal(first.children.length, 4, "an empty table array adds no layer");
+  assert.equal(second.attributes["data-page"], "1");
+  const [defs, highlight, body, tableInk, cursor] = second.children;
+  assert.equal(defs.children.length, 1, "all cells reuse the same page-local outline");
+  assert.equal(body.children.length, 0, "cell glyphs do not create body ink");
+  assert.equal(tableInk.attributes["pointer-events"], "none");
+  const [row] = tableInk.children;
+  assert.deepEqual(row.attributes, { "data-table-row": "0", "data-body-index": "1" });
+  assert.deepEqual(row.children.map((cell) => cell.attributes["data-table-cell"]), ["0", "1"]);
+  assert.deepEqual(row.children.flatMap((cell) => cell.children.map(({ attributes }) => attributes)), [
+    { href: "#page-1-glyph-0", transform: "translate(611 789) scale(0.25 -0.25)" },
+    { href: "#page-1-glyph-0", transform: "translate(670 1600) scale(0.5 -0.5)" },
+    { href: "#page-1-glyph-0", transform: "translate(1618 800) scale(0.375 -0.375)" },
+  ]);
+  assert.equal(controls.editor.hidden, true);
+
+  root.dataset.page = "1";
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.layoutId, point.revision, point.page], ["point", request.id, 7, 1]);
+  reply({ ...point, selection: [] });
+  assert.equal(highlight.children.length, 0);
+  assert.equal(cursor.children.length, 0);
+  assert.match(controls.status.textContent, /^physical-fixed-grid-table\.docx · read-only.*no text hit$/);
 });
 
 test("a failed reset paints the latest worker commit skipped during fast switching", async (t) => {

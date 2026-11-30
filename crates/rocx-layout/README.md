@@ -97,6 +97,7 @@ unchanged draft exports the original bytes exactly.
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
 | Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
 | Read decimal list label paint geometry | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
+| Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,
@@ -137,6 +138,16 @@ Each concrete numbering instance advances independently in body order.
 Style-linked lists, overrides, other suffixes, and conflicting paragraph
 indents are outside this profile. Generated labels are paint-only, do not
 hit a text caret, and do not change the source paragraph's scalar offsets.
+
+Sectioned openings accept inline fixed-grid tables with matching explicit
+cell widths, table-wide cell margins, and direct `cantSplit` on each row.
+A cell contains one plain size-aware paragraph. A row advances body flow
+by the height of its tallest cell including margins, and starts a fresh
+sheet if it cannot fit in the remaining space. Unsupported table styles,
+auto-fit, spans, merges, nested tables, and rows too tall for a fresh sheet
+are rejected. Table paint is separate from body caret hits and editing.
+An existing page with no table rows returns an empty collection from the
+table query; missing pages return no result.
 
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it

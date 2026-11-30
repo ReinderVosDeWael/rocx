@@ -1,10 +1,12 @@
-use crate::{FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SizeSpan};
+use crate::{
+    FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SizeSpan, table_layout::TableInput,
+};
 use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
-    ImportedSection, LayoutField, LayoutValue,
+    ImportedRowChild, ImportedSection, ImportedTable, ImportedTableChild, LayoutField, LayoutValue,
     layout_bridge::{
-        ResolvedParagraphSizes, resolve_font_sizes, resolve_sectioned_font_sizes,
-        verify_direct_flow, verify_plain_flow,
+        ResolvedFixedGridTable, ResolvedParagraphSizes, resolve_font_sizes,
+        resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
     },
 };
 use rocx::{BreakType, RunFormat};
@@ -27,6 +29,7 @@ pub(crate) struct Projection {
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
     pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
+    pub(crate) tables: Vec<TableInput>,
 }
 
 /// Project a plain, single-section, single-column DOCX body into prototype
@@ -136,36 +139,60 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         return Err("section 0: headers and footers are unsupported".into());
     }
     let body = doc.body();
-    let resolved = if let Profile::Sized(baseline) | Profile::Sectioned(baseline) = profile {
-        let resolved = match profile {
-            Profile::Sectioned(_) => resolve_sectioned_font_sizes(doc, baseline),
-            _ => resolve_font_sizes(doc, baseline),
+    let (resolved, checked_tables) = match profile {
+        Profile::Sized(baseline) => {
+            let resolved = resolve_font_sizes(doc, baseline).map_err(|e| e.to_string())?;
+            if resolved.len() != body.len() {
+                return Err("sized source and body projection differ".into());
+            }
+            (resolved, Vec::new())
         }
-        .map_err(|e| e.to_string())?;
-        if resolved.len() != body.len() {
-            return Err("sized source and body projection differ".into());
+        Profile::Sectioned(baseline) => {
+            let resolved =
+                resolve_sectioned_table_flow(doc, baseline).map_err(|e| e.to_string())?;
+            if resolved.paragraphs.len() + resolved.tables.len() != body.len() {
+                return Err("sized source and body projection differ".into());
+            }
+            (resolved.paragraphs, resolved.tables)
         }
-        resolved
-    } else {
-        Vec::new()
+        _ => (Vec::new(), Vec::new()),
     };
-    let mut sizes = Vec::with_capacity(resolved.len());
-    let draft_sizes = resolved
-        .iter()
-        .map(|size| match size.run_sizes.as_slice() {
-            [size] => *size,
-            _ => size.default_size,
-        })
-        .collect();
+    let mut sizes = Vec::with_capacity(resolved.len() + checked_tables.len());
+    let mut draft_sizes = Vec::with_capacity(sizes.capacity());
+    let mut tables = Vec::with_capacity(checked_tables.len());
+    let mut checked_tables = checked_tables.into_iter();
+    let mut resolved = resolved.iter();
     let mut paragraphs = Vec::with_capacity(body.len());
     let mut styles = match profile {
         Profile::Plain => Vec::new(),
         _ => Vec::with_capacity(body.len()),
     };
     for (index, block) in body.iter().enumerate() {
+        let contextualize = |e| format!("body block {index}: {e}");
         let paragraph = match block {
             BodyBlock::Paragraph(p) => p,
-            BodyBlock::Table(_) => return Err(format!("body block {index}: unsupported table")),
+            BodyBlock::Table(table) => {
+                let Profile::Sectioned(baseline) = profile else {
+                    return Err(contextualize("unsupported table".into()));
+                };
+                let checked = checked_tables
+                    .next()
+                    .filter(|t| t.geometry.body_index == index)
+                    .ok_or_else(|| {
+                        contextualize("raw and typed table projections differ".into())
+                    })?;
+                tables.push(project_table(table, checked).map_err(contextualize)?);
+                // Only the table input paints this slot; surrounding paragraphs,
+                // numbering, section ends and edit targets keep their original indices.
+                paragraphs.push(String::new());
+                sizes.push(ParagraphSize {
+                    default: baseline,
+                    spans: Vec::new(),
+                });
+                draft_sizes.push(baseline);
+                styles.push(FlowStyle::default());
+                continue;
+            }
             BodyBlock::ContentControl(_) => {
                 return Err(format!("body block {index}: unsupported content control"));
             }
@@ -174,19 +201,30 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             }
             _ => return Err(format!("body block {index}: unsupported block")),
         };
-        let contextualize = |e| format!("body block {index}: {e}");
+        let metrics = resolved.next();
+        if matches!(profile, Profile::Sized(_) | Profile::Sectioned(_)) && metrics.is_none() {
+            return Err(contextualize(
+                "sized source and body projection differ".into(),
+            ));
+        }
         let style = paragraph_style(paragraph, profile).map_err(contextualize)?;
         let (text, size) = if matches!(profile, Profile::Sectioned(_)) {
             // The sectioned opener validates and projects numbering after
             // the guarded text/size projection, before composing geometry.
-            project_runs(&paragraph.inline_structure, resolved.get(index))
+            project_runs(&paragraph.inline_structure, metrics)
         } else {
-            paragraph_text(doc, paragraph, resolved.get(index))
+            paragraph_text(doc, paragraph, metrics)
         }
         .map_err(contextualize)?;
         paragraphs.push(text);
         if let Some(size) = size {
             sizes.push(size);
+        }
+        if let Some(metrics) = metrics {
+            draft_sizes.push(match metrics.run_sizes.as_slice() {
+                [size] => *size,
+                _ => metrics.default_size,
+            });
         }
         if profile != Profile::Plain {
             styles.push(style);
@@ -206,7 +244,91 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         draft_sizes,
         sections: page_sections,
         story_margins,
+        tables,
     })
+}
+
+fn project_table(
+    table: &ImportedTable,
+    checked: ResolvedFixedGridTable,
+) -> Result<TableInput, String> {
+    let ResolvedFixedGridTable { geometry, rows } = checked;
+    let widths = grid_widths(&geometry.columns_twips)?;
+    let margins = geometry.margins;
+    let margins = [
+        unsigned_layout_measure(margins.top, "top cell margin")?,
+        unsigned_layout_measure(margins.right, "right cell margin")?,
+        unsigned_layout_measure(margins.bottom, "bottom cell margin")?,
+        unsigned_layout_measure(margins.left, "left cell margin")?,
+    ];
+    if table.children.len() != rows.len() {
+        return Err("raw and typed table row counts differ".into());
+    }
+    let rows = table
+        .children
+        .iter()
+        .zip(rows)
+        .enumerate()
+        .map(|(r, (row, metrics))| {
+            let ImportedTableChild::Row(row) = row else {
+                return Err(format!("table row {r}: expected a direct row"));
+            };
+            if row.children.len() != metrics.len() {
+                return Err(format!("table row {r}: raw and typed cell counts differ"));
+            }
+            row.children
+                .iter()
+                .zip(metrics)
+                .enumerate()
+                .map(|(c, (cell, metrics))| {
+                    let context = |e| format!("table row {r} cell {c}: {e}");
+                    let ImportedRowChild::Cell(cell) = cell else {
+                        return Err(context("expected a direct cell".into()));
+                    };
+                    let inlines = cell
+                        .inline_structure(0)
+                        .filter(|_| cell.blocks.len() == 1)
+                        .ok_or_else(|| context("expected one direct paragraph".into()))?;
+                    let (text, size) = project_runs(inlines, Some(&metrics)).map_err(context)?;
+                    Ok((
+                        text,
+                        size.ok_or_else(|| context("missing resolved cell size".into()))?,
+                    ))
+                })
+                .collect()
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(TableInput {
+        body_index: geometry.body_index,
+        widths,
+        margins,
+        rows,
+    })
+}
+
+fn grid_widths(columns_twips: &[u32]) -> Result<Vec<i32>, String> {
+    let mut edge_twips = 0_u32;
+    let mut edge = 0;
+    columns_twips
+        .iter()
+        .map(|&width| {
+            edge_twips = edge_twips
+                .checked_add(width)
+                .ok_or("table width exceeds source range")?;
+            // Convert edges rather than individual columns so rounding preserves total width.
+            let next = unsigned_layout_measure(edge_twips, "table grid edge")?;
+            let width = next - edge;
+            edge = next;
+            Ok(width)
+        })
+        .collect()
+}
+
+fn unsigned_layout_measure(twips: u32, name: &str) -> Result<i32, String> {
+    layout_measure(
+        i32::try_from(twips).map_err(|_| format!("{name} exceeds layout range"))?,
+        name,
+    )
 }
 
 pub(crate) fn layout_measure(twips: i32, name: &str) -> Result<i32, String> {
@@ -423,4 +545,51 @@ pub(crate) fn project_runs(
         }
     });
     Ok((text, size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sectioned_table_preserves_body_slots_and_uses_typed_cell_text() {
+        let doc = ImportedDocument::open(include_bytes!(
+            "../tests/fixtures/physical-fixed-grid-table.docx"
+        ))
+        .unwrap();
+        for error in [
+            plain_section(&doc).err().unwrap(),
+            section_flow(&doc).err().unwrap(),
+            section_sized_flow(&doc, 640).err().unwrap(),
+        ] {
+            assert!(
+                error.contains("body block 1:") && error.contains("unsupported"),
+                "{error}"
+            );
+        }
+        let flow = sectioned_flow(&doc, 640).unwrap();
+        assert_eq!(flow.text, ["Before", "", "After"]);
+        assert_eq!(flow.styles.len(), 3);
+        assert_eq!(flow.draft_sizes, [768, 640, 768]);
+        assert_eq!(
+            flow.sizes.iter().map(|p| p.default).collect::<Vec<_>>(),
+            [768, 640, 768]
+        );
+        assert_eq!(flow.sections[0].end, 3);
+        let [table] = flow.tables.as_slice() else {
+            panic!("expected one table");
+        };
+        assert_eq!(table.body_index, 1);
+        assert_eq!(table.widths, [2560, 2560]);
+        assert_eq!(table.margins, [128; 4]);
+        assert_eq!(table.rows[0][0].0, "Alpha Delta");
+        assert_eq!(table.rows[0][0].1.default, 768);
+        assert_eq!(table.rows[1][1].0, "End");
+    }
+
+    #[test]
+    fn fixed_grid_converts_cumulative_edges_without_drifting() {
+        assert_eq!(grid_widths(&[801, 801, 801]).unwrap(), [2563, 2563, 2564]);
+        assert!(grid_widths(&[u32::MAX]).is_err());
+    }
 }
