@@ -1,30 +1,31 @@
 //! Describe a NextPage fixture or export the later-section test insertion.
 use std::io::{self, Write};
 
-use rocx_layout::{Affinity, LayoutSession, TextPoint};
+use rocx_layout::{Affinity, LayoutSession, StoryKind, TextPoint};
 use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: next_page_sections FONT INPUT [--edit]";
+    let usage = "usage: next_page_sections FONT INPUT [--edit|--story-edit]";
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
     let edit = match args.next() {
-        None => false,
-        Some(mode) if mode == "--edit" && args.next().is_none() => true,
+        None => None,
+        Some(mode) if mode == "--edit" && args.next().is_none() => Some(TextPoint {
+            paragraph: 3,
+            offset: 3,
+        }),
+        Some(mode) if mode == "--story-edit" && args.next().is_none() => Some(TextPoint {
+            paragraph: 7,
+            offset: 0,
+        }),
         _ => return Err(usage.into()),
     };
     let source = LayoutSession::new(font, 768)?.open_sized_section_pages(&input)?;
     let geometry = source.geometry();
-    if edit {
+    if let Some(point) = edit {
         let caret = geometry
-            .caret_box(
-                TextPoint {
-                    paragraph: 3,
-                    offset: 3,
-                },
-                Affinity::Downstream,
-            )
+            .caret_box(point, Affinity::Downstream)
             .ok_or("expected the fixture's later-section caret")?;
         io::stdout()
             .lock()
@@ -39,7 +40,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .iter()
                     .map(|row| (row, &geometry.layout.paragraphs[row.paragraph][row.line]))
                     .collect();
-                json!({ "metrics": geometry.page_metrics(page), "rows": rows })
+                json!({
+                    "metrics": geometry.page_metrics(page), "rows": rows,
+                    "header": geometry.page_story(page, StoryKind::Header),
+                    "footer": geometry.page_story(page, StoryKind::Footer),
+                })
             })
             .collect();
         println!("{}", serde_json::to_string(&pages)?);

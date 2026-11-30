@@ -136,6 +136,7 @@ def check(args, target):
         assert pages == json.loads(native_output(target, "pages", path))
         assert [[row["paragraph"] for row, _ in page] for page in pages] == [[0, 0], [1, 1, 1]]
         check_next_page_sections(session, target)
+        check_page_stories(session, target)
 
 
 def expect_value_error(call, *args):
@@ -276,6 +277,41 @@ def check_next_page_sections(session, target):
         assert [ElementTree.tostring(n) for n in first.iter(section)] == [
             ElementTree.tostring(n) for n in second.iter(section)
         ]
+
+
+def check_page_stories(session, target):
+    from docx import Document
+
+    path = TESTS / "fixtures" / "physical-default-page-stories.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert snapshot.page_count == len(native) == 3
+    for page, output in enumerate(native):
+        assert json.loads(snapshot.page_json(page)) == output["rows"]
+        for kind in ("header", "footer"):
+            story = json.loads(snapshot.page_story_json(page, kind))
+            expected = output[kind]
+            # The installed consumer's session has already laid out other
+            # fixtures; cache counters are not part of geometry parity.
+            del story["layout"]["reuse"], expected["layout"]["reuse"]
+            assert story == expected
+            assert story["inherited"] == (page == 2)
+            row = story["rows"][0]
+            assert snapshot.hit_test(page, row["x"], row["top"]) is None
+    assert snapshot.page_story_json(3, "header") is None
+    expect_value_error(snapshot.page_story_json, 0, "body")
+    caret = snapshot.caret_box(7, 0, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--story-edit")
+    document = Document(BytesIO(edited))
+    assert document.paragraphs[7].text == "!Row 8"
+    assert document.sections[1].header.paragraphs[0].text == "Alpha Delta"
+    assert document.sections[1].footer.paragraphs[0].text == "Footer"
+    with ZipFile(BytesIO(source)) as saved, ZipFile(BytesIO(edited)) as preview:
+        assert set(saved.namelist()) == set(preview.namelist())
+        assert {n for n in saved.namelist() if saved.read(n) != preview.read(n)} == {"word/document.xml"}
 
 
 if __name__ == "__main__":

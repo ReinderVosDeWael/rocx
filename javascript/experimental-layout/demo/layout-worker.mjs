@@ -6,6 +6,7 @@ const docxFontSize = 12 * pt;
 const sample = "working-text.docx";
 const styled = "physical-font-sizes.docx";
 const sections = "physical-next-page-sections.docx";
+const stories = "physical-default-page-stories.docx";
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -25,7 +26,8 @@ async function loadAsset(name, method) {
   return response[method]();
 }
 
-function layoutSource({ docx, sized, sectioned }) {
+function layoutSource({ docx, sized, sectioned, pageStories }) {
+  if (pageStories) return stories;
   if (sectioned) return sections;
   if (docx) return sized ? styled : sample;
 }
@@ -57,16 +59,29 @@ async function start() {
     state?.opened?.free();
   }
 
-  function postLayout({ snapshot, layoutId, source, edition, draft }, requestId, geometry) {
+  function postLayout({ snapshot, layoutId, source, edition, draft, opened }, requestId, geometry) {
+    const transfer = [];
+    function pack({ lines, glyphs, glyphSizes, rows }) {
+      transfer.push(lines.buffer, glyphs.buffer, glyphSizes.buffer, rows.buffer);
+      return { lines, glyphs, glyphSizes, rows };
+    }
+
     const pages = Array.from({ length: snapshot.pageCount }, (_, i) => {
-      const { index, lines, glyphs, glyphSizes, rows } = snapshot.page(i);
+      const body = snapshot.page(i);
       const metrics = snapshot.pageMetrics(i);
-      if (!metrics) throw new Error(`missing metrics for page ${index + 1}`);
-      return { index, spec: metrics.spec, lines, glyphs, glyphSizes, rows };
+      if (!metrics) throw new Error(`missing metrics for page ${i + 1}`);
+      const page = { index: body.index, spec: metrics.spec, ...pack(body) };
+      if (opened) {
+        for (const kind of ["header", "footer"]) {
+          const story = snapshot.pageStory(i, kind);
+          if (story) {
+            const { partName, inherited, geometry } = story;
+            page[kind] = { partName, inherited, geometry: pack(geometry) };
+          }
+        }
+      }
+      return page;
     });
-    const transfer = pages.flatMap(({ lines, glyphs, glyphSizes, rows }) => [
-      lines.buffer, glyphs.buffer, glyphSizes.buffer, rows.buffer,
-    ]);
     self.postMessage({
       type: "layout", id: layoutId, requestId, revision: snapshot.revision, pages, source,
       editable: !!draft, edition, geometry,
@@ -90,7 +105,7 @@ async function start() {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
     const next = { layoutId, source };
     try {
-      if (source === sections) {
+      if (source === sections || source === stories) {
         next.opened = docxSession.openSizedSectionPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {

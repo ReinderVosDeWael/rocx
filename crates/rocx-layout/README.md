@@ -95,6 +95,7 @@ unchanged draft exports the original bytes exactly.
 | Open with resolved Latin sizes | `open_sized_pages`, `open_sized_working_pages` | same spellings | `openSizedPages`, `openSizedWorkingPages` |
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
+| Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,
@@ -115,9 +116,18 @@ explicit page size and margins in each section. It resolves Latin sizes
 under the same guarded policy. For each sheet, `page_metrics` returns
 its zero-based section ordinal and page specification. Body paragraph
 indices stay global across sheets; a boundary paragraph belongs to the
-section it ends. Headers and footers, actual empty section ranges, and
-other transitions are rejected. Sectioned openings offer the existing
+section it ends. Actual empty section ranges and non-NextPage transitions
+are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
+
+Default text headers and footers are separate paint layers for sectioned
+openings. They repeat on each sheet of the effective section, wrap at that
+section's content width, and must fit between the explicit header/footer
+distance and the body margin. They cannot reflow the body or be targeted by
+body hits or body editing. First/even variants, objects, fields, and other
+unsupported story formatting are rejected. The profile limits story work
+to 256 effective slots and 32 physical parts, with at most 64 blocks,
+512 runs and 16 KiB of text per part.
 
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters

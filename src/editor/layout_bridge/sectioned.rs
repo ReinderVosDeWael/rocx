@@ -29,6 +29,7 @@ fn page_settings(root: &Node) -> Check {
         "w:bookFoldPrinting",
         "w:bookFoldRevPrinting",
         "w:printTwoOnOne",
+        "w:evenAndOddHeaders",
     ] {
         let mut switches = root.elements().filter(|node| node.name == name);
         let Some(switch) = switches.next() else {
@@ -37,30 +38,40 @@ fn page_settings(root: &Node) -> Check {
         if switches.next().is_some() {
             return Err(format!("duplicate {name} in w:settings"));
         }
-        attrs(switch, &["w:val"])?;
-        content(switch, Children::Empty)?;
-        match switch.get("w:val") {
-            Some("0" | "false" | "off") => (),
-            None | Some("1" | "true" | "on") => {
-                return Err(format!("unsupported active setting {name}"));
-            }
-            _ => return Err(format!("unreadable setting {name}")),
-        }
+        inactive_switch(switch, "setting")?;
     }
     Ok(())
+}
+
+pub(super) fn inactive_switch(switch: &Node, location: &str) -> Check {
+    attrs(switch, &["w:val"])?;
+    content(switch, Children::Empty)?;
+    let name = &switch.name;
+    match switch.get("w:val") {
+        Some("0" | "false" | "off") => Ok(()),
+        None | Some("1" | "true" | "on") => Err(format!("unsupported active {location} {name}")),
+        _ => Err(format!("unreadable {location} {name}")),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::{
-        Profile, resolve_font_sizes, resolve_sectioned_font_sizes, verify_direct_flow,
-        verify_document_profile, verify_plain_flow,
+        Profile, resolve_font_sizes, resolve_sectioned_font_sizes, resolve_story_font_sizes,
+        verify_direct_flow, verify_document_profile, verify_plain_flow,
     };
     use super::*;
-    use crate::{opc::PackagePlan, xml::W};
+    use crate::{
+        editor::SectionStoryKind,
+        opc::{Package, PackagePlan, RelationshipType, Target},
+        xml::{R, W},
+    };
 
     fn parse(name: &str, children: &str) -> Node {
-        Node::parse(format!("<w:{name} xmlns:w='{W}'>{children}</w:{name}>").as_bytes()).unwrap()
+        Node::parse(
+            format!("<w:{name} xmlns:w='{W}' xmlns:r='{R}'>{children}</w:{name}>").as_bytes(),
+        )
+        .unwrap()
     }
 
     fn document(body: &str, settings: &str) -> ImportedDocument {
@@ -74,7 +85,8 @@ mod tests {
                 parse(
                     "styles",
                     "<w:style w:styleId='Base'><w:rPr><w:sz w:val='21'/></w:rPr></w:style>\
-                     <w:style w:styleId='Normal' w:default='1'><w:basedOn w:val='Base'/></w:style>",
+                     <w:style w:styleId='Normal' w:default='1'><w:basedOn w:val='Base'/></w:style>\
+                     <w:style w:styleId='Banner'><w:rPr><w:sz w:val='25'/></w:rPr></w:style>",
                 ),
             )
             .unwrap();
@@ -97,8 +109,15 @@ mod tests {
             .unwrap();
         package.put(path, parse("settings", settings)).unwrap();
         package
-            .put("word/settings.xml", parse("settings", "<w:mirrorMargins/>"))
+            .put(
+                "word/settings.xml",
+                parse("settings", "<w:mirrorMargins/><w:evenAndOddHeaders/>"),
+            )
             .unwrap();
+        reopen(package)
+    }
+
+    fn reopen(package: Package) -> ImportedDocument {
         let bytes = PackagePlan::new(package).unwrap().to_bytes().unwrap();
         ImportedDocument::open(&bytes).unwrap()
     }
@@ -248,6 +267,320 @@ mod tests {
         ] {
             let error = page_settings(&parse("settings", markup)).unwrap_err();
             assert!(error.contains(expected), "{markup}: {error}");
+        }
+    }
+
+    fn add_story(package: &mut Package, kind: &str, mime_kind: &str, root: Node) -> String {
+        let target = format!("stories/relocated-{kind}.xml");
+        let path = format!("word/{target}");
+        package.put(&path, root).unwrap();
+        package
+            .content_type(
+                &path,
+                &format!(
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.{mime_kind}+xml"
+                ),
+            )
+            .unwrap();
+        package
+            .relation("word/document.xml", kind, &target)
+            .unwrap()
+    }
+
+    #[test]
+    fn resolves_only_direct_default_slots_and_relocated_story_sizes() {
+        let mut package = document("", "<w:evenAndOddHeaders w:val='false'/>").package;
+        let header = add_story(
+            &mut package,
+            "header",
+            "header",
+            parse(
+                "hdr",
+                "<w:p><w:pPr><w:pStyle w:val='Banner'/><w:jc w:val='left'/></w:pPr>\
+                 <w:r><w:t>A</w:t><w:br w:clear='none'/><w:t>B</w:t></w:r>\
+                 <w:r><w:rPr><w:sz w:val='30'/></w:rPr><w:cr/><w:br w:type='textWrapping'/></w:r>\
+                 <w:r/></w:p><w:p/>",
+            ),
+        );
+        let footer = add_story(&mut package, "footer", "footer", parse("ftr", "<w:p/>"));
+        package
+            .put(
+                "word/document.xml",
+                main(&format!(
+                    "<w:p><w:pPr><w:sectPr><w:headerReference w:type='default' r:id='{header}'/>\
+                     <w:titlePg w:val='0'/></w:sectPr></w:pPr></w:p><w:p/>\
+                     <w:sectPr><w:footerReference w:type='default' r:id='{footer}'/></w:sectPr>"
+                )),
+            )
+            .unwrap();
+        let doc = reopen(package);
+        assert_eq!(resolve_sectioned_font_sizes(&doc, 640).unwrap().len(), 2);
+        let mut stories = doc.stories().unwrap();
+        assert_eq!(stories.len(), 3);
+        assert!(stories[1].inherited);
+        assert_eq!(stories[0].part_name, stories[1].part_name);
+        for story in &stories[..2] {
+            let sizes = resolve_story_font_sizes(&doc, story, 640).unwrap();
+            assert_eq!(sizes.len(), story.blocks.len());
+            assert_eq!(sizes[0].default_size, 800);
+            assert_eq!(sizes[0].run_sizes, [800, 960, 800]);
+            assert_eq!(
+                sizes[0].run_sizes.len(),
+                story.inline_structure(0).unwrap().len()
+            );
+            assert_eq!(sizes[1].default_size, 672);
+            assert!(sizes[1].run_sizes.is_empty());
+        }
+        assert_eq!(stories[2].kind, SectionStoryKind::Footer);
+        assert_eq!(
+            resolve_story_font_sizes(&doc, &stories[2], 640)
+                .unwrap()
+                .len(),
+            1
+        );
+        let footer = stories.pop().unwrap();
+        stories[0].part_name = footer.part_name;
+        let error = resolve_story_font_sizes(&doc, &stories[0], 640)
+            .err()
+            .unwrap();
+        assert!(
+            error
+                .to_string()
+                .contains("incorrect header part content type")
+        );
+    }
+
+    #[test]
+    fn rejects_unsupported_or_malformed_section_story_references() {
+        for (reference, expected) in [
+            (
+                "<w:headerReference w:type='first' r:id='rId1'/>",
+                "only default",
+            ),
+            (
+                "<w:footerReference w:type='even' r:id='rId1'/>",
+                "only default",
+            ),
+            ("<w:footerReference r:id='rId1'/>", "only default"),
+            (
+                "<w:headerReference w:type='default'/>",
+                "requires a nonempty r:id",
+            ),
+            (
+                "<w:headerReference w:type='default' w:id='x'/>",
+                "unsupported w:headerReference attribute",
+            ),
+            (
+                "<w:headerReference w:type='default' r:id='rId1'><w:p/></w:headerReference>",
+                "unsupported content",
+            ),
+            (
+                "<w:headerReference w:type='default' r:id='rId1'/><w:headerReference w:type='default' r:id='rId2'/>",
+                "duplicate w:headerReference",
+            ),
+            (
+                "<w:footerReference w:type='default' r:id='absent'/>",
+                "expected a footer relationship",
+            ),
+        ] {
+            for body in [
+                format!("<w:p/><w:sectPr>{reference}</w:sectPr>"),
+                format!("<w:p><w:pPr><w:sectPr>{reference}</w:sectPr></w:pPr></w:p><w:p/>"),
+            ] {
+                let doc = document(&body, "");
+                let error = resolve_sectioned_font_sizes(&doc, 640).err().unwrap();
+                assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+                assert!(error.to_string().contains(expected), "{body}: {error}");
+            }
+        }
+        let legacy = document(
+            "<w:p/><w:sectPr><w:headerReference w:type='default' r:id='rId1'/></w:sectPr>",
+            "",
+        );
+        for error in [
+            verify_plain_flow(&legacy).err().unwrap(),
+            verify_direct_flow(&legacy).err().unwrap(),
+            resolve_font_sizes(&legacy, 640).err().unwrap(),
+        ] {
+            assert!(
+                error
+                    .to_string()
+                    .contains("unsupported section property w:headerReference")
+            );
+        }
+    }
+
+    #[test]
+    fn checks_relationship_kind_mode_and_physical_story_type() {
+        for (relation_kind, mime_kind, root, expected) in [
+            ("footer", "footer", "ftr", "expected a header relationship"),
+            (
+                "header",
+                "footer",
+                "hdr",
+                "incorrect header part content type",
+            ),
+            ("header", "header", "ftr", "expected w:hdr"),
+        ] {
+            let mut package = document("", "").package;
+            let id = add_story(
+                &mut package,
+                relation_kind,
+                mime_kind,
+                parse(root, "<w:p/>"),
+            );
+            package.put("word/document.xml", main(&format!(
+                "<w:p/><w:sectPr><w:headerReference w:type='default' r:id='{id}'/></w:sectPr>"
+            ))).unwrap();
+            let error = resolve_sectioned_font_sizes(&reopen(package), 640)
+                .err()
+                .unwrap();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+        let mut package = document("", "").package;
+        let id = package
+            .add_relationship(
+                "word/document.xml",
+                &RelationshipType::new(&format!("{R}/header")).unwrap(),
+                Target::External("https://example.invalid/header.xml".into()),
+            )
+            .unwrap();
+        package
+            .put(
+                "word/document.xml",
+                main(&format!(
+                    "<w:p/><w:sectPr><w:headerReference w:type='default' r:id='{id}'/></w:sectPr>"
+                )),
+            )
+            .unwrap();
+        let error = resolve_sectioned_font_sizes(&reopen(package), 640)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("external relationship"));
+    }
+
+    #[test]
+    fn rejects_active_and_malformed_title_and_even_page_switches() {
+        for (attributes, expected) in [
+            ("", "active"),
+            (" w:val='1'", "active"),
+            (" w:val='true'", "active"),
+            (" w:val='on'", "active"),
+            (" w:val='junk'", "unreadable"),
+        ] {
+            let doc = document(
+                &format!("<w:p/><w:sectPr><w:titlePg{attributes}/></w:sectPr>"),
+                "",
+            );
+            let error = resolve_sectioned_font_sizes(&doc, 640).err().unwrap();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("{expected} section property w:titlePg"))
+            );
+            if expected == "active" {
+                assert!(resolve_font_sizes(&doc, 640).is_ok());
+            }
+            let doc = document(
+                "<w:p/><w:sectPr/>",
+                &format!("<w:evenAndOddHeaders{attributes}/>"),
+            );
+            let error = resolve_sectioned_font_sizes(&doc, 640).err().unwrap();
+            assert_eq!(error.path(), Some("word/layout-settings.xml"));
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("{expected} setting w:evenAndOddHeaders"))
+            );
+            assert!(resolve_font_sizes(&doc, 640).is_ok());
+        }
+        for value in ["0", "false", "off"] {
+            let doc = document(
+                &format!("<w:p/><w:sectPr><w:titlePg w:val='{value}'/></w:sectPr>"),
+                &format!("<w:evenAndOddHeaders w:val='{value}'/>"),
+            );
+            assert!(resolve_sectioned_font_sizes(&doc, 640).is_ok());
+        }
+        let boundary = document(
+            "<w:p><w:pPr><w:sectPr><w:titlePg/></w:sectPr></w:pPr></w:p><w:p/>",
+            "",
+        );
+        let error = resolve_sectioned_font_sizes(&boundary, 640).err().unwrap();
+        assert!(
+            error
+                .to_string()
+                .contains("active section property w:titlePg")
+        );
+    }
+
+    #[test]
+    fn rejects_opaque_story_markup_even_if_typed_views_drop_it() {
+        for (markup, expected) in [
+            ("<w:tbl/>", "unsupported w:tbl"),
+            (
+                "<w:p><w:pPr><w:spacing w:after='0'/></w:pPr></w:p>",
+                "w:spacing",
+            ),
+            (
+                "<w:p><w:pPr><w:keepLines w:val='0'/></w:pPr></w:p>",
+                "w:keepLines",
+            ),
+            (
+                "<w:p><w:pPr><w:jc w:val='center'/></w:pPr></w:p>",
+                "only explicit left",
+            ),
+            (
+                "<w:p><w:pPr><w:jc w:val='right'/></w:pPr></w:p>",
+                "only explicit left",
+            ),
+            (
+                "<w:p><w:pPr><w:pStyle w:val='Missing'/></w:pPr></w:p>",
+                "missing paragraph style",
+            ),
+            ("<w:p><w:r><w:drawing/></w:r></w:p>", "w:drawing"),
+            (
+                "<w:p><w:r><w:fldChar w:fldCharType='begin'/></w:r></w:p>",
+                "w:fldChar",
+            ),
+            (
+                "<w:p><w:hyperlink><w:r/></w:hyperlink></w:p>",
+                "w:hyperlink",
+            ),
+            ("<w:p><w:r><w:tab/></w:r></w:p>", "w:tab"),
+            (
+                "<w:p><w:r><w:br w:type='page'/></w:r></w:p>",
+                "ordinary story line breaks",
+            ),
+            (
+                "<w:p><w:r><w:br w:type='column'/></w:r></w:p>",
+                "ordinary story line breaks",
+            ),
+            (
+                "<w:p><w:r><w:br w:type='bogus'/></w:r></w:p>",
+                "ordinary story line breaks",
+            ),
+            ("<w:p><w:r><w:br w:clear='all'/></w:r></w:p>", "w:clear"),
+            (
+                "<w:p><w:r><w:t>A&#9;B</w:t></w:r></w:p>",
+                "control character",
+            ),
+            ("<w:p><w:r><w:rPr><w:b/></w:rPr></w:r></w:p>", "w:b"),
+            (
+                "<w:p><w:r><w:rPr><w:sz w:val='bad'/></w:rPr></w:r></w:p>",
+                "positive half-point",
+            ),
+        ] {
+            let mut package = document("", "").package;
+            let id = add_story(&mut package, "header", "header", parse("hdr", markup));
+            package.put("word/document.xml", main(&format!(
+                "<w:p/><w:sectPr><w:headerReference w:type='default' r:id='{id}'/></w:sectPr>"
+            ))).unwrap();
+            let doc = reopen(package);
+            assert!(resolve_sectioned_font_sizes(&doc, 640).is_ok());
+            let story = doc.stories().unwrap().pop().unwrap();
+            let error = resolve_story_font_sizes(&doc, &story, 640).err().unwrap();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(expected), "{markup}: {error}");
         }
     }
 }

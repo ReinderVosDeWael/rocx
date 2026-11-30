@@ -3,7 +3,8 @@ const change = document.querySelector("#change");
 const open = document.querySelector("#open");
 const styled = document.querySelector("#styled");
 const sections = document.querySelector("#sections");
-const layoutButtons = [change, open, styled, sections];
+const stories = document.querySelector("#stories");
+const layoutButtons = [change, open, styled, sections, stories];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -32,17 +33,7 @@ function svg(tag, attributes = {}) {
   return node;
 }
 
-function renderPage({ index, lines, glyphs, glyphSizes, rows, spec: { width, height } }, source) {
-  const root = svg("svg", {
-    class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
-    role: "img", "aria-label": `Layout page ${index + 1}`,
-  });
-  const defs = svg("defs");
-  const highlight = svg("g");
-  const ink = svg("g");
-  const cursor = svg("g");
-  root.append(defs, highlight, ink, cursor);
-  const defined = new Set();
+function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline) {
   const lineStride = 9, rowStride = 6, glyphStride = 5;
   for (let i = 0; i < lines.length / lineStride; i++) {
     const first = lines[i * lineStride + 5];
@@ -51,15 +42,8 @@ function renderPage({ index, lines, glyphs, glyphSizes, rows, spec: { width, hei
     const baseline = rows[i * rowStride + 4];
     for (let glyph = first; glyph < first + count; glyph++) {
       const j = glyph * glyphStride;
-      const id = glyphs[j];
-      const path = atlas.paths[id];
-      if (path === undefined) throw new Error(`missing glyph outline ${id}`);
-      if (!path) continue; // e.g. space
-      const name = `page-${index}-glyph-${id}`;
-      if (!defined.has(id)) {
-        defs.append(svg("path", { id: name, d: path }));
-        defined.add(id);
-      }
+      const name = outline(glyphs[j]);
+      if (!name) continue; // e.g. space
       // The wire stores signed glyph positions in Uint32Array words.
       // Only the font outline needs its y axis flipped.
       const gx = x + (glyphs[j + 1] | 0);
@@ -70,6 +54,46 @@ function renderPage({ index, lines, glyphs, glyphSizes, rows, spec: { width, hei
       }));
     }
   }
+}
+
+function renderPage(page, source) {
+  const { index, spec: { width, height } } = page;
+  const root = svg("svg", {
+    class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
+    role: "img", "aria-label": `Layout page ${index + 1}`,
+  });
+  const defs = svg("defs");
+  const highlight = svg("g");
+  const ink = svg("g");
+  const cursor = svg("g");
+  root.append(defs, highlight, ink);
+
+  // Outline paths depend on glyph ID alone; all three layers share the page's defs.
+  const defined = new Set();
+  function outline(id) {
+    const path = atlas.paths[id];
+    if (path === undefined) throw new Error(`missing glyph outline ${id}`);
+    if (!path) return;
+    const name = `page-${index}-glyph-${id}`;
+    if (!defined.has(id)) {
+      defs.append(svg("path", { id: name, d: path }));
+      defined.add(id);
+    }
+    return name;
+  }
+
+  paintGlyphs(page, ink, outline);
+  for (const kind of ["header", "footer"]) {
+    const story = page[kind];
+    if (!story) continue;
+    const marginInk = svg("g", {
+      "data-story": kind, "data-part-name": story.partName, "data-inherited": story.inherited,
+      "pointer-events": "none",
+    });
+    paintGlyphs(story.geometry, marginInk, outline);
+    root.append(marginInk);
+  }
+  root.append(cursor);
   return { root, highlight, cursor };
 }
 
@@ -112,7 +136,7 @@ function showGeometry({ caret, focus, selection }) {
   syncEditor();
 }
 
-function requestLayout(docx = false, sized = false, sectioned = false) {
+function requestLayout({ docx = false, sized = false, sectioned = false, pageStories = false } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
   }
@@ -120,7 +144,7 @@ function requestLayout(docx = false, sized = false, sectioned = false) {
   pending = { type: "layout", id: ++requestId };
   diagnostic.textContent = "";
   syncEditor();
-  worker.postMessage({ ...pending, docx, sized, sectioned, alternate });
+  worker.postMessage({ ...pending, docx, sized, sectioned, pageStories, alternate });
 }
 
 function fail(message) {
@@ -229,9 +253,10 @@ change.addEventListener("click", () => {
   alternate = !alternate;
   requestLayout();
 });
-open.addEventListener("click", () => requestLayout(true));
-styled.addEventListener("click", () => requestLayout(true, true));
-sections.addEventListener("click", () => requestLayout(true, false, true));
+open.addEventListener("click", () => requestLayout({ docx: true }));
+styled.addEventListener("click", () => requestLayout({ docx: true, sized: true }));
+sections.addEventListener("click", () => requestLayout({ docx: true, sectioned: true }));
+stories.addEventListener("click", () => requestLayout({ docx: true, pageStories: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

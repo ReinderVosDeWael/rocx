@@ -3,6 +3,7 @@ import init, {
   plainSection,
   type ExperimentalLayoutCaretBox,
   type ExperimentalLayoutPageMetrics,
+  type ExperimentalLayoutPageStory,
   type ExperimentalLayoutSelectionRect,
   type ExperimentalLayoutVisualPosition,
   type ExperimentalSectionedPages,
@@ -101,6 +102,22 @@ const sectionedGeometry = sectioned.geometry();
 const metrics: ExperimentalLayoutPageMetrics | undefined = sectionedGeometry.pageMetrics(0);
 const sectionIndex: number | undefined = metrics?.section;
 const sectionWidth: number | undefined = metrics?.spec.width;
+const story: ExperimentalLayoutPageStory | undefined = sectionedGeometry.pageStory(0, "header");
+const footerPart: string | undefined = sectionedGeometry.pageStory(1, "footer")?.partName;
+if (story) {
+  const inherited: boolean = story.inherited;
+  const sheet: number = story.geometry.index;
+  const transfer: Transferable[] = [story.geometry.rows.buffer, story.geometry.glyphs.buffer];
+  void [inherited, sheet, transfer];
+}
+// @ts-expect-error Story geometry requires a numeric sheet index.
+sectionedGeometry.pageStory("0", "header");
+// @ts-expect-error Story kind is a closed union.
+sectionedGeometry.pageStory(0, "default");
+// @ts-expect-error Missing stories have no geometry.
+sectionedGeometry.pageStory(0, "header").geometry;
+// @ts-expect-error Only physical snapshots have page stories.
+snapshot.pageStory(0, "header");
 const sectionInserted: Uint8Array = sectioned.previewInsert(0, 0, 0, "A");
 const sectionReplaced: Uint8Array = sectioned.previewReplace(a, b, "");
 // @ts-expect-error Sectioned openings do not have one document-wide spec.
@@ -117,7 +134,7 @@ snapshot.pageMetrics(0);
 sectioned.previewReplace(a, b, new Uint8Array());
 sectioned.free();
 sectionedGeometry.free();
-void [sectionedRevision, sectionIndex, sectionWidth, sectionInserted, sectionReplaced];
+void [sectionedRevision, sectionIndex, sectionWidth, footerPart, sectionInserted, sectionReplaced];
 const draft: ExperimentalWorkingPages = session.openWorkingPages(new Uint8Array(), 0);
 const current = draft.geometry();
 const paragraph: number = draft.paragraph;

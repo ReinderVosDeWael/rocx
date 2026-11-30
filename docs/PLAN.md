@@ -74,9 +74,11 @@ Direct paragraph page breaks landed in [PR #103](https://github.com/ReinderVosDe
 Direct keep-lines pagination passed local Rust, Python and Wasm qualification
 in [PR #106](https://github.com/ReinderVosDeWael/rocx/pull/106). The
 [NextPage section profile](https://github.com/ReinderVosDeWael/rocx/issues/105)
-adds per-page dimensions and source-bound previews in later sections.
+adds per-page dimensions and source-bound previews in later sections
+([PR #108](https://github.com/ReinderVosDeWael/rocx/pull/108)).
 [Default header and footer stories](https://github.com/ReinderVosDeWael/rocx/issues/107)
-are being prepared next. PDF is not in scope.
+are separate read-only margin layers with inherited default references;
+the browser smoke exercises their repeated placement. PDF is not in scope.
 
 ## Active interface milestone: local MCP server (#52)
 

@@ -54,6 +54,21 @@ export interface ExperimentalPhysicalLayoutPage extends ExperimentalLayoutPage {
   readonly rows: Int32Array<ArrayBuffer>;
 }
 
+export type ExperimentalLayoutStoryKind = "header" | "footer";
+
+/** Read-only geometry for the effective default header or footer on a sheet. */
+export interface ExperimentalLayoutPageStory {
+  /** Physical DOCX part name. */
+  readonly partName: string;
+  /** Whether the current section inherits this part from a preceding section. */
+  readonly inherited: boolean;
+  /**
+   * `index` identifies the physical sheet. Coordinates are page-local, and
+   * paragraph and line indices are local to this story, not the body.
+   */
+  readonly geometry: ExperimentalPhysicalLayoutPage;
+}
+
 /** Inputs extracted from a DOCX in the supported plain-section profile. */
 export interface ExperimentalLayoutSection {
   readonly paragraphs: readonly string[];

@@ -7,11 +7,14 @@ mod navigation;
 mod pages;
 mod physical;
 mod selection;
+mod stories;
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
 pub use import::plain_section;
 pub use navigation::{CaretMove, VisualPosition};
 pub use physical::{PageMetrics, PageSpec, PhysicalSnapshot, Row};
 pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
+pub(crate) use stories::PageStories;
+pub use stories::{StoryGeometry, StoryKind};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum FlowAlign {

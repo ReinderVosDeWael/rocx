@@ -22,6 +22,10 @@ Choose **Open multi-section DOCX sample** to see two NextPage sections
 with different page sizes and margins. Click or drag to inspect scalar carets
 and selections. This sample is read-only; it has no draft or download controls.
 
+Choose **Open header and footer DOCX sample** to see both margin stories repeat
+on successive pages, including the later section that inherits them. This
+sample is also read-only. Only body text participates in hits and selections.
+
 ## Build and serve
 
 From the checkout root in Bash, with the `wasm32-unknown-unknown` Rust target,
@@ -48,6 +52,7 @@ cp "$font" "$scratch/font.ttf"
 cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
 cp crates/rocx-layout/tests/fixtures/physical-font-sizes.docx "$scratch/physical-font-sizes.docx"
 cp crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx "$scratch/physical-next-page-sections.docx"
+cp crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx "$scratch/physical-default-page-stories.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
   -- "$scratch/font.ttf" > "$scratch/font-atlas.json"
@@ -74,7 +79,8 @@ node --test javascript/experimental-layout/demo/protocol.test.mjs
 ```
 
 They exercise failed switches, stale replies, draft-edit rollback and no-op
-behavior, and downloads that overlap an edit. No browser or server is needed.
+behavior, downloads that overlap an edit, and shared outlines for body and
+margin ink. No browser or server is needed.
 
 From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
 test Python environment installed, run the whole check (including build,
@@ -104,6 +110,9 @@ payloads. Firefox downloads to a run-owned directory in `$HOME` so Firefox
 Snap can see it; the smoke removes it on completion or failure.
 It also checks the multi-section fixture's distinct visible SVG page bounds
 and uses a real pointer to hit and select text on the later section's page.
+For the [header and footer fixture](../../../crates/rocx-layout/tests/fixtures/default-page-stories.md),
+it checks direct and inherited story repetition and clicks on both margins to
+verify they don't yield body hits.
 
 The smoke also traces calls from the real worker to the Wasm API. It checks
 that stale requests do not mutate or export, edits call `apply` rather than
@@ -142,6 +151,10 @@ location. Only **Download current DOCX** calls `draft.exportDocx`, against the
 geometry that was visible when clicked. Cancel uses `draft.cancel` and
 publishes a fresh revision with no selection.
 
-The read-only sample uses `openSizedSectionPages` and transfers each page's
+The read-only samples use `openSizedSectionPages` and transfer each page's
 dimensions from its geometry's `pageMetrics(index)`. The painter uses those
 dimensions for the SVG `viewBox`, including the pointer transform.
+The worker transfers `pageStory(index, kind)` buffers separately from the
+packed body buffers. Header and footer groups use the same glyph painter
+and page-local outline definitions, but don't contain body hit, caret, or
+selection geometry.

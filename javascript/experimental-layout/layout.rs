@@ -7,7 +7,7 @@ use js_sys::{Array, Int32Array, JsString, Reflect, Uint8Array, Uint32Array};
 use rocx::editor::ImportedDocument;
 use rocx_layout::{
     Affinity, CaretMove, LayoutSession, LayoutSnapshot, OpenedPages, PageSpec, PhysicalSnapshot,
-    Row, SectionedPages, TextPoint, VisualPosition, WorkingPages,
+    Row, SectionedPages, StoryKind, TextPoint, VisualPosition, WorkingPages,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -345,6 +345,40 @@ impl ExperimentalPhysicalLayoutSnapshot {
             .get(index as usize)
             .map(|rows| rows.as_slice());
         page_geometry(&self.snapshot.layout, self.revision, index, rows)
+    }
+
+    /// Copy read-only story geometry for one zero-based sheet, or return undefined.
+    #[wasm_bindgen(js_name = pageStory, unchecked_return_type = "ExperimentalLayoutPageStory | undefined")]
+    pub fn page_story(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "ExperimentalLayoutStoryKind")] kind: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as u32;
+        let kind = match kind.as_string().as_deref() {
+            Some("header") => StoryKind::Header,
+            Some("footer") => StoryKind::Footer,
+            _ => return Err(JsError::new("kind must be 'header' or 'footer'")),
+        };
+        let Some(story) = self.snapshot.page_story(index as usize, kind) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        let page = story
+            .layout
+            .pages
+            .first()
+            .ok_or_else(|| JsError::new("story geometry has no page"))?;
+        to_js(&PageStory {
+            part_name: &story.part_name,
+            inherited: story.inherited,
+            geometry: encode_page(
+                &story.layout,
+                page,
+                self.revision,
+                index,
+                Some(story.rows.as_slice()),
+            ),
+        })
     }
 
     /// Return the section index and dimensions of one zero-based page, or undefined.
@@ -704,6 +738,16 @@ fn page_geometry(
     let Some(page) = snapshot.pages.get(index as usize) else {
         return Ok(JsValue::UNDEFINED);
     };
+    to_js(&encode_page(snapshot, page, revision, index, rows))
+}
+
+fn encode_page(
+    snapshot: &LayoutSnapshot,
+    page: &rocx_layout::Page,
+    revision: u32,
+    index: u32,
+    rows: Option<&[Row]>,
+) -> PackedPage {
     let mut lines = Vec::with_capacity(page.lines.len() * LINE_STRIDE);
     let mut glyphs = Vec::new();
     let mut glyph_sizes = Vec::new();
@@ -751,7 +795,7 @@ fn page_geometry(
         }
         RowBuffer(Int32Array::from(words.as_slice()))
     });
-    to_js(&Page {
+    PackedPage {
         revision,
         index,
         lines: Uint32Array::from(lines.as_slice()),
@@ -760,7 +804,7 @@ fn page_geometry(
         line_sizes: Int32Array::from(line_sizes.as_slice()),
         carets: Uint32Array::from(carets.as_slice()),
         rows,
-    })
+    }
 }
 
 fn hit(revision: u32, hit: Option<(usize, u32)>) -> Result<JsValue, JsError> {
@@ -785,7 +829,7 @@ fn page_reuse(snapshot: &LayoutSnapshot) -> Result<JsValue, JsError> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Page {
+struct PackedPage {
     revision: u32,
     index: u32,
     #[serde(with = "serde_wasm_bindgen::preserve")]
@@ -800,6 +844,14 @@ struct Page {
     carets: Uint32Array,
     #[serde(skip_serializing_if = "Option::is_none")]
     rows: Option<RowBuffer>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PageStory<'a> {
+    part_name: &'a str,
+    inherited: bool,
+    geometry: PackedPage,
 }
 
 #[derive(Serialize)]
