@@ -151,6 +151,11 @@ identified by `repeated_header`.
 Each cell's `row_span` is one for an ordinary cell, the covered row count
 for a vertical restart, or zero for an empty continuation.
 
+`geometry.pageGlyphColors(index)` returns direct RGB overrides as
+`{row, start, end, rgb}`. Use the half-open glyph offsets in each
+body row's existing glyph stream. The query does not affect positioning;
+unmentioned glyphs use the renderer's default color.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies

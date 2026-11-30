@@ -463,6 +463,37 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("a color-only revision changes paint without changing layout and byte parity", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = [];
+  const snapshots = [];
+  try {
+    for (const [index, [key, suffix]] of [["first", ""], ["second", "-alternate"]].entries()) {
+      const docx = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-direct-run-colors${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(docx);
+      opened.push(source);
+      const geometry = source.geometry();
+      snapshots.push(geometry);
+      const native = fixture.colors[key];
+      checkPhysical(geometry, native.snapshot, index + 1);
+      assert.deepEqual(native.pages.map((_, page) => geometry.pageGlyphColors(page)), native.pages);
+      assert.equal(geometry.pageGlyphColors(geometry.pageCount), undefined);
+    }
+    const [before, after] = snapshots;
+    assert.equal(after.reuse.lineHits, 2);
+    assert.equal(after.reuse.pageHits, before.pageCount);
+    assert.deepEqual(after.page(0).glyphs, before.page(0).glyphs);
+    assert.notDeepEqual(after.pageGlyphColors(0), before.pageGlyphColors(0));
+    const caret = before.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+    assert.deepEqual([...opened[0].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.colors.export);
+  } finally {
+    snapshots.forEach((geometry) => geometry.free());
+    opened.forEach((source) => source.free());
+    session.free();
+  }
+});
+
 test("minimum table row height changes only physical row and following text placement", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx", import.meta.url));

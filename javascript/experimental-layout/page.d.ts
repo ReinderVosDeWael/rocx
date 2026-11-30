@@ -54,6 +54,18 @@ export interface ExperimentalPhysicalLayoutPage extends ExperimentalLayoutPage {
   readonly rows: Int32Array<ArrayBuffer>;
 }
 
+/** Body glyph paint, separate from geometry and scalar offsets. */
+export interface ExperimentalLayoutGlyphColorSpan {
+  /** Zero-based index into the physical page's rows. */
+  readonly row: number;
+  /** Inclusive glyph offset in this row's line. */
+  readonly start: number;
+  /** Exclusive glyph offset in this row's line. */
+  readonly end: number;
+  /** Red, green and blue channels, 0–255. */
+  readonly rgb: readonly [number, number, number];
+}
+
 export type ExperimentalLayoutStoryKind = "header" | "footer";
 
 /** Read-only geometry for the effective default header or footer on a sheet. */

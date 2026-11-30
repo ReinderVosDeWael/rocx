@@ -143,6 +143,7 @@ def check(args, target):
         check_repeated_table_headers(session, target)
         check_vertical_table_merge(session, target)
         check_minimum_table_row_height(session, target)
+        check_direct_run_colors(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -525,6 +526,34 @@ def check_minimum_table_row_height(session, target):
     document = Document(BytesIO(edited))
     assert document.tables[0].rows[1].height_rule == WD_ROW_HEIGHT_RULE.AT_LEAST
     assert document.tables[0].rows[1].height.twips == 700
+
+
+def check_direct_run_colors(session, target):
+    from docx import Document
+
+    for suffix in ("", "-alternate"):
+        path = TESTS / "fixtures" / f"physical-direct-run-colors{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_glyph_colors_json(page)) == output["colors"]
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+        assert snapshot.page_glyph_colors_json(snapshot.page_count) is None
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        assert snapshot.hit_test(caret.page, caret.x, caret.top) == (1, 2)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--color-edit")
+        rendered = Document(BytesIO(edited))
+        expected = ["A03050", "3070C0"] if suffix else ["C02030", "2050B0"]
+        assert [str(run.font.color.rgb) for run in rendered.paragraphs[0].runs[:2]] == expected
+        assert rendered.paragraphs[1].text == "Af!ter"
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert set(before.namelist()) == set(after.namelist())
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {
+                "word/document.xml",
+            }
 
 
 if __name__ == "__main__":

@@ -619,6 +619,91 @@ try {
     }
   });
   assert.deepEqual(minimumRow, [4, 2240, 3], "Firefox's Wasm keeps the row at its explicit minimum height");
+
+  const colorFixture = "physical-direct-run-colors.docx";
+  const colorResponse = await fetch(new URL(colorFixture, url));
+  assert.equal(colorResponse.ok, true, `GET ${colorFixture}: ${colorResponse.status}`);
+  assert.deepEqual(Buffer.from(await colorResponse.arrayBuffer()), await readFile(new URL(
+    `../../../crates/rocx-layout/tests/fixtures/${colorFixture}`, import.meta.url,
+  )), "the served run color DOCX matches the source fixture byte for byte");
+  await click("#colored");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-run-colors.docx · read-only"),
+    "opened run color DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+
+  const { actual, expected, uniqueOutlines, missing, start: colorDragStart, end: colorDragEnd } = await evaluate(async (fixture) => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const load = (name) => fetch(new URL(name, location.href));
+    const bytes = async (name) => new Uint8Array(await (await load(name)).arrayBuffer());
+    const atlas = await (await load("font-atlas.json")).json();
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes(fixture));
+    const geometry = opened.geometry();
+    try {
+      let start, end;
+      const expected = Array.from({ length: geometry.pageCount }, (_, index) => {
+        const { lines, glyphs, glyphSizes, rows } = geometry.page(index);
+        const spans = geometry.pageGlyphColors(index);
+        const visible = [];
+        for (let row = 0; row < lines.length / 9; row++) {
+          const [first, count] = lines.subarray(row * 9 + 5, row * 9 + 7);
+          const [x, top, baseline, bottom] = rows.subarray(row * 6 + 2, row * 6 + 6);
+          const firstVisible = visible.length;
+          for (let offset = 0; offset < count; offset++) {
+            const glyph = first + offset;
+            const id = glyphs[glyph * 5];
+            if (!atlas.paths[id]) continue;
+            const span = spans.find((span) => span.row === row && span.start <= offset && offset < span.end);
+            const scale = glyphSizes[glyph] / atlas.unitsPerEm;
+            const gx = x + (glyphs[glyph * 5 + 1] | 0);
+            const gy = baseline + (glyphs[glyph * 5 + 2] | 0);
+            visible.push([`#page-${index}-glyph-${id}`, `translate(${gx} ${gy}) scale(${scale} ${-scale})`,
+              span ? `rgb(${span.rgb.join(", ")})` : "rgb(0, 0, 0)", !!span]);
+          }
+          if (!start && visible.length - firstVisible > 1 && visible.slice(firstVisible).some((glyph) => glyph[3])) {
+            const width = lines[row * 9 + 4] | 0;
+            start = [index, (x + width / 4) / 64, (top + bottom) / 128];
+            end = [index, (x + width * 3 / 4) / 64, (top + bottom) / 128];
+          }
+        }
+        return visible;
+      });
+      const pages = [...document.querySelectorAll("svg.docx")];
+      return {
+        expected, start, end,
+        actual: pages.map((page) => [...page.querySelectorAll(":scope > g > use")].map((use) => [
+          use.getAttribute("href"), use.getAttribute("transform"), getComputedStyle(use).fill, use.hasAttribute("fill"),
+        ])),
+        uniqueOutlines: pages.every((page) => {
+          const paths = [...page.querySelectorAll("defs path")];
+          return paths.length === new Set(paths.map((path) => path.id)).size &&
+            paths.every((path) => path.getAttribute("d") === atlas.paths[Number(path.id.split("-").at(-1))] &&
+              !path.hasAttribute("fill"));
+        }),
+        missing: geometry.pageGlyphColors(geometry.pageCount) === undefined,
+      };
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  }, colorFixture);
+  assert.ok(uniqueOutlines && missing, "uncolored shared outlines and undefined for a missing sheet");
+  assert.deepEqual(new Set(actual.flat().map((glyph) => glyph[2])),
+    new Set(["rgb(192, 32, 48)", "rgb(32, 80, 176)", "rgb(0, 0, 0)"]),
+    "both fixture colors and default black appear on visible glyphs");
+  assert.deepEqual(actual, expected, "only the specified row-local glyphs receive fills, without changing geometry");
+
+  assert.ok(colorDragStart && colorDragEnd, "fixture has a selectable colored row with multiple glyphs");
+  await evaluate((index) => document.querySelector(`svg[data-page="${index}"]`).scrollIntoView({ block: "center" }), colorDragStart[0]);
+  const colorStart = await evaluate(pagePoint, ...colorDragStart);
+  const colorEnd = await evaluate(pagePoint, ...colorDragEnd);
+  await mouse(move(colorStart), down, move(colorEnd), up);
+  await waitFor(() => document.querySelector(".selection") && document.querySelector(".caret") &&
+    document.querySelector("#status").textContent.includes("scalar offset"), "colored body text remains selectable");
+  console.log("Firefox run colors: per-glyph RGB fills, shared outlines and scalar selection");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

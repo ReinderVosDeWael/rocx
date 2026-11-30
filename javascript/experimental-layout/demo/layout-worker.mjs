@@ -12,6 +12,7 @@ const tabled = "physical-fixed-grid-table.docx";
 const spanned = "physical-horizontal-table-span.docx";
 const tableheaders = "physical-repeated-table-headers.docx";
 const verticalmerge = "physical-vertical-table-merge.docx";
+const colored = "physical-direct-run-colors.docx";
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -31,7 +32,11 @@ async function loadAsset(name, method) {
   return response[method]();
 }
 
-function layoutSource({ docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan, repeatedTableHeaders, verticalTableMerge }) {
+function layoutSource({
+  docx, sized, sectioned, pageStories, decimalLists, fixedGridTables,
+  tableSpan, repeatedTableHeaders, verticalTableMerge, runColors,
+}) {
+  if (runColors) return colored;
   if (verticalTableMerge) return verticalmerge;
   if (repeatedTableHeaders) return tableheaders;
   if (tableSpan) return spanned;
@@ -80,10 +85,11 @@ async function start() {
       const body = snapshot.page(i);
       const metrics = snapshot.pageMetrics(i);
       if (!metrics) throw new Error(`missing metrics for page ${i + 1}`);
-      // Labels and table rows are copied JS data, not transferable body buffers.
+      // Paint layers are copied JS data, not transferable geometry buffers.
       const page = {
         index: body.index, spec: metrics.spec, ...pack(body), listLabels: snapshot.pageListLabels(i),
         tableRows: snapshot.pageTableRows(i) ?? [],
+        glyphColors: snapshot.pageGlyphColors(i),
       };
       if (opened) {
         for (const kind of ["header", "footer"]) {
@@ -119,7 +125,7 @@ async function start() {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
     const next = { layoutId, source };
     try {
-      if ([sections, stories, numbered, tabled, spanned, tableheaders, verticalmerge].includes(source)) {
+      if ([sections, stories, numbered, tabled, spanned, tableheaders, verticalmerge, colored].includes(source)) {
         next.opened = docxSession.openSizedSectionPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {

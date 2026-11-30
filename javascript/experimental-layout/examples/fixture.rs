@@ -87,6 +87,7 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
         ),
     );
+    let colors = color_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -145,6 +146,7 @@ fn main() {
             "tableHeaders": table_headers,
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
+            "colors": colors,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -154,6 +156,38 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn color_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let source = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-direct-run-colors.docx"
+    );
+    let alternate = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-direct-run-colors-alternate.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let first = session.open_sized_section_pages(source).unwrap();
+    let second = session.open_sized_section_pages(alternate).unwrap();
+    let describe = |geometry: &PhysicalSnapshot| {
+        let pages: Vec<_> = (0..geometry.rows.len())
+            .map(|page| geometry.page_glyph_colors(page).unwrap())
+            .collect();
+        json!({"snapshot": physical_result(geometry), "pages": pages})
+    };
+    let caret = first
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = first
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": export})
 }
 
 fn table_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {

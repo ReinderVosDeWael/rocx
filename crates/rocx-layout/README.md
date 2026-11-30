@@ -98,6 +98,7 @@ unchanged draft exports the original bytes exactly.
 | Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
 | Read decimal list label paint geometry | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
+| Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,
@@ -161,6 +162,11 @@ are not supported.
 Table paint is separate from body caret hits and editing.
 An existing page with no table rows returns an empty collection from the
 table query; missing pages return no result.
+
+Guarded sectioned body runs may use explicit sRGB color. Color overrides
+address half-open glyph ranges on a physical body row and are not part of
+shaping, wrapping, pagination, or caret geometry. Theme and automatic
+colors and color changes inside one shaped cluster are rejected.
 
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it
