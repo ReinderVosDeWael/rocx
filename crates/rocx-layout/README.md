@@ -98,6 +98,10 @@ a size transition inside a grapheme and layout-affecting active style
 properties it does not model, including automatic line spacing and theme
 font selection. Drawing mixed sizes does not make a split-run paragraph
 editable.
+One-shot previews still validate native edit eligibility, not the edited
+document's layout. For example, insertion at a run boundary can create a
+grapheme that spans two sizes. Use a working draft when an edit must reflow
+before it is accepted.
 
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters

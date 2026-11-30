@@ -321,6 +321,9 @@ impl OpenedPages {
 
     /// Produce DOCX bytes by inserting at a hit on this specific snapshot.
     /// The underlying editor checks whether this paragraph is editable.
+    /// This one-shot preview validates the native edit, not whether the
+    /// result still meets this layout profile. Use a working draft to
+    /// require successful reflow before accepting an edit.
     pub fn preview_insert(
         &self,
         page: usize,
@@ -352,6 +355,7 @@ impl OpenedPages {
     /// Replace or delete a selection within one editable paragraph. Endpoints
     /// count source scalars and must be valid visual caret stops in this
     /// snapshot. Multi-paragraph selections can be drawn but not replaced.
+    /// Like [`Self::preview_insert`], this does not validate the result's layout.
     pub fn preview_replace(
         &self,
         anchor: TextPoint,

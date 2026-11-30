@@ -250,7 +250,7 @@ fn run_size(props: &Node) -> Check<Option<i32>> {
         .map(|size| {
             shape(size, &["w:val"], false)?;
             size.get("w:val")
-                .and_then(|value| value.trim_matches(xml_space).parse::<i32>().ok())
+                .and_then(|value| value.parse::<i32>().ok())
                 .filter(|&value| value > 0)
                 .and_then(|value| value.checked_mul(32))
                 .ok_or_else(|| {
@@ -348,7 +348,7 @@ mod tests {
             <w:tbl><w:p><w:pPr><w:pStyle w:val="ignored"/></w:pPr></w:p></w:tbl>
             <w:p><w:pPr><w:pStyle w:val="Leaf"/><w:jc w:val="center"/></w:pPr>
                 <w:r><w:t>a</w:t><w:t>b</w:t></w:r>
-                <w:r><w:rPr><w:sz w:val="  +33 "/></w:rPr><w:br/></w:r>
+                <w:r><w:rPr><w:sz w:val="+33"/></w:rPr><w:br/></w:r>
                 <w:r><w:rPr><w:sz w:val="40"/></w:rPr></w:r>
                 <w:r/>
             </w:p>
@@ -396,6 +396,20 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("missing paragraph style")
+        );
+    }
+
+    #[test]
+    fn padded_sizes_are_rejected_consistently_in_both_sources() {
+        expect_rejection(
+            "",
+            r#"<w:p><w:r><w:rPr><w:sz w:val=" +33 "/></w:rPr><w:t>A</w:t></w:r></w:p>"#,
+            "positive half-point",
+        );
+        expect_rejection(
+            r#"<w:style w:type="paragraph" w:default="on" w:styleId="Normal"><w:rPr><w:sz w:val=" +33 "/></w:rPr></w:style>"#,
+            r#"<w:p><w:r><w:t>A</w:t></w:r></w:p>"#,
+            "positive half-point",
         );
     }
 
