@@ -46,6 +46,7 @@ def stage(dest):
         "physical-minimum-table-row-height.docx",
         "physical-direct-run-colors.docx",
         "physical-variant-page-stories.docx",
+        "physical-odd-page-section.docx",
     ):
         shutil.copyfile(FIXTURES / "fixtures" / name, dest / name)
     with (dest / "font-atlas.json").open("wb") as atlas:

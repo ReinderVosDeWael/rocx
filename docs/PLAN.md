@@ -112,9 +112,12 @@ slice. [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issue
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128)).
 [First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
-select margin paint from the actual sheet after repagination.
+select margin paint from the actual sheet after repagination
+([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130)).
 [Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
-will add a blank sheet only when a later section requests it.
+add a blank sheet only when a later section requests it.
+[Inline hyperlinks (#131)](https://github.com/ReinderVosDeWael/rocx/issues/131)
+are the next source-mapped annotation to render without changing shape keys.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)

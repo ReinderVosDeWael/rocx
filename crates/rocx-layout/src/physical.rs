@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::glyph_colors::{self, ColorSpan, GlyphColorSpan};
 use crate::{
     FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, ParagraphSize, PlacedLine,
-    Widths,
+    SectionStart, Widths,
 };
 
 /// Page dimensions, margin insets and paragraph spacing, all in 1/64 point.
@@ -61,12 +61,20 @@ pub struct PhysicalSnapshot {
     pub(crate) text_pages: Option<Vec<usize>>,
     #[serde(skip)]
     pub(crate) glyph_colors: Vec<Vec<GlyphColorSpan>>,
+    #[serde(skip)]
+    parity_blanks: Vec<usize>,
 }
 
 impl PhysicalSnapshot {
     /// Return the geometry of the zero-based physical page, if it exists.
     pub fn page_metrics(&self, index: usize) -> Option<PageMetrics> {
         self.page_metrics.get(index).copied()
+    }
+
+    /// Whether this sheet only exists to satisfy an odd/even section start.
+    pub fn is_parity_blank(&self, index: usize) -> Option<bool> {
+        self.rows.get(index)?;
+        Some(self.parity_blanks.binary_search(&index).is_ok())
     }
 
     /// Hit a row by page-local point and resolve the nearest scalar caret.
@@ -520,10 +528,7 @@ impl LayoutSession {
     ) -> Result<PhysicalSnapshot, String> {
         self.layout_page_plan(
             paragraphs,
-            &[crate::SectionPages {
-                end: paragraphs.len(),
-                spec,
-            }],
+            &[crate::SectionPages::next(paragraphs.len(), spec)],
             styles,
             sizes,
             false,
@@ -549,6 +554,9 @@ impl LayoutSession {
         let mut plan = Vec::with_capacity(sections.len());
         let mut start = 0;
         for (index, section) in sections.iter().enumerate() {
+            if index == 0 && section.start != SectionStart::Next {
+                return Err("the first section cannot request parity padding".into());
+            }
             if sectioned && (section.end <= start || section.end > paragraphs.len()) {
                 return Err(format!(
                     "section {index}: expected a nonempty paragraph range within the body"
@@ -617,7 +625,28 @@ impl LayoutSession {
         let mut rows = Vec::with_capacity(count);
         let mut page_metrics = Vec::with_capacity(count);
         let mut table_rows = Vec::new();
-        for (section, (plan, cached)) in plan.iter().zip(&self.physical.sections).enumerate() {
+        let mut parity_blanks = Vec::new();
+        for (section, (geometry, cached)) in plan.iter().zip(&self.physical.sections).enumerate() {
+            let next_is_odd = rows.len().is_multiple_of(2);
+            let needs_blank = match sections[section].start {
+                SectionStart::Next => false,
+                SectionStart::Odd => !next_is_odd,
+                SectionStart::Even => next_is_odd,
+            };
+            if needs_blank {
+                parity_blanks.push(rows.len());
+                rows.push(Arc::new(Vec::new()));
+                pages.push(Page {
+                    lines: Arc::from([]),
+                });
+                if tables.is_some() {
+                    table_rows.push(Arc::new(Vec::new()));
+                }
+                page_metrics.push(PageMetrics {
+                    section: section - 1,
+                    spec: plan[section - 1].spec,
+                });
+            }
             for page in &cached.pages {
                 pages.push(page.layout.clone());
                 rows.push(Arc::clone(&page.rows));
@@ -626,7 +655,7 @@ impl LayoutSession {
                 }
                 page_metrics.push(PageMetrics {
                     section,
-                    spec: plan.spec,
+                    spec: geometry.spec,
                 });
             }
         }
@@ -651,6 +680,7 @@ impl LayoutSession {
             table_rows,
             text_pages,
             glyph_colors,
+            parity_blanks,
         })
     }
 }
@@ -1447,11 +1477,8 @@ mod tests {
         styles[2].before = 13;
         let sizes = [(); 4].map(|_| uniform_size(SIZE));
         let mut sections = [
-            crate::SectionPages { end: 2, spec: wide },
-            crate::SectionPages {
-                end: 4,
-                spec: narrow,
-            },
+            crate::SectionPages::next(2, wide),
+            crate::SectionPages::next(4, narrow),
         ];
         let mut engine = session();
         let first = engine
@@ -1514,11 +1541,8 @@ mod tests {
             ..page
         };
         let sections = [
-            crate::SectionPages { end: 1, spec: page },
-            crate::SectionPages {
-                end: 2,
-                spec: page2,
-            },
+            crate::SectionPages::next(1, page),
+            crate::SectionPages::next(2, page2),
         ];
         let styles = [FlowStyle::default(); 2];
         let sizes = [(); 2].map(|_| uniform_size(SIZE));
@@ -1567,7 +1591,7 @@ mod tests {
         ] {
             let sections = ends
                 .iter()
-                .map(|&end| crate::SectionPages { end, spec: page })
+                .map(|&end| crate::SectionPages::next(end, page))
                 .collect::<Vec<_>>();
             assert!(
                 engine
@@ -1578,12 +1602,7 @@ mod tests {
         }
         assert!(
             engine
-                .layout_sectioned_pages(
-                    &[],
-                    &[crate::SectionPages { end: 0, spec: page }],
-                    &[],
-                    &[]
-                )
+                .layout_sectioned_pages(&[], &[crate::SectionPages::next(0, page)], &[], &[])
                 .is_err()
         );
         for empty in [
@@ -1611,8 +1630,8 @@ mod tests {
         let styles = [FlowStyle::default(); 3];
         let sizes = [(); 3].map(|_| uniform_size(SIZE));
         let mut sections = [
-            crate::SectionPages { end: 1, spec: page },
-            crate::SectionPages { end: 3, spec: page },
+            crate::SectionPages::next(1, page),
+            crate::SectionPages::next(3, page),
         ];
         let mut engine = session();
         let first = engine
@@ -1833,8 +1852,8 @@ mod tests {
         assert_eq!([forced.rows[0].len(), forced.rows[1].len()], [2, 2]);
         styles[2].page_break_before = false;
         let sections = [
-            crate::SectionPages { end: 2, spec: page },
-            crate::SectionPages { end: 4, spec: page },
+            crate::SectionPages::next(2, page),
+            crate::SectionPages::next(4, page),
         ];
         let sized = [SIZE; 4].map(uniform_size);
         let sectioned = engine

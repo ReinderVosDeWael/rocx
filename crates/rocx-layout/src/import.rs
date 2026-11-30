@@ -1,5 +1,5 @@
 use crate::{
-    FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SizeSpan,
+    FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SectionStart, SizeSpan,
     glyph_colors::ColorSpan,
     table_layout::{CellInput, TableInput},
 };
@@ -109,6 +109,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             page_sections.push(SectionPages {
                 end: section.body_end,
                 spec: page_spec(section, index, true)?,
+                start: section_start(section, index, true)?,
             });
             let distance = |field| match section.layout.get(&field) {
                 Some(LayoutValue::Integer(twips)) => layout_measure(*twips, &field.name())
@@ -137,6 +138,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         let [section] = sections.as_slice() else {
             return Err("expected exactly one section".into());
         };
+        section_start(section, 0, false)?;
         page_spec(section, 0, false)?
     };
     if !matches!(profile, Profile::Sectioned(_))
@@ -410,6 +412,22 @@ fn signed_layout_measure(twips: i32, name: &str) -> Result<i32, String> {
         .map_err(|_| format!("{name} exceeds layout range"))
 }
 
+fn section_start(
+    section: &ImportedSection,
+    index: usize,
+    parity: bool,
+) -> Result<SectionStart, String> {
+    if section.section_type_xml.is_none() {
+        return Ok(SectionStart::Next);
+    }
+    match section.section_type {
+        Some(rocx::SectionType::NextPage) => Ok(SectionStart::Next),
+        Some(rocx::SectionType::OddPage) if parity && index != 0 => Ok(SectionStart::Odd),
+        Some(rocx::SectionType::EvenPage) if parity && index != 0 => Ok(SectionStart::Even),
+        _ => Err(format!("section {index}: unsupported section type")),
+    }
+}
+
 fn page_spec(
     section: &ImportedSection,
     index: usize,
@@ -417,11 +435,6 @@ fn page_spec(
 ) -> Result<PageSpec, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
-    if section.section_type_xml.is_some()
-        && section.section_type != Some(rocx::SectionType::NextPage)
-    {
-        return Err(format!("section {index}: unsupported section type"));
-    }
     for (&field, value) in &section.layout {
         let supported = match (field, value) {
             (PageWidth | PageHeight | MarginTop | MarginBottom | MarginLeft | MarginRight, _) => {

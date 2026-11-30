@@ -358,6 +358,10 @@ impl Physical {
         self.0.page_metrics(index).map(PageMetrics)
     }
 
+    fn is_parity_blank(&self, index: usize) -> Option<bool> {
+        self.0.is_parity_blank(index)
+    }
+
     /// Page rows paired with line geometry, including line and glyph sizes in 1/64 pt.
     fn page_json(&self, index: usize) -> PyResult<String> {
         let rows = self
