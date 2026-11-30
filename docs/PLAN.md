@@ -90,9 +90,12 @@ passed local Rust, Python and Wasm qualification. Editing a linked paragraph
 on a later sheet can invalidate an earlier cached sheet; draft cancel restores
 the original placement ([PR #114](https://github.com/ReinderVosDeWael/rocx/pull/114)).
 [Direct widow/orphan control (#113)](https://github.com/ReinderVosDeWael/rocx/issues/113)
-adds balanced splits without rewrapping. [Fixed-grid body tables
+adds balanced splits without rewrapping ([PR #116](https://github.com/ReinderVosDeWael/rocx/pull/116)).
+[Fixed-grid body tables
 (#115)](https://github.com/ReinderVosDeWael/rocx/issues/115) are the next
-layout block to add.
+layout block. The independent fixture and raw table guard are prepared;
+the current opening still rejects tables until row placement and cell
+paint geometry are wired through the shared kernel and bindings.
 
 ## Active interface milestone: local MCP server (#52)
 

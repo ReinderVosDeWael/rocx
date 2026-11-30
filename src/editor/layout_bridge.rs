@@ -15,9 +15,11 @@ mod font_sizes;
 mod numbering;
 mod sectioned;
 mod stories;
+mod tables;
 
 pub use numbering::{DecimalListSpec, decimal_list_specs};
 pub use stories::resolve_story_font_sizes;
+pub use tables::{FixedGridTable, TableMarginsTwips, fixed_grid_tables};
 
 const IGNORABLE: &str = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";
 
