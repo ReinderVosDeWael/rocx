@@ -105,6 +105,21 @@ edited by these methods.
 before/after paragraph spacing in the supported profile; `plainSection`
 remains the plain-text projection.
 
+For repeated edits without encoding or reopening a DOCX, call
+`session.openWorkingPages(docxBytes, paragraph)`. The draft exposes `spec`,
+the zero-based `paragraph`, and `geometry()`. Call
+`draft.apply(session, anchor, focus, text)` with visual positions from the
+current geometry. A changed edit returns a caret in the new geometry; fetch
+it with `draft.geometry()`. A no-op returns `undefined` and retains the
+current geometry. Edits reject positions from old snapshots and unpaired
+UTF-16 surrogates. Only a single eligible paragraph can be edited.
+
+`draft.exportDocx(currentGeometry)` returns DOCX bytes without rebasing the
+draft. `draft.cancel(session, currentGeometry)` restores the original text
+and publishes fresh geometry, invalidating the previous positions. Both
+accept any live handle from the active revision. Free the draft and its
+geometry handles separately when done; old geometry remains readable.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies

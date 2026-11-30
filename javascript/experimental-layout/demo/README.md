@@ -5,10 +5,11 @@ module worker using the experimental Wasm API. Click a row for a scalar caret,
 drag across rows and pages for selection, or switch the title to reflow in the
 same session.
 
-To try editing, choose **Open or reset DOCX sample**. Click text, enter a
-string, and choose **Apply edit** to insert. Drag within one paragraph to
-replace; leave the field empty to delete a nonempty selection. Choose
-**Download current DOCX** to save the original or most recent accepted preview.
+To try editing, choose **Open or reset DOCX sample**. Click the first paragraph,
+enter a string, and choose **Apply edit** to insert. Drag within that paragraph
+to replace; leave the field empty to delete a nonempty selection. **Discard
+draft edits** restores the original text in the current opening. **Download
+current DOCX** exports the draft for the revision visible at click time.
 Reopening the sample starts again from the original fixture. There is no
 arbitrary upload, keyboard editing on the page, or text copying.
 
@@ -35,7 +36,7 @@ printf '%s  %s\n' ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11
   "$font" | sha256sum -c -
 cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs} "$scratch/"
 cp "$font" "$scratch/font.ttf"
-cp crates/rocx-layout/tests/fixtures/physical-plain.docx "$scratch/sample.docx"
+cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
   -- "$scratch/font.ttf" > "$scratch/font-atlas.json"
@@ -61,8 +62,8 @@ Run the deterministic main-thread protocol regressions with Node 22 or newer:
 node --test javascript/experimental-layout/demo/protocol.test.mjs
 ```
 
-They exercise a failed switch after a hidden worker commit and downloads
-that overlap an edit. No browser or server is needed for these checks.
+They exercise failed switches, stale replies, draft-edit rollback and no-op
+behavior, and downloads that overlap an edit. No browser or server is needed.
 
 From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
 test Python environment installed, run the whole check (including build,
@@ -83,12 +84,19 @@ PYTHON=.venv/bin/python node javascript/experimental-layout/demo/smoke.mjs http:
 Optionally set `FIREFOX_BIN` to the Firefox binary if GeckoDriver cannot find
 it. `PYTHON` defaults to `python3`. The smoke checks real pointer actions,
 positioned outlines, cross-page selection, soft-wrap affinity, and stale
-messages in the fixed sample. It opens the DOCX fixture, inserts, replaces,
-deletes, and tests a preview that fails to reopen. It downloads each state
-from Firefox and independently checks text with `python-docx`, exact
-source and rollback bytes, and every ZIP payload other than the edited main
-document part. Firefox downloads to a run-owned directory in `$HOME` so
-Firefox Snap can see it; the smoke removes it on completion or failure.
+messages in the fixed sample. It opens the [working-text fixture](../../../crates/rocx-layout/tests/fixtures/working-text.md),
+inserts after an emoji, replaces a combining cluster, deletes text, and checks
+no-op, rejection, and cancel. It downloads each state from Firefox and
+independently checks text with `python-docx`, exact source and rollback
+bytes, unchanged XML outside the edited paragraph, and unchanged non-main ZIP
+payloads. Firefox downloads to a run-owned directory in `$HOME` so Firefox
+Snap can see it; the smoke removes it on completion or failure.
+
+The smoke also traces calls from the real worker to the Wasm API. It checks
+that stale requests do not mutate or export, edits call `apply` rather than
+the package APIs, and consecutive downloads capture distinct revisions.
+It logs `apply` and `exportDocx` timings separately; the tiny fixture and
+browser clock granularity make these observations, not performance limits.
 
 ## Geometry flow
 
@@ -102,18 +110,21 @@ including glyphs selected only by OpenType shaping. No browser text
 measurement, browser shaping, or Canvas text rendering is involved.
 
 An inverse SVG transform maps pointer coordinates to page-local 1/64 pt.
-The worker calls `hitTest`, `caretBox`, and `selectionRects`; at soft
-wraps it picks the caret affinity matching the hit row. A drag across a
-gap keeps the last valid selection. Layout IDs, snapshot revisions, and
+The worker calls `hitPosition`, which carries snapshot ownership and the
+caret affinity at a soft wrap. It passes the position's scalar point to
+`caretBox` and `selectionRects`. A drag across a gap keeps the last valid
+selection. Layout IDs, snapshot revisions, and
 pointer request IDs keep old geometry from repainting after a reflow.
 During fast switching, an intermediate worker commit stays hidden unless
 the newest switch fails. In that case the demo paints the worker's last
 committed layout so the displayed page and its edit targets stay aligned.
 
-For DOCX, `openPages` supplies the source-bound handle, page spec, and
-geometry. The worker resolves each edit against the current selection and
-source revision, calling `previewInsert` or `previewReplace`. Only a preview
-that successfully reopens replaces the retained bytes and geometry. On
-failure the worker reports the source and scalar location without replacing
-the active snapshot. Downloads return the bytes for the exact revision
-that was visible when clicked, even if an edit completes first.
+For DOCX, `openWorkingPages` opens an immutable source and a draft scoped to
+its first paragraph. The worker submits both visual positions to
+`draft.apply`. Accepted changes only reflow the working text; they do not
+preview, encode, or reopen a DOCX. The worker publishes new geometry and
+collapses the selection to the returned caret. A no-op or rejection retains
+the existing selection and revision; a rejection reports the source and scalar
+location. Only **Download current DOCX** calls `draft.exportDocx`, against the
+geometry that was visible when clicked. Cancel uses `draft.cancel` and
+publishes a fresh revision with no selection.

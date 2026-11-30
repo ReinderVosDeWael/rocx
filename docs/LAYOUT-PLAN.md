@@ -1,6 +1,6 @@
 # rocx-layout: from a DOCX paragraph to an editable page
 
-**In development · [#95](https://github.com/ReinderVosDeWael/rocx/issues/95).**
+**Experimental · First slice landed in [PR #97](https://github.com/ReinderVosDeWael/rocx/pull/97).**
 `crates/rocx-layout` is a headless Rust workspace member. The native examples
 and [browser worker demo](../javascript/experimental-layout/demo/README.md)
 draw positioned outlines. The same physical row geometry drives the pointer,
@@ -37,8 +37,9 @@ source edit and encoding bytes, then reopening and laying out the selected
 preview. A 1,000-paragraph `python-docx` sample reused 999 paragraph layouts
 and 21/22 physical pages. The preview and warm reopen together took about
 94 ms on one local run, versus less than 1 ms for kernel-only edits in the
-synthetic sample. These are observations, not latency guarantees. A future
-interactive edit loop should avoid encoding a package per keystroke.
+synthetic sample. These are observations, not latency guarantees.
+[#98](https://github.com/ReinderVosDeWael/rocx/issues/98) tracks a working-text
+loop that reflows without encoding a package per keystroke.
 
 ## Where the boundary goes
 
@@ -137,6 +138,79 @@ position. Distinguish missing fonts from unsupported document features.
   accepted by the corresponding `rocx` operation: being drawable is not an
   edit permission. After an edit, open the resulting snapshot, lay it out
   again and obtain fresh anchors. Persistent identities are not a prerequisite.
+
+## Working-text first slice (#98)
+
+A draft is scoped to one eligible direct body paragraph in an immutable
+opening. It may have one plain run with exactly one text element, or no runs
+at all. A drawable paragraph is not necessarily editable. Reuse native
+scalar-edit eligibility and single-line XML text validation at the source
+boundary. Defer split runs: a flat text splice has no way to preserve
+right-hand run ownership at a boundary across successive revisions.
+
+Validate both selection endpoints against the current draft geometry before
+normalizing a reversed selection. Reject stale or foreign endpoints, a
+different paragraph, or a scalar offset inside a grapheme. A collapsed
+selection inserts; a nonempty selection replaces or deletes. Reflow using
+the existing session caches without calling DOCX preview, encoding or
+reopening. Publish only a successful draft and its geometry together.
+Collapse the selection after the insertion, advancing to the next legal
+stop if the splice joins graphemes. A validated no-op and a rejected edit
+retain the text, revision and selection. Cancel restores the original text
+with a fresh revision and clears selection.
+
+Export requires the active revision and is read-only. Return the retained
+input bytes if the draft text equals the original. Otherwise submit one
+scalar replacement or insertion against the original anchor through `rocx`
+and encode once. Never use draft-relative coordinates for that transaction.
+
+Qualify the same edit trace in native Rust, installed Python and browser
+Wasm, including astral text, combining marks, delete-to-empty and reinsert,
+rejected edits, stale positions and cancel. Compare warm geometry with cold
+layout and measure reflow separately from export. Compare complete export
+bytes with a direct native transaction, then inspect text and untouched ZIP
+payloads independently.
+
+In one release-mode run of `docx_reflow --working 999` on the 1,000-paragraph
+sample, the in-memory edit and reflow took 78 µs, reusing 999 paragraph
+layouts and 21 of 22 pages. Explicit export took 30 ms. Reopening the
+export with an empty cache produced the same geometry. These measurements
+are illustrative, not latency guarantees.
+
+## Feature coverage after the working-text slice
+
+Use the [all-features catalog](../examples/ALL_FEATURES.md) as the inventory,
+not as a claim of layout support. For each visible feature, qualify typed
+projection, geometry or an explicit display policy, and cross-host consumer
+parity. Reject unsupported input if ignoring it could change the layout.
+Package preservation, authoring callbacks, edit reports and metadata are
+not page geometry; leave those with `rocx` or the host unless they affect
+what is displayed.
+
+| Order | Feature family | Prerequisite and first gate |
+| --- | --- | --- |
+| 1 | Resolved run and paragraph formatting | [#99](https://github.com/ReinderVosDeWael/rocx/issues/99): pin one face; combine inherited/direct sizes, line metrics, and cache keys without splitting graphemes or wrapping at equivalent run boundaries. |
+| 2 | Font choice, scripts, tabs, justification and decorative paint | Resolve style/default/theme precedence and font fallback; verify shaping, bidi caret order, and selectable logical text separately. |
+| 3 | Break policy, sections, columns, headers and footers | Add keeps, widows, explicit breaks and section continuation; qualify page-dependent story selection and preserved checkpoints. |
+| 4 | Lists and tables | Resolve counters, labels and styles; use independent fixtures for cell grids, merges, row fragmentation and repeated headers. |
+| 5 | Links, fields, revisions, controls, comments and notes | Establish display policies and source-mapped overlays; qualify footnote reservation and repagination. |
+| 6 | Inline and floating objects | Start with measured inline images; qualify shapes, text boxes, charts, fractions, then wrapping and stacking of anchored objects. |
+
+These are dependency gates, not a requirement to wait before preparing
+independent fixtures or paint implementations. Record smaller issues as
+each contract is defined.
+
+For #99, start with an explicit size-aware profile so the legacy uniform
+projection keeps its caller-supplied-size behavior. Resolve physical style
+parts on the `rocx` side; feed scalar ranges and sizes into shaping rather
+than passing XML into the kernel. Coalesce adjacent equal-size spans before
+shaping so they preserve ligatures and kerning across source runs. Reject a
+size change inside a grapheme in the first slice. Build break opportunities
+from paragraph text, not from the span list. Use per-line maximum ascent,
+descent and leading of contributing spans; empty lines use the resolved
+paragraph size. The browser must paint with each glyph's resolved size,
+and any effective size change must invalidate cached shaping even if text
+and page metrics did not change.
 
 ## Delivery order and exit tests
 

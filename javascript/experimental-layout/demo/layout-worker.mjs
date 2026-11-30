@@ -2,7 +2,8 @@ import init, { ExperimentalLayoutSession } from "./pkg/rocx.js";
 
 const pt = 64;
 const fontSize = 13 * pt;
-const sample = "sample.docx";
+const docxFontSize = 12 * pt;
+const sample = "working-text.docx";
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -35,48 +36,53 @@ async function start() {
     throw new Error("font atlas does not match the shaping font");
   }
   const session = new ExperimentalLayoutSession(bytes, fontSize);
+  let docxSession;
   let current;
   let latestLayoutId = 0;
   let latestPointId = 0;
   let opening = false;
   let anchor;
-  let interaction;
+  let focus;
 
   function release(state) {
     state?.snapshot?.free();
-    state?.opened?.free();
+    state?.draft?.free();
+  }
+
+  function postLayout({ snapshot, layoutId, spec, source, edition }, requestId, geometry) {
+    const pages = Array.from({ length: snapshot.pageCount }, (_, i) => {
+      const { index, lines, glyphs, rows } = snapshot.page(i);
+      return { index, lines, glyphs, rows };
+    });
+    const transfer = pages.flatMap(({ lines, glyphs, rows }) => [
+      lines.buffer, glyphs.buffer, rows.buffer,
+    ]);
+    self.postMessage({
+      type: "layout", id: layoutId, requestId, revision: snapshot.revision, pages, spec, source,
+      edition, fontSize: source ? docxFontSize : fontSize, geometry,
+    }, transfer);
   }
 
   // Prepare transferable geometry before releasing the previous opening.
-  function publish(next, editId) {
+  function publish(next) {
     try {
-      const { snapshot, layoutId, spec, source, edition } = next;
-      const pages = Array.from({ length: snapshot.pageCount }, (_, i) => {
-        const { index, lines, glyphs, rows } = snapshot.page(i);
-        return { index, lines, glyphs, rows };
-      });
-      const transfer = pages.flatMap(({ lines, glyphs, rows }) => [
-        lines.buffer, glyphs.buffer, rows.buffer,
-      ]);
-      self.postMessage({
-        type: "layout", id: layoutId, editId, revision: snapshot.revision, pages, spec, source,
-        edition,
-      }, transfer);
+      postLayout(next);
     } catch (error) {
       release(next);
       throw error;
     }
     release(current);
     current = next;
-    anchor = interaction = undefined;
+    anchor = focus = undefined;
   }
 
-  function openDocx(sourceBytes, layoutId, edition) {
-    const opened = session.openPages(sourceBytes);
-    const next = { opened, bytes: sourceBytes, layoutId, source: sample, edition };
+  function openDocx(sourceBytes, layoutId) {
+    docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
+    const draft = docxSession.openWorkingPages(sourceBytes, 0);
+    const next = { draft, layoutId, source: sample, edition: 0 };
     try {
-      next.spec = opened.spec;
-      next.snapshot = opened.geometry();
+      next.spec = draft.spec;
+      next.snapshot = draft.geometry();
       return next;
     } catch (error) {
       release(next);
@@ -84,22 +90,46 @@ async function start() {
     }
   }
 
+  function describe(snapshot, start, focus) {
+    return {
+      focus: focus?.point,
+      caret: focus && snapshot.caretBox(focus.point, focus.affinity),
+      selection: start && focus ? snapshot.selectionRects(start.point, focus.point) : [],
+    };
+  }
+
+  // Wasm has already committed the mutation. If publishing unexpectedly
+  // fails, stop rather than letting the UI operate on an outdated revision.
+  function publishDraft(requestId, edition, caret) {
+    let snapshot;
+    try {
+      snapshot = current.draft.geometry();
+      const geometry = caret && describe(snapshot, caret, caret);
+      postLayout({ ...current, snapshot, edition }, requestId, geometry);
+    } catch (error) {
+      snapshot?.free();
+      release(current);
+      current = undefined;
+      self.postMessage({ type: "error", message: error.message });
+      return;
+    }
+    current.snapshot.free();
+    current = { ...current, snapshot, edition };
+    anchor = focus = caret;
+  }
+
   function edit({ id, pointId, text }) {
-    if (!current.opened || !interaction?.focus || pointId !== latestPointId) {
+    if (!current.draft || !anchor || !focus || pointId !== latestPointId) {
       throw new Error("Select a caret or range in the current DOCX before applying an edit.");
     }
-    const { focus, page, x, y } = interaction;
-    const range = anchor.paragraph !== focus.paragraph || anchor.offset !== focus.offset;
-    const preview = range
-      ? current.opened.previewReplace(anchor, focus, text)
-      : current.opened.previewInsert(page, x, y, text);
-    let next;
-    try {
-      next = openDocx(preview, current.layoutId, current.edition + 1);
-    } catch (error) {
-      throw new Error(`Preview could not reopen: ${error.message}`);
+    const caret = current.draft.apply(docxSession, anchor, focus, text);
+    if (caret === undefined) {
+      self.postMessage({
+        type: "unchanged", id, layoutId: current.layoutId, revision: current.snapshot.revision,
+      });
+      return;
     }
-    publish(next, id);
+    publishDraft(id, current.edition + 1, caret);
   }
 
   self.onmessage = async ({ data }) => {
@@ -110,7 +140,7 @@ async function start() {
         opening = true;
         if (data.docx) {
           const sourceBytes = new Uint8Array(await loadAsset(`./${sample}`, "arrayBuffer"));
-          if (data.id === latestLayoutId) publish(openDocx(sourceBytes, data.id, 0));
+          if (data.id === latestLayoutId) publish(openDocx(sourceBytes, data.id));
         } else {
           const text = paragraphs.slice();
           if (data.alternate) text[0] += " — second edition";
@@ -126,8 +156,13 @@ async function start() {
         edit(data);
         return;
       }
-      if (data.type === "download" && current.bytes) {
-        const bytes = current.bytes.slice(); // Never detach the worker's committed bytes.
+      if (data.type === "cancel" && current.draft) {
+        current.draft.cancel(docxSession, snapshot);
+        publishDraft(data.id, 0);
+        return;
+      }
+      if (data.type === "download" && current.draft) {
+        const bytes = current.draft.exportDocx(snapshot);
         self.postMessage({
           type: "download", id: data.id, layoutId, revision: snapshot.revision, bytes,
         }, [bytes.buffer]);
@@ -136,45 +171,27 @@ async function start() {
       if (data.type !== "point" || data.id <= latestPointId) return;
       latestPointId = data.id;
 
-      const focus = snapshot.hitTest(data.page, data.x, data.y);
-      if (data.begin) anchor = focus;
-      // At a soft wrap either affinity may report the same scalar point.
-      // Keep the painted caret on the row the pointer actually hit.
-      if (data.begin || (anchor && focus)) {
-        let caret;
-        if (focus) {
-          for (const affinity of ["downstream", "upstream"]) {
-            const box = snapshot.caretBox(focus, affinity);
-            if (box?.page === data.page && data.y >= box.top && data.y < box.bottom) {
-              caret = box;
-              break;
-            }
-          }
-        }
-        interaction = {
-          page: data.page, x: data.x, y: data.y,
-          focus, caret, selection: anchor && focus ? snapshot.selectionRects(anchor, focus) : [],
-        };
-      }
+      const hit = snapshot.hitPosition(data.page, data.x, data.y);
+      if (data.begin) anchor = hit;
+      if (data.begin || (anchor && hit)) focus = hit;
       self.postMessage({
         type: "point", id: data.id, layoutId, revision: snapshot.revision,
-        focus: interaction?.focus, caret: interaction?.caret, selection: interaction?.selection,
+        ...describe(snapshot, anchor, focus),
       });
     } catch (error) {
       if (data.type === "layout" && data.id !== latestLayoutId) return;
-      const { focus } = interaction ?? {};
       self.postMessage({
         type: "error", id: data.id, request: data.type, layoutId: data.layoutId,
         revision: data.revision,
         source: data.type === "layout" && data.docx ? sample : current?.source,
-        focus: data.type === "edit" ? focus : undefined,
+        focus: data.type === "edit" ? focus?.point : undefined,
         message: error.message,
       });
     } finally {
       if (data.type === "layout" && data.id === latestLayoutId) opening = false;
     }
   };
-  self.postMessage({ type: "ready", atlas, fontSize });
+  self.postMessage({ type: "ready", atlas });
 }
 
 start().catch((error) => self.postMessage({ type: "error", message: error.message }));

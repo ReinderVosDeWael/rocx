@@ -7,7 +7,7 @@ use js_sys::{Array, Int32Array, JsString, Reflect, Uint8Array, Uint32Array};
 use rocx::editor::ImportedDocument;
 use rocx_layout::{
     Affinity, CaretMove, LayoutSession, LayoutSnapshot, OpenedPages, PageSpec, PhysicalSnapshot,
-    Row, TextPoint, VisualPosition,
+    Row, TextPoint, VisualPosition, WorkingPages,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -151,15 +151,36 @@ impl ExperimentalLayoutSession {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
     ) -> Result<ExperimentalOpenedPages, JsError> {
-        let bytes = bytes
-            .dyn_into::<Uint8Array>()
-            .map_err(|_| JsError::new("bytes must be a Uint8Array"))?;
+        let bytes = docx_bytes(bytes)?;
         let revision = self.next_revision()?;
         let opened = self.session.open_pages(&bytes.to_vec()).map_err(js_error)?;
         let snapshot_id = next_physical_snapshot_id()?;
         self.revision = revision;
         Ok(ExperimentalOpenedPages {
             opened,
+            revision,
+            snapshot_id,
+        })
+    }
+
+    /// Open a working-text draft for one zero-based editable paragraph.
+    #[wasm_bindgen(js_name = openWorkingPages)]
+    pub fn open_working_pages(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] paragraph: JsValue,
+    ) -> Result<ExperimentalWorkingPages, JsError> {
+        let bytes = docx_bytes(bytes)?;
+        let paragraph = integer(&paragraph, "paragraph", 0, u32::MAX.into())? as usize;
+        let revision = self.next_revision()?;
+        let working = self
+            .session
+            .open_working_pages(&bytes.to_vec(), paragraph)
+            .map_err(js_error)?;
+        let snapshot_id = next_physical_snapshot_id()?;
+        self.revision = revision;
+        Ok(ExperimentalWorkingPages {
+            working,
             revision,
             snapshot_id,
         })
@@ -308,14 +329,6 @@ impl ExperimentalPhysicalLayoutSnapshot {
         position: JsValue,
         #[wasm_bindgen(unchecked_param_type = "ExperimentalLayoutCaretMove")] direction: JsValue,
     ) -> Result<JsValue, JsError> {
-        check_record(&position, "position")?;
-        let token = |name| integer(&get_field(&position, name)?, name, 1, u32::MAX.into());
-        if token("revision")? as u32 != self.revision {
-            return Err(JsError::new("stale caret position revision"));
-        }
-        if token("snapshotId")? as u32 != self.snapshot_id {
-            return Err(JsError::new("caret position belongs to another snapshot"));
-        }
         let direction = match direction.as_string().as_deref() {
             Some("left") => CaretMove::Left,
             Some("right") => CaretMove::Right,
@@ -325,17 +338,8 @@ impl ExperimentalPhysicalLayoutSnapshot {
             Some("lineEnd") => CaretMove::LineEnd,
             _ => return Err(JsError::new("invalid caret move direction")),
         };
-        let point = read_point(&get_field(&position, "point")?, "point")?;
-        let affinity = read_affinity(&get_field(&position, "affinity")?)?;
-        let preferred_x = get_field(&position, "preferredX")?;
-        let preferred_x = if preferred_x.is_undefined() {
-            None
-        } else {
-            Some(coordinate(&preferred_x, "preferredX")?)
-        };
         let moved = self
-            .snapshot
-            .visual_position(point, affinity, preferred_x)
+            .read_position(&position)?
             .and_then(|position| self.snapshot.move_caret(&position, direction));
         self.write_position(moved)
     }
@@ -370,6 +374,26 @@ impl ExperimentalPhysicalLayoutSnapshot {
 }
 
 impl ExperimentalPhysicalLayoutSnapshot {
+    fn read_position(&self, position: &JsValue) -> Result<Option<VisualPosition>, JsError> {
+        check_record(position, "position")?;
+        let token = |name| integer(&get_field(position, name)?, name, 1, u32::MAX.into());
+        if token("revision")? as u32 != self.revision {
+            return Err(JsError::new("stale caret position revision"));
+        }
+        if token("snapshotId")? as u32 != self.snapshot_id {
+            return Err(JsError::new("caret position belongs to another snapshot"));
+        }
+        let point = read_point(&get_field(position, "point")?, "point")?;
+        let affinity = read_affinity(&get_field(position, "affinity")?)?;
+        let preferred_x = get_field(position, "preferredX")?;
+        let preferred_x = if preferred_x.is_undefined() {
+            None
+        } else {
+            Some(coordinate(&preferred_x, "preferredX")?)
+        };
+        Ok(self.snapshot.visual_position(point, affinity, preferred_x))
+    }
+
     fn write_position(&self, position: Option<VisualPosition>) -> Result<JsValue, JsError> {
         let Some(position) = position else {
             return Ok(JsValue::UNDEFINED);
@@ -449,6 +473,106 @@ impl ExperimentalOpenedPages {
         self.opened
             .preview_replace(anchor, focus, &text)
             .map_err(js_error)
+    }
+}
+
+/// Working text in one DOCX paragraph. Call `free()` when no longer needed.
+#[wasm_bindgen]
+pub struct ExperimentalWorkingPages {
+    working: WorkingPages,
+    revision: u32,
+    snapshot_id: u32,
+}
+
+#[wasm_bindgen]
+impl ExperimentalWorkingPages {
+    #[wasm_bindgen(getter, unchecked_return_type = "ExperimentalLayoutPageSpec")]
+    pub fn spec(&self) -> Result<JsValue, JsError> {
+        to_js(&SectionSpec::from(self.working.spec()))
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn paragraph(&self) -> usize {
+        self.working.paragraph()
+    }
+
+    /// Return a separately owned handle sharing the current immutable geometry.
+    pub fn geometry(&self) -> ExperimentalPhysicalLayoutSnapshot {
+        ExperimentalPhysicalLayoutSnapshot {
+            snapshot: Arc::clone(self.working.geometry()),
+            revision: self.revision,
+            snapshot_id: self.snapshot_id,
+        }
+    }
+
+    /// Edit between current visual positions and return the new caret, or undefined on a no-op.
+    #[wasm_bindgen(unchecked_return_type = "ExperimentalLayoutVisualPosition | undefined")]
+    pub fn apply(
+        &mut self,
+        session: &mut ExperimentalLayoutSession,
+        #[wasm_bindgen(unchecked_param_type = "ExperimentalLayoutVisualPosition")] anchor: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "ExperimentalLayoutVisualPosition")] focus: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let current = self.geometry();
+        let anchor = current
+            .read_position(&anchor)?
+            .ok_or_else(|| JsError::new("anchor is not a caret stop"))?;
+        let focus = current
+            .read_position(&focus)?
+            .ok_or_else(|| JsError::new("focus is not a caret stop"))?;
+        let text = edit_text(text)?;
+        // Reserve both tokens before mutating the native draft. Publish them only on change.
+        let revision = session.next_revision()?;
+        let snapshot_id = next_physical_snapshot_id()?;
+        let Some(caret) = self
+            .working
+            .apply(&mut session.session, &anchor, &focus, &text)
+            .map_err(js_error)?
+        else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        self.publish(session, revision, snapshot_id);
+        self.geometry().write_position(Some(caret))
+    }
+
+    /// Restore the original text, invalidating the current revision.
+    pub fn cancel(
+        &mut self,
+        session: &mut ExperimentalLayoutSession,
+        current: &ExperimentalPhysicalLayoutSnapshot,
+    ) -> Result<(), JsError> {
+        let revision = session.next_revision()?;
+        let snapshot_id = next_physical_snapshot_id()?;
+        self.working
+            .cancel(&mut session.session, &current.snapshot)
+            .map_err(js_error)?;
+        self.publish(session, revision, snapshot_id);
+        Ok(())
+    }
+
+    /// Encode the active working text against its retained original DOCX.
+    #[wasm_bindgen(js_name = exportDocx)]
+    pub fn export_docx(
+        &self,
+        current: &ExperimentalPhysicalLayoutSnapshot,
+    ) -> Result<Vec<u8>, JsError> {
+        self.working
+            .export_docx(&current.snapshot)
+            .map_err(js_error)
+    }
+}
+
+impl ExperimentalWorkingPages {
+    fn publish(
+        &mut self,
+        session: &mut ExperimentalLayoutSession,
+        revision: u32,
+        snapshot_id: u32,
+    ) {
+        session.revision = revision;
+        self.revision = revision;
+        self.snapshot_id = snapshot_id;
     }
 }
 
@@ -621,6 +745,12 @@ fn edit_text(value: JsValue) -> Result<String, JsError> {
         return Err(JsError::new("text: malformed UTF-16 (unpaired surrogate)"));
     }
     Ok(String::from(text))
+}
+
+fn docx_bytes(value: JsValue) -> Result<Uint8Array, JsError> {
+    value
+        .dyn_into()
+        .map_err(|_| JsError::new("bytes must be a Uint8Array"))
 }
 
 fn read_paragraphs(value: JsValue) -> Result<Vec<String>, JsError> {

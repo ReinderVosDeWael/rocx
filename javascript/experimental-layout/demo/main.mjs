@@ -4,6 +4,7 @@ const open = document.querySelector("#open");
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
+const cancel = document.querySelector("#cancel");
 const download = document.querySelector("#download");
 const status = document.querySelector("#status");
 const diagnostic = document.querySelector("#diagnostic");
@@ -11,7 +12,6 @@ const worker = new Worker(new URL("./layout-worker.mjs", import.meta.url), { typ
 const svgNS = "http://www.w3.org/2000/svg";
 
 let atlas;
-let scale;
 let views = [];
 let alternate = false;
 let requestId = 0;
@@ -29,7 +29,7 @@ function svg(tag, attributes = {}) {
   return node;
 }
 
-function renderPage({ index, lines, glyphs, rows }, { width, height }, source) {
+function renderPage({ index, lines, glyphs, rows }, { width, height }, source, scale) {
   const root = svg("svg", {
     class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
     role: "img", "aria-label": `Layout page ${index + 1}`,
@@ -70,14 +70,15 @@ function renderPage({ index, lines, glyphs, rows }, { width, height }, source) {
 
 function sourceStatus() {
   const { source, edition, revision } = current;
-  const label = source ? `${source} · ${edition ? `preview ${edition}` : "original"} · ` : "";
+  const label = source ? `${source} · ${edition ? `draft ${edition}` : "original"} · ` : "";
   return `${label}Revision ${revision}`;
 }
 
 function syncEditor() {
-  if (current) change.disabled = open.disabled = pending?.type === "edit";
+  if (current) change.disabled = open.disabled = !!pending && pending.type !== "layout";
   editor.hidden = !current?.source;
   apply.disabled = editor.hidden || !!pending || pointer !== undefined || !picked;
+  cancel.disabled = editor.hidden || !!pending || pointer !== undefined;
   download.disabled = editor.hidden || !!pending || !!pendingDownload;
 }
 
@@ -133,7 +134,8 @@ function matchesDownload({ id, layoutId, revision }) {
 }
 
 function paintLayout(data) {
-  views = data.pages.map((page) => renderPage(page, data.spec, data.source));
+  const scale = data.fontSize / atlas.unitsPerEm;
+  views = data.pages.map((page) => renderPage(page, data.spec, data.source, scale));
   pages.replaceChildren(...views.map(({ root }) => root));
   const { id, revision, source, edition } = data;
   current = { id, revision, source, edition };
@@ -141,7 +143,8 @@ function paintLayout(data) {
   status.textContent = `${sourceStatus()} · ${views.length} pages`;
   unpaintedLayout = pending = picked = undefined;
   replace.value = "";
-  syncEditor();
+  if (data.geometry) showGeometry(data.geometry);
+  else syncEditor();
 }
 
 function showDiagnostic({ source, focus, message }) {
@@ -155,7 +158,7 @@ function downloadDocx(bytes) {
   }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "physical-plain-preview.docx";
+  link.download = "working-text-draft.docx";
   document.body.append(link);
   link.click();
   link.remove();
@@ -167,11 +170,10 @@ worker.addEventListener("message", ({ data }) => {
   try {
     if (data.type === "ready") {
       atlas = data.atlas;
-      scale = data.fontSize / atlas.unitsPerEm;
       change.disabled = open.disabled = false;
       requestLayout();
     } else if (data.type === "layout") {
-      if (pending?.type === "layout" && data.editId === undefined) {
+      if (pending?.type === "layout" && data.requestId === undefined) {
         if (data.id === pending.id) {
           paintLayout(data);
         } else if (data.id < pending.id && data.id > (unpaintedLayout?.id ?? current?.id ?? 0)) {
@@ -179,9 +181,16 @@ worker.addEventListener("message", ({ data }) => {
           // newer request is pending, but recover it if that request fails.
           unpaintedLayout = data;
         }
-      } else if (pending?.type === "edit" && data.id === current.id && data.editId === pending.id) {
+      } else if ((pending?.type === "edit" || pending?.type === "cancel") &&
+                 data.id === current.id && data.requestId === pending.id &&
+                 data.revision > current.revision) {
         paintLayout(data);
       }
+    } else if (data.type === "unchanged" && pending?.type === "edit" &&
+               data.id === pending.id && isCurrent(data)) {
+      pending = undefined;
+      diagnostic.textContent = "No text changed.";
+      syncEditor();
     } else if (data.type === "point" && !pending && isCurrent(data) && data.id === pointId) {
       showGeometry(data);
     } else if (data.type === "download" && matchesDownload(data)) {
@@ -195,7 +204,8 @@ worker.addEventListener("message", ({ data }) => {
         pendingDownload = undefined;
         showDiagnostic(data);
         syncEditor();
-      } else if ((data.request === pending?.type && data.id === pending.id) ||
+      } else if ((data.request === pending?.type && data.id === pending.id &&
+                  (data.request === "layout" || isCurrent(data))) ||
                  (!pending && isCurrent(data) && data.request === "point" && data.id === pointId)) {
         if (data.request === "layout" && unpaintedLayout) paintLayout(unpaintedLayout);
         showDiagnostic(data);
@@ -220,6 +230,12 @@ apply.addEventListener("click", () => {
   worker.postMessage({
     ...pending, layoutId: current.id, revision: current.revision, pointId, text: replace.value,
   });
+});
+cancel.addEventListener("click", () => {
+  pending = { type: "cancel", id: ++requestId };
+  diagnostic.textContent = "";
+  syncEditor();
+  worker.postMessage({ ...pending, layoutId: current.id, revision: current.revision });
 });
 download.addEventListener("click", () => {
   pendingDownload = {

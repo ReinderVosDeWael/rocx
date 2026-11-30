@@ -7,7 +7,7 @@ mod navigation;
 mod pages;
 mod physical;
 mod selection;
-pub use bound::OpenedPages;
+pub use bound::{OpenedPages, WorkingPages};
 pub use import::plain_section;
 pub use navigation::{CaretMove, VisualPosition};
 pub use physical::{PageSpec, PhysicalSnapshot, Row};
@@ -196,6 +196,7 @@ type ParagraphGeometry = Vec<Arc<Vec<Line>>>;
 /// A font and size are immutable session inputs. A different font needs a new
 /// session; within a session paragraph text keys the shaping cache exactly.
 pub struct LayoutSession {
+    owner: Arc<()>,
     font: Vec<u8>,
     size: i32,
     entries: LruCache<Arc<str>, Entry>,
@@ -240,6 +241,7 @@ impl LayoutSession {
             return Err("expected a valid font face and positive size".into());
         }
         Ok(Self {
+            owner: Arc::new(()),
             font,
             size,
             // Grow on demand. Enforce both limits at insertion, without

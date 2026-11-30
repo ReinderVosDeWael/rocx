@@ -4,6 +4,7 @@ import init, {
   type ExperimentalLayoutCaretBox,
   type ExperimentalLayoutSelectionRect,
   type ExperimentalLayoutVisualPosition,
+  type ExperimentalWorkingPages,
 } from "./pkg/rocx.js";
 
 await init();
@@ -81,6 +82,29 @@ session.openPages([0]);
 opened.free();
 openedGeometry.free();
 void [openedRevision, openedWidth, inserted, replaced];
+const draft: ExperimentalWorkingPages = session.openWorkingPages(new Uint8Array(), 0);
+const current = draft.geometry();
+const paragraph: number = draft.paragraph;
+const draftWidth: number = draft.spec.width;
+const draftCaret = current.hitPosition(0, 0, 0);
+if (draftCaret) {
+  const edited: ExperimentalLayoutVisualPosition | undefined =
+    draft.apply(session, draftCaret, draftCaret, "😀");
+  // @ts-expect-error Edits require snapshot-owned visual positions.
+  draft.apply(session, draftCaret.point, draftCaret, "");
+  // @ts-expect-error Replacement text is a string.
+  draft.apply(session, draftCaret, draftCaret, new Uint8Array());
+  void edited;
+}
+const exported: Uint8Array = draft.exportDocx(current);
+draft.cancel(session, current);
+// @ts-expect-error A revision number is not a geometry handle.
+draft.exportDocx(current.revision);
+// @ts-expect-error A draft requires the zero-based target paragraph.
+session.openWorkingPages(new Uint8Array());
+current.free();
+draft.free();
+void [paragraph, draftWidth, exported];
 physical.free();
 snapshot.free();
 session.free();

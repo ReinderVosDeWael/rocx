@@ -264,6 +264,99 @@ test("opened DOCX previews match native bytes and stay bound to the original rev
   }
 });
 
+test("working DOCX edits match native snapshots and export without rebasing", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/working-text.docx", import.meta.url));
+  const native = fixture.working;
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const other = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const handles = [session, other];
+  const keep = (handle) => {
+    handles.push(handle);
+    return handle;
+  };
+  const position = (geometry, { page, x, top }) => geometry.hitPosition(page, x, top);
+  try {
+    assert.throws(() => session.openWorkingPages([], 0), /bytes must be a Uint8Array/);
+    assert.throws(() => session.openWorkingPages(docx, 0.5), /paragraph must be an integer/);
+    for (const paragraph of [3, 4, 5]) {
+      assert.throws(() => session.openWorkingPages(docx, paragraph), Error);
+    }
+    const input = Uint8Array.from(docx);
+    const draft = keep(session.openWorkingPages(input, 0));
+    input.fill(0);
+    assert.equal(draft.paragraph, 0);
+    assert.deepEqual(draft.spec, native.spec);
+    let current = keep(draft.geometry());
+    const initial = current;
+    const alias = keep(draft.geometry());
+    checkPhysical(initial, native.initial, 1);
+    assert.deepEqual(draft.exportDocx(alias), Uint8Array.from(docx));
+
+    const at = native.steps[0].anchor;
+    const start = position(alias, at);
+    const foreignDraft = keep(other.openWorkingPages(docx, 0));
+    const foreign = keep(foreignDraft.geometry());
+    const foreignPosition = position(foreign, at);
+    assert.equal(foreignPosition.revision, start.revision);
+    assert.throws(() => draft.apply(session, foreignPosition, start, "!"), /another snapshot/);
+    assert.throws(() => draft.apply(other, start, start, "!"), /another layout session/);
+    assert.throws(() => draft.cancel(other, alias), /another layout session/);
+    assert.throws(() => draft.cancel(session, foreign), /stale or foreign draft geometry/);
+    assert.throws(() => draft.exportDocx(foreign), /stale or foreign draft geometry/);
+    for (const text of ["\uD800", "\uDC00"]) {
+      assert.throws(() => draft.apply(session, start, start, text), /unpaired surrogate/);
+    }
+    assert.throws(() => draft.apply(session, start, start, 0), /text must be a string/);
+    assert.throws(() => draft.apply(session, start, start, "\n"), Error);
+    const split = { ...start, point: { paragraph: 0, offset: 2 } };
+    assert.throws(() => draft.apply(session, start, split, "!"), /caret stop/);
+    const outside = { ...start, point: { paragraph: 1, offset: 0 } };
+    assert.throws(() => draft.apply(session, start, outside, "!"), /draft paragraph/);
+    assert.equal(draft.apply(session, start, start, ""), undefined);
+    const noOp = keep(draft.geometry());
+    assert.deepEqual(position(noOp, at), start);
+    assert.deepEqual(draft.exportDocx(alias), Uint8Array.from(docx));
+
+    for (const [i, step] of native.steps.entries()) {
+      const anchor = position(current, step.anchor);
+      const focus = position(current, step.focus);
+      const caret = draft.apply(session, anchor, focus, step.text);
+      const previous = current;
+      current = keep(draft.geometry());
+      checkPhysical(current, step.snapshot, i + 2);
+      assert.notEqual(caret.snapshotId, anchor.snapshotId);
+      assert.deepEqual(caret, {
+        ...step.caret, revision: current.revision,
+        snapshotId: position(current, current.caretBox(caret.point, caret.affinity)).snapshotId,
+      });
+      assert.throws(() => draft.apply(session, anchor, focus, ""), /stale caret position revision/);
+      assert.throws(() => draft.cancel(session, previous), /stale or foreign draft geometry/);
+      assert.throws(() => draft.exportDocx(previous), /stale or foreign draft geometry/);
+      if (i === 2) {
+        assert.deepEqual(draft.exportDocx(current), Uint8Array.from(native.traceExport));
+        assert.deepEqual(draft.exportDocx(current), Uint8Array.from(native.traceExport));
+      }
+    }
+
+    draft.cancel(session, keep(draft.geometry())); // A different handle for the same geometry works.
+    const cancelled = keep(draft.geometry());
+    checkPhysical(cancelled, native.cancelled, native.steps.length + 2);
+    assert.notEqual(position(cancelled, at).snapshotId, start.snapshotId);
+    assert.throws(() => draft.exportDocx(current), /stale or foreign draft geometry/);
+    assert.deepEqual(draft.exportDocx(cancelled), Uint8Array.from(docx));
+    assert.deepEqual(position(initial, at), start); // Old geometry remains readable.
+
+    draft.cancel(session, cancelled); // Cancel still publishes when already at the original text.
+    const unchanged = keep(draft.geometry());
+    assert.equal(unchanged.revision, cancelled.revision + 1);
+    assert.notEqual(position(unchanged, at).snapshotId, position(cancelled, at).snapshotId);
+    assert.deepEqual(draft.exportDocx(unchanged), Uint8Array.from(docx));
+  } finally {
+    for (const handle of handles.reverse()) handle.free();
+  }
+});
+
 test("visual hits distinguish wrap affinity and moves match native across short rows", () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const other = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
