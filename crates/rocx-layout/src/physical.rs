@@ -51,6 +51,8 @@ pub struct PhysicalSnapshot {
     pub(crate) owner: Arc<()>,
     #[serde(skip)]
     pub(crate) stories: Vec<crate::PageStories>,
+    #[serde(skip)]
+    pub(crate) list_labels: Vec<Vec<crate::ListLabel>>,
 }
 
 impl PhysicalSnapshot {
@@ -501,6 +503,7 @@ impl LayoutSession {
             rows,
             page_metrics,
             stories: Vec::new(),
+            list_labels: Vec::new(),
         })
     }
 }
@@ -624,8 +627,12 @@ impl ComposedPage {
         if line == 0 && style.page_break_before {
             return Ok(true);
         }
-        let last_metrics = metrics.get(current[last.paragraph][last.line].font_size)?;
-        let next_metrics = metrics.get(current[paragraph][line].font_size)?;
+        let last_metrics = metrics.get(
+            styles
+                .get(last.paragraph)
+                .row_size(last.line, &current[last.paragraph][last.line]),
+        )?;
+        let next_metrics = metrics.get(style.row_size(line, &current[paragraph][line]))?;
         let top = following_top(
             last,
             paragraph,
@@ -696,7 +703,7 @@ fn compose_page(
             break;
         }
         let wrapped = &paragraphs[paragraph][line];
-        let row_metrics = metrics.get(wrapped.font_size)?;
+        let row_metrics = metrics.get(style.row_size(line, wrapped))?;
         let top = if let Some(previous) = rows.last() {
             following_top(
                 previous,

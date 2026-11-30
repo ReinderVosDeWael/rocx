@@ -2,6 +2,7 @@ import init, {
   ExperimentalLayoutSession,
   plainSection,
   type ExperimentalLayoutCaretBox,
+  type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
   type ExperimentalLayoutPageStory,
   type ExperimentalLayoutSelectionRect,
@@ -46,6 +47,29 @@ if (physicalPage) {
   const transfer: Transferable[] = [rows.buffer, physicalPage.glyphs.buffer, sizes.buffer];
   void transfer;
 }
+const labels: readonly ExperimentalLayoutListLabel[] | undefined = physical.pageListLabels(0);
+const label = labels?.[0];
+if (label) {
+  const text: string = label.text;
+  const size: number | undefined = label.glyphs[0]?.fontSize;
+  // @ts-expect-error Label fields are read-only.
+  label.baseline = 0;
+  // @ts-expect-error Label glyph arrays are read-only.
+  label.glyphs.pop();
+  // @ts-expect-error Label glyph fields are read-only.
+  label.glyphs[0]!.x = 0;
+  // @ts-expect-error Glyph font size is camelCase.
+  label.glyphs[0]?.font_size;
+  void [text, size];
+}
+// @ts-expect-error The list label array is read-only.
+labels?.pop();
+// @ts-expect-error A missing sheet returns undefined.
+physical.pageListLabels(0).length;
+// @ts-expect-error List labels require a numeric sheet index.
+physical.pageListLabels("0");
+// @ts-expect-error Only physical snapshots have list labels.
+snapshot.pageListLabels(0);
 const hit = physical.hitTest(0, 0, 0);
 if (hit) {
   const caret: ExperimentalLayoutCaretBox | undefined = physical.caretBox(hit, "upstream");

@@ -137,6 +137,7 @@ def check(args, target):
         assert [[row["paragraph"] for row, _ in page] for page in pages] == [[0, 0], [1, 1, 1]]
         check_next_page_sections(session, target)
         check_page_stories(session, target)
+        check_decimal_lists(session, target)
 
 
 def expect_value_error(call, *args):
@@ -309,6 +310,42 @@ def check_page_stories(session, target):
     assert document.paragraphs[7].text == "!Row 8"
     assert document.sections[1].header.paragraphs[0].text == "Alpha Delta"
     assert document.sections[1].footer.paragraphs[0].text == "Footer"
+    with ZipFile(BytesIO(source)) as saved, ZipFile(BytesIO(edited)) as preview:
+        assert set(saved.namelist()) == set(preview.namelist())
+        assert {n for n in saved.namelist() if saved.read(n) != preview.read(n)} == {"word/document.xml"}
+
+
+def check_decimal_lists(session, target):
+    from docx import Document
+
+    path = TESTS / "fixtures" / "physical-decimal-lists.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    numbered = []
+    for page, output in enumerate(native):
+        assert json.loads(snapshot.page_json(page)) == output["rows"]
+        labels = json.loads(snapshot.page_list_labels_json(page))
+        assert labels == output["labels"]
+        for label in labels:
+            paragraph = label["paragraph"]
+            numbered.append((paragraph, label["text"]))
+            caret = snapshot.caret_box(paragraph, 0, downstream=True)
+            assert snapshot.hit_test(page, label["x"], caret.top) is None
+            assert snapshot.hit_test(page, caret.x, caret.top) == (paragraph, 0)
+    assert numbered == [(1, "1."), (3, "2."), (4, "1."), (5, "3."), (6, "2.")]
+    assert snapshot.page_list_labels_json(snapshot.page_count) is None
+    caret = snapshot.caret_box(3, 5, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--list-edit")
+    before, after = Document(BytesIO(source)), Document(BytesIO(edited))
+    assert after.paragraphs[3].text == "Alpha! Delta Alpha Delta"
+    for a, b in zip(before.paragraphs, after.paragraphs):
+        assert (a._p.pPr is None) == (b._p.pPr is None)
+        if a._p.pPr is not None:
+            assert a._p.pPr.numPr.numId.val == b._p.pPr.numPr.numId.val
+            assert a._p.pPr.numPr.ilvl.val == b._p.pPr.numPr.ilvl.val == 0
     with ZipFile(BytesIO(source)) as saved, ZipFile(BytesIO(edited)) as preview:
         assert set(saved.namelist()) == set(preview.namelist())
         assert {n for n in saved.namelist() if saved.read(n) != preview.read(n)} == {"word/document.xml"}

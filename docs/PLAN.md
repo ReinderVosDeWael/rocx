@@ -77,8 +77,16 @@ in [PR #106](https://github.com/ReinderVosDeWael/rocx/pull/106). The
 adds per-page dimensions and source-bound previews in later sections
 ([PR #108](https://github.com/ReinderVosDeWael/rocx/pull/108)).
 [Default header and footer stories](https://github.com/ReinderVosDeWael/rocx/issues/107)
-are separate read-only margin layers with inherited default references;
-the browser smoke exercises their repeated placement. PDF is not in scope.
+are separate read-only margin layers with inherited default references
+([PR #110](https://github.com/ReinderVosDeWael/rocx/pull/110)); Firefox
+exercises their repeated placement. Next, [direct decimal list labels
+(#109)](https://github.com/ReinderVosDeWael/rocx/issues/109) add a separate
+paint layer without changing body scalar offsets. PDF is not in scope.
+
+[Direct keep-with-next chains (#111)](https://github.com/ReinderVosDeWael/rocx/issues/111)
+follow decimal labels. The next pagination check must cover an edit to a
+linked paragraph that begins on a later sheet but changes placement on an
+earlier cached sheet.
 
 ## Active interface milestone: local MCP server (#52)
 

@@ -386,6 +386,17 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize read-only list labels for a zero-based page; return `"[]"` if empty
+    /// or None if the page is missing. Label x/baseline are page-local; glyph x/y
+    /// and clusters are label-local. Geometry and font_size use 1/64 pt.
+    fn page_list_labels_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_list_labels(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     fn hit_test(&self, page: usize, x: i32, y: i32) -> Option<(usize, u32)> {
         self.0.hit_test(page, x, y)
     }
@@ -574,6 +585,79 @@ fn rocx_layout(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_list_labels_json_distinguishes_empty_and_missing_pages() {
+        let mut session = Session::new(
+            include_bytes!("../../tests/fonts/DejaVuSans-subset.ttf").to_vec(),
+            768,
+            1 << 20,
+        )
+        .unwrap();
+        let geometry = session
+            .layout_pages(
+                vec!["A".into()],
+                &Spec::new(10_000, 10_000, 0, 0, 0, 0, 0, 0),
+            )
+            .unwrap();
+        assert_eq!(
+            geometry.page_list_labels_json(0).unwrap().as_deref(),
+            Some("[]")
+        );
+        assert_eq!(
+            geometry
+                .page_list_labels_json(geometry.page_count())
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn page_list_labels_json_keeps_labels_separate_from_body_rows() {
+        let mut session = Session::new(
+            include_bytes!("../../tests/fonts/DejaVuSans-subset.ttf").to_vec(),
+            768,
+            1 << 20,
+        )
+        .unwrap();
+        let geometry = session
+            .open_sized_section_pages(include_bytes!(
+                "../../tests/fixtures/physical-decimal-lists.docx"
+            ))
+            .unwrap()
+            .geometry()
+            .unwrap();
+        let mut found = Vec::new();
+        for index in 0..geometry.page_count() {
+            let labels: Vec<serde_json::Value> =
+                serde_json::from_str(&geometry.page_list_labels_json(index).unwrap().unwrap())
+                    .unwrap();
+            let body: Vec<(serde_json::Value, serde_json::Value)> =
+                serde_json::from_str(&geometry.page_json(index).unwrap()).unwrap();
+            for label in labels {
+                let (row, _) = body
+                    .iter()
+                    .find(|(row, _)| row["paragraph"] == label["paragraph"] && row["line"] == 0)
+                    .unwrap();
+                assert_eq!(label["baseline"], row["baseline"]);
+                assert!(label["x"].as_i64().unwrap() < row["x"].as_i64().unwrap());
+                let glyphs = label["glyphs"].as_array().unwrap();
+                assert!(!glyphs.is_empty());
+                for glyph in glyphs {
+                    assert_eq!(glyph["font_size"], 768);
+                    assert!(glyph["cluster"].as_u64().unwrap() < 2);
+                }
+                found.push((
+                    label["paragraph"].as_u64().unwrap(),
+                    label["text"].as_str().unwrap().to_owned(),
+                ));
+            }
+        }
+        assert_eq!(
+            found,
+            [(1, "1."), (3, "2."), (4, "1."), (5, "3."), (6, "2.")].map(|(p, t)| (p, t.to_owned()))
+        );
+    }
 
     #[test]
     fn page_story_json_reports_repeated_and_inherited_geometry() {

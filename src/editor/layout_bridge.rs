@@ -12,9 +12,11 @@ use crate::{
 type Check = std::result::Result<(), String>;
 
 mod font_sizes;
+mod numbering;
 mod sectioned;
 mod stories;
 
+pub use numbering::{DecimalListSpec, decimal_list_specs};
 pub use stories::resolve_story_font_sizes;
 
 const IGNORABLE: &str = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";
@@ -62,7 +64,8 @@ pub fn resolve_font_sizes(
 /// and verify direct default header/footer relationships.
 ///
 /// Caller must check typed section ranges, transitions, geometry, and story
-/// content (see [`resolve_story_font_sizes`]).
+/// content (see [`resolve_story_font_sizes`]), and resolve supported
+/// direct numbering with [`decimal_list_specs`].
 /// Reject active mirrored margins, top gutter, book-fold printing, and
 /// two-pages-per-sheet printing in the relationship-selected settings part,
 /// as well as different first-page or even-page story selection.
@@ -255,7 +258,13 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     content(node, Children::Elements)?;
     let mut children = node.elements().peekable();
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
-        paragraph_properties(children.next().unwrap(), profile)?;
+        let props = children.next().unwrap();
+        if matches!(profile, Profile::SectionedFontSizes) && props.child("w:numPr").is_some() {
+            numbering::level_zero_reference(
+                super::numbering::paragraph_reference(node).map_err(|e| e.to_string())?,
+            )?;
+        }
+        paragraph_properties(props, profile)?;
     }
     for (index, child) in children.enumerate() {
         match child.name.as_str() {
@@ -320,6 +329,18 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
                 attrs(prop, &["w:val"])?;
                 content(prop, Children::Empty)?;
                 continue;
+            }
+            // The native paragraph reader checks the reference values and
+            // shape; it does not check the order of the two children.
+            "w:numPr" if matches!(profile, Profile::SectionedFontSizes) => {
+                if prop
+                    .elements()
+                    .map(|child| child.name.as_str())
+                    .eq(["w:ilvl", "w:numId"])
+                {
+                    continue;
+                }
+                return Err("w:numPr requires exactly w:ilvl followed by w:numId".into());
             }
             // An empty paragraph-mark formatting container is a no-op.
             "w:rPr" => {

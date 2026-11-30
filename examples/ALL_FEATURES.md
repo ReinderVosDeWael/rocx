@@ -18,6 +18,8 @@ body paragraph coordinates, and previews an edit in the later section.
 The default-story fixture repeats shared header and footer text across
 sheets, wrapping the inherited header at each section's width. These
 margin layers are read-only and separate from body editing.
+The decimal-list fixture paints independent counters for two interleaved
+instances without adding label text to the editable paragraph.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

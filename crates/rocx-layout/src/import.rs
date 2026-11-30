@@ -176,8 +176,14 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         };
         let contextualize = |e| format!("body block {index}: {e}");
         let style = paragraph_style(paragraph, profile).map_err(contextualize)?;
-        let (text, size) =
-            paragraph_text(doc, paragraph, resolved.get(index)).map_err(contextualize)?;
+        let (text, size) = if matches!(profile, Profile::Sectioned(_)) {
+            // The sectioned opener validates and projects numbering after
+            // the guarded text/size projection, before composing geometry.
+            project_runs(&paragraph.inline_structure, resolved.get(index))
+        } else {
+            paragraph_text(doc, paragraph, resolved.get(index))
+        }
+        .map_err(contextualize)?;
         paragraphs.push(text);
         if let Some(size) = size {
             sizes.push(size);
@@ -203,7 +209,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     })
 }
 
-fn layout_measure(twips: i32, name: &str) -> Result<i32, String> {
+pub(crate) fn layout_measure(twips: i32, name: &str) -> Result<i32, String> {
     if twips < 0 {
         return Err(format!("negative {name}"));
     }

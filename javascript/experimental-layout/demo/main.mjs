@@ -4,7 +4,8 @@ const open = document.querySelector("#open");
 const styled = document.querySelector("#styled");
 const sections = document.querySelector("#sections");
 const stories = document.querySelector("#stories");
-const layoutButtons = [change, open, styled, sections, stories];
+const numbered = document.querySelector("#numbered");
+const layoutButtons = [change, open, styled, sections, stories, numbered];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -33,6 +34,16 @@ function svg(tag, attributes = {}) {
   return node;
 }
 
+function paintGlyph(ink, outline, id, x, y, size) {
+  const name = outline(id);
+  if (!name) return; // e.g. space
+  const scale = size / atlas.unitsPerEm;
+  // Only the font outline needs its y axis flipped.
+  ink.append(svg("use", {
+    href: `#${name}`, transform: `translate(${x} ${y}) scale(${scale} ${-scale})`,
+  }));
+}
+
 function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline) {
   const lineStride = 9, rowStride = 6, glyphStride = 5;
   for (let i = 0; i < lines.length / lineStride; i++) {
@@ -42,16 +53,9 @@ function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline) {
     const baseline = rows[i * rowStride + 4];
     for (let glyph = first; glyph < first + count; glyph++) {
       const j = glyph * glyphStride;
-      const name = outline(glyphs[j]);
-      if (!name) continue; // e.g. space
       // The wire stores signed glyph positions in Uint32Array words.
-      // Only the font outline needs its y axis flipped.
-      const gx = x + (glyphs[j + 1] | 0);
-      const gy = baseline + (glyphs[j + 2] | 0);
-      const scale = glyphSizes[glyph] / atlas.unitsPerEm;
-      ink.append(svg("use", {
-        href: `#${name}`, transform: `translate(${gx} ${gy}) scale(${scale} ${-scale})`,
-      }));
+      paintGlyph(ink, outline, glyphs[j], x + (glyphs[j + 1] | 0),
+        baseline + (glyphs[j + 2] | 0), glyphSizes[glyph]);
     }
   }
 }
@@ -68,7 +72,7 @@ function renderPage(page, source) {
   const cursor = svg("g");
   root.append(defs, highlight, ink);
 
-  // Outline paths depend on glyph ID alone; all three layers share the page's defs.
+  // Outline paths depend on glyph ID alone; every ink layer shares the page's defs.
   const defined = new Set();
   function outline(id) {
     const path = atlas.paths[id];
@@ -92,6 +96,17 @@ function renderPage(page, source) {
     });
     paintGlyphs(story.geometry, marginInk, outline);
     root.append(marginInk);
+  }
+  if (page.listLabels.length) {
+    const labelInk = svg("g", { "pointer-events": "none" });
+    for (const { paragraph, text, x, baseline, glyphs } of page.listLabels) {
+      const label = svg("g", { "data-list-label": text, "data-paragraph": paragraph });
+      for (const glyph of glyphs) {
+        paintGlyph(label, outline, glyph.id, x + glyph.x, baseline + glyph.y, glyph.fontSize);
+      }
+      labelInk.append(label);
+    }
+    root.append(labelInk);
   }
   root.append(cursor);
   return { root, highlight, cursor };
@@ -136,7 +151,9 @@ function showGeometry({ caret, focus, selection }) {
   syncEditor();
 }
 
-function requestLayout({ docx = false, sized = false, sectioned = false, pageStories = false } = {}) {
+function requestLayout({
+  docx = false, sized = false, sectioned = false, pageStories = false, decimalLists = false,
+} = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
   }
@@ -144,7 +161,7 @@ function requestLayout({ docx = false, sized = false, sectioned = false, pageSto
   pending = { type: "layout", id: ++requestId };
   diagnostic.textContent = "";
   syncEditor();
-  worker.postMessage({ ...pending, docx, sized, sectioned, pageStories, alternate });
+  worker.postMessage({ ...pending, docx, sized, sectioned, pageStories, decimalLists, alternate });
 }
 
 function fail(message) {
@@ -257,6 +274,7 @@ open.addEventListener("click", () => requestLayout({ docx: true }));
 styled.addEventListener("click", () => requestLayout({ docx: true, sized: true }));
 sections.addEventListener("click", () => requestLayout({ docx: true, sectioned: true }));
 stories.addEventListener("click", () => requestLayout({ docx: true, pageStories: true }));
+numbered.addEventListener("click", () => requestLayout({ docx: true, decimalLists: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

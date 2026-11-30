@@ -229,6 +229,29 @@ ranges, unchanged later sheets can reuse their page-local rows. Initially
 retain native one-shot previews against the original source; section-aware
 working drafts, stories, and other transition types are later slices.
 
+[#107](https://github.com/ReinderVosDeWael/rocx/issues/107) paints default
+header/footer stories, including inherited references, as read-only margin
+layers. Fit them at the owning section's width without changing body flow.
+
+[#109](https://github.com/ReinderVosDeWael/rocx/issues/109) supports one
+direct decimal level (`%1.`) per concrete numbering instance, with an
+explicit numbering tab at the hanging indent's text origin. Recompute
+counters in body order; ordinary paragraphs and page/section breaks do not
+reset them. The tab fixes the text origin on all rows so a label-only
+change can reuse cached body wraps and page placements. Rebuild the label
+paint from current counters even on cache hits. Labels are not source
+text and are excluded from caret and selection geometry.
+
+For [#111](https://github.com/ReinderVosDeWael/rocx/issues/111), add direct
+`keepNext` links. A chain includes the paragraph after the last link and
+ends before an explicit `pageBreakBefore` or a section boundary. When the
+chain fits on a fresh sheet but not at its current start, move it; when it
+cannot fit fresh, use existing row splitting and `keepLines`. An oversized
+chain may split before a shorter suffix that fits. Compute capped fresh-sheet
+requirements from the current wrapped geometry without repeatedly walking
+the whole chain. Cached pages must revalidate these requirements for group
+starts inside their rows as well as for their first deferred row.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break
