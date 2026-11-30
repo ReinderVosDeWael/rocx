@@ -20,7 +20,8 @@ function element() {
 
 async function setup(t) {
   const controls = Object.fromEntries([
-    "pages", "change", "open", "editor", "replacement", "apply", "download", "status", "diagnostic",
+    "pages", "change", "open", "editor", "replacement", "apply", "cancel", "download", "status",
+    "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
     dataset: { page: "0" },
@@ -60,12 +61,12 @@ async function setup(t) {
 
   await import(`./main.mjs?case=${encodeURIComponent(t.name)}`);
   const reply = (data) => worker.emit("message", { data });
-  const layout = (request, docx, editId) => reply({
-    type: "layout", id: request.id, revision: request.revision ?? request.id, editId,
+  const layout = (request, docx, requestId, geometry) => reply({
+    type: "layout", id: request.id, revision: request.revision ?? request.id, requestId, geometry,
     pages: [{ index: 0, lines: [], glyphs: [], rows: [] }], spec: { width: 3203, height: 4608 },
-    source: docx ? "sample.docx" : undefined, edition: editId ? 1 : 0,
+    source: docx ? "working-text.docx" : undefined, edition: requestId ? 1 : 0, fontSize: 768,
   });
-  reply({ type: "ready", atlas: { unitsPerEm: 2048 }, fontSize: 832 });
+  reply({ type: "ready", atlas: { unitsPerEm: 2048 } });
   layout(requests.at(-1));
   controls.open.click();
   const opened = requests.at(-1);
@@ -96,9 +97,9 @@ test("a failed reset paints the latest worker commit skipped during fast switchi
   layout(committed, true);
   assert.equal(controls.pages.dataset.revision, opened.id, "do not paint while newest is pending");
   reply({
-    type: "error", id: newest.id, request: "layout", source: "sample.docx", message: "load failed",
+    type: "error", id: newest.id, request: "layout", source: "working-text.docx", message: "load failed",
   });
-  assert.match(controls.diagnostic.textContent, /sample\.docx.*load failed/);
+  assert.match(controls.diagnostic.textContent, /working-text\.docx.*load failed/);
   assert.equal(controls.pages.dataset.revision, committed.id);
   controls.download.click();
   assert.deepEqual(requests.at(-1), {
@@ -116,6 +117,45 @@ test("a failed reset without a new commit keeps the current DOCX and caret", asy
   controls.apply.click();
   assert.equal(requests.at(-1).type, "edit");
   assert.equal(requests.at(-1).revision, opened.id);
+});
+
+test("no-op and rejected edits keep the revision and selection for retry", async (t) => {
+  const { controls, requests, reply, layout, pick, opened } = await setup(t);
+  pick();
+  controls.apply.click();
+  const noop = requests.at(-1);
+  reply({ ...noop, type: "unchanged", revision: noop.revision + 1 });
+  assert.equal(controls.apply.disabled, true);
+  reply({ ...noop, type: "unchanged" });
+  assert.equal(controls.apply.disabled, false);
+  assert.equal(controls.pages.dataset.revision, opened.id);
+
+  controls.replacement.value = "invalid";
+  controls.apply.click();
+  const rejected = requests.at(-1);
+  reply({ ...rejected, type: "error", request: "edit", message: "unsupported text" });
+  assert.match(controls.diagnostic.textContent, /unsupported text/);
+  assert.equal(controls.apply.disabled, false);
+  assert.equal(controls.pages.dataset.revision, opened.id);
+
+  controls.replacement.value = "A";
+  controls.apply.click();
+  const accepted = requests.at(-1);
+  assert.equal(accepted.revision, noop.revision);
+  assert.equal(accepted.pointId, noop.pointId);
+  const geometry = { focus: { paragraph: 0, offset: 1 } };
+  layout(opened, true, accepted.id, geometry);
+  assert.equal(controls.apply.disabled, true, "same-revision mutation reply cannot repaint");
+  layout({ ...opened, revision: opened.id + 1 }, true, accepted.id, geometry);
+  assert.equal(controls.apply.disabled, false, "new draft caret can be edited without another hit");
+  assert.match(controls.status.textContent, /scalar offset 1$/);
+
+  controls.cancel.click();
+  const cancel = requests.at(-1);
+  assert.equal(cancel.type, "cancel");
+  assert.equal(cancel.revision, opened.id + 1);
+  layout({ ...opened, revision: opened.id + 2 }, true, cancel.id);
+  assert.equal(controls.apply.disabled, true, "cancel clears the caret");
 });
 
 for (const afterEditReply of [false, true]) {

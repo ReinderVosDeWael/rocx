@@ -11,7 +11,7 @@ Repository closeout: remove finished worktrees and verified stale topic
 branches as part of completing each task. Follow the cleanup and preservation
 rules in [AGENTS.md](../AGENTS.md).
 
-## Editor foundation in development: rocx-layout (#95)
+## Experimental editor foundation: rocx-layout (#95, landed)
 
 The [layout engine plan](LAYOUT-PLAN.md) starts with cached shaping, line
 layout and incremental pagination, qualified with a click-to-edit round
@@ -43,13 +43,31 @@ Firefox smoke test also compared downloaded DOCX payloads independently.
 The Python extension is a separate crate; its installed-consumer oracle uses
 one cleaned scratch target to isolate a legacy root rlib collision when
 switching compilers ([#96](https://github.com/ReinderVosDeWael/rocx/issues/96)).
-Track the implementation in [PR #97](https://github.com/ReinderVosDeWael/rocx/pull/97).
+[PR #97](https://github.com/ReinderVosDeWael/rocx/pull/97) landed on `main`
+after hosted qualification, and #95 is closed. The layout interfaces remain
+experimental and unpublished.
 Browser protocol regressions cover failed resets during fast switching and
 revision-exact downloads during edits. The numbering inspection cache is
 private to the imported document; the compiled editor inventory is unchanged.
 The installed MCP acceptance suite passed locally (298 tests on Rust 1.88).
-The measured follow-up [#98](https://github.com/ReinderVosDeWael/rocx/issues/98)
-separates interactive working text from package encoding and reopening.
+
+## Interactive working text (#98, in development)
+
+The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
+interactive working text from package encoding and reopening. Start with
+one eligible plain paragraph and keep the original DOCX immutable. The
+native draft now reflows without package work and exports byte-identically
+to a direct native transaction in the independent fixture. The installed
+Python and Wasm consumers match native geometry and export bytes. Firefox
+verified draft edits, rollback, cancel and click-time export; the worker
+trace distinguishes in-memory apply calls from explicit export calls. See the
+[working-text contract](LAYOUT-PLAN.md#working-text-first-slice-98).
+
+Expand the experimental profile using the
+[layout feature coverage order](LAYOUT-PLAN.md#feature-coverage-after-the-working-text-slice).
+The next visible slice is direct and inherited font sizes with one pinned face
+([#99](https://github.com/ReinderVosDeWael/rocx/issues/99)); the independent
+fixture is verified and the style-size resolver is in progress. PDF is not in scope.
 
 ## Active interface milestone: local MCP server (#52)
 

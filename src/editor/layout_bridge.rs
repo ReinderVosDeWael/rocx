@@ -24,6 +24,20 @@ pub fn verify_direct_flow(doc: &ImportedDocument) -> Result<()> {
     verify_flow(doc, true)
 }
 
+/// Read an editable working-text paragraph from its original snapshot.
+/// This applies the native scalar edit checks and excludes split runs.
+pub fn working_text(doc: &ImportedDocument, target: &super::ParagraphAnchor) -> Result<String> {
+    doc.validate_snapshot(&target.snapshot)?;
+    let root = doc.package.word(&doc.main)?;
+    let body = root.child("w:body").ok_or_else(missing_body)?;
+    super::ranges::working_text(body, target.body_index)
+}
+
+/// Check the same single-line XML constraints as native text edit payloads.
+pub fn validate_working_text(text: &str) -> Result<()> {
+    super::text::validate_text(text)
+}
+
 fn verify_flow(doc: &ImportedDocument, allow_direct: bool) -> Result<()> {
     let root = doc.package.word(&doc.main)?;
     verify_document(&root, allow_direct)
@@ -354,6 +368,37 @@ mod tests {
             crate::xml::W,
         );
         verify_document(&Node::parse(source.as_bytes())?, allow_direct)
+    }
+
+    #[test]
+    fn working_text_reuses_scalar_edit_eligibility_but_refuses_split_runs() {
+        let body = Node::parse(
+            format!(
+                "<w:body xmlns:w='{}'>\
+                 <w:p><w:r><w:t>A😀</w:t></w:r></w:p><w:p/><w:p><w:r><w:t/></w:r></w:p>\
+                 <w:p><w:r><w:t>A</w:t></w:r><w:r><w:t>B</w:t></w:r></w:p>\
+                 <w:p><w:r><w:br/></w:r></w:p><w:p><!-- retained --><w:r><w:t>A</w:t></w:r></w:p>\
+                 </w:body>",
+                crate::xml::W
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(super::super::ranges::working_text(&body, 0).unwrap(), "A😀");
+        for index in [1, 2] {
+            assert_eq!(
+                super::super::ranges::working_text(&body, index).unwrap(),
+                ""
+            );
+        }
+        for index in [3, 4, 5, 6] {
+            assert!(super::super::ranges::working_text(&body, index).is_err());
+        }
+        assert!(validate_working_text("e\u{301} 😀").is_ok());
+        assert!(validate_working_text("").is_ok());
+        for invalid in ["a\tb", "a\nb", "a\rb", "\0"] {
+            assert!(validate_working_text(invalid).is_err());
+        }
     }
 
     #[test]

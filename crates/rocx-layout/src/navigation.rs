@@ -25,6 +25,10 @@ pub struct VisualPosition {
 }
 
 impl PhysicalSnapshot {
+    pub(crate) fn owns_position(&self, position: &VisualPosition) -> bool {
+        Arc::ptr_eq(&position.owner, &self.owner)
+    }
+
     fn adjacent_row(&self, page: usize, row: usize, forward: bool) -> Option<(usize, usize, &Row)> {
         let rows = self.rows.get(page)?;
         if forward {
@@ -94,7 +98,7 @@ impl PhysicalSnapshot {
         position: &VisualPosition,
         direction: CaretMove,
     ) -> Option<VisualPosition> {
-        if !Arc::ptr_eq(&position.owner, &self.owner) {
+        if !self.owns_position(position) {
             return None;
         }
         let current = self.caret_box(position.point, position.affinity)?;

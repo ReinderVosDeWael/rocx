@@ -1,7 +1,7 @@
 //! Checkout-only Python consumer of the same kernel.
 use kernel::{
     Affinity, CaretMove, LayoutSession, LayoutSnapshot, OpenedPages, PageSpec, PhysicalSnapshot,
-    TextPoint, VisualPosition, plain_section as project,
+    TextPoint, VisualPosition, WorkingPages, plain_section as project,
 };
 use pyo3::{
     exceptions::{PyIndexError, PyRuntimeError, PyValueError},
@@ -134,6 +134,13 @@ impl Session {
             .map(Opened)
             .map_err(PyValueError::new_err)
     }
+    fn open_working_pages(&mut self, docx: &[u8], paragraph: usize) -> PyResult<Working> {
+        self.0
+            .open_working_pages(docx, paragraph)
+            .map(Mutex::new)
+            .map(Working)
+            .map_err(PyValueError::new_err)
+    }
 }
 
 #[pyclass(name = "PhysicalSnapshot", module = "rocx_layout", frozen)]
@@ -208,6 +215,61 @@ impl Opened {
         let bytes = self
             .inner()?
             .preview_replace(point(anchor), point(focus), text)
+            .map_err(PyValueError::new_err)?;
+        Ok(PyBytes::new(py, &bytes))
+    }
+}
+
+#[pyclass(name = "WorkingPages", module = "rocx_layout", frozen)]
+struct Working(Mutex<WorkingPages>);
+
+impl Working {
+    fn inner(&self) -> PyResult<MutexGuard<'_, WorkingPages>> {
+        self.0
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("document lock poisoned"))
+    }
+}
+
+#[pymethods]
+impl Working {
+    #[getter]
+    fn geometry(&self) -> PyResult<Physical> {
+        Ok(Physical(Arc::clone(self.inner()?.geometry())))
+    }
+    #[getter]
+    fn spec(&self) -> PyResult<Spec> {
+        Ok(self.inner()?.spec().into())
+    }
+    #[getter]
+    fn paragraph(&self) -> PyResult<usize> {
+        Ok(self.inner()?.paragraph())
+    }
+    fn apply(
+        &self,
+        session: &mut Session,
+        anchor: &Position,
+        focus: &Position,
+        text: &str,
+    ) -> PyResult<Option<Position>> {
+        self.inner()?
+            .apply(&mut session.0, &anchor.0, &focus.0, text)
+            .map(|position| position.map(Position))
+            .map_err(PyValueError::new_err)
+    }
+    fn cancel(&self, session: &mut Session, current: &Physical) -> PyResult<()> {
+        self.inner()?
+            .cancel(&mut session.0, &current.0)
+            .map_err(PyValueError::new_err)
+    }
+    fn export_docx<'py>(
+        &self,
+        py: Python<'py>,
+        current: &Physical,
+    ) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = self
+            .inner()?
+            .export_docx(&current.0)
             .map_err(PyValueError::new_err)?;
         Ok(PyBytes::new(py, &bytes))
     }
@@ -391,6 +453,7 @@ fn rocx_layout(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Spec>()?;
     m.add_class::<Physical>()?;
     m.add_class::<Opened>()?;
+    m.add_class::<Working>()?;
     m.add_class::<Position>()?;
     m.add_class::<crate::CaretBox>()?;
     m.add_class::<crate::SelectionRect>()?;

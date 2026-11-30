@@ -48,6 +48,7 @@ fn main() {
         .layout_pages(&input, spec)
         .unwrap();
     let opened = opened_fixture(font.clone(), font_size);
+    let working = working_fixture(font.clone(), font_size);
     let indented = LayoutSession::new(font.clone(), font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -67,6 +68,7 @@ fn main() {
             "revisions": revisions, "physical": physical,
             "imported": { "paragraphs": input, "spec": page_spec(spec), "snapshot": physical_result(&imported) },
             "opened": opened,
+            "working": working,
             "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},
             "indented": {"spec": page_spec(indented.spec()), "snapshot":physical_result(indented.geometry())},
             "navigation": vertical_fixture(&mut session),
@@ -190,6 +192,72 @@ fn opened_fixture(font: Vec<u8>, font_size: i32) -> Value {
         "replace": {"anchor": anchor, "focus": focus, "text": replace_text, "bytes": replace},
         "delete": delete,
         "refused": {"at": hard_break, "insertError": refused, "replaceError": refused_replace},
+    })
+}
+
+fn working_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let docx = include_bytes!("../../../crates/rocx-layout/tests/fixtures/working-text.docx");
+    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+    let mut working = session.open_working_pages(docx, 0).unwrap();
+    let spec = page_spec(working.spec());
+    let initial = physical_result(working.geometry());
+    let point = |offset| TextPoint {
+        paragraph: 0,
+        offset,
+    };
+    let mut steps = Vec::new();
+    let mut trace_export = None;
+    for (anchor, focus, text) in [
+        (4, 4, " small words"),
+        (3, 1, "o\u{301}"),
+        (16, 17, ""),
+        (0, 16, ""),
+        (0, 0, "😀e\u{301}"),
+    ] {
+        let at = |offset| {
+            working
+                .geometry()
+                .caret_box(point(offset), Affinity::Upstream)
+                .unwrap()
+        };
+        let (anchor, focus) = (at(anchor), at(focus));
+        let hit = |at: rocx_layout::CaretBox| {
+            working
+                .geometry()
+                .hit_position(at.page, at.x, at.top)
+                .unwrap()
+        };
+        let (start, end) = (hit(anchor), hit(focus));
+        let caret = working
+            .apply(&mut session, &start, &end, text)
+            .unwrap()
+            .unwrap();
+        let state = json!({
+            "anchor": anchor, "focus": focus, "text": text,
+            "caret": position_json(&caret), "snapshot": physical_result(working.geometry()),
+        });
+        steps.push(state);
+        if steps.len() == 3 {
+            let mut cold = LayoutSession::new(font.clone(), font_size).unwrap();
+            let source = cold.open_pages(docx).unwrap();
+            let expected = source
+                .preview_replace(point(1), point(5), "o\u{301}😀 small words")
+                .expect("direct original-snapshot edit");
+            assert_eq!(working.export_docx(working.geometry()).unwrap(), expected);
+            let reopened = cold.open_pages(&expected).unwrap();
+            assert_eq!(working.geometry().rows, reopened.geometry().rows);
+            assert_eq!(
+                working.geometry().layout.paragraphs,
+                reopened.geometry().layout.paragraphs
+            );
+            trace_export = Some(expected);
+        }
+    }
+    let before_cancel = working.geometry().clone();
+    working.cancel(&mut session, &before_cancel).unwrap();
+    json!({
+        "spec": spec, "initial": initial, "steps": steps,
+        "traceExport": trace_export.unwrap(), "cancelled": physical_result(working.geometry()),
     })
 }
 

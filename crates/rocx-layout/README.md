@@ -68,6 +68,15 @@ The result is new DOCX bytes; reopen those bytes in the same session to
 reuse geometry. A drawable row can still be ineligible for an edit. A range
 replacement or deletion must stay within one eligible paragraph.
 
+For interactive editing, open a working draft for one eligible direct body
+paragraph with one plain text run (or no runs). A draft belongs to its
+layout session. Apply two visual positions from its current geometry to
+insert, replace or delete in memory. A changed edit returns the new caret;
+a no-op returns no caret and retains the old geometry. An error also leaves
+the draft unchanged. Cancel and export take the current geometry handle;
+cancel refreshes ownership, while export never changes the draft. An
+unchanged draft exports the original bytes exactly.
+
 | Operation | Rust | Python | JavaScript |
 | --- | --- | --- | --- |
 | Open bound DOCX | `open_pages` | `open_pages` | `openPages` |
@@ -75,6 +84,9 @@ replacement or deletion must stay within one eligible paragraph.
 | Hit / caret / selection | `hit_test`, `caret_box`, `selection_rects` | same spellings | `hitTest`, `caretBox`, `selectionRects` |
 | Visual navigation | `hit_position`, `move_caret` | same spellings | `hitPosition`, `moveCaret` |
 | Source-preserving preview | `preview_insert`, `preview_replace` | same spellings | `previewInsert`, `previewReplace` |
+| Open a working draft | `open_working_pages` | `open_working_pages` | `openWorkingPages` |
+| Edit or reset draft | `apply`, `cancel` | `apply`, `cancel` | `apply`, `cancel` |
+| Export draft against original source | `export_docx` | `export_docx` | `exportDocx` |
 
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters
@@ -120,8 +132,9 @@ process memory measurements; native and Wasm allocation sizes can differ.
   end of 1,000 distinct paragraphs, run `cargo run --release -p rocx-layout
   --example reflow -- FONT.ttf`. It also checks both edits against cold results.
   Append `--physical` for physical page reflow; use `--example docx_reflow
-  -- FONT.ttf INPUT.docx` to time opening, source-preserving preview, and
-  reopening separately on an actual DOCX.
+   -- FONT.ttf INPUT.docx` to time opening, source-preserving preview, and
+   reopening separately on an actual DOCX. Append `--working PARAGRAPH`
+   (zero-based) to time in-memory reflow and explicit draft export separately.
   To draw page two of the independent fixture from positioned font outlines:
   ```sh
   cargo run -q -p rocx-layout --example paint_page -- \

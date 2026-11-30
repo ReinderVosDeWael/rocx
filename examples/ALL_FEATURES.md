@@ -6,6 +6,9 @@ the bound editing samples also compare inserted, replaced or deleted text
 and package bytes. The Rust `paint_page` example draws one imported page
 from glyph outlines and baselines. Python and JavaScript consume the same
 physical rows, scalar hits, wrap affinities and selection rectangles.
+The working-text fixture covers an eligible paragraph edited in memory across
+several revisions, then exported from the original source. This sample does
+not claim working-draft support for every catalog feature.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

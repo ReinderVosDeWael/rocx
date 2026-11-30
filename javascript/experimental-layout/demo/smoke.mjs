@@ -77,7 +77,7 @@ async function applyText(text) {
 }
 
 async function saveDownload(name) {
-  const filename = "physical-plain-preview.docx";
+  const filename = "working-text-draft.docx";
   await click("#download");
   for (let i = 0; i < 100; i++) {
     const files = await readdir(scratch);
@@ -89,6 +89,29 @@ async function saveDownload(name) {
     await delay(50);
   }
   assert.fail(`Timed out waiting for browser download: ${name}`);
+}
+
+// Instrument the real worker's public Wasm calls without changing the demo.
+async function traceDraftCalls(base) {
+  const api = await import(new URL("pkg/rocx.js", base));
+  for (const [type, methods] of [
+    [api.ExperimentalLayoutSession, ["openWorkingPages", "openPages"]],
+    [api.ExperimentalOpenedPages, ["previewInsert", "previewReplace"]],
+    [api.ExperimentalWorkingPages, ["apply", "exportDocx"]],
+  ]) {
+    for (const name of methods) {
+      const method = type.prototype[name];
+      type.prototype[name] = function (...args) {
+        const start = performance.now();
+        try {
+          return method.apply(this, args);
+        } finally {
+          self.postMessage({ type: "trace", name, ms: performance.now() - start });
+        }
+      };
+    }
+  }
+  await import(new URL("layout-worker.mjs", base));
 }
 
 try {
@@ -194,64 +217,126 @@ try {
   console.log("Firefox smoke: positioned glyphs, click caret, cross-page selection, stale messages");
 
   await click("#open");
-  await waitFor(() => document.querySelector("#status").textContent.includes("sample.docx · original"),
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original"),
     "opened DOCX");
   assert.equal(await evaluate(() => document.querySelector("svg.docx").getAttribute("viewBox")),
-    "0 0 3203 4608");
+    "0 0 4163 4608");
   await saveDownload("original");
 
-  // 10.5pt is inside the first glyph but nearer offset zero; 12pt is
-  // inside the first row. The margins come from the checked-in fixture.
-  const originalStart = await evaluate(pagePoint, 0, 10.5, 12);
-  await choose(originalStart);
+  // These physical coordinates target the fixture at its pinned 12 pt.
+  const insertPoint = await evaluate(pagePoint, 0, 38, 12);
+  await choose(insertPoint);
   assert.match(await evaluate(() => document.querySelector("#status").textContent),
-    /paragraph 1 · scalar offset 0$/);
-  await applyText("A");
-  await waitFor(() => document.querySelector("#status").textContent.includes("preview 1"),
-    "insert reopens");
+    /paragraph 1 · scalar offset 4$/);
+  await applyText(" small words");
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 1"),
+    "insert reflows");
+  assert.match(await evaluate(() => document.querySelector("#status").textContent),
+    /paragraph 1 · scalar offset 16$/);
+  assert.ok(await evaluate(() => document.querySelector(".caret") && !document.querySelector(".selection")));
   await saveDownload("insert");
 
-  const insertStart = await evaluate(pagePoint, 0, 10.5, 12);
-  const insertEnd = await evaluate(pagePoint, 0, 25, 12);
-  await choose(insertStart, insertEnd);
-  assert.match(await evaluate(() => document.querySelector("#status").textContent),
-    /paragraph 1 · scalar offset 2$/);
-  assert.ok(await evaluate(() => !!document.querySelector(".selection")));
-  await applyText("X");
-  await waitFor(() => document.querySelector("#status").textContent.includes("preview 2"),
-    "replacement reopens");
-  await saveDownload("replace");
-
-  const replaceStart = await evaluate(pagePoint, 0, 10.5, 12);
-  const replaceEnd = await evaluate(pagePoint, 0, 19, 12);
-  await choose(replaceStart, replaceEnd);
+  const accentStart = await evaluate(pagePoint, 0, 18, 12);
+  const accentEnd = await evaluate(pagePoint, 0, 26, 12);
+  await choose(accentEnd, accentStart); // Reversed drag across the whole combining cluster.
   assert.match(await evaluate(() => document.querySelector("#status").textContent),
     /paragraph 1 · scalar offset 1$/);
+  assert.ok(await evaluate(() => !!document.querySelector(".selection")));
+  await applyText("o\u0301");
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 2"),
+    "replacement reflows");
+  await saveDownload("replace");
+
+  const deleteStart = await evaluate(pagePoint, 0, 46, 40);
+  const deleteEnd = await evaluate(pagePoint, 0, 54, 40);
+  await choose(deleteStart, deleteEnd);
+  assert.match(await evaluate(() => document.querySelector("#status").textContent),
+    /paragraph 1 · scalar offset 17$/);
   await applyText("");
-  await waitFor(() => document.querySelector("#status").textContent.includes("preview 3"),
-    "deletion reopens");
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 3"),
+    "deletion reflows");
   await saveDownload("delete");
 
-  await choose(await evaluate(pagePoint, 0, 10.5, 12));
   const beforeFailure = await evaluate(() => document.querySelector("#pages").dataset.revision);
+  await applyText("");
+  await waitFor(() => document.querySelector("#diagnostic").textContent === "No text changed.",
+    "no-op retains the draft");
+  assert.equal(await evaluate(() => document.querySelector("#pages").dataset.revision), beforeFailure);
+
   await applyText("א");
-  await waitFor(() => document.querySelector("#diagnostic").textContent.includes("could not reopen"),
-    "unsupported insertion fails reopening");
+  await waitFor(() => document.querySelector("#diagnostic").textContent.includes("U+05D0"),
+    "unsupported insertion fails reflow");
   assert.match(await evaluate(() => document.querySelector("#diagnostic").textContent),
-    /sample\.docx · paragraph 1, scalar offset 0.*U\+05D0/);
+    /working-text\.docx · paragraph 1, scalar offset 16.*U\+05D0/);
   assert.equal(await evaluate(() => document.querySelector("#pages").dataset.revision), beforeFailure);
   assert.ok(await evaluate(() => !document.querySelector("#apply").disabled &&
     !!document.querySelector(".caret")));
   await saveDownload("after-rejection");
 
-  await click("#open");
-  await waitFor(() => document.querySelector("#status").textContent.includes("sample.docx · original"),
-    "reset to original");
-  await saveDownload("after-reset");
+  await click("#cancel");
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original"),
+    "cancel restores original text");
+  assert.notEqual(await evaluate(() => document.querySelector("#pages").dataset.revision), beforeFailure);
+  assert.ok(await evaluate(() => document.querySelector("#apply").disabled &&
+    !document.querySelector(".caret, .selection")));
+  await saveDownload("after-cancel");
 
   const checker = fileURLToPath(new URL("./check-downloads.py", import.meta.url));
   const { stdout } = await promisify(execFile)(process.env.PYTHON ?? "python3", [checker, scratch]);
   console.log(stdout.trim());
+
+  const trace = await session("/execute/async", "POST", {
+    args: [traceDraftCalls.toString()],
+    script: `
+      const [instrument, done] = arguments;
+      const url = URL.createObjectURL(new Blob([
+        '(' + instrument + ')(' + JSON.stringify(location.href) + ')',
+      ], { type: "text/javascript" }));
+      const worker = new Worker(url, { type: "module" });
+      const calls = [];
+      let firstExport;
+      const finish = (value) => { worker.terminate(); URL.revokeObjectURL(url); done(value); };
+      worker.onerror = (event) => finish(event.message);
+      worker.onmessage = ({ data }) => {
+        if (data.type === "error") return finish(data.message);
+        if (data.type === "trace") calls.push([data.name, data.ms]);
+        if (data.type === "ready") worker.postMessage({ type: "layout", id: 1, docx: true });
+        if (data.type === "layout" && !data.requestId) {
+          const { rows } = data.pages[0];
+          worker.postMessage({ type: "point", id: 1, layoutId: 1, revision: data.revision,
+            page: 0, begin: true, x: rows[2], y: rows[3] });
+        }
+        if (data.type === "point") {
+          const edit = { type: "edit", id: 2, layoutId: 1, revision: data.revision,
+            pointId: 1, text: "Z" };
+          worker.postMessage({ ...edit, layoutId: 0 });
+          worker.postMessage({ ...edit, revision: data.revision - 1 });
+          worker.postMessage(edit);
+        }
+        if (data.type === "layout" && data.requestId) {
+          const download = { type: "download", id: data.requestId + 1, layoutId: 1,
+            revision: data.revision };
+          if (data.requestId === 2) {
+            worker.postMessage({ ...download, revision: data.revision - 1 });
+            worker.postMessage(download);
+            worker.postMessage({ ...download, type: "edit", id: 4, pointId: 1, text: "Q" });
+          } else {
+            worker.postMessage(download);
+          }
+        }
+        if (data.type === "download") {
+          if (data.id === 3) firstExport = data.bytes;
+          else if (data.id === 5) finish({ calls, different: !!firstExport &&
+            (firstExport.length !== data.bytes.length ||
+              firstExport.some((byte, i) => byte !== data.bytes[i])) });
+        }
+      };
+    `,
+  });
+  assert.deepEqual(trace?.calls?.map(([name]) => name),
+    ["openWorkingPages", "apply", "exportDocx", "apply", "exportDocx"], JSON.stringify(trace));
+  assert.equal(trace.different, true, "exports capture the two different click-time revisions");
+  console.log(`Firefox worker API trace (ms): ${trace.calls.map(([name, ms]) => `${name}=${ms}`).join(", ")}`);
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

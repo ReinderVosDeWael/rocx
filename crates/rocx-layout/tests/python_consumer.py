@@ -24,7 +24,7 @@ def native_output(target, example, *args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--native", action="store_true", help="Compare full native geometry and DOCX preview bytes")
+    parser.add_argument("--native", action="store_true", help="Compare full native geometry and edited DOCX bytes")
     parser.add_argument("grid_json", nargs="?", type=Path, help="Compare a pre-generated fixed-grid result")
     args = parser.parse_args()
     if args.native:
@@ -115,6 +115,86 @@ def check(args, target):
             pages = [json.loads(formatted.page_json(i)) for i in range(formatted.page_count)]
             assert pages == json.loads(native_output(target, "pages", path))
             assert len({row["x"] for page in pages for row, _ in page}) > 1
+        check_working_text(session, target)
+
+
+def expect_value_error(call, *args):
+    try:
+        call(*args)
+    except ValueError:
+        return
+    raise AssertionError(f"{call.__name__} should reject the input")
+
+
+def check_working_text(session, target):
+    from fixtures.generate_working_text import EDITS, FIXTURE, LAYOUT_UNITS, SOURCE, verify_export
+    from rocx_layout import WorkingPages
+
+    source = FIXTURE.read_bytes()
+    draft = session.open_working_pages(source, 0)
+    assert isinstance(draft, WorkingPages) and draft.paragraph == 0
+    spec = draft.spec
+    assert (spec.width, spec.height, spec.left, spec.right, spec.top, spec.bottom) == LAYOUT_UNITS
+    original = draft.geometry
+    assert draft.export_docx(original) == source
+    assert original.visual_position(0, 2) is None  # Inside e + combining accent.
+
+    for index in (3, 4):  # Drawable, but not editable.
+        expect_value_error(session.open_working_pages, source, index)
+    foreign = session.open_working_pages(source, 0).geometry
+    start = original.visual_position(0, 1)
+    end = original.visual_position(0, 3)
+    font = FONT.read_bytes()
+    other_session = LayoutSession(font, 12 * 64)
+    expect_value_error(draft.apply, other_session, start, end, "x")
+    expect_value_error(draft.cancel, other_session, original)
+    expect_value_error(draft.apply, session, foreign.visual_position(0, 1), end, "x")
+    expect_value_error(draft.apply, session, start, original.visual_position(1, 0), "x")
+    expect_value_error(draft.apply, session, start, end, "x\n")
+    expect_value_error(draft.export_docx, foreign)
+    assert draft.apply(session, start, end, "e\u0301") is None
+    assert draft.export_docx(original) == source  # Rejection and no-op retain the revision.
+
+    def pages(geometry):
+        return [geometry.page_json(i) for i in range(geometry.page_count)]
+
+    original_pages = pages(original)
+    for left, right, replacement, expected_text in EDITS:
+        previous = draft.geometry
+        # Reverse nonempty selections to exercise normalization.
+        anchor = previous.visual_position(0, right)
+        focus = previous.visual_position(0, left)
+        caret = draft.apply(session, anchor, focus, replacement)
+        current = draft.geometry
+        assert (caret.paragraph, caret.offset) == (0, left + len(replacement))
+        assert current.move_caret(caret, "line_start") is not None
+        assert previous.move_caret(caret, "line_start") is None
+        expect_value_error(draft.apply, session, anchor, caret, "x")
+        expect_value_error(draft.cancel, session, previous)
+        expect_value_error(draft.export_docx, previous)
+        cold = LayoutSession(font, 12 * 64, cache_budget=0)
+        assert pages(current) == pages(cold.layout_pages([expected_text, *SOURCE[1:]], spec))
+
+    exported = draft.export_docx(current)
+    assert exported == native_output(target, "working_text", FIXTURE)
+    verify_export(source, exported)
+    assert pages(original) == original_pages  # Old snapshots are still drawable.
+
+    end = current.visual_position(0, len(EDITS[-1][3]))
+    empty = draft.apply(session, current.visual_position(0, 0), end, "")
+    assert (empty.paragraph, empty.offset) == (0, 0)
+    assert draft.geometry.visual_position(0, 1) is None
+    restored = draft.apply(session, empty, empty, SOURCE[0])
+    assert restored.offset == len(SOURCE[0])
+    current = draft.geometry
+    assert draft.export_docx(current) == source  # Returning to source text preserves exact bytes.
+    draft.apply(session, restored, restored, "!")
+    edited = draft.geometry
+    assert draft.cancel(session, edited) is None
+    assert pages(draft.geometry) == original_pages
+    assert draft.export_docx(draft.geometry) == source
+    expect_value_error(draft.export_docx, edited)
+    expect_value_error(draft.export_docx, original)
 
 
 if __name__ == "__main__":
