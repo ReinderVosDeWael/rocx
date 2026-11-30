@@ -139,6 +139,7 @@ def check(args, target):
         check_page_stories(session, target)
         check_decimal_lists(session, target)
         check_keep_next(session, target)
+        check_widow_control(session, target)
 
 
 def expect_value_error(call, *args):
@@ -373,6 +374,18 @@ def check_keep_next(session, target):
         assert json.loads(final.page_json(page)) == output["rows"]
     caret = final.caret_box(3, 2, downstream=True)
     assert caret.page == 1 and final.hit_test(caret.page, caret.x, caret.top) == (3, 2)
+
+
+def check_widow_control(session, target):
+    path = TESTS / "fixtures" / "physical-widow-control.docx"
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert [len(page["rows"]) for page in native] == [2, 2]
+    for _ in range(2):
+        snapshot = session.open_sized_section_pages(path.read_bytes()).geometry
+        for index, page in enumerate(native):
+            assert json.loads(snapshot.page_json(index)) == page["rows"]
+        row, line = native[1]["rows"][0]
+        assert snapshot.hit_test(1, row["x"], row["top"]) == (0, line["start"])
 
 
 if __name__ == "__main__":

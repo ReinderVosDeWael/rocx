@@ -55,6 +55,18 @@ fn main() {
     let stories = story_fixture(font.clone(), font_size);
     let lists = decimal_list_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
+    let widow_control = {
+        let input = include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-widow-control.docx"
+        );
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        let source = session.open_sized_section_pages(input).unwrap();
+        let warm = session.open_sized_section_pages(input).unwrap();
+        json!({
+            "cold": physical_result(source.geometry()),
+            "warm": physical_result(warm.geometry()),
+        })
+    };
     let indented = LayoutSession::new(font.clone(), font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -96,6 +108,7 @@ fn main() {
             "stories": stories,
             "lists": lists,
             "keepNext": keep_next,
+            "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
             "keepLines": physical_result(kept.geometry()),
             "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},

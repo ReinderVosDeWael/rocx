@@ -258,6 +258,20 @@ before committing a page so adjusting a one-row continuation does not
 leave row gaps or stale cache checkpoints. Keep inherited/default Word
 widow settings outside that slice.
 
+For [#115](https://github.com/ReinderVosDeWael/rocx/issues/115), start with
+fixed-grid inline tables. Wrap plain cell text at each explicit cell width
+minus cell margins. Reserve each physical row's height using the tallest
+cell and move a row as a unit if it fits only on a fresh sheet. Reject rows
+that cannot fit, auto-fit, merges, nested or floating tables, and other
+unsupported properties. Keep editable paragraph indices keyed to original
+body slots, even where a table occupies a slot. Store cell paint geometry
+separately from body navigation, and support table-only sheets without
+fake text rows or carets. Cache cell wraps by width and effective text
+format, and include table row height and placement in page matching.
+Qualify placement and cache dependencies in the shared kernel while the
+guarded import and independent `python-docx` fixture are prepared separately;
+then wire the same table paint query through Python and Wasm.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break
