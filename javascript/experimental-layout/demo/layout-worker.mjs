@@ -4,6 +4,7 @@ const pt = 64;
 const fontSize = 13 * pt;
 const docxFontSize = 12 * pt;
 const sample = "working-text.docx";
+const styled = "physical-font-sizes.docx";
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -51,15 +52,15 @@ async function start() {
 
   function postLayout({ snapshot, layoutId, spec, source, edition }, requestId, geometry) {
     const pages = Array.from({ length: snapshot.pageCount }, (_, i) => {
-      const { index, lines, glyphs, rows } = snapshot.page(i);
-      return { index, lines, glyphs, rows };
+      const { index, lines, glyphs, glyphSizes, rows } = snapshot.page(i);
+      return { index, lines, glyphs, glyphSizes, rows };
     });
-    const transfer = pages.flatMap(({ lines, glyphs, rows }) => [
-      lines.buffer, glyphs.buffer, rows.buffer,
+    const transfer = pages.flatMap(({ lines, glyphs, glyphSizes, rows }) => [
+      lines.buffer, glyphs.buffer, glyphSizes.buffer, rows.buffer,
     ]);
     self.postMessage({
       type: "layout", id: layoutId, requestId, revision: snapshot.revision, pages, spec, source,
-      edition, fontSize: source ? docxFontSize : fontSize, geometry,
+      edition, geometry,
     }, transfer);
   }
 
@@ -76,10 +77,12 @@ async function start() {
     anchor = focus = undefined;
   }
 
-  function openDocx(sourceBytes, layoutId) {
+  function openDocx(sourceBytes, layoutId, sized) {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
-    const draft = docxSession.openWorkingPages(sourceBytes, 0);
-    const next = { draft, layoutId, source: sample, edition: 0 };
+    const draft = sized
+      ? docxSession.openSizedWorkingPages(sourceBytes, 2)
+      : docxSession.openWorkingPages(sourceBytes, 0);
+    const next = { draft, layoutId, source: sized ? styled : sample, edition: 0 };
     try {
       next.spec = draft.spec;
       next.snapshot = draft.geometry();
@@ -139,8 +142,10 @@ async function start() {
         latestLayoutId = data.id;
         opening = true;
         if (data.docx) {
-          const sourceBytes = new Uint8Array(await loadAsset(`./${sample}`, "arrayBuffer"));
-          if (data.id === latestLayoutId) publish(openDocx(sourceBytes, data.id));
+          const sourceBytes = new Uint8Array(await loadAsset(
+            `./${data.sized ? styled : sample}`, "arrayBuffer",
+          ));
+          if (data.id === latestLayoutId) publish(openDocx(sourceBytes, data.id, data.sized));
         } else {
           const text = paragraphs.slice();
           if (data.alternate) text[0] += " — second edition";
@@ -183,7 +188,8 @@ async function start() {
       self.postMessage({
         type: "error", id: data.id, request: data.type, layoutId: data.layoutId,
         revision: data.revision,
-        source: data.type === "layout" && data.docx ? sample : current?.source,
+        source: data.type === "layout" && data.docx
+          ? (data.sized ? styled : sample) : current?.source,
         focus: data.type === "edit" ? focus?.point : undefined,
         message: error.message,
       });

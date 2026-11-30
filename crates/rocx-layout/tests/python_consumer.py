@@ -116,6 +116,7 @@ def check(args, target):
             assert pages == json.loads(native_output(target, "pages", path))
             assert len({row["x"] for page in pages for row, _ in page}) > 1
         check_working_text(session, target)
+        check_sized_text(session, target)
 
 
 def expect_value_error(call, *args):
@@ -195,6 +196,30 @@ def check_working_text(session, target):
     assert draft.export_docx(draft.geometry) == source
     expect_value_error(draft.export_docx, edited)
     expect_value_error(draft.export_docx, original)
+
+
+def check_sized_text(session, target):
+    from docx import Document
+
+    path = TESTS / "fixtures" / "physical-font-sizes.docx"
+    source = path.read_bytes()
+    expect_value_error(session.open_pages, source)
+    styled = session.open_sized_pages(source).geometry
+    pages = [json.loads(styled.page_json(i)) for i in range(styled.page_count)]
+    assert pages == json.loads(native_output(target, "pages", path, "--sized"))
+    assert {g["font_size"] for page in pages for _, line in page for g in line["glyphs"]} == {672, 1248}
+    expect_value_error(session.open_sized_working_pages, source, 0)
+    draft = session.open_sized_working_pages(source, 2)
+    position = draft.geometry.visual_position(2, 13)
+    assert draft.apply(session, position, position, " well").offset == 18
+    exported = draft.export_docx(draft.geometry)
+    assert exported == native_output(target, "working_text", path, "--sized")
+    before, after = Document(BytesIO(source)), Document(BytesIO(exported))
+    assert after.paragraphs[2].text == "One plain run well"
+    assert before.paragraphs[2].style.style_id == after.paragraphs[2].style.style_id
+    with ZipFile(BytesIO(source)) as original, ZipFile(BytesIO(exported)) as edited:
+        assert set(original.namelist()) == set(edited.namelist())
+        assert {n for n in original.namelist() if original.read(n) != edited.read(n)} == {"word/document.xml"}
 
 
 if __name__ == "__main__":

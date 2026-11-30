@@ -11,6 +11,34 @@ use crate::{
 
 type Check = std::result::Result<(), String>;
 
+mod font_sizes;
+
+/// Effective sizes of direct runs in a paragraph, in 1/64 point.
+pub struct ResolvedParagraphSizes {
+    pub default_size: i32,
+    pub run_sizes: Vec<i32>,
+}
+
+/// Check direct layout markup and resolve the guarded Latin font-size cascade.
+pub fn resolve_font_sizes(
+    doc: &ImportedDocument,
+    baseline: i32,
+) -> Result<Vec<ResolvedParagraphSizes>> {
+    let root = doc.package.word(&doc.main)?;
+    verify_document_profile(&root, true, true)?;
+    let body = root.child("w:body").ok_or_else(missing_body)?;
+    let styles = doc.style_part()?;
+    Ok(
+        font_sizes::resolve_sizes(styles.as_ref().map(|(_, root)| root), body, baseline)?
+            .into_iter()
+            .map(|sizes| ResolvedParagraphSizes {
+                default_size: sizes.default_size,
+                run_sizes: sizes.run_sizes,
+            })
+            .collect(),
+    )
+}
+
 /// Check the main story's direct markup after the consumer's typed checks.
 ///
 /// This does not resolve styles, document settings, or other package parts.
@@ -44,6 +72,10 @@ fn verify_flow(doc: &ImportedDocument, allow_direct: bool) -> Result<()> {
 }
 
 fn verify_document(root: &Node, allow_direct: bool) -> Result<()> {
+    verify_document_profile(root, allow_direct, false)
+}
+
+fn verify_document_profile(root: &Node, allow_direct: bool, allow_sizes: bool) -> Result<()> {
     let error_at =
         |location: &str, message| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);
     // Ignorable only names namespaces: their markup is still checked below.
@@ -71,7 +103,7 @@ fn verify_document(root: &Node, allow_direct: bool) -> Result<()> {
                 section_seen = true;
                 section(block).map_err(|e| error_at("section 0", e))?;
             }
-            "w:p" => paragraph(block, allow_direct)
+            "w:p" => paragraph(block, allow_direct, allow_sizes)
                 .map_err(|e| error_at(&format!("body block {index}"), e))?,
             _ => {
                 return Err(error_at(
@@ -142,24 +174,24 @@ const PARAGRAPH_IDS: &[&str] = &[
     "{http://schemas.microsoft.com/office/word/2010/wordml}textId",
 ];
 
-fn paragraph(node: &Node, allow_direct: bool) -> Check {
+fn paragraph(node: &Node, allow_direct: bool, allow_sizes: bool) -> Check {
     attrs(node, PARAGRAPH_IDS)?;
     content(node, Children::Elements)?;
     let mut children = node.elements().peekable();
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
-        paragraph_properties(children.next().unwrap(), allow_direct)?;
+        paragraph_properties(children.next().unwrap(), allow_direct, allow_sizes)?;
     }
     for (index, child) in children.enumerate() {
         match child.name.as_str() {
             "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
-            "w:r" => run(child).map_err(|e| format!("run {index}: {e}"))?,
+            "w:r" => run(child, allow_sizes).map_err(|e| format!("run {index}: {e}"))?,
             _ => return Err(format!("unsupported {}", child.name)),
         }
     }
     Ok(())
 }
 
-fn paragraph_properties(props: &Node, allow_direct: bool) -> Check {
+fn paragraph_properties(props: &Node, allow_direct: bool, allow_sizes: bool) -> Check {
     use LayoutField::*;
     attrs(props, &[])?;
     content(props, Children::Elements)?;
@@ -189,6 +221,11 @@ fn paragraph_properties(props: &Node, allow_direct: bool) -> Check {
             }
             "w:ind" if allow_direct => {
                 indents(prop)?;
+                continue;
+            }
+            "w:pStyle" if allow_sizes => {
+                attrs(prop, &["w:val"])?;
+                content(prop, Children::Empty)?;
                 continue;
             }
             // An empty paragraph-mark formatting container is a no-op.
@@ -237,14 +274,26 @@ fn indents(node: &Node) -> Check {
     Ok(())
 }
 
-fn run(node: &Node) -> Check {
+fn run(node: &Node, allow_sizes: bool) -> Check {
     attrs(node, RUN_IDS)?;
     content(node, Children::Elements)?;
     for (index, child) in node.elements().enumerate() {
         match child.name.as_str() {
             "w:rPr" if index == 0 => {
                 attrs(child, &[])?;
-                content(child, Children::Empty)?;
+                if allow_sizes {
+                    content(child, Children::Elements)?;
+                    unique_properties(child)?;
+                    for prop in child.elements() {
+                        if prop.name != "w:sz" {
+                            return Err(format!("unsupported {}", prop.name));
+                        }
+                        attrs(prop, &["w:val"])?;
+                        content(prop, Children::Empty)?;
+                    }
+                } else {
+                    content(child, Children::Empty)?;
+                }
             }
             "w:rPr" => return Err("duplicate or misplaced w:rPr".into()),
             "w:t" => {

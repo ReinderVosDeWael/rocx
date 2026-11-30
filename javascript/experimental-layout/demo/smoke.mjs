@@ -337,6 +337,17 @@ try {
     ["openWorkingPages", "apply", "exportDocx", "apply", "exportDocx"], JSON.stringify(trace));
   assert.equal(trace.different, true, "exports capture the two different click-time revisions");
   console.log(`Firefox worker API trace (ms): ${trace.calls.map(([name, ms]) => `${name}=${ms}`).join(", ")}`);
+
+  await click("#styled");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-font-sizes.docx · original"),
+    "opened mixed-size DOCX");
+  assert.equal(await evaluate(() => document.querySelector("svg.docx").getAttribute("viewBox")),
+    "0 0 4611 5376");
+  assert.deepEqual(await evaluate(() => [...new Set(
+    Array.from(document.querySelectorAll("svg.docx use"), (ink) =>
+      Number(ink.getAttribute("transform").match(/scale\(([^ ]+)/)[1])),
+  )].sort((a, b) => a - b)), [672 / 2048, 1248 / 2048]);
+  console.log("Firefox styled DOCX: inherited and direct font sizes painted from Wasm glyphs");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

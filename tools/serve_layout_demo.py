@@ -37,6 +37,7 @@ def stage(dest):
     shutil.copyfile(font, dest / "font.ttf")
     shutil.copyfile(FIXTURES / "fonts/LICENSE.txt", dest / "FONT-LICENSE.txt")
     shutil.copyfile(FIXTURES / "fixtures/working-text.docx", dest / "working-text.docx")
+    shutil.copyfile(FIXTURES / "fixtures/physical-font-sizes.docx", dest / "physical-font-sizes.docx")
     with (dest / "font-atlas.json").open("wb") as atlas:
         subprocess.run(
             ["cargo", "run", "--locked", "--quiet", "-p", "rocx-layout",

@@ -17,6 +17,10 @@ export interface ExperimentalLayoutPage {
    * (including line width and caret x).
    */
   readonly glyphs: Uint32Array<ArrayBuffer>;
+  /** One font size in 1/64 pt per glyph record, in `glyphs` order. */
+  readonly glyphSizes: Int32Array<ArrayBuffer>;
+  /** Largest contributing font size for each line, or its empty-line default. */
+  readonly lineSizes: Int32Array<ArrayBuffer>;
   /** Rows of 2 words: paragraph-relative scalar offset, line-relative x. */
   readonly carets: Uint32Array<ArrayBuffer>;
 }

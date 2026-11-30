@@ -87,6 +87,17 @@ unchanged draft exports the original bytes exactly.
 | Open a working draft | `open_working_pages` | `open_working_pages` | `openWorkingPages` |
 | Edit or reset draft | `apply`, `cancel` | `apply`, `cancel` | `apply`, `cancel` |
 | Export draft against original source | `export_docx` | `export_docx` | `exportDocx` |
+| Open with resolved Latin sizes | `open_sized_pages`, `open_sized_working_pages` | same spellings | `openSizedPages`, `openSizedWorkingPages` |
+
+The size-aware opening is opt-in. It resolves the caller baseline, document
+run size default, explicit or default paragraph style and its base chain,
+and direct Latin run size. The same supplied font face is used throughout.
+Each glyph carries its resolved size and each line reports the size used
+for row metrics. Equivalent size runs shape together. The profile rejects
+a size transition inside a grapheme and layout-affecting active style
+properties it does not model, including automatic line spacing and theme
+font selection. Drawing mixed sizes does not make a split-run paragraph
+editable.
 
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters

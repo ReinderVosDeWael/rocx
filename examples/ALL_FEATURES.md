@@ -9,6 +9,8 @@ physical rows, scalar hits, wrap affinities and selection rectangles.
 The working-text fixture covers an eligible paragraph edited in memory across
 several revisions, then exported from the original source. This sample does
 not claim working-draft support for every catalog feature.
+The separate size-aware layout fixture covers inherited and direct Latin
+sizes and preserves the existing paragraph style when exporting a draft.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

@@ -67,7 +67,8 @@ Expand the experimental profile using the
 [layout feature coverage order](LAYOUT-PLAN.md#feature-coverage-after-the-working-text-slice).
 The next visible slice is direct and inherited font sizes with one pinned face
 ([#99](https://github.com/ReinderVosDeWael/rocx/issues/99)); the independent
-fixture is verified and the style-size resolver is in progress. PDF is not in scope.
+fixture and opt-in size-aware layout pass native, installed Python, Wasm
+parity and Firefox paint checks locally. PDF is not in scope.
 
 ## Active interface milestone: local MCP server (#52)
 

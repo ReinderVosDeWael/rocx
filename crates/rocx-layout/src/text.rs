@@ -3,7 +3,7 @@ use std::mem::size_of;
 use rustybuzz::{Direction, Face, UnicodeBuffer};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{Caret, Glyph, Line, Widths};
+use crate::{Caret, Glyph, Line, SizeSpan, Widths};
 
 #[derive(Debug)]
 pub(crate) struct Shaped {
@@ -37,22 +37,23 @@ impl HardLine {
     }
 }
 
-// Keep design-unit coordinates so rounding starts at the origin of each
-// wrapped line, independent of where it started in the paragraph.
+// Pens and carets are numerators over the face's UPEM. Keep glyph-local
+// metrics in design units so each can be scaled using its own font size.
 #[derive(Debug)]
 struct PositionedGlyph {
+    pen: i128,
     id: u32,
-    pen: i64,
     x: i32,
     y: i32,
     advance: i32,
     cluster: u32,
+    font_size: i32,
 }
 
 #[derive(Debug)]
 struct PositionedCaret {
     offset: u32,
-    x: i64,
+    x: i128,
 }
 
 #[derive(Debug)]
@@ -65,38 +66,51 @@ struct Break {
 #[derive(Debug)]
 struct Scale {
     em: i32,
-    size: i32,
+    default_size: i32,
 }
 
 impl Scale {
-    fn to_layout(&self, units: i128) -> i128 {
+    fn to_layout(&self, scaled: i128) -> i128 {
         let em = i128::from(self.em);
-        let scaled = units * i128::from(self.size);
         // Round nearest, ties away from zero.
         (scaled + scaled.signum() * (em / 2)) / em
     }
 }
 
+#[cfg(test)]
 pub(crate) fn shape(text: &str, font: &[u8], size: i32) -> Result<Shaped, String> {
-    if size <= 0 {
+    shape_sized(text, font, size, &[])
+}
+
+pub(crate) fn shape_sized(
+    text: &str,
+    font: &[u8],
+    default_size: i32,
+    spans: &[SizeSpan],
+) -> Result<Shaped, String> {
+    if default_size <= 0 {
         return Err("font size must be positive".into());
     }
     let face = Face::from_slice(font, 0).ok_or("invalid font face at index 0")?;
-    for (offset, ch) in text.chars().enumerate() {
+    let mut scalar_count = 0;
+    for ch in text.chars() {
         if !supported(ch) {
             return Err(format!(
-                "unsupported text character U+{:04X} at scalar offset {offset}",
+                "unsupported text character U+{:04X} at scalar offset {scalar_count}",
                 u32::from(ch)
             ));
         }
+        scalar_count = next_scalar(scalar_count)?;
     }
+    let coalesced = coalesce_sizes(spans, scalar_count)?;
+    let mut spans = coalesced.as_slice();
 
     // split preserves leading, consecutive, and trailing empty hard lines.
     let mut hard_lines = Vec::new();
     let mut start = 0;
     let mut parts = text.split('\n').peekable();
     while let Some(part) = parts.next() {
-        let (line, end) = shape_hard_line(part, start, &face)?;
+        let (line, end) = shape_hard_line(part, start, &face, default_size, &mut spans)?;
         hard_lines.push(line);
         if parts.peek().is_some() {
             start = next_scalar(end)?;
@@ -106,9 +120,34 @@ pub(crate) fn shape(text: &str, font: &[u8], size: i32) -> Result<Shaped, String
         hard_lines,
         scale: Scale {
             em: face.units_per_em(),
-            size,
+            default_size,
         },
     })
+}
+
+fn coalesce_sizes(spans: &[SizeSpan], scalar_count: u32) -> Result<Vec<SizeSpan>, String> {
+    let mut coalesced: Vec<SizeSpan> = Vec::new();
+    let mut previous_end = 0;
+    for &SizeSpan { end, size } in spans {
+        if size <= 0 {
+            return Err("font size must be positive".into());
+        }
+        if end <= previous_end || end > scalar_count {
+            return Err(format!("invalid font size span end at scalar offset {end}"));
+        }
+        if let Some(last) = coalesced.last_mut()
+            && last.size == size
+        {
+            last.end = end;
+        } else {
+            coalesced.push(SizeSpan { end, size });
+        }
+        previous_end = end;
+    }
+    if !spans.is_empty() && previous_end != scalar_count {
+        return Err("font size spans do not cover all text scalars".into());
+    }
+    Ok(coalesced)
 }
 
 fn supported(ch: char) -> bool {
@@ -128,26 +167,51 @@ fn next_scalar(offset: u32) -> Result<u32, String> {
     offset.checked_add(1).ok_or("too many text scalars".into())
 }
 
-struct Grapheme {
+struct Grapheme<'a> {
+    text: &'a str,
     start: u32,
-    space: bool,
-    no_break: bool,
+    size: i32,
 }
 
-fn shape_hard_line(text: &str, start: u32, face: &Face<'_>) -> Result<(HardLine, u32), String> {
-    let mut buffer = UnicodeBuffer::new();
+impl Grapheme<'_> {
+    fn no_break(&self) -> bool {
+        self.text.starts_with(['\u{00a0}', '\u{2011}'])
+    }
+}
+
+fn shape_hard_line(
+    text: &str,
+    start: u32,
+    face: &Face<'_>,
+    default_size: i32,
+    spans: &mut &[SizeSpan],
+) -> Result<(HardLine, u32), String> {
     let mut graphemes = Vec::new();
     let mut end = start;
     for grapheme in text.graphemes(true) {
+        // A span can end at or before this offset (e.g. a size span on LF).
+        while let Some((span, rest)) = spans.split_first() {
+            if span.end > end {
+                break;
+            }
+            *spans = rest;
+        }
+        let span = spans.first();
         graphemes.push(Grapheme {
+            text: grapheme,
             start: end,
-            space: grapheme == " ",
-            no_break: grapheme.starts_with(['\u{00a0}', '\u{2011}']),
+            size: span.map_or(default_size, |span| span.size),
         });
-        let cluster = end;
-        for ch in grapheme.chars() {
-            buffer.add(ch, cluster);
+        for _ in grapheme.chars() {
             end = next_scalar(end)?;
+        }
+        if let Some(span) = span
+            && span.end < end
+        {
+            return Err(format!(
+                "font size changes inside a grapheme at scalar offset {}",
+                span.end
+            ));
         }
     }
 
@@ -167,6 +231,43 @@ fn shape_hard_line(text: &str, start: u32, face: &Face<'_>) -> Result<(HardLine,
         });
         return Ok((line, end));
     }
+    let mut runs = graphemes.chunk_by(|a, b| a.size == b.size).peekable();
+    let mut pen = 0;
+    let mut previous = None;
+    while let Some(run) = runs.next() {
+        let run_end = runs.peek().map_or(end, |next| next[0].start);
+        pen = shape_run(&mut line, face, run, run_end, previous, pen)?;
+        previous = run.last();
+    }
+    line.breaks.push(Break {
+        glyph: line.glyphs.len(),
+        caret: line.carets.len(),
+        preferred: true,
+    });
+    line.carets.push(PositionedCaret {
+        offset: end,
+        x: pen,
+    });
+    Ok((line, end))
+}
+
+fn shape_run<'a>(
+    line: &mut HardLine,
+    face: &Face<'_>,
+    run: &'a [Grapheme<'a>],
+    end: u32,
+    mut previous: Option<&'a Grapheme<'a>>,
+    mut pen: i128,
+) -> Result<i128, String> {
+    let start = run[0].start;
+    let font_size = run[0].size;
+    let factor = i128::from(font_size);
+    let mut buffer = UnicodeBuffer::new();
+    for grapheme in run {
+        for ch in grapheme.text.chars() {
+            buffer.add(ch, grapheme.start);
+        }
+    }
     buffer.set_direction(Direction::LeftToRight);
     buffer.set_script(rustybuzz::script::LATIN);
     let output = rustybuzz::shape(face, &[], buffer);
@@ -176,13 +277,12 @@ fn shape_hard_line(text: &str, start: u32, face: &Face<'_>) -> Result<(HardLine,
         return Err(format!("invalid shaping clusters at scalar offset {start}"));
     }
 
-    let mut pen = 0i64;
-    let mut remaining_graphemes = graphemes.as_slice();
-    let mut previous: Option<&Grapheme> = None;
+    let mut remaining_graphemes = run;
+    let mut glyph_index = 0;
     let groups = infos.chunk_by(|a, b| a.cluster == b.cluster);
     for group in groups {
         let offset = group[0].cluster;
-        let next_glyph = line.glyphs.len() + group.len();
+        let next_glyph = glyph_index + group.len();
         let limit = infos.get(next_glyph).map_or(end, |info| info.cluster);
         let count = remaining_graphemes
             .iter()
@@ -198,19 +298,21 @@ fn shape_hard_line(text: &str, start: u32, face: &Face<'_>) -> Result<(HardLine,
         }
         let (cluster_graphemes, rest) = remaining_graphemes.split_at(count);
         remaining_graphemes = rest;
+        // Carry text context across size seams without turning them into
+        // preferred breaks or bypassing either side of a no-break character.
         if let Some(previous) = previous
-            && !previous.no_break
-            && !cluster_graphemes[0].no_break
+            && !previous.no_break()
+            && !cluster_graphemes[0].no_break()
             && group.iter().all(|info| !info.unsafe_to_break())
         {
             line.breaks.push(Break {
                 glyph: line.glyphs.len(),
                 caret: line.carets.len(),
-                preferred: previous.space,
+                preferred: previous.text == " ",
             });
         }
         let cluster_x = pen;
-        for (info, pos) in group.iter().zip(&positions[line.glyphs.len()..next_glyph]) {
+        for (info, pos) in group.iter().zip(&positions[glyph_index..next_glyph]) {
             if info.glyph_id == 0 {
                 return Err(format!("missing font glyph at scalar offset {offset}"));
             }
@@ -226,32 +328,26 @@ fn shape_hard_line(text: &str, start: u32, face: &Face<'_>) -> Result<(HardLine,
                 y: pos.y_offset,
                 advance: pos.x_advance,
                 cluster: offset,
+                font_size,
             });
-            pen = pen
-                .checked_add(i64::from(pos.x_advance))
-                .ok_or("shaping coordinates overflow")?;
+            // At most u32 scalars, with i32 sizes and glyph advances;
+            // the wide accumulator keeps the whole line unrounded.
+            pen += i128::from(pos.x_advance) * factor;
         }
+        glyph_index = next_glyph;
+        let cluster_units = (pen - cluster_x) / factor;
         for (i, grapheme) in cluster_graphemes.iter().enumerate() {
             // Interpolate only between graphemes in a shaping cluster (e.g.
-            // an ffi ligature), never between scalars of one grapheme.
-            let advance = i128::from(pen - cluster_x) * i as i128 / count as i128;
+            // an ffi ligature), retaining the uniform design-unit rounding.
+            let advance = cluster_units * i as i128 / count as i128;
             line.carets.push(PositionedCaret {
                 offset: grapheme.start,
-                x: cluster_x + advance as i64,
+                x: cluster_x + advance * factor,
             });
         }
         previous = cluster_graphemes.last();
     }
-    line.breaks.push(Break {
-        glyph: line.glyphs.len(),
-        caret: line.carets.len(),
-        preferred: true,
-    });
-    line.carets.push(PositionedCaret {
-        offset: end,
-        x: pen,
-    });
-    Ok((line, end))
+    Ok(pen)
 }
 
 pub(crate) fn wrap_widths(shaped: &Shaped, widths: Widths) -> Result<Vec<Line>, String> {
@@ -280,10 +376,7 @@ pub(crate) fn wrap_widths(shaped: &Shaped, widths: Widths) -> Result<Vec<Line>, 
             };
             let origin = line.carets[from.caret].x;
             let fitting = remaining.partition_point(|b| {
-                shaped
-                    .scale
-                    .to_layout(i128::from(line.carets[b.caret].x - origin))
-                    <= i128::from(width)
+                shaped.scale.to_layout(line.carets[b.caret].x - origin) <= i128::from(width)
             });
             let relative_end = remaining[..fitting]
                 .iter()
@@ -311,18 +404,23 @@ fn coordinate(value: i128) -> Result<i32, String> {
 fn materialize(line: &HardLine, start: &Break, end: &Break, scale: &Scale) -> Result<Line, String> {
     let origin = &line.carets[start.caret];
     let limit = &line.carets[end.caret];
+    let mut font_size = None;
     let glyphs = line.glyphs[start.glyph..end.glyph]
         .iter()
         .map(|glyph| {
-            let pen = i128::from(glyph.pen - origin.x);
-            let advance = scale.to_layout(pen + i128::from(glyph.advance)) - scale.to_layout(pen);
+            font_size = font_size.max(Some(glyph.font_size));
+            let pen = glyph.pen - origin.x;
+            let factor = i128::from(glyph.font_size);
+            let advance =
+                scale.to_layout(pen + i128::from(glyph.advance) * factor) - scale.to_layout(pen);
             Ok(Glyph {
                 id: glyph.id,
-                x: coordinate(scale.to_layout(pen + i128::from(glyph.x)))?,
+                x: coordinate(scale.to_layout(pen + i128::from(glyph.x) * factor))?,
                 // rustybuzz uses y-up; line coordinates use y-down from baseline.
-                y: coordinate(scale.to_layout(-i128::from(glyph.y)))?,
+                y: coordinate(scale.to_layout(-i128::from(glyph.y) * factor))?,
                 advance: coordinate(advance)?,
                 cluster: glyph.cluster,
+                font_size: glyph.font_size,
             })
         })
         .collect::<Result<_, String>>()?;
@@ -331,14 +429,15 @@ fn materialize(line: &HardLine, start: &Break, end: &Break, scale: &Scale) -> Re
         .map(|caret| {
             Ok(Caret {
                 offset: caret.offset,
-                x: coordinate(scale.to_layout(i128::from(caret.x - origin.x)))?,
+                x: coordinate(scale.to_layout(caret.x - origin.x))?,
             })
         })
         .collect::<Result<_, String>>()?;
     Ok(Line {
         start: origin.offset,
         end: limit.offset,
-        width: coordinate(scale.to_layout(i128::from(limit.x - origin.x)))?,
+        width: coordinate(scale.to_layout(limit.x - origin.x))?,
+        font_size: font_size.unwrap_or(scale.default_size),
         glyphs,
         carets,
     })
@@ -363,6 +462,134 @@ mod tests {
 
     fn layout(text: &str, width: i32) -> Vec<Line> {
         wrap(&shape(text, FONT, SIZE).unwrap(), width).unwrap()
+    }
+
+    #[test]
+    fn equal_sizes_preserve_ligatures_kerning_and_graphemes_across_spans() {
+        let text = "ffi AV x\u{0323}";
+        let spans = [1, 5, 8, 9].map(|end| SizeSpan { end, size: SIZE });
+        let shaped = shape_sized(text, FONT, SIZE * 2, &spans).unwrap();
+        for width in [1, i32::MAX] {
+            assert_eq!(wrap(&shaped, width).unwrap(), layout(text, width));
+        }
+    }
+
+    #[test]
+    fn mixed_sizes_round_at_line_origin_not_at_each_span() {
+        let sizes = [SIZE, SIZE + 1];
+        let spans = [
+            SizeSpan {
+                end: 1,
+                size: sizes[0],
+            },
+            SizeSpan {
+                end: 2,
+                size: sizes[1],
+            },
+        ];
+        let shaped = shape_sized("WW", FONT, SIZE * 2, &spans).unwrap();
+        let lines = wrap(&shaped, i32::MAX).unwrap();
+        let line = &lines[0];
+        let face = Face::from_slice(FONT, 0).unwrap();
+        let units = i32::from(
+            face.glyph_hor_advance(face.glyph_index('W').unwrap())
+                .unwrap(),
+        );
+        let em = face.units_per_em();
+        let width = |size| (units * size + em / 2) / em;
+        assert_eq!(line.font_size, sizes[1]);
+        assert_eq!(line.width, width(sizes.iter().sum()));
+        assert_ne!(line.width, width(sizes[0]) + width(sizes[1]));
+        assert_eq!(line.glyphs[0].font_size, sizes[0]);
+        assert_eq!(line.glyphs[1].font_size, sizes[1]);
+        assert_eq!(line.glyphs[1].x, width(sizes[0]));
+        assert_eq!(line.glyphs[1].advance, line.width - width(sizes[0]));
+        assert_eq!(line.carets[1].x, line.glyphs[1].x);
+        assert_eq!(line.carets[2].x, line.width);
+
+        let wrapped = wrap(&shaped, width(sizes[1])).unwrap();
+        assert_eq!(wrapped.len(), 2);
+        for (line, size) in wrapped.iter().zip(sizes) {
+            assert_eq!((line.font_size, line.width), (size, width(size)));
+            assert_eq!(line.glyphs[0].x, 0);
+            assert_eq!(line.glyphs[0].advance, width(size));
+        }
+    }
+
+    #[test]
+    fn size_changes_must_land_on_grapheme_boundaries() {
+        let text = "😀x\u{0323}";
+        let span = |end, size| SizeSpan { end, size };
+        let error = shape_sized(text, FONT, SIZE, &[span(2, SIZE), span(3, SIZE + 1)]).unwrap_err();
+        assert!(error.contains("inside a grapheme at scalar offset 2"));
+
+        let shaped = shape_sized(text, FONT, SIZE, &[span(1, SIZE), span(3, SIZE + 1)]).unwrap();
+        let lines = wrap(&shaped, i32::MAX).unwrap();
+        let offsets: Vec<_> = lines[0].carets.iter().map(|caret| caret.offset).collect();
+        assert_eq!(offsets, [0, 1, 3]);
+        assert_eq!(lines[0].glyphs.last().unwrap().font_size, SIZE + 1);
+
+        for invalid in [
+            vec![span(2, SIZE)],
+            vec![span(4, SIZE)],
+            vec![span(1, SIZE), span(1, SIZE), span(3, SIZE)],
+            vec![span(3, 0)],
+        ] {
+            assert!(shape_sized(text, FONT, SIZE, &invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn wrap_prefers_spaces_and_preserves_no_break_text_across_size_seams() {
+        let spans = [
+            SizeSpan { end: 3, size: SIZE },
+            SizeSpan {
+                end: 5,
+                size: SIZE * 2,
+            },
+        ];
+        let shaped = shape_sized("W WWW", FONT, SIZE, &spans).unwrap();
+        let width = layout("W W", i32::MAX)[0].width;
+        let lines = wrap(&shaped, width).unwrap();
+        assert_eq!((lines[0].end, lines[0].font_size), (2, SIZE));
+        assert_eq!((lines[1].end, lines[1].font_size), (3, SIZE));
+        assert_eq!((lines[2].end, lines[2].font_size), (4, SIZE * 2));
+
+        for text in ["W\u{00a0}W", "W\u{2011}W"] {
+            let spans = [
+                SizeSpan { end: 1, size: SIZE },
+                SizeSpan {
+                    end: 2,
+                    size: SIZE * 2,
+                },
+                SizeSpan { end: 3, size: SIZE },
+            ];
+            let shaped = shape_sized(text, FONT, SIZE, &spans).unwrap();
+            assert_eq!(wrap(&shaped, 1).unwrap(), wrap(&shaped, i32::MAX).unwrap());
+            assert_eq!(wrap(&shaped, 1).unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn lf_is_not_a_contributing_span_on_empty_or_nonempty_lines() {
+        let spans = [
+            SizeSpan {
+                end: 1,
+                size: SIZE * 3,
+            },
+            SizeSpan { end: 2, size: SIZE },
+            SizeSpan {
+                end: 3,
+                size: SIZE * 4,
+            },
+        ];
+        let shaped = shape_sized("\nW\n", FONT, SIZE * 2, &spans).unwrap();
+        let lines = wrap(&shaped, i32::MAX).unwrap();
+        let sizes: Vec<_> = lines
+            .iter()
+            .map(|l| (l.start, l.end, l.font_size))
+            .collect();
+        assert_eq!(sizes, [(0, 0, SIZE * 2), (1, 2, SIZE), (3, 3, SIZE * 2)]);
     }
 
     #[test]
