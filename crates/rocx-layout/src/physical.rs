@@ -568,7 +568,9 @@ mod tests {
         let mut font = FONT.to_vec();
         let tables = usize::from(u16::from_be_bytes(font[4..6].try_into().unwrap()));
         let hhea = font[12..12 + 16 * tables]
-            .chunks_exact(16)
+            .as_chunks::<16>()
+            .0
+            .iter()
             .find(|entry| &entry[..4] == b"hhea")
             .unwrap();
         let hhea = u32::from_be_bytes(hhea[8..12].try_into().unwrap()) as usize;
