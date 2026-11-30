@@ -165,6 +165,11 @@ inline hyperlinks with body paragraph and scalar coordinates. A wrapped
 link can return several rectangles. The demo marks the regions without
 creating navigation targets.
 
+`geometry.pageImages(index)` returns atomic PNG placements with their
+original body slot and declared size. `geometry.imagePng(partName)`
+copies the corresponding embedded bytes. This layer does not add text
+rows or caret stops.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies

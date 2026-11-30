@@ -23,7 +23,7 @@ function element() {
 async function setup(t) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
-    "colored", "linked", "storyvariants", "oddsection",
+    "colored", "linked", "pictured", "storyvariants", "oddsection",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -63,11 +63,13 @@ async function setup(t) {
   t.mock.method(globalThis, "setTimeout", () => {});
 
   await import(`./main.mjs?case=${encodeURIComponent(t.name)}`);
-  const reply = (data) => worker.emit("message", { data });
+  const reply = (data) => worker.emit("message", {
+    data: data.type === "layout" ? { imageParts: new Map(), ...data } : data,
+  });
   const emptyPage = {
     index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
     glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [], linkRects: [],
-    spec: { width: 3203, height: 4608 },
+    images: [], spec: { width: 3203, height: 4608 },
   };
   const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
     type: "layout", id: request.id, revision: request.revision ?? request.id, requestId, geometry,
@@ -206,6 +208,38 @@ test("link rectangles are inert paint beneath ordinary body selection", async (t
   assert.equal(highlight.children[0].attributes.class, "selection");
   assert.equal(links.children[0].attributes.class, "link-region");
   assert.match(controls.status.textContent, /read-only.*scalar offset 8$/);
+});
+
+test("an image-only sheet paints internal bytes at the placement without a text hit", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.pictured.click();
+  const request = requests.at(-1);
+  assert.equal(request.inlinePng, true);
+  const part = "word/media/image1.png";
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQI12NgYGD4DwABBAEAgLvRWwAAAABJRU5ErkJggg==";
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-inline-png.docx", editable: false,
+    imageParts: new Map([[part, Buffer.from(png, "base64")]]),
+    pages: [{
+      ...emptyPage,
+      images: [{ body_index: 1, part_name: part, x: 64, top: 128, width: 2560, height: 2176 }],
+    }],
+  });
+  const [page] = controls.pages.children;
+  const [image] = page.children.filter(({ tag }) => tag === "image");
+  assert.deepEqual(image.attributes, {
+    "data-body-index": "1", "pointer-events": "none", x: "64", y: "128",
+    width: "2560", height: "2176", href: `data:image/png;base64,${png}`, preserveAspectRatio: "none",
+  });
+  assert.equal(controls.editor.hidden, true);
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.layoutId, point.revision, point.page], ["point", request.id, 4, 0]);
+  reply({ ...point, selection: [] });
+  assert.match(controls.status.textContent, /read-only.*no text hit$/);
+  assert.ok(page.children.filter(({ tag }) => tag === "g").every(({ children }) => !children.length));
 });
 
 test("margin stories share outlines with body ink without sharing selection layers", async (t) => {

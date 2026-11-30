@@ -2,6 +2,7 @@ use crate::{
     FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SectionStart, SizeSpan,
     glyph_colors::ColorSpan,
     hyperlinks::LinkSpan,
+    inline_images::ImageInput,
     table_layout::{CellInput, TableInput},
 };
 use rocx::editor::{
@@ -29,15 +30,16 @@ pub(crate) struct Projection {
     pub page: PageSpec,
     pub styles: Vec<FlowStyle>,
     pub sizes: Vec<ParagraphSize>,
-    // Sectioned body slots, including an empty entry for each table.
+    // Sectioned body slots, including an empty entry for each table or image.
     pub(crate) colors: Vec<Vec<ColorSpan>>,
-    // One entry per source body slot; legacy profiles and table slots contain no links.
+    // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
     pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
     pub(crate) even_page_stories: bool,
     pub(crate) tables: Vec<TableInput>,
+    pub(crate) images: Vec<ImageInput>,
 }
 
 /// Project a plain, single-section, single-column DOCX body into prototype
@@ -153,13 +155,14 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         return Err("section 0: headers and footers are unsupported".into());
     }
     let body = doc.body();
-    let (resolved, checked_links, checked_tables, even_page_stories) = match profile {
+    let (resolved, checked_links, checked_tables, checked_images, even_page_stories) = match profile
+    {
         Profile::Sized(baseline) => {
             let resolved = resolve_font_sizes(doc, baseline).map_err(|e| e.to_string())?;
             if resolved.len() != body.len() {
                 return Err("sized source and body projection differ".into());
             }
-            (resolved, Vec::new(), Vec::new(), false)
+            (resolved, Vec::new(), Vec::new(), Vec::new(), false)
         }
         Profile::Sectioned(baseline) => {
             let resolved =
@@ -173,15 +176,18 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 resolved.paragraphs,
                 resolved.hyperlinks,
                 resolved.tables,
+                resolved.images,
                 resolved.even_page_stories,
             )
         }
-        _ => (Vec::new(), Vec::new(), Vec::new(), false),
+        _ => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false),
     };
     let mut sizes = Vec::with_capacity(resolved.len() + checked_tables.len());
     let mut draft_sizes = Vec::with_capacity(sizes.capacity());
     let mut tables = Vec::with_capacity(checked_tables.len());
+    let mut images = Vec::with_capacity(checked_images.len());
     let mut checked_tables = checked_tables.into_iter();
+    let mut checked_images = checked_images.into_iter().peekable();
     let mut checked_links = checked_links.iter();
     let mut resolved = resolved.iter();
     let mut paragraphs = Vec::with_capacity(body.len());
@@ -237,6 +243,36 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 "sized source and body projection differ".into(),
             ));
         }
+        if let Profile::Sectioned(baseline) = profile
+            && checked_images
+                .peek()
+                .is_some_and(|image| image.body_index == index)
+        {
+            let image = checked_images.next().unwrap();
+            if !checked_links.next().is_some_and(Vec::is_empty) {
+                return Err(contextualize(
+                    "image paragraphs cannot contain hyperlinks".into(),
+                ));
+            }
+            images.push(ImageInput {
+                body_index: image.body_index,
+                width: image.width,
+                height: image.height,
+                part_name: image.part_name,
+                png: image.png,
+            });
+            // As for tables, only the non-text item paints this source slot.
+            paragraphs.push(String::new());
+            colors.push(Vec::new());
+            links.push(Vec::new());
+            sizes.push(ParagraphSize {
+                default: baseline,
+                spans: Vec::new(),
+            });
+            draft_sizes.push(baseline);
+            styles.push(FlowStyle::default());
+            continue;
+        }
         let style = paragraph_style(paragraph, profile).map_err(contextualize)?;
         let mut link_spans = Vec::new();
         let (text, size) = if matches!(profile, Profile::Sectioned(_)) {
@@ -273,6 +309,9 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             styles.push(style);
         }
     }
+    if checked_images.next().is_some() {
+        return Err("raw and typed inline image projections differ".into());
+    }
     match profile {
         Profile::Plain => verify_plain_flow(doc),
         Profile::Direct => verify_direct_flow(doc),
@@ -291,6 +330,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         story_margins,
         even_page_stories,
         tables,
+        images,
     })
 }
 
@@ -886,6 +926,33 @@ mod tests {
         .err()
         .unwrap();
         assert!(err.contains("hyperlink projections differ"), "{err}");
+    }
+
+    #[test]
+    fn sectioned_png_reserves_the_original_slot_without_text_or_inherited_size() {
+        let doc =
+            ImportedDocument::open(include_bytes!("../tests/fixtures/physical-inline-png.docx"))
+                .unwrap();
+        let flow = sectioned_flow(&doc, 640).unwrap();
+        assert_eq!(flow.text, ["Before", "", "After"]);
+        assert_eq!(flow.sections[0].end, 3);
+        let [image] = flow.images.as_slice() else {
+            panic!("expected one image");
+        };
+        assert_eq!(
+            (image.body_index, image.width, image.height),
+            (1, 2560, 2176)
+        );
+        assert_eq!(image.part_name.as_ref(), "word/media/image1.png");
+        assert!(image.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert_eq!(flow.draft_sizes, [768, 640, 768]);
+        assert_eq!(flow.sizes[1].default, 640);
+        assert!(flow.sizes[1].spans.is_empty());
+        assert_eq!(flow.styles[1], FlowStyle::default());
+        assert!(flow.links[1].is_empty() && flow.colors[1].is_empty());
+        assert!(plain_section(&doc).is_err());
+        assert!(section_flow(&doc).is_err());
+        assert!(section_sized_flow(&doc, 640).is_err());
     }
 
     #[test]

@@ -142,20 +142,24 @@ impl LayoutSession {
             tables,
             colors,
             links,
+            images,
             ..
         } = crate::import::sectioned_flow(&source, self.size)?;
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
         let stories =
             self.prepare_page_stories(&source, &sections, &story_margins, even_page_stories)?;
-        let mut geometry = self.layout_sectioned_painted_pages(
+        let mut geometry = self.layout_sectioned_asset_pages(
             &text,
             &sections,
             &styles,
             &sizes,
-            &tables,
-            crate::hyperlinks::BodyPaint {
-                colors: &colors,
-                links: &links,
+            crate::physical::SectionAssets {
+                tables: &tables,
+                images: &images,
+                paint: crate::hyperlinks::BodyPaint {
+                    colors: &colors,
+                    links: &links,
+                },
             },
         )?;
         geometry.stories = stories;
@@ -183,6 +187,7 @@ impl LayoutSession {
                 tables: Vec::new(),
                 colors: Vec::new(),
                 links: Vec::new(),
+                images: Vec::new(),
             })
         }
     }

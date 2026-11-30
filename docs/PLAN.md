@@ -97,8 +97,8 @@ and its linked issues are closed.
 (#115)](https://github.com/ReinderVosDeWael/rocx/issues/115) are the next
 layout block. The shared kernel now places whole rows and keeps cell
 paint separate from body caret coordinates, including table-only sheets.
-Firefox verifies the painted cells and body-only selection
-([PR #118](https://github.com/ReinderVosDeWael/rocx/pull/118)).
+Firefox verifies the painted cells and body-only selection.
+[PR #118](https://github.com/ReinderVosDeWael/rocx/pull/118) landed on `main`.
 [Horizontal cell spans (#117)](https://github.com/ReinderVosDeWael/rocx/issues/117)
 reuse the same renderer with cell widths taken from the covered grid
 columns ([PR #120](https://github.com/ReinderVosDeWael/rocx/pull/120)).
@@ -118,9 +118,12 @@ select margin paint from the actual sheet after repagination
 add a blank sheet only when a later section requests it
 ([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132)).
 [Inline hyperlinks (#131)](https://github.com/ReinderVosDeWael/rocx/issues/131)
-add source-mapped regions without changing shape keys.
+add source-mapped regions without changing shape keys
+([PR #134](https://github.com/ReinderVosDeWael/rocx/pull/134)).
 [Inline PNG images (#133)](https://github.com/ReinderVosDeWael/rocx/issues/133)
 are the first atomic drawing layout slice.
+[Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
+will reserve more row space without rewrapping.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)

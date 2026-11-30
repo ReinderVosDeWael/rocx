@@ -107,6 +107,7 @@ fn main() {
     );
     let colors = color_fixture(font.clone(), font_size);
     let hyperlinks = hyperlink_fixture(font.clone(), font_size);
+    let images = image_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -169,6 +170,7 @@ fn main() {
             "minTableRow": min_table_row,
             "colors": colors,
             "hyperlinks": hyperlinks,
+            "images": images,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -178,6 +180,39 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let original =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-inline-png.docx");
+    let alternate = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-png-alternate.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let first = session.open_sized_section_pages(original).unwrap();
+    let second = session.open_sized_section_pages(alternate).unwrap();
+    let describe = |geometry: &PhysicalSnapshot| {
+        let pages: Vec<_> = (0..geometry.rows.len())
+            .map(|page| geometry.page_images(page).unwrap())
+            .collect();
+        let image = &pages[1][0];
+        json!({"snapshot": physical_result(geometry), "pages": pages,
+            "png": geometry.image_png(&image.part_name).unwrap()})
+    };
+    let caret = first
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = first
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": export})
 }
 
 fn hyperlink_fixture(font: Vec<u8>, font_size: i32) -> Value {

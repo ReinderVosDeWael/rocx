@@ -16,6 +16,7 @@ const tableheaders = "physical-repeated-table-headers.docx";
 const verticalmerge = "physical-vertical-table-merge.docx";
 const colored = "physical-direct-run-colors.docx";
 const linked = "physical-direct-hyperlink.docx";
+const pictured = "physical-inline-png.docx";
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -37,8 +38,9 @@ async function loadAsset(name, method) {
 
 function layoutSource({
   docx, sized, sectioned, pageStories, decimalLists, fixedGridTables,
-  tableSpan, repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks,
+  tableSpan, repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng,
 }) {
+  if (inlinePng) return pictured;
   if (hyperlinks) return linked;
   if (runColors) return colored;
   if (verticalTableMerge) return verticalmerge;
@@ -82,6 +84,7 @@ async function start() {
 
   function postLayout({ snapshot, layoutId, source, edition, draft, opened }, requestId, geometry) {
     const transfer = [];
+    const imageParts = new Map();
     function pack({ lines, glyphs, glyphSizes, rows }) {
       transfer.push(lines.buffer, glyphs.buffer, glyphSizes.buffer, rows.buffer);
       return { lines, glyphs, glyphSizes, rows };
@@ -91,13 +94,23 @@ async function start() {
       const body = snapshot.page(i);
       const metrics = snapshot.pageMetrics(i);
       if (!metrics) throw new Error(`missing metrics for page ${i + 1}`);
-      // Paint layers are copied JS data, not transferable geometry buffers.
+      // Image placements are copied metadata; PNG buffers are transferred once per part.
+      const images = snapshot.pageImages(i) ?? [];
+      for (const { part_name } of images) {
+        if (imageParts.has(part_name)) continue;
+        const png = snapshot.imagePng(part_name);
+        if (!png) throw new Error("missing internal PNG for a placed image");
+        imageParts.set(part_name, png);
+        transfer.push(png.buffer);
+      }
+      // Other paint layers are copied JS data, not transferable geometry buffers.
       const page = {
         index: body.index, spec: metrics.spec, ...pack(body), listLabels: snapshot.pageListLabels(i),
         tableRows: snapshot.pageTableRows(i) ?? [],
         glyphColors: snapshot.pageGlyphColors(i),
         // Targets are metadata; the renderer only needs rectangles.
         linkRects: snapshot.pageLinks(i)?.map(({ rect }) => rect) ?? [],
+        images,
         parityBlank: snapshot.isParityBlank(i),
       };
       if (opened) {
@@ -113,7 +126,7 @@ async function start() {
     });
     self.postMessage({
       type: "layout", id: layoutId, requestId, revision: snapshot.revision, pages, source,
-      editable: !!draft, edition, geometry,
+      editable: !!draft, edition, geometry, imageParts,
     }, transfer);
   }
 
@@ -134,7 +147,7 @@ async function start() {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
     const next = { layoutId, source };
     try {
-      if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked].includes(source)) {
+      if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured].includes(source)) {
         next.opened = docxSession.openSizedSectionPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {

@@ -13,7 +13,8 @@ const tableheaders = document.querySelector("#tableheaders");
 const verticalmerge = document.querySelector("#verticalmerge");
 const colored = document.querySelector("#colored");
 const linked = document.querySelector("#linked");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked];
+const pictured = document.querySelector("#pictured");
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -98,7 +99,18 @@ function paintTableRows(tableRows, outline) {
   return ink;
 }
 
-function renderPage(page, source) {
+function pngDataUrl(bytes) {
+  // The worker supplies only validated internal PNGs. Bound each argument list
+  // and align chunks to three bytes so only the final chunk can have padding.
+  const chunkSize = 12 * 1024;
+  let href = "data:image/png;base64,";
+  for (let start = 0; start < bytes.length; start += chunkSize) {
+    href += btoa(String.fromCharCode(...bytes.subarray(start, start + chunkSize)));
+  }
+  return href;
+}
+
+function renderPage(page, source, imageUrls) {
   const { index, spec: { width, height } } = page;
   const root = svg("svg", {
     class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
@@ -158,6 +170,14 @@ function renderPage(page, source) {
     root.append(labelInk);
   }
   if (page.tableRows.length) root.append(paintTableRows(page.tableRows, outline));
+  for (const { body_index, part_name, x, top, width, height } of page.images) {
+    const href = imageUrls.get(part_name);
+    if (!href) throw new Error("missing PNG data for a placed image");
+    root.append(svg("image", {
+      "data-body-index": body_index, "pointer-events": "none",
+      x, y: top, width, height, href, preserveAspectRatio: "none",
+    }));
+  }
   root.append(cursor);
   return { root, highlight, cursor };
 }
@@ -209,6 +229,7 @@ function requestLayout({
   verticalTableMerge = false,
   runColors = false,
   hyperlinks = false,
+  inlinePng = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
@@ -219,7 +240,7 @@ function requestLayout({
   syncEditor();
   worker.postMessage({
     ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
-    repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, alternate,
+    repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, alternate,
   });
 }
 
@@ -242,7 +263,9 @@ function matchesDownload({ id, layoutId, revision }) {
 }
 
 function paintLayout(data) {
-  views = data.pages.map((page) => renderPage(page, data.source));
+  const imageUrls = new Map();
+  for (const [part, bytes] of data.imageParts) imageUrls.set(part, pngDataUrl(bytes));
+  views = data.pages.map((page) => renderPage(page, data.source, imageUrls));
   pages.replaceChildren(...views.map(({ root }) => root));
   const { id, revision, source, editable, edition } = data;
   current = { id, revision, source, editable, edition };
@@ -342,6 +365,7 @@ tableheaders.addEventListener("click", () => requestLayout({ docx: true, repeate
 verticalmerge.addEventListener("click", () => requestLayout({ docx: true, verticalTableMerge: true }));
 colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
 linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
+pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

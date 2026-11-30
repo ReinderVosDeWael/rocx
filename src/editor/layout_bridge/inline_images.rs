@@ -1,0 +1,587 @@
+//! Guard the measured, image-only body paragraph profile.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+use super::{Children, ImportedDocument, PARAGRAPH_IDS, RUN_IDS, attrs, content};
+use crate::{
+    Diagnostic, Result, Rule, RunFormat,
+    editor::{BodyBlock, ImportedInline, ImportedInlineNode},
+    xml::Node,
+};
+
+const PICTURE: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const MAX_PNG_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PNG_DIMENSION: u32 = 4096;
+
+/// A direct body image backed by the physical main part's embedded relationship.
+#[derive(Debug)]
+pub struct ResolvedBodyImage {
+    pub body_index: usize,
+    /// Declared extent in 1/64 point.
+    pub width: i32,
+    pub height: i32,
+    pub part_name: Arc<str>,
+    pub png: Arc<[u8]>,
+}
+
+pub(super) struct GuardedImage<'a> {
+    body_index: usize,
+    width_emu: i64,
+    height_emu: i64,
+    doc_properties: &'a Node,
+    relationship_id: &'a str,
+}
+
+type Check<T> = std::result::Result<T, String>;
+
+pub(super) fn has_direct_drawing(paragraph: &Node) -> bool {
+    paragraph
+        .elements()
+        .any(|node| node.name == "w:r" && node.child("w:drawing").is_some())
+}
+
+fn shape(node: &Node, name: &str, allowed: &[&str], children: Children) -> Check<()> {
+    if node.name != name {
+        return Err(format!("expected {name}, found {}", node.name));
+    }
+    attrs(node, allowed)?;
+    content(node, children)
+}
+
+fn leaf(node: &Node, name: &str, allowed: &[&str]) -> Check<()> {
+    shape(node, name, allowed, Children::Empty)
+}
+
+fn exact<const N: usize>(node: &Node) -> Check<[&Node; N]> {
+    let mut children = node.elements();
+    let mut items = [node; N];
+    let error = || format!("expected exactly {N} children in {}", node.name);
+    for item in &mut items {
+        *item = children.next().ok_or_else(error)?;
+    }
+    if children.next().is_some() {
+        return Err(error());
+    }
+    Ok(items)
+}
+
+fn without_empty_properties<'a>(node: &'a Node, properties: &str) -> Check<&'a Node> {
+    match node.elements().next() {
+        Some(props) if props.name == properties => {
+            leaf(props, properties, &[])?;
+            let [_, child] = exact(node)?;
+            Ok(child)
+        }
+        _ => {
+            let [child] = exact(node)?;
+            Ok(child)
+        }
+    }
+}
+
+fn metadata(node: &Node, name: &str) -> Check<()> {
+    leaf(node, name, &["id", "name", "descr", "title"])?;
+    if node.get("id").and_then(|s| s.parse::<u32>().ok()).is_none() || node.get("name").is_none() {
+        return Err(format!("{name} requires a numeric id and a name"));
+    }
+    Ok(())
+}
+
+fn extent(node: &Node, name: &str) -> Check<(i64, i64)> {
+    leaf(node, name, &["cx", "cy"])?;
+    let dimension = |attribute| {
+        node.get(attribute)
+            .and_then(|s| s.parse::<i64>().ok())
+            .filter(|&emu| emu > 0)
+            .ok_or_else(|| format!("{name} requires positive integer cx and cy"))
+    };
+    Ok((dimension("cx")?, dimension("cy")?))
+}
+
+pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<GuardedImage<'_>> {
+    shape(paragraph, "w:p", PARAGRAPH_IDS, Children::Elements)?;
+    let run = without_empty_properties(paragraph, "w:pPr")?;
+    shape(run, "w:r", RUN_IDS, Children::Elements)?;
+    let drawing = without_empty_properties(run, "w:rPr")?;
+    shape(drawing, "w:drawing", &[], Children::Elements)?;
+    let [inline] = exact(drawing)?;
+    shape(inline, "wp:inline", &[], Children::Elements)?;
+
+    let mut children = inline.elements();
+    let declared_extent = children.next().ok_or("missing wp:extent")?;
+    let (width_emu, height_emu) = extent(declared_extent, "wp:extent")?;
+    let doc_properties = children.next().ok_or("missing wp:docPr")?;
+    metadata(doc_properties, "wp:docPr")?;
+    let mut graphic = children.next().ok_or("missing a:graphic")?;
+    if graphic.name == "wp:cNvGraphicFramePr" {
+        shape(graphic, "wp:cNvGraphicFramePr", &[], Children::Elements)?;
+        if graphic.elements().next().is_some() {
+            let [lock] = exact(graphic)?;
+            leaf(lock, "a:graphicFrameLocks", &["noChangeAspect"])?;
+            if !matches!(
+                lock.get("noChangeAspect"),
+                None | Some("0" | "1" | "true" | "false")
+            ) {
+                return Err("invalid noChangeAspect".into());
+            }
+        }
+        graphic = children.next().ok_or("missing a:graphic")?;
+    }
+    if children.next().is_some() {
+        return Err("unsupported children in wp:inline".into());
+    }
+    shape(graphic, "a:graphic", &[], Children::Elements)?;
+    let [data] = exact(graphic)?;
+    shape(data, "a:graphicData", &["uri"], Children::Elements)?;
+    if data.get("uri") != Some(PICTURE) {
+        return Err("expected DrawingML picture data".into());
+    }
+    let [picture] = exact(data)?;
+    shape(picture, "pic:pic", &[], Children::Elements)?;
+
+    let [nonvisual, fill, props] = exact(picture)?;
+    shape(nonvisual, "pic:nvPicPr", &[], Children::Elements)?;
+    let [properties, picture_properties] = exact(nonvisual)?;
+    metadata(properties, "pic:cNvPr")?;
+    leaf(picture_properties, "pic:cNvPicPr", &[])?;
+
+    shape(fill, "pic:blipFill", &[], Children::Elements)?;
+    let [blip, stretch] = exact(fill)?;
+    leaf(blip, "a:blip", &["r:embed"])?;
+    let relationship_id = blip
+        .get("r:embed")
+        .filter(|id| !id.is_empty())
+        .ok_or("a:blip requires a nonempty r:embed")?;
+    shape(stretch, "a:stretch", &[], Children::Elements)?;
+    let [fill_rect] = exact(stretch)?;
+    leaf(fill_rect, "a:fillRect", &[])?;
+
+    shape(props, "pic:spPr", &[], Children::Elements)?;
+    let [transform, geometry] = exact(props)?;
+    shape(transform, "a:xfrm", &[], Children::Elements)?;
+    let [offset, intrinsic_extent] = exact(transform)?;
+    leaf(offset, "a:off", &["x", "y"])?;
+    let origin = |key| offset.get(key).and_then(|s| s.parse::<i64>().ok()) == Some(0);
+    if !origin("x") || !origin("y") || extent(intrinsic_extent, "a:ext")? != (width_emu, height_emu)
+    {
+        return Err("picture transform must be at the origin and match wp:extent".into());
+    }
+    shape(geometry, "a:prstGeom", &["prst"], Children::Elements)?;
+    if geometry.get("prst") != Some("rect") {
+        return Err("picture geometry must be rectangular".into());
+    }
+    if geometry.elements().next().is_some() {
+        let [adjustments] = exact(geometry)?;
+        leaf(adjustments, "a:avLst", &[])?;
+    }
+
+    Ok(GuardedImage {
+        body_index,
+        width_emu,
+        height_emu,
+        doc_properties,
+        relationship_id,
+    })
+}
+
+impl GuardedImage<'_> {
+    fn verify_typed(&self, doc: &ImportedDocument) -> Check<()> {
+        let mismatch = || "raw and typed inline image projections differ".to_owned();
+        let Some(BodyBlock::Paragraph(paragraph)) = doc.body().get(self.body_index) else {
+            return Err(mismatch());
+        };
+        let [ImportedInlineNode::Run(run)] = paragraph.inline_structure.as_slice() else {
+            return Err(mismatch());
+        };
+        let drawing = run.drawing.as_deref().ok_or_else(mismatch)?;
+        let is_drawing = |items: &[ImportedInline]| matches!(items, [ImportedInline::Opaque(name)] if name == "w:drawing");
+        if !paragraph.text.is_empty()
+            || !is_drawing(&paragraph.inline_items)
+            || !paragraph.layout.is_empty()
+            || paragraph.mark_revision.is_some()
+            || !paragraph.flags.is_empty()
+            || !is_drawing(&run.items)
+            || run.has_opaque_formatting
+            || run.property_revision.is_some()
+            || run.format != RunFormat::default()
+            || drawing.kind != "image"
+            || drawing.placement != "inline"
+            || drawing.relationship_id.as_deref() != Some(self.relationship_id)
+            || drawing.width_emu != Some(self.width_emu)
+            || drawing.height_emu != Some(self.height_emu)
+            || drawing.name.as_deref() != self.doc_properties.get("name")
+            || drawing.title.as_deref() != self.doc_properties.get("title")
+            || drawing.description.as_deref() != self.doc_properties.get("descr")
+            || drawing.geometry.is_some()
+            || drawing.shape_text.is_some()
+            || drawing.crop.is_some()
+            || drawing.rotation.is_some()
+            || drawing.flip_horizontal.is_some()
+            || drawing.flip_vertical.is_some()
+        {
+            return Err(mismatch());
+        }
+        Ok(())
+    }
+}
+
+fn layout_extent(emu: i64) -> Check<i32> {
+    emu.checked_mul(64)
+        .and_then(|scaled| scaled.checked_add(6350))
+        .and_then(|rounded| i32::try_from(rounded / 12700).ok())
+        .filter(|&value| value > 0)
+        .ok_or_else(|| "image extent is outside the positive layout range".into())
+}
+
+fn verify_png(bytes: &[u8]) -> Check<()> {
+    if bytes.len() > MAX_PNG_BYTES {
+        return Err("PNG exceeds the image byte limit".into());
+    }
+    // Read only the mandatory first chunk. Rendering/decoding is separate.
+    if bytes.len() < 33 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") {
+        return Err("expected a PNG signature and IHDR chunk".into());
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    if !(1..=MAX_PNG_DIMENSION).contains(&width) || !(1..=MAX_PNG_DIMENSION).contains(&height) {
+        return Err("PNG dimensions exceed the supported pixel range".into());
+    }
+    Ok(())
+}
+
+pub(super) fn resolve(
+    doc: &ImportedDocument,
+    images: Vec<GuardedImage<'_>>,
+) -> Result<Vec<ResolvedBodyImage>> {
+    if images.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: BTreeSet<_> = doc
+        .package
+        .relationships(&doc.main, "image")?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    let mut assets = BTreeMap::<&str, (Arc<str>, Arc<[u8]>)>::new();
+    images
+        .into_iter()
+        .map(|image| {
+            let error = |message| {
+                Diagnostic::new(Rule::UnsupportedProfile, message)
+                    .at(format!("body block {}", image.body_index))
+            };
+            image.verify_typed(doc).map_err(error)?;
+            let width = layout_extent(image.width_emu).map_err(error)?;
+            let height = layout_extent(image.height_emu).map_err(error)?;
+            let id = image.relationship_id;
+            let (part_name, png) = if let Some(asset) = assets.get(id) {
+                asset.clone()
+            } else {
+                if !ids.contains(id) {
+                    return Err(error(format!("missing image relationship {id:?}")).into());
+                }
+                let (_, part) = doc
+                    .package
+                    .related(&doc.main, &format!("#{id}"))
+                    .map_err(|_| {
+                        error(format!(
+                            "image relationship {id:?} must select internal media"
+                        ))
+                    })?
+                    .ok_or_else(|| error(format!("missing image relationship {id:?}")))?;
+                if !doc
+                    .package
+                    .content_type_for(&part)?
+                    .is_some_and(|mime| mime.eq_ignore_ascii_case("image/png"))
+                {
+                    return Err(
+                        error("embedded image requires image/png content type".into()).into(),
+                    );
+                }
+                let png = doc
+                    .package
+                    .parts
+                    .get(&part)
+                    .ok_or_else(|| error(format!("missing embedded image part {part:?}")))?;
+                verify_png(png).map_err(error)?;
+                let asset = (Arc::from(part), Arc::clone(png));
+                assets.insert(id, asset.clone());
+                asset
+            };
+            Ok(ResolvedBodyImage {
+                body_index: image.body_index,
+                width,
+                height,
+                part_name,
+                png,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        editor::layout_bridge::{Profile, paragraph, resolve_sectioned_table_flow},
+        ooxml::WordParts,
+        opc::PackagePlan,
+    };
+
+    const MAIN_RELS: &str = "word/_rels/document.xml.rels";
+    const PNG: &str = "word/media/image1.png";
+
+    fn fixture() -> ImportedDocument {
+        let doc = ImportedDocument::open(include_bytes!("../../../assets/default.docx")).unwrap();
+        let mut package = doc.package;
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x02\0\0\0\x02\
+            \x08\x06\0\0\0\x72\xb6\x0d\x24\0\0\0\x16IDAT\x78\xda\x63\xf8\xcf\xc0\xf0\x1f\
+            \x08\x1b\x18\x80\x34\x10\x30\x30\0\0\x41\xd5\x07\x7a\x73\xf4\x8b\x83\
+            \0\0\0\0IEND\xae\x42\x60\x82";
+        package.parts.insert(PNG.into(), Arc::from(&png[..]));
+        package.content_type(PNG, "image/png").unwrap();
+        let id = package
+            .relation(&doc.main, "image", "media/image1.png")
+            .unwrap();
+        let main = format!(
+            r#"<w:document xmlns:w="{}" xmlns:r="{}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+               xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="{PICTURE}">
+            <w:body><w:p/><w:p><w:r><w:drawing><wp:inline><wp:extent cx="508000" cy="431800"/>
+            <wp:docPr id="1" name="Picture 1"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>
+            <a:graphic><a:graphicData uri="{PICTURE}"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="image.png"/>
+            <pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="{id}"/><a:stretch><a:fillRect/></a:stretch>
+            </pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="508000" cy="431800"/></a:xfrm>
+            <a:prstGeom prst="rect"/></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>
+            <w:sectPr/></w:body></w:document>"#,
+            crate::xml::W,
+            crate::xml::R,
+        );
+        let styles = format!(
+            r#"<w:styles xmlns:w="{}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+                <w:rPr><w:sz w:val="24"/></w:rPr></w:style></w:styles>"#,
+            crate::xml::W,
+        );
+        package
+            .put(&doc.main, Node::parse(main.as_bytes()).unwrap())
+            .unwrap();
+        package
+            .put("word/styles.xml", Node::parse(styles.as_bytes()).unwrap())
+            .unwrap();
+        reopen(package)
+    }
+
+    fn reopen(package: crate::opc::Package) -> ImportedDocument {
+        let bytes = PackagePlan::new(package).unwrap().to_bytes().unwrap();
+        ImportedDocument::open(&bytes).unwrap()
+    }
+
+    fn assert_rejected(document: &ImportedDocument, expected: &str) {
+        let message = resolve_sectioned_table_flow(document, 640)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains(expected), "{message}");
+    }
+
+    #[test]
+    fn rejects_ineligible_drawing_markup_even_when_the_typed_occurrence_exists() {
+        let doc = fixture();
+        let root = doc.package.word(&doc.main).unwrap();
+        let block = root.child("w:body").unwrap().elements().nth(1).unwrap();
+        let guarded = verify_shape(block, 1).unwrap();
+        guarded.verify_typed(&doc).unwrap();
+        let source = std::str::from_utf8(&doc.package.parts[&doc.main]).unwrap();
+        for (needle, replacement, expected) in [
+            (
+                "<wp:inline>",
+                "<wp:inline distT=\"1\">",
+                "wp:inline attribute",
+            ),
+            ("wp:inline", "wp:anchor", "expected wp:inline"),
+            (
+                "<w:drawing>",
+                "<w:t>mixed</w:t><w:drawing>",
+                "children in w:r",
+            ),
+            (
+                "<w:drawing>",
+                "<w:rPr><w:b/></w:rPr><w:drawing>",
+                "content in w:rPr",
+            ),
+            (
+                "<w:r><w:drawing>",
+                "<w:pPr><w:jc w:val=\"right\"/></w:pPr><w:r><w:drawing>",
+                "content in w:pPr",
+            ),
+            (
+                "<a:stretch>",
+                "<a:srcRect l=\"1\"/><a:stretch>",
+                "children in pic:blipFill",
+            ),
+            ("<a:xfrm>", "<a:xfrm rot=\"1\">", "a:xfrm attribute"),
+            (
+                "<a:ext cx=\"508000\"",
+                "<a:ext cx=\"507999\"",
+                "match wp:extent",
+            ),
+            ("<a:off x=\"0\"", "<a:off x=\"10\"", "at the origin"),
+            (
+                "<a:fillRect/>",
+                "<a:fillRect l=\"1\"/>",
+                "a:fillRect attribute",
+            ),
+            (
+                "<a:blip ",
+                "<a:blip r:link=\"rIdOther\" ",
+                "a:blip attribute",
+            ),
+            ("<a:blip ", "<a:blip cstate=\"none\" ", "a:blip attribute"),
+            (
+                "<pic:spPr>",
+                "<pic:spPr><a:effectLst/>",
+                "children in pic:spPr",
+            ),
+            (
+                "<a:prstGeom prst=\"rect\"",
+                "<a:prstGeom prst=\"ellipse\"",
+                "rectangular",
+            ),
+        ] {
+            assert!(source.contains(needle), "{needle}");
+            let mut package = doc.package.clone();
+            let modified = Node::parse(source.replace(needle, replacement).as_bytes()).unwrap();
+            package.put(&doc.main, modified).unwrap();
+            assert_rejected(&reopen(package), expected);
+        }
+        for profile in [
+            Profile::Plain,
+            Profile::Direct,
+            Profile::FontSizes,
+            Profile::SectionedFontSizes,
+            Profile::CellFontSizes,
+            Profile::StoryFontSizes,
+        ] {
+            assert!(paragraph(block, profile).is_err());
+        }
+        assert!(verify_shape(block, 0).unwrap().verify_typed(&doc).is_err());
+    }
+
+    #[test]
+    fn selects_embedded_media_from_the_relocated_main_and_checks_type_and_bounds() {
+        let doc = fixture();
+        let mut package = doc.package;
+        let relocated = "word/relocated.xml";
+        let relocated_rels = "word/_rels/relocated.xml.rels";
+        let main = package.word(&doc.main).unwrap();
+        package.put(relocated, main).unwrap();
+        let mime = package.content_type_for(&doc.main).unwrap().unwrap();
+        package.content_type(relocated, &mime).unwrap();
+        let mut root_rels = package.xml("_rels/.rels").unwrap();
+        root_rels
+            .elements_mut()
+            .find(|rel| rel.get("Target") == Some(&doc.main))
+            .unwrap()
+            .set("Target", relocated);
+        package.put("_rels/.rels", root_rels).unwrap();
+        assert_rejected(&reopen(package.clone()), "missing image relationship");
+
+        let mut relationships = package.xml(MAIN_RELS).unwrap();
+        let alternate = "word/media/selected.png";
+        let png = package.parts[PNG].clone();
+        package.parts.insert(alternate.into(), png.clone());
+        package.content_type(alternate, "image/png").unwrap();
+        let image = |node: &Node| node.get("Target") == Some("media/image1.png");
+        relationships
+            .elements_mut()
+            .find(|node| image(node))
+            .unwrap()
+            .set("Target", "media/selected.png");
+        package.put(relocated_rels, relationships.clone()).unwrap();
+        let flow = resolve_sectioned_table_flow(&reopen(package.clone()), 640).unwrap();
+        assert_eq!(flow.images[0].part_name.as_ref(), alternate);
+        assert_eq!(flow.images[0].png, png);
+
+        let mut wrong_kind = relationships.clone();
+        wrong_kind
+            .elements_mut()
+            .find(|rel| rel.get("Target") == Some("media/selected.png"))
+            .unwrap()
+            .set("Type", "https://example.test/not-image");
+        let mut modified = package.clone();
+        modified.put(relocated_rels, wrong_kind).unwrap();
+        assert_rejected(&reopen(modified), "missing image relationship");
+
+        let selected = relationships
+            .elements_mut()
+            .find(|rel| rel.get("Target") == Some("media/selected.png"))
+            .unwrap();
+        selected.set("Target", "https://example.test/external.png");
+        selected.set("TargetMode", "External");
+        let mut external = package.clone();
+        external.put(relocated_rels, relationships).unwrap();
+        assert_rejected(&reopen(external), "must select internal media");
+
+        let mut wrong_type = package.clone();
+        wrong_type.content_type(alternate, "image/jpeg").unwrap();
+        assert_rejected(&reopen(wrong_type), "requires image/png");
+
+        let mut wrong_signature = package.clone();
+        wrong_signature
+            .parts
+            .insert(alternate.into(), Arc::from(&b"not PNG"[..]));
+        assert_rejected(&reopen(wrong_signature), "PNG signature");
+
+        for invalid_width in [0, MAX_PNG_DIMENSION + 1] {
+            let mut payload = png.to_vec();
+            payload[16..20].copy_from_slice(&invalid_width.to_be_bytes());
+            let mut oversized = package.clone();
+            oversized.parts.insert(alternate.into(), payload.into());
+            assert_rejected(&reopen(oversized), "supported pixel range");
+        }
+        assert!(
+            verify_png(&vec![0; MAX_PNG_BYTES + 1])
+                .unwrap_err()
+                .contains("byte limit")
+        );
+    }
+
+    #[test]
+    fn refuses_active_normal_and_default_character_formatting() {
+        let doc = fixture();
+        let styles_path = "word/styles.xml";
+        let source = std::str::from_utf8(&doc.package.parts[styles_path]).unwrap();
+        for (needle, replacement, expected) in [
+            ("Normal", "CustomDefault", "default Normal style"),
+            ("<w:rPr>", "<w:pPr><w:keepNext/></w:pPr><w:rPr>", "w:pPr"),
+            (
+                "<w:rPr>",
+                "<w:basedOn w:val=\"Base\"/><w:rPr>",
+                "base style for Normal",
+            ),
+            (
+                "</w:styles>",
+                "<w:style w:type=\"character\" w:default=\"1\" w:styleId=\"DefaultParagraphFont\">\
+                 <w:rPr><w:vanish/></w:rPr></w:style></w:styles>",
+                "w:rPr",
+            ),
+        ] {
+            assert!(source.contains(needle), "{needle}");
+            let mut package = doc.package.clone();
+            let styles = Node::parse(source.replace(needle, replacement).as_bytes()).unwrap();
+            package.put(styles_path, styles).unwrap();
+            assert_rejected(&reopen(package), expected);
+        }
+    }
+
+    #[test]
+    fn image_extent_rounds_and_rejects_zero_and_overflow() {
+        assert_eq!(layout_extent(12700).unwrap(), 64);
+        assert_eq!(layout_extent(198).unwrap(), 1);
+        assert_eq!(layout_extent(298).unwrap(), 2);
+        for invalid in [0, 99, i64::MAX, 426_141_286_400] {
+            assert!(layout_extent(invalid).is_err(), "{invalid}");
+        }
+    }
+}

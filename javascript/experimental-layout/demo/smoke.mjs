@@ -771,6 +771,76 @@ try {
   target), "hyperlink target is not emitted as DOM or requested by the page");
   console.log("Firefox hyperlinks: wrapped link regions, real scalar hit and selection, no navigation");
 
+  const pngFixture = "physical-inline-png.docx";
+  const pngSource = new URL(`../../../crates/rocx-layout/tests/fixtures/${pngFixture}`, import.meta.url);
+  const pngResponse = await fetch(new URL(pngFixture, url));
+  assert.equal(pngResponse.ok, true, `GET ${pngFixture}: ${pngResponse.status}`);
+  assert.deepEqual(Buffer.from(await pngResponse.arrayBuffer()), await readFile(pngSource),
+    "served image DOCX matches the source fixture");
+  const { stdout: pngBytes } = await promisify(execFile)(process.env.PYTHON ?? "python3", [
+    "-c", "import base64, sys, zipfile; print(base64.b64encode(zipfile.ZipFile(sys.argv[1]).read('word/media/image1.png')).decode())",
+    fileURLToPath(pngSource),
+  ]);
+  await click("#pictured");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-inline-png.docx · read-only"),
+    "opened inline PNG DOCX");
+  const imagePages = await evaluate(async () => {
+    const result = [];
+    for (const page of document.querySelectorAll("svg.docx")) {
+      const images = [];
+      for (const image of page.querySelectorAll("image")) {
+        const href = image.getAttribute("href");
+        if (!href.startsWith("data:image/png;base64,")) throw new Error("non-PNG image URL");
+        const bitmap = new Image();
+        bitmap.src = href;
+        await bitmap.decode();
+        const rect = ["x", "y", "width", "height"].map((key) => Number(image.getAttribute(key)));
+        // Rasterize just the placed image at 1 pixel per point. With SVG's
+        // default aspect ratio, the square bitmap would leave 3 pt blank at either side.
+        const crop = page.cloneNode(false);
+        crop.setAttribute("viewBox", rect.join(" "));
+        crop.setAttribute("width", "40");
+        crop.setAttribute("height", "34");
+        crop.append(image.cloneNode(true));
+        const raster = new Image();
+        raster.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(crop))}`;
+        await raster.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = 40;
+        canvas.height = 34;
+        const context = canvas.getContext("2d");
+        context.drawImage(raster, 0, 0);
+        images.push({
+          bodyIndex: Number(image.dataset.bodyIndex),
+          rect,
+          pointerEvents: getComputedStyle(image).pointerEvents,
+          bitmap: [bitmap.naturalWidth, bitmap.naturalHeight],
+          leftEdgePixels: [1, 32].map((y) => [...context.getImageData(1, y, 1, 1).data]),
+          href,
+        });
+      }
+      result.push({ text: Boolean(page.querySelector("use")), images });
+    }
+    return result;
+  });
+  assert.deepEqual(imagePages, [
+    { text: true, images: [] },
+    { text: false, images: [{
+      bodyIndex: 1, rect: [640, 640, 2560, 2176], pointerEvents: "none", bitmap: [2, 2],
+      leftEdgePixels: [[255, 0, 0, 255], [0, 0, 255, 255]],
+      href: `data:image/png;base64,${pngBytes.trim()}`,
+    }] },
+    { text: true, images: [] },
+  ], "the image-only sheet stretches the original square bitmap to its declared extent");
+  await evaluate(() => document.querySelector('svg[data-page="1"]').scrollIntoView({ block: "center" }));
+  const imageStart = await evaluate(pagePoint, 1, 20, 20);
+  const imageEnd = await evaluate(pagePoint, 1, 40, 35);
+  await mouse(move(imageStart), down, move(imageEnd), up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection") && document.querySelector("#editor").hidden,
+  "image-only sheet has no caret or selection");
+  console.log("Firefox inline PNG: original bytes, image-only sheet and inert paint");
+
   await click("#storyvariants");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-variant-page-stories.docx · read-only"),
     "opened first/even story DOCX");

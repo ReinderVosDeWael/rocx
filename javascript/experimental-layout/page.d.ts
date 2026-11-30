@@ -229,6 +229,18 @@ export interface ExperimentalLayoutLinkRegion {
   readonly rect: ExperimentalLayoutSelectionRect;
 }
 
+/** One atomically placed body image. Geometry uses page-local 1/64 pt. */
+export interface ExperimentalLayoutImagePlacement {
+  /** Zero-based position in the source body. */
+  readonly body_index: number;
+  /** Internal package part name; pass it to imagePng, not fetch. */
+  readonly part_name: string;
+  readonly x: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface ExperimentalLayoutReuse {
   readonly shapedHits: number;
   readonly lineHits: number;

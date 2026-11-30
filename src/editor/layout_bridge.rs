@@ -13,12 +13,14 @@ type Check = std::result::Result<(), String>;
 
 mod font_sizes;
 mod hyperlinks;
+mod inline_images;
 mod numbering;
 mod sectioned;
 mod stories;
 mod tables;
 
 pub use hyperlinks::ResolvedBodyHyperlink;
+pub use inline_images::ResolvedBodyImage;
 pub use numbering::{DecimalListSpec, decimal_list_specs};
 pub use stories::resolve_story_font_sizes;
 pub use tables::{
@@ -165,13 +167,14 @@ fn verify_document(root: &Node, allow_direct: bool) -> Result<()> {
 }
 
 fn verify_document_profile(root: &Node, profile: Profile) -> Result<&Node> {
-    verify_document_markup(root, profile, None)
+    verify_document_markup(root, profile, None, None)
 }
 
 fn verify_document_markup<'a>(
     root: &'a Node,
     profile: Profile,
     mut tables: Option<&mut Vec<tables::GuardedTable<'a>>>,
+    mut images: Option<&mut Vec<inline_images::GuardedImage<'a>>>,
 ) -> Result<&'a Node> {
     let error_at =
         |location: &str, message| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);
@@ -203,6 +206,12 @@ fn verify_document_markup<'a>(
             "w:sectPr" => {
                 section_seen = true;
                 section(block, profile).map_err(|e| error_at(terminal_location, e))?;
+            }
+            "w:p" if images.is_some() && inline_images::has_direct_drawing(block) => {
+                images.as_deref_mut().unwrap().push(
+                    inline_images::verify_shape(block, index)
+                        .map_err(|e| error_at(&format!("body block {index}"), e))?,
+                );
             }
             "w:p" => paragraph(block, profile)
                 .map_err(|e| error_at(&format!("body block {index}"), e))?,

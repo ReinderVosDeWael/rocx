@@ -463,6 +463,39 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("inline PNG paint uses package bytes without invalidating unchanged placement", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = [];
+  const snapshots = [];
+  try {
+    for (const [index, [key, suffix]] of [["first", ""], ["second", "-alternate"]].entries()) {
+      const docx = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-inline-png${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(docx);
+      opened.push(source);
+      const geometry = source.geometry();
+      snapshots.push(geometry);
+      const native = fixture.images[key];
+      checkPhysical(geometry, native.snapshot, index + 1);
+      assert.deepEqual(native.pages.map((_, page) => geometry.pageImages(page)), native.pages);
+      const [image] = geometry.pageImages(1);
+      assert.deepEqual([...geometry.imagePng(image.part_name)], native.png);
+      assert.equal(geometry.imagePng("word/media/absent.png"), undefined);
+      assert.equal(geometry.pageImages(3), undefined);
+      assert.equal(geometry.hitTest(1, image.x + 10, image.top + 10), undefined);
+    }
+    const [before, after] = snapshots;
+    assert.equal(after.reuse.pageHits, 3);
+    assert.deepEqual(after.pageImages(1), before.pageImages(1));
+    const caret = before.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    assert.deepEqual([...opened[0].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images.export);
+  } finally {
+    snapshots.forEach((geometry) => geometry.free());
+    opened.forEach((source) => source.free());
+    session.free();
+  }
+});
+
 test("wrapped hyperlinks retain scalar regions across target-only revisions", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];
