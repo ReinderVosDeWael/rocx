@@ -252,6 +252,12 @@ requirements from the current wrapped geometry without repeatedly walking
 the whole chain. Cached pages must revalidate these requirements for group
 starts inside their rows as well as for their first deferred row.
 
+The next pagination slice, [#113](https://github.com/ReinderVosDeWael/rocx/issues/113),
+will add explicitly enabled `widowControl`. Evaluate legal split points
+before committing a page so adjusting a one-row continuation does not
+leave row gaps or stale cache checkpoints. Keep inherited/default Word
+widow settings outside that slice.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

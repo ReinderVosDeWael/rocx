@@ -566,6 +566,41 @@ test("next-page sections retain native geometry, metrics and preview bytes", asy
   }
 });
 
+test("keep-with-next revalidates pages before an edited tail", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-keep-next.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = [];
+  const geometry = [];
+  function check(input, key) {
+    const source = session.openSizedPages(input);
+    opened.push(source);
+    const snapshot = source.geometry();
+    geometry.push(snapshot);
+    checkPhysical(snapshot, fixture.keepNext[key], opened.length);
+    return source;
+  }
+  try {
+    const source = check(docx, "initial");
+    const edited = source.previewReplace(
+      { paragraph: 3, offset: 0 }, { paragraph: 3, offset: 4 }, "Alpha Delta Alpha Delta");
+    assert.deepEqual([...edited], fixture.keepNext.export);
+    check(edited, "oversized");
+    check(docx, "shortened");
+    check(docx, "warm");
+    assert.equal(geometry[2].reuse.pageHits, 0);
+    assert.equal(geometry[3].reuse.pageHits, 2);
+    const caret = geometry[2].caretBox({ paragraph: 3, offset: 2 }, "downstream");
+    assert.equal(caret.page, 1);
+    assert.deepEqual(geometry[2].hitPosition(caret.page, caret.x, caret.top).point,
+      { paragraph: 3, offset: 2 });
+  } finally {
+    geometry.forEach((snapshot) => snapshot.free());
+    opened.forEach((source) => source.free());
+    session.free();
+  }
+});
+
 test("kept paragraphs and scalar hits match native", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-keep-lines.docx", import.meta.url));

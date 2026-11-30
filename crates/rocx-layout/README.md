@@ -138,6 +138,12 @@ Style-linked lists, overrides, other suffixes, and conflicting paragraph
 indents are outside this profile. Generated labels are paint-only, do not
 hit a text caret, and do not change the source paragraph's scalar offsets.
 
+The formatted physical openings also honor direct `keepNext`. A chain
+that fits on a fresh sheet moves together when it does not fit where it
+starts. An oversized chain can split; explicit page breaks and section
+boundaries end a chain. This applies to working-text reflow as well as
+one-shot openings.
+
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters
 and missing glyphs are errors with paragraph and scalar locations. LF starts

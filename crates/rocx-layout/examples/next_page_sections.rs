@@ -6,7 +6,8 @@ use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: next_page_sections FONT INPUT [--edit|--story-edit|--list-edit]";
+    let usage =
+        "usage: next_page_sections FONT INPUT [--edit|--story-edit|--list-edit|--keep-oversized]";
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
     let edit = match args.next() {
@@ -23,6 +24,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             paragraph: 3,
             offset: 5,
         }),
+        Some(mode) if mode == "--keep-oversized" && args.next().is_none() => {
+            let source = LayoutSession::new(font, 768)?.open_sized_section_pages(&input)?;
+            io::stdout().lock().write_all(&source.preview_replace(
+                TextPoint {
+                    paragraph: 3,
+                    offset: 0,
+                },
+                TextPoint {
+                    paragraph: 3,
+                    offset: 4,
+                },
+                "Alpha Delta Alpha Delta",
+            )?)?;
+            return Ok(());
+        }
         _ => return Err(usage.into()),
     };
     let source = LayoutSession::new(font, 768)?.open_sized_section_pages(&input)?;

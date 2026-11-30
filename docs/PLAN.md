@@ -82,11 +82,15 @@ are separate read-only margin layers with inherited default references
 exercises their repeated placement. Next, [direct decimal list labels
 (#109)](https://github.com/ReinderVosDeWael/rocx/issues/109) add a separate
 paint layer without changing body scalar offsets. PDF is not in scope.
+Decimal labels passed local cross-host and Firefox qualification in
+[PR #112](https://github.com/ReinderVosDeWael/rocx/pull/112).
 
 [Direct keep-with-next chains (#111)](https://github.com/ReinderVosDeWael/rocx/issues/111)
-follow decimal labels. The next pagination check must cover an edit to a
-linked paragraph that begins on a later sheet but changes placement on an
-earlier cached sheet.
+passed local Rust, Python and Wasm qualification. Editing a linked paragraph
+on a later sheet can invalidate an earlier cached sheet; draft cancel restores
+the original placement. [Direct widow/orphan control
+(#113)](https://github.com/ReinderVosDeWael/rocx/issues/113) is the next
+pagination rule.
 
 ## Active interface milestone: local MCP server (#52)
 

@@ -54,6 +54,7 @@ fn main() {
     let sections = next_page_fixture(font.clone(), font_size);
     let stories = story_fixture(font.clone(), font_size);
     let lists = decimal_list_fixture(font.clone(), font_size);
+    let keep_next = keep_next_fixture(font.clone(), font_size);
     let indented = LayoutSession::new(font.clone(), font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -94,6 +95,7 @@ fn main() {
             "sections": sections,
             "stories": stories,
             "lists": lists,
+            "keepNext": keep_next,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
             "keepLines": physical_result(kept.geometry()),
             "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},
@@ -101,6 +103,36 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn keep_next_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-keep-next.docx");
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_pages(input).unwrap();
+    let export = source
+        .preview_replace(
+            TextPoint {
+                paragraph: 3,
+                offset: 0,
+            },
+            TextPoint {
+                paragraph: 3,
+                offset: 4,
+            },
+            "Alpha Delta Alpha Delta",
+        )
+        .unwrap();
+    let oversized = session.open_sized_pages(&export).unwrap();
+    let shortened = session.open_sized_pages(input).unwrap();
+    let warm = session.open_sized_pages(input).unwrap();
+    json!({
+        "initial": physical_result(source.geometry()),
+        "oversized": physical_result(oversized.geometry()),
+        "shortened": physical_result(shortened.geometry()),
+        "warm": physical_result(warm.geometry()),
+        "export": export,
+    })
 }
 
 fn decimal_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
