@@ -248,7 +248,9 @@ try {
   await saveDownload("replace");
 
   const deleteStart = await evaluate(pagePoint, 0, 46, 40);
-  const deleteEnd = await evaluate(pagePoint, 0, 54, 40);
+  // The terminal caret is at 54.03 pt. Aim inside its hit region rather
+  // than at the edge, where rounding to a screen pixel can miss the row.
+  const deleteEnd = await evaluate(pagePoint, 0, 52, 40);
   await choose(deleteStart, deleteEnd);
   assert.match(await evaluate(() => document.querySelector("#status").textContent),
     /paragraph 1 · scalar offset 17$/);

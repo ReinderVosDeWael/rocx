@@ -130,6 +130,11 @@ def check(args, target):
         paragraphs = Document(BytesIO(exported)).paragraphs
         assert paragraphs[2].text == "XNext"
         assert [p.paragraph_format.page_break_before for p in paragraphs] == [True, False, True, None]
+        path = TESTS / "fixtures" / "physical-keep-lines.docx"
+        kept = session.open_pages(path.read_bytes()).geometry
+        pages = [json.loads(kept.page_json(i)) for i in range(kept.page_count)]
+        assert pages == json.loads(native_output(target, "pages", path))
+        assert [[row["paragraph"] for row, _ in page] for page in pages] == [[0, 0], [1, 1, 1]]
 
 
 def expect_value_error(call, *args):

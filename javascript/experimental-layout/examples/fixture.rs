@@ -62,6 +62,12 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-formatted.docx"
         ))
         .expect("open formatted fixture");
+    let kept = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .open_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-keep-lines.docx"
+        ))
+        .unwrap();
     let breaks = LayoutSession::new(font, font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -82,6 +88,7 @@ fn main() {
             "working": working,
             "sized": sized,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
+            "keepLines": physical_result(kept.geometry()),
             "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},
             "indented": {"spec": page_spec(indented.spec()), "snapshot":physical_result(indented.geometry())},
             "navigation": vertical_fixture(&mut session),

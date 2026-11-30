@@ -63,6 +63,9 @@ Only the first visual line in a paragraph uses the first-line adjustment;
 it does not restart at a new page or inline break.
 Direct `pageBreakBefore` starts a paragraph on a fresh page without
 creating a leading blank page. It does not restart on continuation rows.
+Direct `keepLines` moves a paragraph to the next page only if the whole
+paragraph fits there but would split on the current page. An oversized
+paragraph still splits normally.
 An alignment change moves rows without changing glyphs or line breaks.
 `open_pages` retains the source so `preview_insert` and
 `preview_replace` submit edits to the exact document that supplied the hit.

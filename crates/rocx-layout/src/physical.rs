@@ -276,6 +276,8 @@ impl LayoutSession {
     /// Lay out one absolute placement style per paragraph, ignoring the
     /// uniform spacing fields in `spec`. A break-before flag starts the
     /// paragraph on a new page only if the current page already has rows.
+    /// Keep-lines also starts a new page if the whole paragraph fits there
+    /// but would split on the current page.
     pub(crate) fn layout_flow_pages(
         &mut self,
         text: &[String],
@@ -431,7 +433,8 @@ impl ComposedPage {
                     ..style
                 };
                 // Only a paragraph starting inside these rows can change
-                // their placement via a break-before flag.
+                // their placement via a break-before flag. Conservatively
+                // invalidate all pages consuming a changed keep-lines flag.
                 Arc::as_ptr(lines) != old.lines.as_ptr()
                     || placement != old.style
                     || (index != 0 && !lines.is_empty() && style.page_break_before)
@@ -440,12 +443,13 @@ impl ComposedPage {
         {
             return Ok(false);
         }
-        // The lookahead row need not match its old geometry, but it must
-        // still force a break, either explicitly or by not fitting.
+        // The lookahead need not match its old geometry, but it must still
+        // force a break, either explicitly or by a row or paragraph fit.
         let Some((paragraph, line)) = self.next else {
             return Ok(true);
         };
-        if line == 0 && styles.get(paragraph).page_break_before {
+        let style = styles.get(paragraph);
+        if line == 0 && style.page_break_before {
             return Ok(true);
         }
         let last_metrics = metrics.get(current[last.paragraph][last.line].font_size)?;
@@ -456,7 +460,13 @@ impl ComposedPage {
             styles,
             last_metrics.gap.max(next_metrics.gap),
         );
-        Ok(top + next_metrics.height() > i64::from(page.limit))
+        if top + next_metrics.height() > i64::from(page.limit) {
+            return Ok(true);
+        }
+        if line == 0 && style.keep_lines {
+            return keep_lines_break(&current[paragraph], style, page, metrics, next_metrics, top);
+        }
+        Ok(false)
     }
 }
 
@@ -469,6 +479,32 @@ fn next_line(paragraphs: &[Arc<Vec<Line>>], (mut paragraph, mut line): Cursor) -
         line = 0;
     }
     None
+}
+
+// The first row already fits in the current remainder, whose first-row top
+// cannot precede the fresh top. Measure from the fresh top and stop as soon
+// as normal splitting becomes necessary.
+fn keep_lines_break(
+    lines: &[Line],
+    style: FlowStyle,
+    page: PageGeometry,
+    metrics: &mut RowMetrics,
+    first: Metrics,
+    current_top: i64,
+) -> Result<bool, String> {
+    let fresh_top = i64::from(page.top) + i64::from(style.before);
+    let limit = i64::from(page.limit);
+    let mut bottom = fresh_top + first.height();
+    let mut previous_gap = first.gap;
+    for line in &lines[1..] {
+        let row_metrics = metrics.get(line.font_size)?;
+        bottom += previous_gap.max(row_metrics.gap) + row_metrics.height();
+        if bottom > limit {
+            return Ok(false);
+        }
+        previous_gap = row_metrics.gap;
+    }
+    Ok(bottom + (current_top - fresh_top) > limit)
 }
 
 fn compose_page(
@@ -487,9 +523,14 @@ fn compose_page(
             break;
         }
         let wrapped = &paragraphs[paragraph][line];
-        let metrics = metrics.get(wrapped.font_size)?;
+        let row_metrics = metrics.get(wrapped.font_size)?;
         let top = if let Some(previous) = rows.last() {
-            following_top(previous, paragraph, styles, previous_gap.max(metrics.gap))
+            following_top(
+                previous,
+                paragraph,
+                styles,
+                previous_gap.max(row_metrics.gap),
+            )
         } else {
             i64::from(page.top)
                 + if line == 0 {
@@ -498,14 +539,28 @@ fn compose_page(
                     0
                 }
         };
-        let baseline = top + metrics.ascent;
-        let bottom = baseline + metrics.descent;
+        let baseline = top + row_metrics.ascent;
+        let bottom = baseline + row_metrics.descent;
         if bottom > i64::from(page.limit) {
             if rows.is_empty() {
                 return Err(format!(
                     "paragraph {paragraph}, line {line}: row does not fit on a page"
                 ));
             }
+            break;
+        }
+        if line == 0
+            && style.keep_lines
+            && !rows.is_empty()
+            && keep_lines_break(
+                &paragraphs[paragraph],
+                style,
+                page,
+                metrics,
+                row_metrics,
+                top,
+            )?
+        {
             break;
         }
         let width = i64::from(wrapped.width);
@@ -529,7 +584,7 @@ fn compose_page(
             baseline: baseline as i32,
             bottom: bottom as i32,
         });
-        previous_gap = metrics.gap;
+        previous_gap = row_metrics.gap;
         next = next_line(paragraphs, (paragraph, line + 1));
     }
     let lines = rows
@@ -725,6 +780,146 @@ mod tests {
         assert_eq!(warm.rows, flagged.rows);
         assert!(Arc::ptr_eq(&unflagged.rows[0], &warm.rows[0]));
         assert!(Arc::ptr_eq(&unflagged.rows[1], &warm.rows[1]));
+    }
+
+    #[test]
+    fn keep_lines_uses_actual_row_heights_leading_and_collapsed_spacing() {
+        let mut engine = session_with_leading();
+        let text = input(&["a", "b\nC\nd"]);
+        let styles = [
+            FlowStyle {
+                after: 23,
+                ..FlowStyle::default()
+            },
+            FlowStyle {
+                before: 13,
+                after: 100,
+                keep_lines: true,
+                ..FlowStyle::default()
+            },
+        ];
+        let sizes = [
+            uniform_size(SIZE),
+            ParagraphSize {
+                default: SIZE,
+                spans: vec![
+                    SizeSpan { end: 2, size: SIZE },
+                    SizeSpan {
+                        end: 3,
+                        size: LARGE_SIZE,
+                    },
+                    SizeSpan { end: 5, size: SIZE },
+                ],
+            },
+        ];
+        let page = spec(3 * ROW_HEIGHT + LARGE_HEIGHT + 2 * LARGE_LEADING + styles[0].after);
+        let exact = engine
+            .layout_sized_pages(&text, page, &styles, &sizes)
+            .unwrap();
+        assert_eq!(exact.rows.len(), 1);
+        let rows = &exact.rows[0];
+        assert_eq!(rows[1].top - rows[0].bottom, styles[0].after);
+        assert_eq!(rows[2].top - rows[1].bottom, LARGE_LEADING);
+        assert_eq!(rows[3].top - rows[2].bottom, LARGE_LEADING);
+        assert_eq!(rows[3].bottom, page.height - page.bottom);
+
+        let spill = engine
+            .layout_sized_pages(
+                &text,
+                PageSpec {
+                    bottom: page.bottom + 1,
+                    ..page
+                },
+                &styles,
+                &sizes,
+            )
+            .unwrap();
+        assert_eq!(spill.layout.reuse.line_hits, text.len());
+        assert_eq!(spill.rows.len(), 2);
+        assert_eq!(spill.rows[0].len(), 1);
+        assert_eq!(spill.rows[1].len(), 3);
+        assert_eq!(spill.rows[1][0].top, page.top + styles[1].before);
+    }
+
+    #[test]
+    fn keep_lines_fits_fresh_exactly_but_falls_back_to_splitting_when_oversized() {
+        let mut engine = session();
+        let text = input(&["a", "b\nc\nd"]);
+        let mut styles = [
+            FlowStyle::default(),
+            FlowStyle {
+                before: 13,
+                keep_lines: true,
+                ..FlowStyle::default()
+            },
+        ];
+        let page = spec(styles[1].before + 3 * ROW_HEIGHT);
+        let exact = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(exact.rows.len(), 2);
+        assert_eq!(exact.rows[0].len(), 1);
+        assert_eq!(exact.rows[1].len(), 3);
+        assert_eq!(exact.rows[1][2].bottom, page.height - page.bottom);
+
+        let page = PageSpec {
+            bottom: page.bottom + 1,
+            ..page
+        };
+        let oversized = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(oversized.rows.len(), 2);
+        assert_eq!(oversized.rows[0].len(), 2);
+        assert_eq!(oversized.rows[0][1].paragraph, 1);
+        assert_eq!(oversized.rows[1][0].line, 1);
+        assert_eq!(oversized.rows[1][0].top, page.top);
+
+        styles[1].page_break_before = true;
+        let forced = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(forced.rows.len(), 3);
+        assert_eq!(forced.rows[0].len(), 1);
+        assert_eq!(forced.rows[1].len(), 2);
+        assert_eq!(forced.rows[1][0].top, page.top + styles[1].before);
+        assert_eq!(forced.rows[2][0].top, page.top);
+        assert_eq!(forced.rows[2][0].line, 2);
+    }
+
+    #[test]
+    fn cached_keep_lines_break_follows_lookahead_flags_and_wrapped_fit() {
+        let mut engine = session();
+        let mut page = spec(2 * ROW_HEIGHT);
+        let prefix = engine.layout_pages(&input(&["b "]), page).unwrap();
+        page.width = page.left + prefix.layout.paragraphs[0][0].width + page.right;
+        let mut text = input(&["a\na", "a", "b b", "e\ne"]);
+        let mut styles = [FlowStyle::default(); 4];
+        styles[3].page_break_before = true;
+
+        for (keep_lines, page_hits) in [(true, 0), (true, 4), (false, 2), (true, 2)] {
+            styles[2].keep_lines = keep_lines;
+            let warm = engine.layout_flow_pages(&text, page, &styles).unwrap();
+            let cold = session().layout_flow_pages(&text, page, &styles).unwrap();
+            assert_eq!(warm.rows, cold.rows);
+            assert_eq!(warm.layout.pages, cold.layout.pages);
+            assert_eq!(warm.layout.paragraphs, cold.layout.paragraphs);
+            assert_eq!(warm.layout.paragraphs[2].len(), 2);
+            assert_eq!(warm.layout.reuse.page_hits, page_hits);
+            assert_eq!(warm.rows[1].len(), if keep_lines { 1 } else { 2 });
+            assert_eq!(warm.rows[2][0].line, usize::from(!keep_lines));
+        }
+        let warm = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(warm.layout.reuse.line_hits, text.len());
+        assert_eq!(warm.layout.reuse.page_hits, warm.rows.len());
+
+        // Same lookahead cursor and first row metrics; the third wrapped row
+        // makes the paragraph oversized and removes the old early break.
+        text[2] = "b b b".into();
+        let oversized = engine.layout_flow_pages(&text, page, &styles).unwrap();
+        let cold = session().layout_flow_pages(&text, page, &styles).unwrap();
+        assert_eq!(oversized.rows, cold.rows);
+        assert_eq!(oversized.layout.pages, cold.layout.pages);
+        assert_eq!(oversized.rows[1].len(), 2);
+        assert_eq!(oversized.rows[2][0].line, 1);
+        assert_eq!(oversized.layout.reuse.line_hits, text.len() - 1);
+        assert_eq!(oversized.layout.reuse.page_hits, 2);
+        assert!(Arc::ptr_eq(&oversized.rows[0], &warm.rows[0]));
+        assert!(Arc::ptr_eq(&oversized.rows[3], &warm.rows[3]));
     }
 
     #[test]
