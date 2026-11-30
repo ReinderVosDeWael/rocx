@@ -47,9 +47,13 @@ impl PhysicalSnapshot {
     pub fn caret_box(&self, point: TextPoint, affinity: Affinity) -> Option<CaretBox> {
         let ends_before =
             |r: &Row| (r.paragraph, self.text_line(r).end) < (point.paragraph, point.offset);
-        let mut page = self
-            .rows
-            .partition_point(|rows| rows.last().is_none_or(ends_before));
+        let mut page = if let Some(pages) = &self.text_pages {
+            *pages
+                .get(pages.partition_point(|&page| ends_before(self.rows[page].last().unwrap())))?
+        } else {
+            self.rows
+                .partition_point(|rows| rows.last().is_none_or(ends_before))
+        };
         let rows = self.rows.get(page)?;
         let mut index = rows.partition_point(ends_before);
         let mut row = rows.get(index)?;
@@ -57,10 +61,8 @@ impl PhysicalSnapshot {
             let next = if index + 1 < rows.len() {
                 Some((page, index + 1, &rows[index + 1]))
             } else {
-                self.rows
-                    .get(page + 1)
-                    .and_then(|rows| rows.first())
-                    .map(|r| (page + 1, 0, r))
+                self.next_text_page(page, true)
+                    .and_then(|next| self.rows[next].first().map(|r| (next, 0, r)))
             };
             if let Some((p, i, r)) = next
                 && r.paragraph == point.paragraph

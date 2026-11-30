@@ -71,8 +71,8 @@ Direct and inherited Latin font sizes with one pinned face landed in
 [PR #101](https://github.com/ReinderVosDeWael/rocx/pull/101). The opt-in
 profile passed native, installed Python, Wasm and Firefox checks.
 Direct paragraph page breaks landed in [PR #103](https://github.com/ReinderVosDeWael/rocx/pull/103).
-Direct keep-lines pagination passed local Rust, Python and Wasm qualification
-in [PR #106](https://github.com/ReinderVosDeWael/rocx/pull/106). The
+Direct keep-lines pagination landed in
+[PR #106](https://github.com/ReinderVosDeWael/rocx/pull/106). The
 [NextPage section profile](https://github.com/ReinderVosDeWael/rocx/issues/105)
 adds per-page dimensions and source-bound previews in later sections
 ([PR #108](https://github.com/ReinderVosDeWael/rocx/pull/108)).
@@ -82,7 +82,7 @@ are separate read-only margin layers with inherited default references
 exercises their repeated placement. Next, [direct decimal list labels
 (#109)](https://github.com/ReinderVosDeWael/rocx/issues/109) add a separate
 paint layer without changing body scalar offsets. PDF is not in scope.
-Decimal labels passed local cross-host and Firefox qualification in
+Decimal labels passed cross-host and Firefox qualification in
 [PR #112](https://github.com/ReinderVosDeWael/rocx/pull/112).
 
 [Direct keep-with-next chains (#111)](https://github.com/ReinderVosDeWael/rocx/issues/111)
@@ -91,11 +91,14 @@ on a later sheet can invalidate an earlier cached sheet; draft cancel restores
 the original placement ([PR #114](https://github.com/ReinderVosDeWael/rocx/pull/114)).
 [Direct widow/orphan control (#113)](https://github.com/ReinderVosDeWael/rocx/issues/113)
 adds balanced splits without rewrapping ([PR #116](https://github.com/ReinderVosDeWael/rocx/pull/116)).
+The pagination stack (#106, #108, #110, #112, #114, #116) landed on `main`
+and its linked issues are closed.
 [Fixed-grid body tables
 (#115)](https://github.com/ReinderVosDeWael/rocx/issues/115) are the next
-layout block. The independent fixture and raw table guard are prepared;
-the current opening still rejects tables until row placement and cell
-paint geometry are wired through the shared kernel and bindings.
+layout block. The shared kernel now places whole rows and keeps cell
+paint separate from body caret coordinates, including table-only sheets.
+Firefox verifies the painted cells and body-only selection. The next
+table extension is [horizontal cell spans (#117)](https://github.com/ReinderVosDeWael/rocx/issues/117).
 
 ## Active interface milestone: local MCP server (#52)
 

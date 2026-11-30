@@ -128,6 +128,7 @@ impl LayoutSession {
     }
 
     /// Open guarded single-column NextPage sections with resolved Latin sizes.
+    /// Guarded fixed-grid body tables are read-only and retain their body slots.
     /// Use [`PhysicalSnapshot::page_metrics`] to size each sheet independently.
     pub fn open_sized_section_pages(&mut self, bytes: &[u8]) -> Result<SectionedPages, String> {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
@@ -137,11 +138,16 @@ impl LayoutSession {
             mut styles,
             sizes,
             story_margins,
+            tables,
             ..
         } = crate::import::sectioned_flow(&source, self.size)?;
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
         let stories = self.prepare_page_stories(&source, &sections, &story_margins)?;
-        let mut geometry = self.layout_sectioned_pages(&text, &sections, &styles, &sizes)?;
+        let mut geometry = if tables.is_empty() {
+            self.layout_sectioned_pages(&text, &sections, &styles, &sizes)?
+        } else {
+            self.layout_sectioned_table_pages(&text, &sections, &styles, &sizes, &tables)?
+        };
         geometry.stories = stories;
         geometry.place_list_labels(&list_labels);
         Ok(SectionedPages(BoundPages {
@@ -163,6 +169,7 @@ impl LayoutSession {
                 draft_sizes: Vec::new(),
                 sections: Vec::new(),
                 story_margins: Vec::new(),
+                tables: Vec::new(),
             })
         }
     }

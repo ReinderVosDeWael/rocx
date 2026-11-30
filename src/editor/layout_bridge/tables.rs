@@ -1,5 +1,9 @@
 //! Narrow fixed-grid table discovery for the workspace layout engine.
-use super::{Children, ImportedDocument, Node, Profile, attrs, content, missing_body, paragraph};
+use super::{
+    Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, content,
+    font_sizes::SizeResolver, missing_body, paragraph, sectioned, stories, unique_properties,
+    verify_document_markup,
+};
 use crate::{
     Diagnostic, Result, Rule, editor::resource_fields::unsigned_decimal, ooxml::WordParts,
 };
@@ -22,11 +26,87 @@ pub struct FixedGridTable {
     pub row_count: usize,
 }
 
+/// Size cascade for a guarded table, in physical row and cell order.
+#[derive(Debug)]
+pub struct ResolvedFixedGridTable {
+    pub geometry: FixedGridTable,
+    pub rows: Vec<Vec<ResolvedParagraphSizes>>,
+}
+
+/// Body paragraph sizes (paragraphs only), plus tables keyed by body slot.
+#[derive(Debug)]
+pub struct ResolvedSectionedFlow {
+    pub paragraphs: Vec<ResolvedParagraphSizes>,
+    pub tables: Vec<ResolvedFixedGridTable>,
+}
+
+/// Check sectioned markup with the additional fixed-grid table profile.
+///
+/// Callers still check the typed section, story and numbering projections.
+/// For the tables, each resolved size list must match the typed cell runs.
+pub fn resolve_sectioned_table_flow(
+    doc: &ImportedDocument,
+    baseline: i32,
+) -> Result<ResolvedSectionedFlow> {
+    let root = doc.package.word(&doc.main)?;
+    let mut tables = Vec::new();
+    let body = verify_document_markup(&root, Profile::SectionedFontSizes, Some(&mut tables))?;
+    sectioned::verify_settings(doc, !tables.is_empty())?;
+    stories::verify_references(doc, body)?;
+    let styles = doc.style_part()?;
+    let styles = styles.as_ref().map(|(_, root)| root);
+    let mut resolver = SizeResolver::new(styles, baseline)?;
+    if !tables.is_empty()
+        && let Some(style) = resolver.default_table_style()?
+    {
+        verify_inert_table_style(style)
+            .map_err(|error| Diagnostic::new(Rule::UnsupportedProfile, error).at("styles"))?;
+    }
+    let paragraphs = resolver.body(body)?;
+    let tables = tables
+        .into_iter()
+        .map(|table| table.resolve(&mut resolver))
+        .collect::<Result<_>>()?;
+    Ok(ResolvedSectionedFlow { paragraphs, tables })
+}
+
+#[derive(Debug)]
+pub(super) struct GuardedTable<'a> {
+    geometry: FixedGridTable,
+    paragraphs: Vec<Vec<&'a Node>>,
+}
+
+impl<'a> GuardedTable<'a> {
+    fn resolve(self, resolver: &mut SizeResolver<'a>) -> Result<ResolvedFixedGridTable> {
+        let index = self.geometry.body_index;
+        let rows = self
+            .paragraphs
+            .into_iter()
+            .enumerate()
+            .map(|(row, cells)| {
+                cells
+                    .into_iter()
+                    .enumerate()
+                    .map(|(cell, paragraph)| {
+                        resolver.paragraph(
+                            paragraph,
+                            &format!("body block {index} table row {row} cell {cell}"),
+                        )
+                    })
+                    .collect()
+            })
+            .collect::<Result<_>>()?;
+        Ok(ResolvedFixedGridTable {
+            geometry: self.geometry,
+            rows,
+        })
+    }
+}
+
 /// Discover guarded tables in the relationship-selected main story.
 ///
-/// This does not enable tables in existing layout profiles, resolve cell
-/// sizes, or inspect wrapping and positioning. The consumer must also
-/// validate sections, surrounding body markup and cell text/style resolution.
+/// This inspects only direct markup, not inherited formatting, cell sizes
+/// or wrapping. Use [`resolve_sectioned_table_flow`] for guarded sized import.
 pub fn fixed_grid_tables(doc: &ImportedDocument) -> Result<Vec<FixedGridTable>> {
     let root = doc.package.word(&doc.main)?;
     let body = root.child("w:body").ok_or_else(missing_body)?;
@@ -35,11 +115,13 @@ pub fn fixed_grid_tables(doc: &ImportedDocument) -> Result<Vec<FixedGridTable>> 
         .enumerate()
         .filter(|(_, block)| block.name == "w:tbl")
         .map(|(index, block)| {
-            table(block, index).map_err(|error| {
-                Diagnostic::new(Rule::UnsupportedProfile, error)
-                    .at(format!("body block {index}"))
-                    .into()
-            })
+            table(block, index)
+                .map(|table| table.geometry)
+                .map_err(|error| {
+                    Diagnostic::new(Rule::UnsupportedProfile, error)
+                        .at(format!("body block {index}"))
+                        .into()
+                })
         })
         .collect()
 }
@@ -55,7 +137,7 @@ fn exact_elements<const N: usize>(node: &Node) -> Option<[&Node; N]> {
     children.next().is_none().then_some(result)
 }
 
-fn table(node: &Node, body_index: usize) -> Check<FixedGridTable> {
+pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
     attrs(node, &[])?;
     content(node, Children::Elements)?;
     let mut parts = node.elements();
@@ -102,24 +184,73 @@ fn table(node: &Node, body_index: usize) -> Check<FixedGridTable> {
     {
         return Err("table width must match the sum of its explicit grid widths".into());
     }
-    let mut row_count = 0;
-    for row in parts {
-        row_count += 1;
-        if row_count > 256 {
+    let mut paragraphs = Vec::new();
+    for (index, row) in parts.enumerate() {
+        if index == 256 {
             return Err("too many rows in fixed-grid table".into());
         }
-        table_row(row, &columns_twips)
-            .map_err(|error| format!("table row {}: {error}", row_count - 1))?;
+        paragraphs.push(
+            table_row(row, &columns_twips)
+                .map_err(|error| format!("table row {index}: {error}"))?,
+        );
     }
-    if row_count == 0 {
+    if paragraphs.is_empty() {
         return Err("expected at least one fixed-grid table row".into());
     }
-    Ok(FixedGridTable {
-        body_index,
-        columns_twips,
-        margins,
-        row_count,
+    Ok(GuardedTable {
+        geometry: FixedGridTable {
+            body_index,
+            columns_twips,
+            margins,
+            row_count: paragraphs.len(),
+        },
+        paragraphs,
     })
+}
+
+fn verify_inert_table_style(style: &Node) -> Check<()> {
+    attrs(
+        style,
+        &["w:type", "w:styleId", "w:default", "w:customStyle"],
+    )?;
+    content(style, Children::Elements)?;
+    unique_properties(style)?;
+    for child in style.elements() {
+        match child.name.as_str() {
+            "w:name" | "w:aliases" | "w:uiPriority" | "w:hidden" | "w:semiHidden"
+            | "w:unhideWhenUsed" | "w:qFormat" | "w:locked" | "w:rsid" => {
+                attrs(child, &["w:val"])?;
+                content(child, Children::Empty)?;
+            }
+            "w:tblPr" => {
+                attrs(child, &[])?;
+                content(child, Children::Elements)?;
+                unique_properties(child)?;
+                for prop in child.elements() {
+                    match prop.name.as_str() {
+                        "w:tblInd" if twips(prop, "w:tblInd")? == 0 => (),
+                        // All four table-wide margins are explicit in this profile.
+                        "w:tblCellMar" => {
+                            cell_margins(prop)?;
+                        }
+                        _ => {
+                            return Err(format!(
+                                "unsupported inherited table property {}",
+                                prop.name
+                            ));
+                        }
+                    }
+                }
+            }
+            _ => {
+                return Err(format!(
+                    "unsupported default table style property {}",
+                    child.name
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn twips(node: &Node, name: &str) -> Check<u32> {
@@ -166,7 +297,7 @@ fn cell_margins(node: &Node) -> Check<TableMarginsTwips> {
     })
 }
 
-fn table_row(node: &Node, widths: &[u32]) -> Check<()> {
+fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<Vec<&'a Node>> {
     if node.name != "w:tr" {
         return Err("expected only direct table rows".into());
     }
@@ -188,20 +319,21 @@ fn table_row(node: &Node, widths: &[u32]) -> Check<()> {
     {
         return Err("expected active w:cantSplit".into());
     }
+    let mut paragraphs = Vec::with_capacity(widths.len());
     for (index, &width) in widths.iter().enumerate() {
         let cell = elements
             .next()
             .filter(|cell| cell.name == "w:tc")
             .ok_or_else(|| format!("missing cell {index}"))?;
-        table_cell(cell, width).map_err(|error| format!("cell {index}: {error}"))?;
+        paragraphs.push(table_cell(cell, width).map_err(|error| format!("cell {index}: {error}"))?);
     }
     if elements.next().is_some() {
         return Err("row has more cells than grid columns".into());
     }
-    Ok(())
+    Ok(paragraphs)
 }
 
-fn table_cell(node: &Node, width: u32) -> Check<()> {
+fn table_cell(node: &Node, width: u32) -> Check<&Node> {
     attrs(node, &[])?;
     content(node, Children::Elements)?;
     let Some([props, text]) = exact_elements(node) else {
@@ -218,12 +350,14 @@ fn table_cell(node: &Node, width: u32) -> Check<()> {
     if twips(cell_width, "w:tcW")? != width {
         return Err("cell width differs from its grid column".into());
     }
-    paragraph(text, Profile::StoryFontSizes)
+    paragraph(text, Profile::CellFontSizes)?;
+    Ok(text)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{opc::PackagePlan, xml::Content};
 
     const INPUT: &[u8] =
         include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
@@ -245,7 +379,110 @@ mod tests {
                 row_count: 2,
             }]
         );
-        assert!(super::super::resolve_sectioned_font_sizes(&doc, 768).is_err());
+        use super::super::{
+            resolve_font_sizes, resolve_sectioned_font_sizes, verify_direct_flow, verify_plain_flow,
+        };
+        for error in [
+            verify_plain_flow(&doc).unwrap_err(),
+            verify_direct_flow(&doc).unwrap_err(),
+            resolve_font_sizes(&doc, 768).unwrap_err(),
+            resolve_sectioned_font_sizes(&doc, 768).unwrap_err(),
+        ] {
+            assert!(error.to_string().contains("unsupported w:tbl"), "{error}");
+        }
+        assert!(resolve_sectioned_table_flow(&doc, 768).is_ok());
+    }
+
+    #[test]
+    fn cell_sizes_resolve_paragraph_styles_and_direct_runs() {
+        let mut doc = ImportedDocument::open(INPUT).unwrap();
+        let (styles_path, mut styles) = doc.style_part().unwrap().unwrap();
+        styles.push(
+            Node::new("w:style")
+                .attr("w:type", "paragraph")
+                .attr("w:styleId", "CellText")
+                .with(Node::new("w:basedOn").attr("w:val", "Normal"))
+                .with(Node::new("w:rPr").with(Node::new("w:sz").attr("w:val", 20))),
+        );
+        doc.package.put(&styles_path, styles).unwrap();
+        let mut main = doc.package.word(&doc.main).unwrap();
+        let cell = main
+            .child_mut("w:body")
+            .unwrap()
+            .child_mut("w:tbl")
+            .unwrap()
+            .child_mut("w:tr")
+            .unwrap()
+            .child_mut("w:tc")
+            .unwrap()
+            .child_mut("w:p")
+            .unwrap();
+        cell.children.insert(
+            0,
+            Content::Element(
+                Node::new("w:pPr").with(Node::new("w:pStyle").attr("w:val", "CellText")),
+            ),
+        );
+        cell.push(
+            Node::new("w:r")
+                .with(Node::new("w:rPr").with(Node::new("w:sz").attr("w:val", 30)))
+                .with(Node::new("w:t").text("Sized")),
+        );
+        doc.package.put(&doc.main, main).unwrap();
+        let bytes = PackagePlan::new(doc.package).unwrap().to_bytes().unwrap();
+        let projected =
+            resolve_sectioned_table_flow(&ImportedDocument::open(&bytes).unwrap(), 640).unwrap();
+        assert_eq!(projected.paragraphs.len(), 2);
+        assert_eq!(projected.paragraphs[1].default_size, 768);
+        assert_eq!(
+            projected.tables[0].rows[0][0],
+            ResolvedParagraphSizes {
+                default_size: 640,
+                run_sizes: vec![640, 960]
+            },
+        );
+        assert_eq!(projected.tables[0].rows[0][1].run_sizes, [768]);
+    }
+
+    #[test]
+    fn rejects_active_inherited_table_formatting_but_not_unused_styles() {
+        for (property, expected) in [
+            (
+                Node::new("w:tblStylePr").attr("w:type", "wholeTable"),
+                "w:tblStylePr",
+            ),
+            (Node::new("w:basedOn").attr("w:val", "Other"), "w:basedOn"),
+            (
+                Node::new("w:rPr").with(Node::new("w:sz").attr("w:val", 24)),
+                "w:rPr",
+            ),
+            (
+                Node::new("w:tblPr")
+                    .with(Node::new("w:tblInd").attr("w:w", 20).attr("w:type", "dxa")),
+                "w:tblInd",
+            ),
+        ] {
+            let mut doc = ImportedDocument::open(INPUT).unwrap();
+            let (path, mut styles) = doc.style_part().unwrap().unwrap();
+            styles.push(
+                Node::new("w:style")
+                    .attr("w:type", "table")
+                    .attr("w:styleId", "Unused")
+                    .attr("w:default", "0")
+                    .with(property.clone()),
+            );
+            doc.package.put(&path, styles.clone()).unwrap();
+            assert!(resolve_sectioned_table_flow(&doc, 768).is_ok());
+            styles
+                .elements_mut()
+                .find(|style| style.get("w:styleId") == Some("TableNormal"))
+                .unwrap()
+                .replace(property);
+            doc.package.put(&path, styles).unwrap();
+            let error = resolve_sectioned_table_flow(&doc, 768).unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(expected), "{error}");
+        }
     }
 
     #[test]
@@ -299,5 +536,33 @@ mod tests {
             .unwrap()
             .push(Node::new("w:gridSpan").attr("w:val", 2));
         assert!(table(&merged, 1).unwrap_err().contains("only w:tcW"));
+    }
+
+    #[test]
+    fn rejects_cell_numbering_and_nested_tables() {
+        let doc = ImportedDocument::open(INPUT).unwrap();
+        let main = doc.package.word(&doc.main).unwrap();
+        let table = main.child("w:body").unwrap().child("w:tbl").unwrap();
+        for (block, expected) in [
+            (Node::new("w:tbl"), "expected w:tcPr followed by w:p"),
+            (
+                Node::new("w:p").with(Node::new("w:pPr").with(Node::new("w:numPr"))),
+                "unsupported cell paragraph property w:numPr",
+            ),
+        ] {
+            let mut candidate = table.clone();
+            let cell = candidate
+                .child_mut("w:tr")
+                .unwrap()
+                .child_mut("w:tc")
+                .unwrap();
+            cell.remove("w:p");
+            cell.push(block);
+            let error = super::table(&candidate, 1).unwrap_err();
+            assert!(
+                error.contains(&format!("table row 0: cell 0: {expected}")),
+                "{error}"
+            );
+        }
     }
 }

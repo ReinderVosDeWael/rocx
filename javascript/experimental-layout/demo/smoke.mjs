@@ -501,6 +501,68 @@ try {
       !document.querySelector(".caret, .selection"), `click on ${area} clears body selection without a hit`);
   }
   console.log("Firefox numbered DOCX: exact decimal labels, selectable body and no margin hits");
+
+  const tableFixture = "physical-fixed-grid-table.docx";
+  const tableResponse = await fetch(new URL(tableFixture, url));
+  assert.equal(tableResponse.ok, true, `GET ${tableFixture}: ${tableResponse.status}`);
+  assert.deepEqual(Buffer.from(await tableResponse.arrayBuffer()), await readFile(new URL(
+    `../../../crates/rocx-layout/tests/fixtures/${tableFixture}`, import.meta.url,
+  )), "the served fixed-grid DOCX matches the source fixture byte for byte");
+  await click("#tabled");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-fixed-grid-table.docx · read-only"),
+    "opened fixed-grid table DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+  const tablePages = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => ({
+    spec: page.getAttribute("viewBox"),
+    bodyInk: !!page.querySelector(":scope > g > use"),
+    tableRows: Array.from(page.querySelectorAll("[data-table-row]"), (row) => ({
+      row: Number(row.dataset.tableRow), bodyIndex: Number(row.dataset.bodyIndex),
+      cells: Array.from(row.querySelectorAll("[data-table-cell]"), (cell) => {
+        const glyphs = [...cell.querySelectorAll("use")];
+        return {
+          baselines: new Set(glyphs.map((glyph) => glyph.transform.baseVal.getItem(0).matrix.f)).size,
+          visible: glyphs.length > 0 && glyphs.every((glyph) => {
+            const { width, height } = glyph.getBBox();
+            return width > 0 && height > 0 && getComputedStyle(glyph).pointerEvents === "none" &&
+              glyph.transform.baseVal.getItem(1).matrix.a === 768 / 2048 &&
+              document.getElementById(glyph.getAttribute("href").slice(1))?.ownerSVGElement === page;
+          }),
+        };
+      }),
+    })),
+  })));
+  const cell = (baselines) => ({ baselines, visible: true });
+  assert.deepEqual(tablePages.map(({ bodyInk, tableRows }) => ({ bodyInk, tableRows })), [
+    { bodyInk: true, tableRows: [] },
+    { bodyInk: false, tableRows: [{ row: 0, bodyIndex: 1, cells: [cell(2), cell(1)] }] },
+    { bodyInk: true, tableRows: [{ row: 1, bodyIndex: 1, cells: [cell(1), cell(1)] }] },
+  ], "the first table row wraps on a table-only sheet; the second shares a sheet with body text");
+  assert.ok(tablePages.every(({ spec }) => spec === "0 0 7040 4000"), "table-only sheets retain physical bounds");
+
+  const tablePoint = (selector, last = false) => evaluate((selector, last) => {
+    const glyph = [...document.querySelectorAll(selector)].at(last ? -1 : 0);
+    glyph.ownerSVGElement.scrollIntoView({ block: "center" });
+    const { x, y, width, height } = glyph.getBoundingClientRect();
+    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2), duration: 50 };
+  }, selector, last);
+  const tableOnlyCell = await tablePoint('[data-table-row="0"] use');
+  await mouse(move(tableOnlyCell), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection"), "no hit on the table-only sheet");
+
+  const afterTable = 'svg[data-page="2"] > g > use';
+  const afterTableStart = await tablePoint(afterTable);
+  const afterTableEnd = await tablePoint(afterTable, true);
+  await mouse(move(afterTableStart), down, move(afterTableEnd), up);
+  await waitFor(() => document.querySelector('svg[data-page="2"] .selection') &&
+    document.querySelector("#status").textContent.includes("paragraph 3 · scalar offset"),
+  "body selection after the table retains its original body slot");
+  const mixedCell = await tablePoint('[data-table-row="1"] use');
+  await mouse(move(mixedCell), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection"), "click on table ink clears body selection without a hit");
+  console.log("Firefox fixed-grid DOCX: wrapped cell outlines, table-only sheet and body-only selection");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

@@ -463,6 +463,33 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("table-only pages match native cell paint without body text stops", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedSectionPages(docx);
+  const geometry = source.geometry();
+  try {
+    checkPhysical(geometry, fixture.tables.snapshot, 1);
+    assert.equal(geometry.page(1).rows.length, 0);
+    for (const [page, rows] of fixture.tables.pages.entries()) {
+      assert.deepEqual(geometry.pageTableRows(page), rows);
+      for (const table of rows) {
+        const [{ x, top }] = table.cells[0].rows;
+        assert.equal(geometry.hitTest(page, x, top), undefined);
+      }
+    }
+    assert.equal(geometry.pageTableRows(3), undefined);
+    const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    assert.equal(caret.page, 2);
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], fixture.tables.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("list labels match native paint and preserve body edit coordinates", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx", import.meta.url));

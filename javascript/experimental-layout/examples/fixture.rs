@@ -54,6 +54,7 @@ fn main() {
     let sections = next_page_fixture(font.clone(), font_size);
     let stories = story_fixture(font.clone(), font_size);
     let lists = decimal_list_fixture(font.clone(), font_size);
+    let tables = table_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -107,6 +108,7 @@ fn main() {
             "sections": sections,
             "stories": stories,
             "lists": lists,
+            "tables": tables,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -116,6 +118,30 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn table_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_section_pages(input).unwrap();
+    let geometry = source.geometry();
+    let pages: Vec<_> = (0..geometry.rows.len())
+        .map(|page| geometry.page_table_rows(page).unwrap())
+        .collect();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = source
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"snapshot": physical_result(geometry), "pages": pages, "export": export})
 }
 
 fn keep_next_fixture(font: Vec<u8>, font_size: i32) -> Value {

@@ -1,3 +1,4 @@
+use crate::table_layout::{PreparedTables, TableInput, TableRow};
 use std::{
     collections::{HashMap, hash_map::Entry},
     sync::{Arc, OnceLock, Weak},
@@ -53,6 +54,10 @@ pub struct PhysicalSnapshot {
     pub(crate) stories: Vec<crate::PageStories>,
     #[serde(skip)]
     pub(crate) list_labels: Vec<Vec<crate::ListLabel>>,
+    #[serde(skip)]
+    pub(crate) table_rows: Vec<Arc<Vec<TableRow>>>,
+    #[serde(skip)]
+    pub(crate) text_pages: Option<Vec<usize>>,
 }
 
 impl PhysicalSnapshot {
@@ -87,6 +92,7 @@ struct CachedSection {
 struct CachedParagraph {
     lines: Weak<Vec<Line>>,
     style: FlowStyle,
+    table: Option<Arc<Vec<TableRow>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -205,10 +211,45 @@ impl TryFrom<PageSpec> for PageGeometry {
 
 type Cursor = (usize, usize);
 
+#[derive(Clone, Copy)]
+struct FlowLines<'a> {
+    paragraphs: &'a [Arc<Vec<Line>>],
+    tables: Option<&'a PreparedTables>,
+}
+
+impl<'a> FlowLines<'a> {
+    fn table(self, block: usize) -> Option<&'a Arc<Vec<TableRow>>> {
+        self.tables?.get(&block)
+    }
+
+    fn next(self, (mut block, mut line): Cursor) -> Option<Cursor> {
+        while let Some(text) = self.paragraphs.get(block) {
+            let count = self.table(block).map_or(text.len(), |rows| rows.len());
+            if line < count {
+                return Some((block, line));
+            }
+            block += 1;
+            line = 0;
+        }
+        None
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct FlowTail {
+    cursor: Cursor,
+    bottom: i32,
+    gap: i64,
+    table: bool,
+}
+
 #[derive(Clone, Debug)]
 struct ComposedPage {
     rows: Arc<Vec<Row>>,
+    tables: Arc<Vec<TableRow>>,
     layout: Page,
+    start: Cursor,
+    tail: FlowTail,
     next: Option<Cursor>,
     widow_split: bool,
 }
@@ -340,7 +381,36 @@ impl LayoutSession {
         styles: &[FlowStyle],
         sizes: &[ParagraphSize],
     ) -> Result<PhysicalSnapshot, String> {
-        self.layout_page_plan(text, sections, Styles::Explicit(styles), Some(sizes), true)
+        self.layout_page_plan(
+            text,
+            sections,
+            Styles::Explicit(styles),
+            Some(sizes),
+            true,
+            None,
+        )
+    }
+
+    pub(crate) fn layout_sectioned_table_pages(
+        &mut self,
+        text: &[String],
+        sections: &[crate::SectionPages],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        input: &[TableInput],
+    ) -> Result<PhysicalSnapshot, String> {
+        if input.is_empty() {
+            return self.layout_sectioned_pages(text, sections, styles, sizes);
+        }
+        let tables = self.prepare_tables(input, sections)?;
+        self.layout_page_plan(
+            text,
+            sections,
+            Styles::Explicit(styles),
+            Some(sizes),
+            true,
+            Some(&tables),
+        )
     }
 
     /// Compose one read-only story within a page band, independently of body
@@ -364,20 +434,17 @@ impl LayoutSession {
             |index| band.paragraph_widths(styles.get(index), index),
             sizes,
         )?;
-        let start = next_line(&paragraphs, (0, 0)).ok_or("story band has no rows")?;
+        let flow = FlowLines {
+            paragraphs: &paragraphs,
+            tables: None,
+        };
+        let start = flow.next((0, 0)).ok_or("story band has no rows")?;
         let font = self
             .physical
             .font_metrics
             .get_or_init(|| FontMetrics::from_font(&self.font))
             .clone()?;
-        let mut page = compose_page(
-            &paragraphs,
-            styles,
-            band,
-            &mut RowMetrics::new(font),
-            start,
-            0,
-        )?;
+        let mut page = compose_page(flow, styles, band, &mut RowMetrics::new(font), start, 0)?;
         if page.next.is_some() {
             return Err("story rows do not fit on one page within the band".into());
         }
@@ -418,6 +485,7 @@ impl LayoutSession {
             styles,
             sizes,
             false,
+            None,
         )
     }
 
@@ -428,6 +496,7 @@ impl LayoutSession {
         styles: Styles<'_>,
         sizes: Option<&[ParagraphSize]>,
         sectioned: bool,
+        tables: Option<&PreparedTables>,
     ) -> Result<PhysicalSnapshot, String> {
         if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
             return Err("expected one flow style per paragraph".into());
@@ -470,7 +539,11 @@ impl LayoutSession {
             section.page.paragraph_widths(styles.get(index), index)
         };
         let (geometry, mut reuse) = match sizes {
-            Some(sizes) => self.paragraph_geometry_sized(paragraphs, width_for, sizes)?,
+            Some(sizes) => {
+                self.paragraph_geometry_filtered(paragraphs, width_for, sizes, |index| {
+                    tables.is_some_and(|t| t.contains_key(&index))
+                })?
+            }
             None => {
                 // Legacy validation also applies to a document with no rows.
                 metrics.get(self.size)?;
@@ -486,23 +559,40 @@ impl LayoutSession {
             _ => None,
         };
         let styles = resolved_styles.as_deref().map_or(styles, Styles::Explicit);
-        reuse.page_hits =
-            self.physical
-                .paginate(&geometry, styles, &plan, sectioned, &mut metrics)?;
+        reuse.page_hits = self.physical.paginate(
+            FlowLines {
+                paragraphs: &geometry,
+                tables,
+            },
+            styles,
+            &plan,
+            sectioned,
+            &mut metrics,
+        )?;
         let count = self.physical.sections.iter().map(|s| s.pages.len()).sum();
         let mut pages = Vec::with_capacity(count);
         let mut rows = Vec::with_capacity(count);
         let mut page_metrics = Vec::with_capacity(count);
+        let mut table_rows = Vec::new();
         for (section, (plan, cached)) in plan.iter().zip(&self.physical.sections).enumerate() {
             for page in &cached.pages {
                 pages.push(page.layout.clone());
                 rows.push(Arc::clone(&page.rows));
+                if tables.is_some() {
+                    table_rows.push(Arc::clone(&page.tables));
+                }
                 page_metrics.push(PageMetrics {
                     section,
                     spec: plan.spec,
                 });
             }
         }
+        let text_pages = rows.iter().any(|rows| rows.is_empty()).then(|| {
+            rows.iter()
+                .enumerate()
+                .filter_map(|(page, rows)| (!rows.is_empty()).then_some(page))
+                .collect()
+        });
         Ok(PhysicalSnapshot {
             owner: Arc::new(()),
             layout: LayoutSnapshot {
@@ -514,6 +604,8 @@ impl LayoutSession {
             page_metrics,
             stories: Vec::new(),
             list_labels: Vec::new(),
+            table_rows,
+            text_pages,
         })
     }
 }
@@ -575,7 +667,7 @@ fn resolve_keep_next(
 impl PhysicalCache {
     fn paginate(
         &mut self,
-        paragraphs: &[Arc<Vec<Line>>],
+        flow: FlowLines<'_>,
         styles: Styles<'_>,
         plan: &[SectionGeometry],
         sectioned: bool,
@@ -595,8 +687,11 @@ impl PhysicalCache {
             let mut pages = Vec::new();
             // Slice at the exclusive end but keep the global index base;
             // composition and cached lookahead walk only forward from start.
-            let lines = &paragraphs[..section.end];
-            let mut next = next_line(lines, (section.start, 0));
+            let lines = FlowLines {
+                paragraphs: &flow.paragraphs[..section.end],
+                ..flow
+            };
+            let mut next = lines.next((section.start, 0));
             while let Some(start) = next {
                 while previous.peek().is_some_and(|p| p.start() < start) {
                     previous.next();
@@ -628,12 +723,14 @@ impl PhysicalCache {
         }
         // Preserve the previous successful layout on errors. Weak identities
         // let the paragraph cache evict geometry independently of these rows.
-        self.paragraphs = paragraphs
+        self.paragraphs = flow
+            .paragraphs
             .iter()
             .enumerate()
             .map(|(index, lines)| CachedParagraph {
                 lines: Arc::downgrade(lines),
                 style: styles.get(index),
+                table: flow.table(index).cloned(),
             })
             .collect();
         self.sections = sections;
@@ -643,20 +740,22 @@ impl PhysicalCache {
 
 impl ComposedPage {
     fn start(&self) -> Cursor {
-        (self.rows[0].paragraph, self.rows[0].line)
+        self.start
     }
 
     fn matches(
         &self,
-        current: &[Arc<Vec<Line>>],
+        flow: FlowLines<'_>,
         styles: Styles<'_>,
         old: &[CachedParagraph],
         page: PageGeometry,
         metrics: &mut RowMetrics,
     ) -> Result<bool, String> {
-        let last = self.rows.last().unwrap();
+        let last = self.tail;
+        let (last_block, last_line) = last.cursor;
         let first = self.start().0;
-        let range = first..=last.paragraph;
+        let range = first..=last_block;
+        let current = flow.paragraphs;
         let (Some(current_range), Some(old_range)) = (current.get(range.clone()), old.get(range))
         else {
             return Ok(false);
@@ -666,7 +765,23 @@ impl ComposedPage {
             .zip(old_range)
             .enumerate()
             .any(|(index, (lines, old))| {
-                let style = styles.get(first + index);
+                let block = first + index;
+                if let Some(table) = flow.table(block) {
+                    let begin = if block == first { self.start.1 } else { 0 };
+                    let end = if block == last_block {
+                        last_line + 1
+                    } else {
+                        table.len()
+                    };
+                    // Interior tables must still end at the same row, but
+                    // changes to other pages of a split table need not
+                    // invalidate the unchanged rows on this page.
+                    return old.table.as_ref().is_none_or(|previous| {
+                        (block != last_block && previous.len() != table.len())
+                            || previous.get(begin..end) != table.get(begin..end)
+                    });
+                }
+                let style = styles.get(block);
                 let placement = FlowStyle {
                     page_break_before: old.style.page_break_before,
                     ..style
@@ -674,11 +789,12 @@ impl ComposedPage {
                 // Only a paragraph starting inside these rows can change
                 // their placement via a break-before flag. Conservatively
                 // invalidate all pages consuming a changed keep-lines flag.
-                Arc::as_ptr(lines) != old.lines.as_ptr()
+                old.table.is_some()
+                    || Arc::as_ptr(lines) != old.lines.as_ptr()
                     || placement != old.style
                     || (index != 0 && !lines.is_empty() && style.page_break_before)
             })
-            || self.next != next_line(current, (last.paragraph, last.line + 1))
+            || self.next != flow.next((last_block, last_line + 1))
         {
             return Ok(false);
         }
@@ -692,21 +808,24 @@ impl ComposedPage {
             // above, so its wrap and the entire placed segment are unchanged.
             return Ok(true);
         }
+        if let Some(table) = flow.table(paragraph) {
+            let top = following_top(last, paragraph, styles, 0);
+            return Ok(top + i64::from(table[line].bottom) > i64::from(page.limit));
+        }
         let style = styles.get(paragraph);
         if line == 0 && style.page_break_before {
             return Ok(true);
         }
-        let last_metrics = metrics.get(
-            styles
-                .get(last.paragraph)
-                .row_size(last.line, &current[last.paragraph][last.line]),
-        )?;
         let next_metrics = metrics.get(style.row_size(line, &current[paragraph][line]))?;
         let top = following_top(
             last,
             paragraph,
             styles,
-            last_metrics.gap.max(next_metrics.gap),
+            if last.table {
+                0
+            } else {
+                last.gap.max(next_metrics.gap)
+            },
         );
         if top + next_metrics.height() > i64::from(page.limit) {
             return Ok(true);
@@ -720,7 +839,7 @@ impl ComposedPage {
         {
             return Ok(true);
         }
-        if style.widow_control && last.paragraph != paragraph {
+        if style.widow_control && last_block != paragraph {
             return Ok(
                 widow_limit(&current[paragraph], line, style, page, metrics, top, true)?
                     == Some(line),
@@ -728,17 +847,6 @@ impl ComposedPage {
         }
         Ok(false)
     }
-}
-
-fn next_line(paragraphs: &[Arc<Vec<Line>>], (mut paragraph, mut line): Cursor) -> Option<Cursor> {
-    while let Some(lines) = paragraphs.get(paragraph) {
-        if line < lines.len() {
-            return Some((paragraph, line));
-        }
-        paragraph += 1;
-        line = 0;
-    }
-    None
 }
 
 fn keep_next_break(style: FlowStyle, page: PageGeometry, top: i64) -> bool {
@@ -844,7 +952,7 @@ fn keep_lines_break(
 }
 
 fn compose_page(
-    paragraphs: &[Arc<Vec<Line>>],
+    flow: FlowLines<'_>,
     styles: Styles<'_>,
     page: PageGeometry,
     metrics: &mut RowMetrics,
@@ -852,23 +960,53 @@ fn compose_page(
     first_before: i32,
 ) -> Result<ComposedPage, String> {
     let mut rows: Vec<Row> = Vec::new();
+    let mut tables = Vec::new();
     let mut next = Some(start);
-    let mut previous_gap = 0;
+    let mut tail: Option<FlowTail> = None;
     let mut widow_stop = None;
     let mut widow_split = false;
     while let Some((paragraph, line)) = next {
+        if let Some(table) = flow.table(paragraph) {
+            let row = &table[line];
+            let top = tail.map_or(i64::from(page.top), |previous| {
+                following_top(previous, paragraph, styles, 0)
+            });
+            if top + i64::from(row.bottom) > i64::from(page.limit) {
+                if tail.is_none() {
+                    return Err(format!(
+                        "body block {paragraph}, table row {line}: row does not fit on a page"
+                    ));
+                }
+                break;
+            }
+            let placed = row.placed(page.left, top as i32);
+            tail = Some(FlowTail {
+                cursor: (paragraph, line),
+                bottom: placed.bottom,
+                gap: 0,
+                table: true,
+            });
+            tables.push(placed);
+            next = flow.next((paragraph, line + 1));
+            continue;
+        }
+        let paragraphs = flow.paragraphs;
         let style = styles.get(paragraph);
-        if line == 0 && style.page_break_before && !rows.is_empty() {
+        if line == 0 && style.page_break_before && tail.is_some() {
             break;
         }
         let wrapped = &paragraphs[paragraph][line];
         let row_metrics = metrics.get(style.row_size(line, wrapped))?;
-        let top = if let Some(previous) = rows.last() {
+        let top = if let Some(previous) = tail {
             following_top(
                 previous,
                 paragraph,
                 styles,
-                previous_gap.max(row_metrics.gap),
+                if previous.table {
+                    0
+                } else {
+                    previous.gap.max(row_metrics.gap)
+                },
             )
         } else {
             i64::from(page.top) + i64::from(first_before)
@@ -876,14 +1014,14 @@ fn compose_page(
         let baseline = top + row_metrics.ascent;
         let bottom = baseline + row_metrics.descent;
         if bottom > i64::from(page.limit) {
-            if rows.is_empty() {
+            if tail.is_none() {
                 return Err(format!(
                     "paragraph {paragraph}, line {line}: row does not fit on a page"
                 ));
             }
             break;
         }
-        if line == 0 && !rows.is_empty() {
+        if line == 0 && tail.is_some() {
             if keep_next_break(style, page, top) {
                 break;
             }
@@ -905,7 +1043,7 @@ fn compose_page(
                 widow_split = true;
                 break;
             }
-            if rows.last().is_none_or(|row| row.paragraph != paragraph)
+            if tail.is_none_or(|last| last.cursor.0 != paragraph)
                 && let Some(stop) = widow_limit(
                     &paragraphs[paragraph],
                     line,
@@ -913,7 +1051,7 @@ fn compose_page(
                     page,
                     metrics,
                     top,
-                    !rows.is_empty(),
+                    tail.is_some(),
                 )?
             {
                 if stop == line {
@@ -943,8 +1081,13 @@ fn compose_page(
             baseline: baseline as i32,
             bottom: bottom as i32,
         });
-        previous_gap = row_metrics.gap;
-        next = next_line(paragraphs, (paragraph, line + 1));
+        tail = Some(FlowTail {
+            cursor: (paragraph, line),
+            bottom: bottom as i32,
+            gap: row_metrics.gap,
+            table: false,
+        });
+        next = flow.next((paragraph, line + 1));
     }
     let lines = rows
         .iter()
@@ -955,7 +1098,10 @@ fn compose_page(
         .collect();
     Ok(ComposedPage {
         rows: Arc::new(rows),
+        tables: Arc::new(tables),
         layout: Page { lines },
+        start,
+        tail: tail.expect("a page places at least its first flow item"),
         next,
         widow_split,
     })
@@ -1011,11 +1157,11 @@ fn validate_story_bounds(
     Ok(())
 }
 
-fn following_top(previous: &Row, paragraph: usize, styles: Styles<'_>, gap: i64) -> i64 {
-    let gap = if previous.paragraph == paragraph {
+fn following_top(previous: FlowTail, paragraph: usize, styles: Styles<'_>, gap: i64) -> i64 {
+    let gap = if previous.cursor.0 == paragraph {
         gap
     } else {
-        gap.max(i64::from(styles.get(previous.paragraph).after))
+        gap.max(i64::from(styles.get(previous.cursor.0).after))
             .max(i64::from(styles.get(paragraph).before))
     };
     i64::from(previous.bottom) + gap

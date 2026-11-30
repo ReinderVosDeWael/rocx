@@ -19,7 +19,10 @@ mod tables;
 
 pub use numbering::{DecimalListSpec, decimal_list_specs};
 pub use stories::resolve_story_font_sizes;
-pub use tables::{FixedGridTable, TableMarginsTwips, fixed_grid_tables};
+pub use tables::{
+    FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
+    fixed_grid_tables, resolve_sectioned_table_flow,
+};
 
 const IGNORABLE: &str = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";
 
@@ -30,6 +33,7 @@ enum Profile {
     FontSizes,
     SectionedFontSizes,
     StoryFontSizes,
+    CellFontSizes,
 }
 
 impl Profile {
@@ -43,12 +47,13 @@ impl Profile {
     fn allows_sizes(self) -> bool {
         matches!(
             self,
-            Self::FontSizes | Self::SectionedFontSizes | Self::StoryFontSizes
+            Self::FontSizes | Self::SectionedFontSizes | Self::StoryFontSizes | Self::CellFontSizes
         )
     }
 }
 
 /// Effective sizes of direct runs in a paragraph, in 1/64 point.
+#[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedParagraphSizes {
     pub default_size: i32,
     pub run_sizes: Vec<i32>,
@@ -88,7 +93,7 @@ fn resolve_profile_sizes(
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
     if matches!(profile, Profile::SectionedFontSizes) {
-        sectioned::verify_settings(doc)?;
+        sectioned::verify_settings(doc, false)?;
         stories::verify_references(doc, body)?;
     }
     resolve_sizes(doc, body, baseline)
@@ -100,15 +105,7 @@ fn resolve_sizes(
     baseline: i32,
 ) -> Result<Vec<ResolvedParagraphSizes>> {
     let styles = doc.style_part()?;
-    Ok(
-        font_sizes::resolve_sizes(styles.as_ref().map(|(_, root)| root), container, baseline)?
-            .into_iter()
-            .map(|sizes| ResolvedParagraphSizes {
-                default_size: sizes.default_size,
-                run_sizes: sizes.run_sizes,
-            })
-            .collect(),
-    )
+    font_sizes::resolve_sizes(styles.as_ref().map(|(_, root)| root), container, baseline)
 }
 
 /// Check the main story's direct markup after the consumer's typed checks.
@@ -153,6 +150,14 @@ fn verify_document(root: &Node, allow_direct: bool) -> Result<()> {
 }
 
 fn verify_document_profile(root: &Node, profile: Profile) -> Result<&Node> {
+    verify_document_markup(root, profile, None)
+}
+
+fn verify_document_markup<'a>(
+    root: &'a Node,
+    profile: Profile,
+    mut tables: Option<&mut Vec<tables::GuardedTable<'a>>>,
+) -> Result<&'a Node> {
     let error_at =
         |location: &str, message| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);
     // Ignorable only names namespaces: their markup is still checked below.
@@ -186,6 +191,13 @@ fn verify_document_profile(root: &Node, profile: Profile) -> Result<&Node> {
             }
             "w:p" => paragraph(block, profile)
                 .map_err(|e| error_at(&format!("body block {index}"), e))?,
+            "w:tbl" if tables.is_some() => {
+                let tables = tables.as_deref_mut().unwrap();
+                tables.push(
+                    tables::table(block, index)
+                        .map_err(|e| error_at(&format!("body block {index}"), e))?,
+                );
+            }
             _ => {
                 return Err(error_at(
                     &format!("body block {index}"),
@@ -286,16 +298,21 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
     let values = layout::inspect(Some(props), false);
     let mut properties = props.elements().peekable();
     while let Some(prop) = properties.next() {
-        if matches!(profile, Profile::StoryFontSizes) {
+        if matches!(profile, Profile::StoryFontSizes | Profile::CellFontSizes) {
+            let kind = if matches!(profile, Profile::StoryFontSizes) {
+                "story"
+            } else {
+                "cell"
+            };
             attrs(prop, &["w:val"])?;
             content(prop, Children::Empty)?;
             match prop.name.as_str() {
                 "w:pStyle" => (),
                 "w:jc" if prop.get("w:val") == Some("left") => (),
-                "w:jc" => return Err("only explicit left story alignment is supported".into()),
+                "w:jc" => return Err(format!("only explicit left {kind} alignment is supported")),
                 _ => {
                     return Err(format!(
-                        "unsupported story paragraph property {}",
+                        "unsupported {kind} paragraph property {}",
                         prop.name
                     ));
                 }

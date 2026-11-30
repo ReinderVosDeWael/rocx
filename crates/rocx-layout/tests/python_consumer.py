@@ -138,6 +138,7 @@ def check(args, target):
         check_next_page_sections(session, target)
         check_page_stories(session, target)
         check_decimal_lists(session, target)
+        check_fixed_grid_tables(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -386,6 +387,42 @@ def check_widow_control(session, target):
             assert json.loads(snapshot.page_json(index)) == page["rows"]
         row, line = native[1]["rows"][0]
         assert snapshot.hit_test(1, row["x"], row["top"]) == (0, line["start"])
+
+
+def check_fixed_grid_tables(session, target):
+    from docx import Document
+    from xml.etree import ElementTree
+
+    path = TESTS / "fixtures" / "physical-fixed-grid-table.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert snapshot.page_count == len(native) == 3
+    for page, output in enumerate(native):
+        assert json.loads(snapshot.page_json(page)) == output["rows"]
+        tables = json.loads(snapshot.page_table_rows_json(page))
+        assert tables == output["tables"]
+        for table in tables:
+            row = table["cells"][0]["rows"][0]
+            assert snapshot.hit_test(page, row["x"], row["top"]) is None
+    assert snapshot.page_table_rows_json(3) is None
+    caret = snapshot.caret_box(2, 2, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+    document = Document(BytesIO(edited))
+    assert [p.text for p in document.paragraphs] == ["Before", "Af!ter"]
+    assert [[c.text for c in r.cells] for r in document.tables[0].rows] == [
+        ["Alpha Delta", "Right"], ["Left", "End"],
+    ]
+    main = "word/document.xml"
+    with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+        assert set(before.namelist()) == set(after.namelist())
+        assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {main}
+        tag = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl"
+        assert ElementTree.tostring(ElementTree.fromstring(before.read(main)).find(f".//{tag}")) == (
+            ElementTree.tostring(ElementTree.fromstring(after.read(main)).find(f".//{tag}"))
+        )
 
 
 if __name__ == "__main__":

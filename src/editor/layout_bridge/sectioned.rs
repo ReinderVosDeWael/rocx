@@ -7,19 +7,27 @@ use crate::{
     xml::Node,
 };
 
-pub(super) fn verify_settings(doc: &ImportedDocument) -> Result<()> {
+pub(super) fn verify_settings(doc: &ImportedDocument, has_tables: bool) -> Result<()> {
     if let Some((path, root)) = Part::Settings.load(&doc.package, &doc.main)? {
-        page_settings(&root)
+        page_settings(&root, has_tables)
             .map_err(|message| Diagnostic::new(Rule::UnsupportedProfile, message).at(path))?;
     }
     Ok(())
 }
 
-fn page_settings(root: &Node) -> Check {
+fn page_settings(root: &Node, has_tables: bool) -> Check {
     attrs(root, &[IGNORABLE])?;
     content(root, Children::Elements)?;
     if root.child(ALTERNATE).is_some() {
         return Err("unsupported alternate settings content".into());
+    }
+    if has_tables {
+        if root.child("w:defaultTableStyle").is_some() {
+            return Err("unsupported w:defaultTableStyle setting".into());
+        }
+        for switch in root.elements().filter(|node| node.name == "w:linkStyles") {
+            inactive_switch(switch, "setting")?;
+        }
     }
     // Only these direct switches are inspected. The sheet-count companion
     // to book-fold printing does not enable that layout mode on its own.
@@ -161,6 +169,21 @@ mod tests {
     }
 
     #[test]
+    fn table_style_overrides_are_rejected_only_for_table_import() {
+        for (markup, message) in [
+            (
+                "<w:defaultTableStyle w:val='TableNormal'/>",
+                "unsupported w:defaultTableStyle setting",
+            ),
+            ("<w:linkStyles/>", "unsupported active setting w:linkStyles"),
+        ] {
+            let settings = parse("settings", markup);
+            assert!(page_settings(&settings, false).is_ok());
+            assert_eq!(page_settings(&settings, true).unwrap_err(), message);
+        }
+    }
+
+    #[test]
     fn rejects_hidden_misordered_or_duplicate_section_properties() {
         for (body, expected) in [
             (
@@ -265,7 +288,7 @@ mod tests {
                 "unsupported alternate settings content",
             ),
         ] {
-            let error = page_settings(&parse("settings", markup)).unwrap_err();
+            let error = page_settings(&parse("settings", markup), false).unwrap_err();
             assert!(error.contains(expected), "{markup}: {error}");
         }
     }

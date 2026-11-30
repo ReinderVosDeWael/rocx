@@ -2,47 +2,88 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::ResolvedParagraphSizes;
 use crate::{
     Diagnostic, Result, Rule,
     xml::{Content, Node},
 };
 
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct ParagraphSizes {
-    /// Size for empty lines, in 1/64 point.
-    pub default_size: i32,
-    /// One size per direct run, even if it has no text.
-    pub run_sizes: Vec<i32>,
-}
-
 /// Read sizes from a relationship-selected styles root and the main body.
 /// Direct paragraph/run geometry and other body markup are checked by the caller.
-pub(super) fn resolve_sizes(
-    styles: Option<&Node>,
-    body: &Node,
+pub(super) fn resolve_sizes<'a>(
+    styles: Option<&'a Node>,
+    body: &'a Node,
     baseline: i32,
-) -> Result<Vec<ParagraphSizes>> {
-    if baseline <= 0 {
-        return Err(unsupported("font size baseline", "expected a positive size").into());
+) -> Result<Vec<ResolvedParagraphSizes>> {
+    SizeResolver::new(styles, baseline)?.body(body)
+}
+
+pub(super) struct SizeResolver<'a> {
+    catalog: Catalog<'a>,
+    document_size: i32,
+}
+
+impl<'a> SizeResolver<'a> {
+    pub(super) fn new(styles: Option<&'a Node>, baseline: i32) -> Result<Self> {
+        if baseline <= 0 {
+            return Err(unsupported("font size baseline", "expected a positive size").into());
+        }
+        let (catalog, document_size) =
+            Catalog::read(styles, baseline).map_err(|message| unsupported("styles", message))?;
+        Ok(Self {
+            catalog,
+            document_size,
+        })
     }
-    let (mut catalog, document_size) =
-        Catalog::read(styles, baseline).map_err(|message| unsupported("styles", message))?;
-    let mut output = Vec::new();
-    for (index, paragraph) in body.elements().enumerate().filter(|(_, n)| n.name == "w:p") {
-        let location = format!("body block {index}");
+
+    pub(super) fn body(&mut self, body: &'a Node) -> Result<Vec<ResolvedParagraphSizes>> {
+        body.elements()
+            .enumerate()
+            .filter(|(_, node)| node.name == "w:p")
+            .map(|(index, paragraph)| self.paragraph(paragraph, &format!("body block {index}")))
+            .collect()
+    }
+
+    pub(super) fn default_table_style(&self) -> Result<Option<&'a Node>> {
+        let result: Check<_> = (|| {
+            let mut active = None;
+            for &style in &self.catalog.default_table_candidates {
+                if !style_default(style)? {
+                    continue;
+                }
+                if active.replace(style).is_some() {
+                    return Err("duplicate default table styles".into());
+                }
+                let id = required_id(style, "w:styleId")?;
+                if !matches!(self.catalog.by_id.get(id), Some(Some(_))) {
+                    return Err(format!("duplicate active style ID {id:?}"));
+                }
+            }
+            Ok(active)
+        })();
+        result.map_err(|message| unsupported("styles", message).into())
+    }
+
+    pub(super) fn paragraph(
+        &mut self,
+        paragraph: &'a Node,
+        location: &str,
+    ) -> Result<ResolvedParagraphSizes> {
         let explicit =
-            paragraph_style(paragraph).map_err(|message| unsupported(&location, message))?;
+            paragraph_style(paragraph).map_err(|message| unsupported(location, message))?;
         let style = match explicit {
             Some(id) => Some(id),
-            None => catalog
+            None => self
+                .catalog
                 .default_paragraph()
                 .map_err(|message| unsupported("styles", message))?,
         };
         let default_size = match style {
-            Some(id) => catalog
-                .resolve(id, document_size)
-                .map_err(|message| unsupported(&location, message))?,
-            None => document_size,
+            Some(id) => self
+                .catalog
+                .resolve(id, self.document_size)
+                .map_err(|message| unsupported(location, message))?,
+            None => self.document_size,
         };
         let mut run_sizes = Vec::new();
         for run in paragraph.elements().filter(|n| n.name == "w:r") {
@@ -53,12 +94,11 @@ pub(super) fn resolve_sizes(
                 })?;
             run_sizes.push(size.unwrap_or(default_size));
         }
-        output.push(ParagraphSizes {
+        Ok(ResolvedParagraphSizes {
             default_size,
             run_sizes,
-        });
+        })
     }
-    Ok(output)
 }
 
 type Check<T> = std::result::Result<T, String>;
@@ -73,6 +113,7 @@ struct Catalog<'a> {
     // None marks a duplicate ID. A collision matters only if the ID is selected.
     by_id: BTreeMap<&'a str, Option<&'a Node>>,
     default_candidates: Vec<&'a Node>,
+    default_table_candidates: Vec<&'a Node>,
     default_id: Option<Option<&'a str>>,
     resolved: BTreeMap<&'a str, i32>,
 }
@@ -101,8 +142,12 @@ impl<'a> Catalog<'a> {
                             .and_modify(|old| *old = None)
                             .or_insert(Some(child));
                     }
-                    if paragraph_kind(child) && child.get("w:default").is_some() {
-                        catalog.default_candidates.push(child);
+                    if child.get("w:default").is_some() {
+                        if paragraph_kind(child) {
+                            catalog.default_candidates.push(child);
+                        } else if child.get("w:type") == Some("table") {
+                            catalog.default_table_candidates.push(child);
+                        }
                     }
                 }
                 _ => return Err(format!("unsupported {} in w:styles", child.name)),
@@ -173,6 +218,9 @@ fn style_default(style: &Node) -> Check<bool> {
     match style.get("w:default") {
         None | Some("0" | "false" | "off") => Ok(false),
         Some("1" | "true" | "on") => Ok(true),
+        Some(_) if style.get("w:type") == Some("table") => {
+            Err("invalid w:default on table style".into())
+        }
         Some(_) => Err("invalid w:default on paragraph style".into()),
     }
 }
@@ -313,6 +361,7 @@ fn shape(node: &Node, allowed_attrs: &[&str], elements: bool) -> Check<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::ResolvedParagraphSizes as ParagraphSizes;
     use super::*;
     use crate::xml::W;
 

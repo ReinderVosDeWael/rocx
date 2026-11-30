@@ -272,6 +272,12 @@ Qualify placement and cache dependencies in the shared kernel while the
 guarded import and independent `python-docx` fixture are prepared separately;
 then wire the same table paint query through Python and Wasm.
 
+For [#117](https://github.com/ReinderVosDeWael/rocx/issues/117), extend fixed
+tables only with direct horizontal `gridSpan`. Track each cell's column
+interval; require exact grid coverage and `tcW` matching the covered width.
+Reuse one cell text layer at that union width. Vertical merges, legacy
+horizontal merge markers, and omitted grid columns remain unsupported.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break
