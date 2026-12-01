@@ -349,6 +349,16 @@ cell deficits and preparing repeated headers; reject exact and automatic
 height rules in this slice. Keep cell text top-aligned and use the larger
 row extent for cache validation and pagination.
 
+For [#50](http://forgejo.home/reinder/rocx/issues/50), admit direct positive
+`exact` heights in otherwise eligible fixed-grid tables without split rows,
+repeated headers, or vertical merges. Measure each cell at its actual grid
+width with its margins; reject when the natural line boxes, ink, and margins
+exceed the requested height. Use the declared height for page fit and row
+placement, without clipping, scaling or vertically shifting text. Prove
+the one-layout-unit pagination and clipping boundaries independently,
+compare warm and cold snapshots, and use the same fixtures to compare
+geometry, diagnostics and a following-paragraph preview across hosts.
+
 For [#125](https://github.com/ReinderVosDeWael/rocx/issues/125), project
 direct body run RGB colors without putting them in shaping or page keys.
 Rebuild the paint mapping from current source spans. Reject supported

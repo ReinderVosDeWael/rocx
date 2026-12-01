@@ -1,0 +1,296 @@
+//! Experimental body-ink painter. Consumes physical layout; never lays out text.
+
+use std::{
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    fmt::{self, Write as _},
+    sync::Arc,
+};
+
+use rocx_layout::{LayoutSession, PhysicalSnapshot, StoryKind, outline};
+use ttf_parser::{Face, Tag, head::IndexToLocationFormat};
+
+/// A page feature outside the body-ink profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Header,
+    Footer,
+    ListLabels,
+    Tables,
+    GlyphColors,
+    Links,
+    Images,
+    Underlines,
+    Footnotes,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RenderError {
+    PageOutOfRange { page: usize },
+    InvalidPageGeometry { page: usize },
+    ForeignSnapshot,
+    UnsupportedLayer { page: usize, layer: Layer },
+    MissingFace { slot: u8 },
+    UnsupportedFace { slot: u8 },
+    InvalidGlyph { slot: u8, glyph: u32 },
+}
+
+impl RenderError {
+    /// Machine-readable category, also exposed as the Wasm error's name.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::PageOutOfRange { .. } => "PageOutOfRange",
+            Self::InvalidPageGeometry { .. } => "InvalidPageGeometry",
+            Self::ForeignSnapshot => "ForeignSnapshot",
+            Self::UnsupportedLayer { .. } => "UnsupportedLayer",
+            Self::MissingFace { .. } => "MissingFace",
+            Self::UnsupportedFace { .. } => "UnsupportedFace",
+            Self::InvalidGlyph { .. } => "InvalidGlyph",
+        }
+    }
+}
+
+impl fmt::Display for RenderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PageOutOfRange { page } => write!(f, "physical page {page} is out of range"),
+            Self::InvalidPageGeometry { page } => write!(f, "invalid geometry for page {page}"),
+            Self::ForeignSnapshot => write!(f, "snapshot belongs to another layout session"),
+            Self::UnsupportedLayer { page, layer } => {
+                write!(f, "unsupported {layer:?} on page {page}")
+            }
+            Self::MissingFace { slot } => write!(f, "missing font face in slot {slot}"),
+            Self::UnsupportedFace { slot } => write!(f, "unsupported font face in slot {slot}"),
+            Self::InvalidGlyph { slot, glyph } => {
+                write!(f, "invalid glyph {glyph} in face slot {slot}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for RenderError {}
+
+#[derive(Default)]
+struct FaceCache {
+    bytes: Option<Arc<[u8]>>,
+    // Unscaled paths; size and position are deliberately not part of the key.
+    outlines: BTreeMap<u16, Option<String>>,
+}
+
+/// Reusable painter for zero-based physical pages. Only the currently bound
+/// face identities and their visited glyphs are retained. Moving a painter to
+/// another session cannot reuse the old face's outlines.
+#[derive(Default)]
+pub struct PagePainter {
+    faces: [FaceCache; 2],
+}
+
+impl PagePainter {
+    /// Discard outlines and retained face references under host memory pressure.
+    pub fn clear_cache(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Serialize a self-contained, white-paper SVG from an existing snapshot.
+    /// Dimensions are in points; the viewBox and positions use 1/64 point.
+    /// Unsupported layers and non-static/non-TrueType resources fail closed.
+    pub fn paint_page_svg(
+        &mut self,
+        session: &LayoutSession,
+        snapshot: &PhysicalSnapshot,
+        page: usize,
+    ) -> Result<String, RenderError> {
+        let invalid = RenderError::InvalidPageGeometry { page };
+        let spec = snapshot
+            .page_metrics(page)
+            .ok_or(RenderError::PageOutOfRange { page })?
+            .spec;
+        let rows = snapshot.rows.get(page).ok_or_else(|| invalid.clone())?;
+        let placements = &snapshot
+            .layout
+            .pages
+            .get(page)
+            .ok_or_else(|| invalid.clone())?
+            .lines;
+        if spec.width <= 0 || spec.height <= 0 || rows.len() != placements.len() {
+            return Err(invalid);
+        }
+        let resources = session
+            .physical_font_resources(snapshot)
+            .ok_or(RenderError::ForeignSnapshot)?;
+        if let Some(layer) = unsupported_layer(snapshot, page) {
+            return Err(RenderError::UnsupportedLayer { page, layer });
+        }
+        for (cache, bytes) in self.faces.iter_mut().zip(&resources) {
+            match (&cache.bytes, bytes) {
+                (None, None) => (),
+                (Some(previous), Some(current)) if Arc::ptr_eq(previous, current) => (),
+                _ => {
+                    cache.outlines.clear();
+                    cache.bytes.clone_from(bytes);
+                }
+            }
+        }
+
+        let mut parsed_faces = [None, None];
+        let mut used = BTreeSet::new();
+        let mut body = String::new();
+        for (row, placement) in rows.iter().zip(placements.iter()) {
+            if (row.paragraph, row.line) != (placement.paragraph, placement.line) {
+                return Err(invalid);
+            }
+            let line = snapshot
+                .layout
+                .paragraphs
+                .get(row.paragraph)
+                .and_then(|lines| lines.get(row.line))
+                .ok_or_else(|| invalid.clone())?;
+            let slot = snapshot
+                .paragraph_font_slot(row.paragraph)
+                .ok_or_else(|| invalid.clone())?;
+            if line.glyphs.is_empty() {
+                continue;
+            }
+            let i = usize::from(slot);
+            let bytes = resources
+                .get(i)
+                .and_then(Option::as_deref)
+                .ok_or(RenderError::MissingFace { slot })?;
+            if parsed_faces[i].is_none() {
+                parsed_faces[i] =
+                    Some(parse_face(bytes).ok_or(RenderError::UnsupportedFace { slot })?);
+            }
+            let face = parsed_faces[i].as_ref().unwrap();
+            for g in &line.glyphs {
+                if g.font_size <= 0 {
+                    return Err(invalid);
+                }
+                let id = u16::try_from(g.id)
+                    .ok()
+                    .filter(|&id| id < face.number_of_glyphs())
+                    .ok_or(RenderError::InvalidGlyph { slot, glyph: g.id })?;
+                let path = match self.faces[i].outlines.entry(id) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        let path = outline::svg_path(face, id);
+                        if path.is_none() && !is_empty_outline(face, id) {
+                            return Err(RenderError::InvalidGlyph { slot, glyph: g.id });
+                        }
+                        entry.insert(path)
+                    }
+                };
+                if path.is_none() {
+                    continue;
+                }
+                let scale = f64::from(g.font_size) / f64::from(face.units_per_em());
+                // Positions already include shaping offsets in y-down coordinates.
+                // Only the unscaled font outline is y-up.
+                let x = i64::from(row.x) + i64::from(g.x);
+                let y = i64::from(row.baseline) + i64::from(g.y);
+                used.insert((slot, id));
+                writeln!(
+                    body,
+                    r##"<use href="#f{slot}g{id}" transform="translate({x} {y}) scale({scale} -{scale})"/>"##
+                )
+                .unwrap();
+            }
+        }
+        let (w, h) = (spec.width, spec.height);
+        let mut svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{}pt\" height=\"{}pt\">\n<defs>\n",
+            f64::from(w) / 64.,
+            f64::from(h) / 64.,
+        );
+        for (slot, id) in used {
+            let path = self.faces[usize::from(slot)].outlines[&id]
+                .as_ref()
+                .unwrap();
+            writeln!(svg, r#"<path id="f{slot}g{id}" d="{path}"/>"#).unwrap();
+        }
+        svg.push_str(
+            "</defs>\n<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n<g fill=\"black\">\n",
+        );
+        svg.push_str(&body);
+        svg.push_str("</g>\n</svg>\n");
+        Ok(svg)
+    }
+}
+
+fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> {
+    [
+        (
+            Layer::Header,
+            snapshot.page_story(page, StoryKind::Header).is_some(),
+        ),
+        (
+            Layer::Footer,
+            snapshot.page_story(page, StoryKind::Footer).is_some(),
+        ),
+        (Layer::ListLabels, nonempty(snapshot.page_list_labels(page))),
+        (Layer::Tables, nonempty(snapshot.page_table_rows(page))),
+        (Layer::Underlines, nonempty(snapshot.page_underlines(page))),
+        (
+            Layer::GlyphColors,
+            nonempty(snapshot.page_glyph_colors(page)),
+        ),
+        (Layer::Links, nonempty(snapshot.page_links(page))),
+        (Layer::Images, nonempty(snapshot.page_images(page))),
+        (Layer::Footnotes, nonempty(snapshot.page_footnotes(page))),
+    ]
+    .into_iter()
+    .find_map(|(layer, present)| present.then_some(layer))
+}
+
+fn nonempty<T>(layer: Option<&[T]>) -> bool {
+    layer.is_some_and(|items| !items.is_empty())
+}
+
+fn parse_face(bytes: &[u8]) -> Option<Face<'_>> {
+    let face = Face::parse(bytes, 0).ok()?;
+    face.tables().glyf?;
+    // Do not silently substitute a monochrome fallback in a mixed face.
+    let unsupported = [
+        b"fvar", b"gvar", b"CFF ", b"CFF2", b"COLR", b"SVG ", b"sbix", b"bdat", b"bloc", b"EBDT",
+        b"EBLC", b"CBDT", b"CBLC",
+    ];
+    if face.raw_face().table_records.into_iter().any(|record| {
+        unsupported
+            .iter()
+            .any(|tag| record.tag == Tag::from_bytes(tag))
+    }) {
+        return None;
+    }
+    Some(face)
+}
+
+// ttf-parser returns None both for an empty outline (e.g. space) and an
+// unreadable glyph. Check the original loca offsets to tell these apart.
+fn is_empty_outline(face: &Face<'_>, id: u16) -> bool {
+    let raw = face.raw_face();
+    let (Some(loca), Some(glyf)) = (
+        raw.table(Tag::from_bytes(b"loca")),
+        raw.table(Tag::from_bytes(b"glyf")),
+    ) else {
+        return false;
+    };
+    let id = usize::from(id);
+    let offset = |i: usize| -> Option<usize> {
+        match face.tables().head.index_to_location_format {
+            IndexToLocationFormat::Short => Some(
+                2 * usize::from(u16::from_be_bytes(
+                    loca.get(i * 2..)?.get(..2)?.try_into().ok()?,
+                )),
+            ),
+            IndexToLocationFormat::Long => {
+                Some(u32::from_be_bytes(loca.get(i * 4..)?.get(..4)?.try_into().ok()?) as usize)
+            }
+        }
+    };
+    match offset(id).zip(offset(id + 1)) {
+        Some((start, end)) if start == end => end <= glyf.len(),
+        // Some fonts store an explicit zero-contour glyph header.
+        Some((start, end)) => glyf
+            .get(start..end)
+            .is_some_and(|data| data.len() >= 10 && data.starts_with(&[0, 0])),
+        None => false,
+    }
+}

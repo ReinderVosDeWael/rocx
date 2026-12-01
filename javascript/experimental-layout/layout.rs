@@ -55,6 +55,7 @@ pub fn plain_section(bytes: &[u8]) -> Result<JsValue, JsError> {
 pub struct ExperimentalLayoutSession {
     session: LayoutSession,
     revision: u32,
+    painter: rocx_render::PagePainter,
 }
 
 #[wasm_bindgen]
@@ -69,6 +70,7 @@ impl ExperimentalLayoutSession {
         Ok(Self {
             session,
             revision: 0,
+            painter: Default::default(),
         })
     }
 
@@ -83,6 +85,7 @@ impl ExperimentalLayoutSession {
         Ok(Self {
             session: LayoutSession::with_cache_budget(font, size, budget).map_err(js_error)?,
             revision: 0,
+            painter: Default::default(),
         })
     }
 
@@ -107,7 +110,25 @@ impl ExperimentalLayoutSession {
         Ok(Self {
             session,
             revision: 0,
+            painter: Default::default(),
         })
+    }
+
+    /// Paint an existing body-only physical page without shaping or reflow.
+    #[wasm_bindgen(js_name = paintPageSvg)]
+    pub fn paint_page_svg(
+        &mut self,
+        snapshot: &ExperimentalPhysicalLayoutSnapshot,
+        #[wasm_bindgen(unchecked_param_type = "number")] page: JsValue,
+    ) -> Result<String, JsValue> {
+        let page = integer(&page, "page", 0, u32::MAX.into())? as usize;
+        self.painter
+            .paint_page_svg(&self.session, &snapshot.snapshot, page)
+            .map_err(|error| {
+                let js = js_sys::Error::new(&error.to_string());
+                js.set_name(error.code());
+                JsValue::from(js)
+            })
     }
 
     #[wasm_bindgen(getter,js_name=cacheStats,unchecked_return_type="ExperimentalLayoutCacheStats")]
@@ -124,6 +145,7 @@ impl ExperimentalLayoutSession {
     #[wasm_bindgen(js_name=clearCaches)]
     pub fn clear_caches(&mut self) {
         self.session.clear_caches();
+        self.painter.clear_cache();
     }
 
     /// Lay out plain paragraphs, retaining the resulting geometry in Wasm.

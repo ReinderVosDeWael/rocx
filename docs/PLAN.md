@@ -121,6 +121,21 @@ revision-exact downloads during edits. The numbering inspection cache is
 private to the imported document; the compiled editor inventory is unchanged.
 The installed MCP acceptance suite passed locally (298 tests on Rust 1.88).
 
+## Shared native and browser renderer
+
+[#62](http://forgejo.home/reinder/rocx/issues/62) uses the #61 Wasm painter
+for the fixed, working-text, styled, and multi-section fixtures. Requests
+and decoded replies must match the opening, revision, page, and request.
+The image view keeps layout hits and overlays separate from ink, and the
+demo explicitly selects the reference painter for other fixtures rather
+than installing SVG that omits a layer. Keep painter coverage for those
+layers, viewport scheduling, and cross-host acceptance in #65–#67.
+Local qualification on `1f10b1b`: 31 demo Node tests, native/Wasm SVG
+parity, and full Firefox 161 smoke from a clean Cargo target. Real pointer
+actions at 100% and 200% page zoom matched both soft-wrap stops and
+cross-page selection without replacing the decoded image. The smoke also
+preserved the rich reference fixtures and working-text download checks.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
@@ -181,6 +196,14 @@ keep connected row groups on one sheet
 [Direct minimum table row heights
 (#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) landed in
 [PR #126](https://github.com/ReinderVosDeWael/rocx/pull/126).
+[Exact fixed-grid row heights (#50)](http://forgejo.home/reinder/rocx/issues/50)
+reserve the direct positive height only when the wrapped cell line boxes,
+ink, and margins fit. Splitting, repeated headers, and vertical merges
+remain excluded from this combination. The independent fitting/clipping
+pair checks physical placement, body-only hits, and a one-unit clipping
+boundary; a separate one-unit pagination test checks warm/cold equality.
+The native layout suite and independent Transitional schema and OPC
+validation of both fixtures passed locally.
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
@@ -323,6 +346,23 @@ rejection, and unrelated edit preservation across native, installed Python,
 and Wasm. The native integration test passes, including byte equality with
 the direct editor, and the independent fixtures pass OOXML/OPC validation.
 Internal links and comment ranges remain separate slices.
+
+## Experimental physical-page renderer (Forgejo #61)
+
+The [first renderer slice](../crates/rocx-render/README.md) consumes an
+existing physical layout snapshot and its session's immutable font
+resources. It paints self-contained SVG for body ink only, with typed
+rejection for unsupported page layers and resources. Keep the renderer
+unpublished; the checkout-only Wasm adapter exposes the same painter.
+The browser demo presentation remains separate ([#62](http://forgejo.home/reinder/rocx/issues/62)).
+
+Local qualification: seven renderer tests and the full native layout suite
+passed, including real path ink, mixed sizes, face-slot collisions, page
+units, and fail-closed layer/resource checks. Node's Wasm renderer matched
+the native mixed-size SVG byte for byte; all 44 existing layout parity
+cases, strict TypeScript, native/Wasm Clippy, and the Rust 1.88 renderer
+check passed. Independent librsvg rasters confirmed black ink on white
+paper in the mixed-size and later-section SVGs. Hosted runs are pending.
 
 ## Active interface milestone: local MCP server (#52)
 
