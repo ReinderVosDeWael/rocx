@@ -1,7 +1,8 @@
 use super::*;
 use rocx::editor::ImportedDocument;
 
-const SAMPLE: &[u8] = include_bytes!("../../../../../tests/fixtures/imported-entry-stories.docx");
+const SAMPLE: &[u8] =
+    include_bytes!("../../../../rocx-core/tests/fixtures/imported-entry-stories.docx");
 
 #[test]
 fn pages_preserve_source_order_lexical_ids_and_distinct_owners() {

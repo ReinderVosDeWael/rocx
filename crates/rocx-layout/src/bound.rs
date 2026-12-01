@@ -201,6 +201,7 @@ impl LayoutSession {
         let Projection {
             text,
             sections,
+            page_borders,
             mut styles,
             sizes,
             story_margins,
@@ -214,6 +215,7 @@ impl LayoutSession {
             revision_paragraphs,
             page_break_paragraphs,
             links,
+            bookmarks,
             images,
             footnotes,
             ..
@@ -221,6 +223,7 @@ impl LayoutSession {
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
         let stories =
             self.prepare_page_stories(&source, &sections, &story_margins, even_page_stories)?;
+        let borders = crate::page_borders::prepare(&sections, page_borders, &stories)?;
         let mut geometry = self.layout_sectioned_asset_pages(
             &text,
             &sections,
@@ -238,7 +241,9 @@ impl LayoutSession {
                 },
             },
         )?;
+        geometry.set_bookmarks(bookmarks)?;
         geometry.stories = stories;
+        geometry.place_page_borders(&borders);
         geometry.place_list_labels(&list_labels);
         Ok(SectionedPages(BoundPages {
             source,
@@ -263,6 +268,7 @@ impl LayoutSession {
                 face_slots: Vec::new(),
                 draft_sizes: Vec::new(),
                 sections: Vec::new(),
+                page_borders: Vec::new(),
                 story_margins: Vec::new(),
                 even_page_stories: false,
                 tables: Vec::new(),
@@ -274,6 +280,7 @@ impl LayoutSession {
                 revision_paragraphs: Vec::new(),
                 page_break_paragraphs: Vec::new(),
                 links: Vec::new(),
+                bookmarks: Vec::new(),
                 images: Vec::new(),
                 footnotes: Vec::new(),
             })
@@ -340,7 +347,14 @@ impl WorkingPages {
         };
         let previous = std::mem::replace(&mut self.text[self.paragraph], candidate);
         match session
-            .layout_bound_pages(&self.text, self.spec, &self.styles, &self.sizes)
+            .reflow_working_pages(
+                &self.text,
+                self.spec,
+                &self.styles,
+                &self.sizes,
+                &self.geometry,
+                self.paragraph,
+            )
             .and_then(|geometry| accept(&geometry).map(|value| (geometry, value)))
         {
             Ok((geometry, value)) => {
@@ -532,6 +546,9 @@ impl BoundPages {
         }
         if self.geometry.has_hyperlink(paragraph) {
             return Err("hyperlink paragraphs are read-only in this layout profile".into());
+        }
+        if self.geometry.has_bookmark(paragraph) {
+            return Err("bookmark paragraphs are read-only in this layout profile".into());
         }
         if self.field_paragraphs.binary_search(&paragraph).is_ok() {
             return Err("simple field paragraphs are read-only in this layout profile".into());

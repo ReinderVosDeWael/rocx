@@ -3,14 +3,21 @@
 The experimental [layout consumer samples](../crates/rocx-layout/README.md)
 use the standalone, unpublished layout crate. Their output is page geometry;
 the bound editing samples also compare inserted, replaced or deleted text
-and package bytes. The Rust `paint_page` example draws one imported page
-from glyph outlines and baselines. Python and JavaScript consume the same
+and package bytes. The unpublished [renderer example](../crates/rocx-render/README.md)
+draws one body-only page from glyph outlines and baselines. The checkout-only
+Wasm adapter exposes the same SVG painter; it is not a packaged editor
+feature or part of the installed Python API. The layout consumers still share
 physical rows, scalar hits, wrap affinities and selection rectangles.
 The working-text fixture covers an eligible paragraph edited in memory across
 several revisions, then exported from the original source. This sample does
-not claim working-draft support for every catalog feature.
+not claim working-draft support for every catalog feature. The parity trace
+disables the paragraph cache and checks that `apply` and `cancel` still
+reuse unchanged wraps from the live draft in Rust, installed Python and Wasm.
 The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
+The trailing page-break fixture also has an explicitly left-to-right `start`
+alignment variant. It uses the same sectioned openers and checks equivalent
+geometry, read-only break text, and exact preview bytes.
 The paragraph-break fixture verifies direct `pageBreakBefore` against
 physical geometry and preserves it when exporting a text edit.
 The NextPage fixture renders two differently sized sheets, keeps global
@@ -23,6 +30,9 @@ experimental profile is for ordinary body paragraphs only.
 The default-story fixture repeats shared header and footer text across
 sheets, wrapping the inherited header at each section's width. These
 margin layers are read-only and separate from body editing.
+The aligned-story fixture centers the same shared header and right-aligns
+the same shared footer at each section's width. Rust `page_story`, Python
+`page_story_json`, and JavaScript `pageStory` report the adjusted row origins.
 The first/even story fixture exercises title-page precedence and leaves
 missing inherited variants blank instead of falling back to defaults.
 The odd-section fixture adds a physical blank page without edit positions
@@ -47,6 +57,10 @@ The direct-RGB fixtures change body ink colors without changing cached
 shaping, pagination, or scalar hits.
 The hyperlink fixtures preserve body scalar regions and cached placement
 when only the relationship target changes. The demo does not follow it.
+The direct bookmark fixture exposes a Unicode-scalar range spanning sheets
+with no change to glyphs or caret hits. Rust, Python, and JavaScript check a
+read-only bookmark paragraph and preserve its markers when exporting an edit
+in a different paragraph.
 The inline PNG fixtures paint an image-only sheet and reuse its position
 when only the package pixels change.
 The minimum-line-spacing fixture reserves more physical row space
@@ -205,7 +219,7 @@ or copy `author.mjs`, `catalog-node.mjs`, `catalog.mjs`, and the `catalog/` dire
 installed Node consumer. From the repository root with the package installed:
 
 ```sh
-node examples/javascript/catalog-node.mjs tests/fixtures/images /path/to/js-output
+node examples/javascript/catalog-node.mjs crates/rocx-core/tests/fixtures/images /path/to/js-output
 UV_PROJECT_ENVIRONMENT=.venv-opencode uv run --no-sync python tools/check_examples.py --javascript-dir /path/to/js-output
 ```
 
@@ -296,6 +310,13 @@ supported fields, not every Cartesian combination in every story/input form.
 | 09 Sections | All five break kinds; portrait/landscape; page dimensions/margins; two columns/spacing/separator; page-number start/format; all four vertical alignments; title-page true/false; section bidi/gutter-side true/false independent of text. Samples label all three line-number restart modes, preservation/removal of prior settings, paragraph suppression enabled/disabled, independent header/footer edge distances, mirrored margins, disabled top gutter, page-border edges/offset/display and all four grid modes with line/character pitch. Paragraph snapping is enabled, run snapping disabled; contextual spacing is on and mirrored paragraph indents are off. |
 | Header/footer stories | Default/first/even headers and footers, title-page selection, header image/link and PAGE/NUMPAGES footer caches, all visibly labeled. |
 | Generation/check scripts (nonvisual) | Explicit Transitional profile/read budgets; template loading; bytes/path save; fixed metadata; OPC relationships/validation; asset deduplication; untouched opaque theme-byte retention. Rust and JavaScript additionally demonstrate caller-owned-byte compilation and package plan inspection/validation. Python's optional `to_docx` convenience uses the same bytes; verification independently opens them with python-docx without resaving. |
+
+The `09 Sections` page-border declaration is exercised in isolation by the
+[experimental page-border fixture](../crates/rocx-layout/tests/fixtures/page-borders.md).
+The sectioned layout queries are `page_borders` (Rust), `page_borders_json`
+(Python), and `pageBorders` (JavaScript). The full `09 Sections` authoring
+catalog still contains unsupported layout features; the fixture does not
+claim that it opens.
 
 Use `ImportedDocument::preview_transaction` in Rust, `ImportedDocument.preview`
 with `table_insertions=` and `header_images=` in Python, or `imported.preview`

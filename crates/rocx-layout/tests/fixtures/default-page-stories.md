@@ -60,3 +60,17 @@ units. `Footer` measures 2445 units and fits at either width. The margins leave
 2688 units for the header and 1792 for the footer in both sections; two header
 rows (1788 units) and one footer row (894 units) fit without touching the body.
 These are layout expectations, not an observed rocx rendering.
+
+## Direct alignment variants
+
+`physical-aligned-page-stories.docx` adds centered header and right-aligned
+footer paragraphs to the same shared physical parts. The header wraps into
+two lines at the first section width and one at the inherited section
+width. `physical-justified-page-stories.docx` instead gives the footer
+direct justification, which the guarded layout rejects.
+
+Run `generate_default_page_stories.py --alignment-fixture aligned` or
+`--alignment-fixture justified` with python-docx 1.2.0 to check the respective
+fixture; add `--generate` to regenerate it. The generator verifies with
+python-docx and XML/ZIP inspection that only the two story payloads differ
+from the default fixture.

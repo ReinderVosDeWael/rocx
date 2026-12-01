@@ -73,6 +73,7 @@ function catalogSections(blocks, image) {
     properties: {
       pageSize: { width: 7772400, height: 10058400 }, pageOrientation: "portrait",
       pageMargins: { top: 914400, bottom: 914400, left: 914400, right: 914400, header: 457200, footer: 228600 },
+      // The experimental layout fixture isolates these borders from other section features.
       pageBorders: { top: horizontal, left: vertical, bottom: horizontal, right: vertical, offsetFrom: "page", display: "firstPage", zOrder: "back" },
       titlePage: true, bidi: false, rtlGutter: false,
     },

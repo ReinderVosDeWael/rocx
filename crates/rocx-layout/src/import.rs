@@ -1,5 +1,7 @@
 use crate::{
-    FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SectionStart, SizeSpan,
+    BookmarkRange, FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SectionStart,
+    SizeSpan,
+    bookmarks::{BOOKMARK_MISMATCH, BookmarkProjection},
     glyph_colors::ColorSpan,
     hyperlinks::LinkSpan,
     inline_images::ImageInput,
@@ -59,8 +61,10 @@ pub(crate) struct Projection {
     pub(crate) page_break_paragraphs: Vec<usize>,
     // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
+    pub(crate) bookmarks: Vec<BookmarkRange>,
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
+    pub(crate) page_borders: Vec<Option<rocx::PageBorders>>,
     pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
     pub(crate) even_page_stories: bool,
     pub(crate) tables: Vec<TableInput>,
@@ -213,12 +217,14 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let (
         resolved,
         checked_links,
+        checked_bookmarks,
         checked_fields,
         checked_tables,
         checked_images,
         footnotes,
         trailing_page_breaks,
         even_page_stories,
+        page_borders,
     ) = match profile {
         Profile::Sized(baseline) | Profile::DirectFaces { baseline, .. } => {
             let resolved = if let Profile::DirectFaces {
@@ -265,7 +271,9 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
+                Vec::new(),
                 false,
+                Vec::new(),
             )
         }
         Profile::Sectioned(baseline) => {
@@ -280,12 +288,14 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             (
                 resolved.paragraphs,
                 resolved.hyperlinks,
+                resolved.bookmarks,
                 resolved.stored_inlines,
                 resolved.tables,
                 resolved.images,
                 resolved.footnotes,
                 resolved.trailing_page_breaks,
                 resolved.even_page_stories,
+                resolved.page_borders,
             )
         }
         _ => (
@@ -296,7 +306,9 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             Vec::new(),
             Vec::new(),
             Vec::new(),
+            Vec::new(),
             false,
+            Vec::new(),
         ),
     };
     let mut sizes = Vec::with_capacity(resolved.len() + checked_tables.len());
@@ -306,6 +318,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let mut checked_tables = checked_tables.into_iter();
     let mut checked_images = checked_images.into_iter().peekable();
     let mut checked_links = checked_links.iter();
+    let mut checked_bookmarks = checked_bookmarks.as_slice();
+    let mut bookmarks = Vec::new();
     let mut checked_fields = checked_fields.iter();
     let mut field_paragraphs = Vec::new();
     let mut control_paragraphs = Vec::new();
@@ -430,6 +444,12 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             let guarded = checked_links.next().ok_or_else(|| {
                 contextualize("raw and typed hyperlink projections differ".into())
             })?;
+            if checked_bookmarks.first().is_some_and(|range| range.body_index < index) {
+                return Err(contextualize(BOOKMARK_MISMATCH.into()));
+            }
+            let count = checked_bookmarks.iter().take_while(|range| range.body_index == index).count();
+            let (ranges, remaining) = checked_bookmarks.split_at(count);
+            checked_bookmarks = remaining;
             let fields = checked_fields.next().ok_or_else(|| {
                 contextualize("raw and typed simple field projections differ".into())
             })?;
@@ -495,7 +515,12 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Some(&mut underline_spans),
                 Some((guarded, &mut link_spans)),
                 fields,
-                RunPolicy { allow_tabs: !stops.is_empty(), run_fonts: None },
+                RunPolicy {
+                    allow_tabs: !stops.is_empty(),
+                    bookmarks: (!ranges.is_empty())
+                        .then(|| BookmarkProjection::new(ranges, &mut bookmarks)),
+                    ..RunPolicy::default()
+                },
             );
             if !stops.is_empty()
                 && (style.align != FlowAlign::Left
@@ -542,6 +567,9 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     if checked_images.next().is_some() {
         return Err("raw and typed inline image projections differ".into());
     }
+    if !checked_bookmarks.is_empty() {
+        return Err(BOOKMARK_MISMATCH.into());
+    }
     match profile {
         Profile::Plain => verify_plain_flow(doc),
         Profile::Direct => verify_direct_flow(doc),
@@ -565,8 +593,10 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             .map(|(body, _)| body)
             .collect(),
         links,
+        bookmarks,
         draft_sizes,
         sections: page_sections,
+        page_borders,
         story_margins,
         even_page_stories,
         tables,
@@ -671,6 +701,15 @@ fn project_table(
             .into_iter()
             .map(|value| unsigned_layout_measure(value, "minimum table row height"))
             .collect::<Result<_, _>>()?,
+        row_exact: geometry
+            .row_exact_twips
+            .into_iter()
+            .map(|value| {
+                value
+                    .map(|value| unsigned_layout_measure(value, "exact table row height"))
+                    .transpose()
+            })
+            .collect::<Result<_, _>>()?,
         row_splittable: geometry.row_splittable,
         margins,
         rows,
@@ -754,6 +793,12 @@ fn page_spec(section: &ImportedSection, index: usize, sectioned: bool) -> Result
             (TitlePage, Boolean(true)) => sectioned,
             // The raw gate requires the exact element shape. No page fields are evaluated.
             (PageFormat, Token(token)) => sectioned && token == "decimal",
+            // The sectioned raw bridge checks every edge and carries paint separately.
+            (
+                BorderOffset | BorderDisplay | BorderZOrder | BorderTop | BorderLeft | BorderBottom
+                | BorderRight,
+                _,
+            ) => sectioned,
             (VerticalAlign, Token(token)) => token == "top",
             (GridMode, Token(token)) => token == "default",
             _ => false,
@@ -801,6 +846,11 @@ fn paragraph_style(
     }
     let align = match (profile, paragraph.alignment_xml.as_deref()) {
         (_, None | Some("left")) => FlowAlign::Left,
+        (Profile::Sectioned(_), Some("start"))
+            if paragraph.layout.get(&ParagraphBidi) == Some(&Boolean(false)) =>
+        {
+            FlowAlign::Left
+        }
         (_, Some("center")) if profile != Profile::Plain => FlowAlign::Center,
         (_, Some("right")) if profile != Profile::Plain => FlowAlign::Right,
         (Profile::Plain, _) => return Err("unsupported paragraph alignment (expected left)".into()),
@@ -880,8 +930,8 @@ fn paragraph_text(
         None,
         &[],
         RunPolicy {
-            allow_tabs: false,
             run_fonts,
+            ..RunPolicy::default()
         },
     )?;
     if doc
@@ -918,6 +968,7 @@ enum TextRun<'a> {
 struct RunPolicy<'a> {
     allow_tabs: bool,
     run_fonts: Option<&'a [Option<String>]>,
+    bookmarks: Option<BookmarkProjection<'a>>,
 }
 
 fn project_body_runs(
@@ -927,7 +978,7 @@ fn project_body_runs(
     mut underlines: Option<&mut Vec<UnderlineSpan>>,
     links: Option<(&[ResolvedBodyHyperlink], &mut Vec<LinkSpan>)>,
     fields: &[ResolvedStoredInline],
-    policy: RunPolicy<'_>,
+    mut policy: RunPolicy<'_>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
     let mut spans: Vec<SizeSpan> = Vec::new();
@@ -1053,6 +1104,26 @@ fn project_body_runs(
     };
     for (index, node) in inlines.iter().enumerate() {
         let checked = guarded.next_if(|link| link.inline_index == index);
+        if let Some(bookmarks) = policy
+            .bookmarks
+            .as_mut()
+            .filter(|b| b.expects_marker(index))
+        {
+            let ImportedInlineNode::Opaque(name) = node else {
+                return Err(format!("inline {index}: {BOOKMARK_MISMATCH}"));
+            };
+            if checked.is_some()
+                || fields
+                    .peek()
+                    .is_some_and(|field| field.inline_index == index)
+            {
+                return Err(format!("inline {index}: {BOOKMARK_MISMATCH}"));
+            }
+            bookmarks
+                .marker(index, name, end)
+                .map_err(|error| format!("inline {index}: {error}"))?;
+            continue;
+        }
         if let Some(field) = fields.next_if(|field| field.inline_index == index) {
             let tag = if field.control {
                 "w:sdt"
@@ -1129,6 +1200,9 @@ fn project_body_runs(
     }
     if fields.next().is_some() {
         return Err(FIELD_MISMATCH.into());
+    }
+    if let Some(bookmarks) = policy.bookmarks {
+        bookmarks.finish()?;
     }
     if metrics.is_some_and(|m| m.run_sizes.len() != run_count) {
         return Err(SIZE_MISMATCH.into());

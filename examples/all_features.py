@@ -21,7 +21,7 @@ from rocx.editor import (
 from javascript_workflow import blocks as javascript_blocks
 
 STAMP = "2026-11-19T00:00:00Z"
-IMAGES = pathlib.Path(__file__).resolve().parents[1] / "tests/fixtures/images"
+IMAGES = pathlib.Path(__file__).resolve().parents[1] / "crates/rocx-core/tests/fixtures/images"
 EDIT_LABEL = "Imported editor: this paragraph changes from left to center in the edited catalog."
 INLINE_LABEL = "Imported editor inline structure: "
 INLINE_LINK_RUNS = ("jump to ", "CatalogBookmark")
@@ -389,6 +389,7 @@ async def generate(output: pathlib.Path) -> bytes:
                for name in ["default", "first", "even"]}
     footers = {name: d.Footer([d.Paragraph(children=[d.TextRun(f"Footer {name}: PAGE "), d.Field(d.FieldInstruction.page(), [d.TextRun("1")]),
         d.TextRun(" / NUMPAGES "), d.Field(d.FieldInstruction.num_pages(), [d.TextRun("1")])])]) for name in ["default", "first", "even"]}
+    # The experimental layout fixture isolates these borders from other section features.
     blocks.append(p("Page borders: navy single top/bottom and gray dashed left/right; first page, offset from page, behind text."))
     horizontal = d.PageBorder("single", 12, 6, (32, 48, 96))
     vertical = d.PageBorder("dashed", 8, 4, (96, 96, 96))

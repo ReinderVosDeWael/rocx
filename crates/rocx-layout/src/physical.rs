@@ -7,8 +7,8 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, ParagraphSize, PlacedLine,
-    SectionStart, Widths,
+    FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, ParagraphInput, ParagraphSize,
+    PlacedLine, SectionStart, Widths,
 };
 use crate::{
     glyph_colors::{self, GlyphColorSpan},
@@ -59,6 +59,8 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     pub(crate) owner: Arc<()>,
     #[serde(skip)]
+    pub(crate) session_owner: Arc<()>,
+    #[serde(skip)]
     pub(crate) stories: Vec<crate::PageStories>,
     #[serde(skip)]
     pub(crate) list_labels: Vec<Vec<crate::ListLabel>>,
@@ -73,11 +75,15 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     pub(crate) links: PageLinks,
     #[serde(skip)]
+    pub(crate) bookmarks: Vec<crate::BookmarkRange>,
+    #[serde(skip)]
     pub(crate) images: PageImages,
     #[serde(skip)]
     pub(crate) underlines: Vec<Vec<UnderlineSegment>>,
     #[serde(skip)]
     pub(crate) footnotes: Vec<Vec<crate::FootnoteGeometry>>,
+    #[serde(skip)]
+    pub(crate) page_borders: Vec<Option<Arc<[crate::PageBorderPaint]>>>,
 }
 
 impl PhysicalSnapshot {
@@ -264,6 +270,12 @@ struct Layers<'a> {
     paint: BodyPaint<'a>,
     tab_stops: &'a [Vec<i32>],
     face_slots: &'a [u8],
+    draft_wraps: Option<DraftWraps<'a>>,
+}
+
+struct DraftWraps<'a> {
+    prior: &'a [Arc<Vec<Line>>],
+    edited: usize,
 }
 
 pub(crate) struct SectionAssets<'a> {
@@ -772,6 +784,33 @@ impl LayoutSession {
         )
     }
 
+    /// Only a source-bound draft can guarantee that all other paragraph
+    /// inputs (including widths and span sizes) are unchanged.
+    pub(crate) fn reflow_working_pages(
+        &mut self,
+        text: &[String],
+        spec: PageSpec,
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        previous: &PhysicalSnapshot,
+        edited: usize,
+    ) -> Result<PhysicalSnapshot, String> {
+        let prior = &previous.layout.paragraphs;
+        debug_assert_eq!(prior.len(), text.len());
+        debug_assert!(edited < text.len());
+        self.layout_page_plan(
+            text,
+            &[crate::SectionPages::next(text.len(), spec)],
+            Styles::Explicit(styles),
+            (!sizes.is_empty()).then_some(sizes),
+            false,
+            Layers {
+                draft_wraps: Some(DraftWraps { prior, edited }),
+                ..Layers::default()
+            },
+        )
+    }
+
     fn layout_page_plan(
         &mut self,
         paragraphs: &[String],
@@ -786,6 +825,7 @@ impl LayoutSession {
             paint,
             tab_stops,
             face_slots,
+            draft_wraps,
         }: Layers<'_>,
     ) -> Result<PhysicalSnapshot, String> {
         if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
@@ -843,23 +883,33 @@ impl LayoutSession {
             }
             Ok(widths)
         };
-        let (geometry, mut reuse) = match sizes {
-            Some(sizes) => self.paragraph_geometry_filtered(
+        if sizes.is_none() {
+            // Legacy validation also applies to a document with no rows.
+            metrics.primary.get(self.size)?;
+        }
+        let (geometry, mut reuse) = if sizes.is_none() && draft_wraps.is_none() {
+            self.paragraph_geometry_for(paragraphs, width_for)?
+        } else {
+            self.paragraph_geometry_filtered(
                 paragraphs,
                 width_for,
-                sizes,
+                sizes.unwrap_or_default(),
                 tab_stops,
                 face_slots,
                 |index| {
-                    tables.is_some_and(|t| t.contains_key(&index))
+                    if tables.is_some_and(|t| t.contains_key(&index))
                         || images.is_some_and(|i| i.contains_key(&index))
+                    {
+                        ParagraphInput::NonText
+                    } else if let Some(draft) = &draft_wraps
+                        && index != draft.edited
+                    {
+                        ParagraphInput::PriorWrap(&draft.prior[index])
+                    } else {
+                        ParagraphInput::Text
+                    }
                 },
-            )?,
-            None => {
-                // Legacy validation also applies to a document with no rows.
-                metrics.primary.get(self.size)?;
-                self.paragraph_geometry_for(paragraphs, width_for)?
-            }
+            )?
         };
         glyph_colors::validate(&geometry, paint.colors)?;
         hyperlinks::validate(&geometry, paint.links)?;
@@ -977,6 +1027,7 @@ impl LayoutSession {
         });
         let mut snapshot = PhysicalSnapshot {
             owner: Arc::new(()),
+            session_owner: Arc::clone(&self.owner),
             layout: LayoutSnapshot {
                 paragraphs: geometry,
                 pages,
@@ -993,8 +1044,10 @@ impl LayoutSession {
             glyph_colors,
             parity_blanks,
             links: PageLinks::default(),
+            bookmarks: Vec::new(),
             images: page_images,
             underlines: Vec::new(),
+            page_borders: Vec::new(),
         };
         snapshot.links = hyperlinks::paint(&snapshot, paint.links);
         if let Some(metrics) = underline_metrics {
@@ -1937,6 +1990,7 @@ mod tests {
             width: 3000,
             header_rows: 0,
             row_minimum: vec![0],
+            row_exact: vec![None],
             row_splittable: vec![true],
             margins: [0; 4],
             rows: vec![vec![CellInput {

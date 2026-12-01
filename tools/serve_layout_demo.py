@@ -31,7 +31,7 @@ def stage(dest):
         cli = str(local_cli) if local_cli.is_file() else None
     if not cli or subprocess.check_output([cli, "--version"], text=True).strip() != "wasm-bindgen 0.2.130":
         raise SystemExit("Install the matching CLI: cargo install wasm-bindgen-cli --version 0.2.130 --locked")
-    for name in ("index.html", "style.css", "main.mjs", "layout-worker.mjs"):
+    for name in ("index.html", "style.css", "main.mjs", "layout-worker.mjs", "page-presentation.mjs"):
         shutil.copyfile(EXPERIMENT / "demo" / name, dest / name)
     for prefix, filename, digest, license_name in (
         ("font", "DejaVuSans-subset.ttf", FONT_SHA, "LICENSE.txt"),
@@ -58,6 +58,8 @@ def stage(dest):
         "physical-repeated-table-headers.docx",
         "physical-vertical-table-merge.docx",
         "physical-minimum-table-row-height.docx",
+        "physical-exact-table-row-height.docx",
+        "physical-exact-table-row-height-clip.docx",
         "physical-table-row-fragments.docx",
         "physical-direct-run-colors.docx",
         "physical-direct-hyperlink.docx",
@@ -75,6 +77,7 @@ def stage(dest):
         "physical-two-level-lists.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
+        "physical-page-borders.docx",
     ):
         shutil.copyfile(FIXTURES / "fixtures" / name, dest / name)
     subprocess.run(

@@ -20,7 +20,7 @@ def test_snippet_is_extracted_from_the_executable_source(tmp_path) -> None:
 
 
 def test_language_tab_snippets_retain_indentation_and_have_no_marker_comments() -> None:
-    result = docs.expand_snippets("    {{snippet:examples/plain.rs:quickstart}}")
+    result = docs.expand_snippets("    {{snippet:crates/rocx-core/examples/plain.rs:quickstart}}")
     assert "    fn main()" in result
     assert "docs:start" not in result
     assert "{{snippet:" not in result
