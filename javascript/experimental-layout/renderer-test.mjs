@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [glue, fontPath, fixtureDir, svgPath, firstSectionSvg, secondSectionSvg, colorsSvg] =
-  process.argv.slice(2);
+const [glue, fontPath, fixtureDir, svgPath, firstSectionSvg, secondSectionSvg, colorsSvg,
+  underlinesSvg] = process.argv.slice(2);
 const glueUrl = pathToFileURL(resolve(glue));
 const { default: init, ExperimentalLayoutSession } = await import(glueUrl);
 await init({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
@@ -16,11 +16,15 @@ const foreignSession = new ExperimentalLayoutSession(font, 768);
 const source = session.openSizedSectionPages(await load("physical-font-sizes"));
 const sections = session.openSizedSectionPages(await load("physical-next-page-sections"));
 const colors = session.openSizedSectionPages(await load("physical-direct-run-colors"));
+const underlines = session.openSizedSectionPages(await load("physical-direct-underlines"));
 const unsupported = session.openSizedSectionPages(await load("physical-inline-png"));
+const bordered = session.openSizedSectionPages(await load("physical-page-borders"));
 const page = source.geometry();
 const sectionPages = sections.geometry();
 const coloredPages = colors.geometry();
+const underlinedPages = underlines.geometry();
 const withImage = unsupported.geometry();
+const withBorders = bordered.geometry();
 try {
   assert.match(native, /<path id="f0g\d+" d="M[\d -]+[LQ]/);
   assert.match(native, /scale\(0\.328125 -0\.328125\)/);
@@ -36,6 +40,9 @@ try {
   assert.match(colored, /<use [^>]+ fill="#c02030"\/>/);
   assert.match(colored, /<use [^>]+ fill="#2050b0"\/>/);
   assert.equal(session.paintPageSvg(coloredPages, 0), colored);
+  const underlined = await readFile(underlinesSvg, "utf8");
+  assert.match(underlined, /<rect x="[^"]+" y="[^"]+" [^>]+ fill="#253c99"\/>/);
+  assert.equal(session.paintPageSvg(underlinedPages, 0), underlined);
   const cacheStats = session.cacheStats;
   assert.equal(session.paintPageSvg(page, 0), native);
   assert.deepEqual(session.cacheStats, cacheStats);
@@ -45,14 +52,25 @@ try {
     .find(i => withImage.pageImages(i)?.length);
   assert.notEqual(imagePage, undefined);
   assert.throws(() => session.paintPageSvg(withImage, imagePage), { name: "UnsupportedLayer" });
+  const borderPage = Array.from({ length: withBorders.pageCount }, (_, i) => i)
+    .find(i => withBorders.pageBorders(i)?.length);
+  assert.notEqual(borderPage, undefined);
+  assert.throws(() => session.paintPageSvg(withBorders, borderPage), {
+    name: "UnsupportedLayer",
+    message: /PageBorders/,
+  });
   session.clearCaches();
   assert.equal(session.paintPageSvg(page, 0), native);
 } finally {
+  withBorders.free();
   withImage.free();
+  underlinedPages.free();
   coloredPages.free();
   sectionPages.free();
   page.free();
   unsupported.free();
+  bordered.free();
+  underlines.free();
   colors.free();
   sections.free();
   source.free();

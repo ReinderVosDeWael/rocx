@@ -292,6 +292,57 @@ fn direct_run_colors_repaint_the_same_positions_and_outlines() {
 }
 
 #[test]
+fn direct_underlines_paint_after_glyphs_without_moving_them() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let underline = layout
+        .open_sized_section_pages(fixture!("physical-direct-underlines"))
+        .unwrap();
+    let plain = layout
+        .open_sized_section_pages(fixture!("physical-direct-underlines-plain"))
+        .unwrap();
+    let geometry = underline.geometry();
+    assert_eq!(geometry.rows, plain.geometry().rows);
+    let mut fills = Vec::new();
+    for page in 0..geometry.rows.len() {
+        let text = painter.paint_page_svg(&layout, geometry, page).unwrap();
+        let plain_text = painter
+            .paint_page_svg(&layout, plain.geometry(), page)
+            .unwrap();
+        let doc = Document::parse(&text).unwrap();
+        let plain_doc = Document::parse(&plain_text).unwrap();
+        let decorated = elements(&doc, "g").next().unwrap();
+        let mut children = decorated.children().filter(|node| node.is_element());
+        for glyph in elements(&plain_doc, "use") {
+            let actual = children.next().unwrap();
+            assert!(actual.has_tag_name("use"));
+            for name in ["href", "transform", "fill"] {
+                assert_eq!(actual.attribute(name), glyph.attribute(name));
+            }
+        }
+        let rects: Vec<_> = children.collect();
+        let segments = geometry.page_underlines(page).unwrap();
+        assert_eq!(rects.len(), segments.len());
+        for (rect, segment) in rects.into_iter().zip(segments) {
+            assert!(rect.has_tag_name("rect"));
+            for (name, value) in [
+                ("x", i64::from(segment.left)),
+                ("y", segment.top),
+                ("width", i64::from(segment.right) - i64::from(segment.left)),
+                ("height", segment.thickness),
+            ] {
+                assert_eq!(rect.attribute(name).unwrap().parse::<i64>().unwrap(), value);
+            }
+            fills.push(rect.attribute("fill").map(str::to_owned));
+        }
+    }
+    assert_eq!(
+        fills,
+        [None, Some("#253c99".into()), Some("#253c99".into())]
+    );
+}
+
+#[test]
 fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
     let mut layout = session();
     let mut painter = PagePainter::default();
@@ -302,7 +353,6 @@ fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
         (Layer::Tables, fixture!("physical-fixed-grid-table")),
         (Layer::Links, fixture!("physical-direct-hyperlink")),
         (Layer::Images, fixture!("physical-inline-png")),
-        (Layer::Underlines, fixture!("physical-direct-underlines")),
         (Layer::Footnotes, fixture!("physical-direct-footnote")),
     ];
     for &(layer, bytes) in fixtures {
@@ -317,7 +367,6 @@ fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
             Layer::Tables => !snapshot.page_table_rows(page).unwrap().is_empty(),
             Layer::Links => !snapshot.page_links(page).unwrap().is_empty(),
             Layer::Images => !snapshot.page_images(page).unwrap().is_empty(),
-            Layer::Underlines => !snapshot.page_underlines(page).unwrap().is_empty(),
             Layer::Footnotes => !snapshot.page_footnotes(page).unwrap().is_empty(),
             Layer::Footer => unreachable!(),
         };
