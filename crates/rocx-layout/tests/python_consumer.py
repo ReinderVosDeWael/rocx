@@ -932,15 +932,8 @@ def check_direct_fonts(target):
 def check_application_corpus(session, target):
     for name in ("writer-single-column.docx", "writer-two-columns.docx"):
         path = TESTS / "fixtures" / "application-corpus" / name
-        native = subprocess.run(
-            ["cargo", "run", "--quiet", "--locked", "-p", "rocx-layout", "--example", "next_page_sections", "--", FONT, path],
-            cwd=TESTS.parents[2],
-            env={**os.environ, "CARGO_TARGET_DIR": target},
-            capture_output=True,
-            text=True,
-        )
-        assert native.returncode != 0 and not native.stdout
-        expected = json.loads(native.stderr.strip().removeprefix("Error: "))
+        # Cargo can emit build diagnostics on stderr even with --quiet.
+        expected = json.loads(native_output(target, "next_page_sections", path, "--diagnostic"))
         try:
             session.open_sized_section_pages(path.read_bytes())
         except ValueError as error:
