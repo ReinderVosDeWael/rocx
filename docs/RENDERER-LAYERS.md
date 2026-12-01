@@ -3,8 +3,10 @@
 Use the existing sectioned-layout fixtures under
 [`crates/rocx-layout/tests/fixtures/`](../crates/rocx-layout/tests/fixtures/).
 Select pages by the listed layout property, not by a hard-coded page index.
-These are test inputs for [#65](http://forgejo.home/reinder/rocx/issues/65);
-the SVG renderer is not yet qualified for these layers.
+These are test inputs for [#65](http://forgejo.home/reinder/rocx/issues/65).
+Native and Wasm agree on body color and underline ink; the demo still uses
+the reference painter for those rich fixtures. The other rich layers below
+are not yet implemented in the shared SVG painter.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |
@@ -18,6 +20,8 @@ the SVG renderer is not yet qualified for these layers.
 | `physical-vertical-table-merge.docx` | Page with restart and continuation cells | Do not paint the merged-cell text twice. |
 | `physical-direct-footnote.docx` | Page with a note band and body marker | Verify both the raised marker and the note story ink. |
 | `physical-inline-png.docx` | Image-only page | Use the package pixels and the declared placement and extent. |
+| `physical-inline-jpeg.docx` | JPEG-only page | Preserve the original encoded bytes, declared extent, and decoded edge pixels. |
+| `physical-page-borders.docx` | Visible back- and front-ordered edges | Check section-local visibility, solid and dashed ink, and page paint order. |
 | `physical-odd-page-section.docx` | Synthesized blank parity page | Keep the physical extent but emit no document ink. |
 
 For each case compare native and Wasm SVG bytes, then independently inspect
