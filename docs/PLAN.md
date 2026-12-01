@@ -113,7 +113,7 @@ keep connected row groups on one sheet
 [PR #126](https://github.com/ReinderVosDeWael/rocx/pull/126).
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
-([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128)).
+([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
 [First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
 select margin paint from the actual sheet after repagination
 ([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130)).
