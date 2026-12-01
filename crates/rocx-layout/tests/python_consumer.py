@@ -899,6 +899,14 @@ def check_direct_fonts(target):
     session = LayoutSession.with_direct_fonts(
         "Layout Primary", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
     )
+    legacy = LayoutSession(FONT.read_bytes(), 768)
+    first = TESTS / "fixtures" / "physical-direct-faces.docx"
+    try:
+        legacy.open_direct_font_pages(first.read_bytes())
+    except ValueError as error:
+        assert "two-face catalog" in str(error)
+    else:
+        raise AssertionError("direct face opening accepted a legacy session")
     for revision, suffix in enumerate(("", "-alt")):
         path = TESTS / "fixtures" / f"physical-direct-faces{suffix}.docx"
         source = path.read_bytes()

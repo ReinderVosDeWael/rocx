@@ -930,6 +930,8 @@ test("list labels match native paint and preserve body edit coordinates", async 
 test("direct DOCX faces share a page without sharing shape or font identity", async () => {
   const secondFont = await readFile(new URL(
     "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url));
+  assert.throws(() => wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Duplicate", font, "Duplicate", secondFont, fixture.fontSize), /distinct nonempty/);
   const session = wasm.ExperimentalLayoutSession.withDirectFonts(
     "Layout Primary", font, "Layout Alternate", secondFont, fixture.fontSize);
   try {
@@ -944,6 +946,7 @@ test("direct DOCX faces share a page without sharing shape or font identity", as
         assert.deepEqual([0, 1, 2].map((p) => geometry.paragraphFontSlot(p)), native.slots);
         assert.deepEqual(native.slots, [0, revision, 1]);
         assert.equal(geometry.paragraphFontSlot(3), undefined);
+        assert.throws(() => geometry.paragraphFontSlot(-1), /paragraph/);
         const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
         assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
       } finally {
