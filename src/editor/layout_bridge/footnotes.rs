@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn numbering_accepts_only_guarded_document_wide_properties() {
-        let parse = |props| {
+        fn parse(props: &str) -> Node {
             Node::parse(
                 format!(
                     "<w:settings xmlns:w='{}'>{props}</w:settings>",
@@ -231,7 +231,7 @@ mod tests {
                 .as_bytes(),
             )
             .unwrap()
-        };
+        }
         assert_eq!(numbering(None).unwrap(), (1, NoteNumberFormat::Decimal));
         assert_eq!(
             numbering(Some(&parse(
