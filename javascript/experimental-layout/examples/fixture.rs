@@ -178,6 +178,7 @@ fn main() {
         .unwrap();
     let writer_corpus = writer_corpus(font.clone(), font_size);
     let direct_fonts = direct_font_fixture(font.clone(), font_size);
+    let inline_break = trailing_page_break_fixture(font.clone(), font_size);
     let breaks = LayoutSession::new(font, font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -223,6 +224,7 @@ fn main() {
             "nestedLists": nested_lists,
             "writerCorpus": writer_corpus,
             "directFonts": direct_fonts,
+            "inlineBreak": inline_break,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -657,6 +659,33 @@ fn direct_font_fixture(primary: Vec<u8>, font_size: i32) -> Value {
             .preview_insert(caret.page, caret.x, caret.top, "!")
             .unwrap();
         json!({ "snapshot": physical_result(geometry), "slots": face_slots, "export": export })
+    }))
+}
+
+fn trailing_page_break_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    const FLAT: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break-flat.docx"
+    );
+    const SPLIT: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    json!([FLAT, SPLIT, FLAT].map(|docx| {
+        let opened = session.open_sized_section_pages(docx).unwrap();
+        let geometry = opened.geometry();
+        let caret = geometry
+            .caret_box(
+                TextPoint {
+                    paragraph: 1,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        let export = opened
+            .preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap();
+        json!({ "snapshot": physical_result(geometry), "export": export })
     }))
 }
 

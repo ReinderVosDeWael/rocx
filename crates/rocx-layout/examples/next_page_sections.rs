@@ -6,7 +6,7 @@ use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: next_page_sections FONT INPUT [--edit|--story-edit|--list-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit|--control-edit|--keep-oversized]";
+    let usage = "usage: next_page_sections FONT INPUT [--edit|--story-edit|--list-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit|--control-edit|--inline-break-edit|--keep-oversized]";
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
     let edit = match args.next() {
@@ -42,7 +42,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 || mode == "--tab-edit"
                 || mode == "--field-edit"
                 || mode == "--revision-edit"
-                || mode == "--control-edit")
+                || mode == "--control-edit"
+                || mode == "--inline-break-edit")
                 && args.next().is_none() =>
         {
             Some(TextPoint {

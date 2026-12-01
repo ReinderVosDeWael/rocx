@@ -195,9 +195,12 @@ single-column Writer fixture now reaches `w:formProt`; two columns are
 still rejected. Rust, installed Python, and 41 native/Wasm parity tests
 passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
 [Writer section defaults (#165)](https://github.com/ReinderVosDeWael/rocx/issues/165)
-passed native qualification; [PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)
-is undergoing cross-host verification in
-`/tmp/opencode/rocx-writer-section-defaults.8z6xI5Lk`.
+passed Rust, installed Python and 41 native/Wasm parity tests locally
+([PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)).
+[Writer hyphenation suppression (#168)](https://github.com/ReinderVosDeWael/rocx/issues/168)
+is in progress in `/tmp/opencode/rocx-writer-hyphenation.xA4fB1Xc`. Remove
+that worktree after verification and publication of the branch, once no
+session is using it.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
 implements an opt-in caller-supplied catalog with one effective face per
 paragraph and face-aware caching and outline lookup. Pinned DejaVu and Noto
@@ -207,6 +210,10 @@ byte parity, and Firefox passed locally
 ([PR #166](https://github.com/ReinderVosDeWael/rocx/pull/166)). Mixed faces,
 fallback and bidi are later gates. Remove completed worktrees after checking
 for session use and uncommitted files.
+[Trailing inline page breaks (#169)](https://github.com/ReinderVosDeWael/rocx/issues/169)
+are in progress. An eligible final standalone break run moves its ordinary
+successor to the next sheet without adding a scalar or glyph. The break
+paragraph is read-only; successor preview edits must preserve the break.
 
 ## Active interface milestone: local MCP server (#52)
 
