@@ -2,6 +2,7 @@ name: Packed JavaScript consumer
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -10,43 +11,28 @@ permissions:
 
 jobs:
   consumers:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ["22", "24"]
+    runs-on: docker
+    timeout-minutes: 45
     env:
       ROCX_SCHEMA_DIR: ${{ github.workspace }}/.validation-schemas
       ROCX_INSTALL_BROWSER: "1"
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: https://github.com/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
-      - uses: actions/setup-node@v7.1.0
+      - uses: https://github.com/actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-          cache-dependency-path: javascript/tests/package-lock.json
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v10.4.0
+          node-version-file: .nvmrc
+      - uses: https://github.com/astral-sh/setup-uv@v6
       - run: uv sync --locked --group test
-      - if: matrix.node == '22'
-        run: python javascript/tests/test_packed_scratch.py
-      - uses: actions/cache@v6.1.0
-        id: schemas
-        with:
-          path: ${{ env.ROCX_SCHEMA_DIR }}
-          key: official-schemas-${{ hashFiles('tools/validate_ooxml.py') }}
-      - if: steps.schemas.outputs.cache-hit != 'true'
-        run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
-      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: uv run --no-sync python javascript/tests/test_packed_scratch.py
+      - run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
+      - run: bash tools/ci/install_wasm_bindgen.sh
       - name: Compare experimental layout Wasm against native geometry
-        if: matrix.node == '22'
         run: |
           set -eu
           scratch=$(mktemp -d "$RUNNER_TEMP/layout.XXXXXXXX")
@@ -64,8 +50,16 @@ jobs:
           cp javascript/experimental-layout/types.mts "$scratch/"
           npm --prefix "$scratch" exec --yes --package typescript@5.9.3 -- tsc --noEmit --strict --module nodenext --lib esnext,dom "$scratch/types.mts"
       - name: Exercise the layout worker, page clicks and DOCX downloads in Firefox
-        if: matrix.node == '22'
-        run: .venv/bin/python tools/serve_layout_demo.py --smoke
+        # PRs already run the worker protocol, Wasm parity and packed Chromium.
+        if: github.event_name != 'pull_request'
+        run: |
+          apt-get update -q
+          apt-get install -y --no-install-recommends firefox-esr
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-linux64.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP" geckodriver
+          PATH="$RUNNER_TEMP:$PATH" FIREFOX_BIN=/usr/bin/firefox-esr \
+            .venv/bin/python tools/serve_layout_demo.py --smoke
       - run: cargo fmt --manifest-path javascript/Cargo.toml --check
       - run: cargo clippy --manifest-path javascript/Cargo.toml --locked --target wasm32-unknown-unknown -- -D warnings
       - id: packed
@@ -74,8 +68,8 @@ jobs:
         run: env -u CARGO_INCREMENTAL bash javascript/tests/check-packed.sh --keep-output
         env:
           TMPDIR: ${{ runner.temp }}
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: https://data.forgejo.org/forgejo/upload-artifact@v4
         with:
-          name: rocx-docx-node-${{ matrix.node }}
+          name: rocx-docx-packed
           path: ${{ steps.packed.outputs.tarball }}
           if-no-files-found: error

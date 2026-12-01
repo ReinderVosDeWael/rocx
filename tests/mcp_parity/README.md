@@ -4,7 +4,7 @@ This inventory tracks [#72](https://github.com/ReinderVosDeWael/rocx/issues/72).
 It answers two different questions: *what does the compiled Rust editor
 expose?* and *which parts have an MCP equivalent with evidence?*
 
-From the repository root with Python 3.12, `uv` and Rust 1.88.0 installed:
+From the repository root with CPython 3.15, `uv` and Rust installed:
 
 ```sh
 python3 tools/mcp_parity_surface.py --check
