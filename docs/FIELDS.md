@@ -68,4 +68,4 @@ to the main document; old relationships are retained for other consumers.
 
 Ordinary replacement inside a field result or across a field boundary fails with `unsupported_edit`. Protection for complex fields spans paragraphs in one story; an unclosed field protects the rest of that story, not other notes/comments. Unrelated edits preserve the field.
 
-Runnable examples: [Rust](../examples/fields.rs) · [Python](../examples/fields.py).
+Runnable examples: [Rust](../crates/rocx-core/examples/fields.rs) · [Python](../examples/fields.py).

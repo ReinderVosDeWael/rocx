@@ -132,7 +132,7 @@ mod tests {
     };
 
     const INPUT: &[u8] =
-        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
+        include_bytes!("../../../../rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
     const TEXT: &str = "<w:r><w:t>text</w:t></w:r>";
     const BREAK: &str = "<w:r><w:br w:type='page'/></w:r>";
 

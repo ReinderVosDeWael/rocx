@@ -15,7 +15,7 @@ changes in this worktree, including B1's `ImageData::NamedBytes`.
 The original B0–B2 qualification used `8c3cc2e` plus its own changes; it
 does not qualify this integration. This inventory defines what must be
 reviewed, not what has passed.
-Read the exports in [`src/lib.rs`](../src/lib.rs)
+Read the exports in [`src/lib.rs`](../crates/rocx-core/src/lib.rs)
 and their definitions; `declarative` and the root re-exports are aliases, not
 additional features. Include public fields, enum cases, trait implementations
 and macro-generated setters/IDs (a `pub fn` search alone misses some of these).
@@ -38,8 +38,8 @@ Use the installed [`index.d.ts`](../javascript/index.d.ts) barrel and
 [`types/`](../javascript/types/) modules for actual signatures. The tables
 below retain Rust requirements and test case names; those are acceptance
 targets, not blanket claims of equivalent behavior.
-[`examples/support/mod.rs`](../examples/support/mod.rs) is a smaller feature
-fixture (including a skipped table row), and [`examples/showcase/`](../examples/showcase/)
+[`examples/support/mod.rs`](../crates/rocx-core/examples/support/mod.rs) is a smaller feature
+fixture (including a skipped table row), and [`examples/showcase/`](../crates/rocx-core/examples/showcase/)
 provides the catalog oracle, not the definition of completeness.
 
 ## Implementation and focused evidence
@@ -146,7 +146,7 @@ catalogs matched Rust and Python byte for byte; the offline rebuild matched
 the packaged Wasm and glue.
 
 The seven focused [template tests](../javascript/tests/parity/template.mjs)
-compare the [native oracles](../tests/javascript_parity/template.rs)
+compare the [native oracles](../crates/rocx-core/tests/javascript_parity/template.rs)
 on Node and through the unbundled Chromium entry served by Vite. The shared
 regression verifies snapshot and override preservation, exact fresh/override/template bytes,
 matching `generateDocx` and package-plan encodings, imported readback, and
@@ -167,7 +167,7 @@ browser entry; the production bundle was checked using the portable catalog.
   tests and bounded one-pass cycle tests do not close this gap.
 - `imageFile(path)` is a Node-only, single-use `Value<NamedImageData>`.
   Node reads the file on resolution and carries `{ bytes, sourceName }`
-  with the basename. Rust receives [`ImageData::NamedBytes`](../src/authoring/components.rs)
+  with the basename. Rust receives [`ImageData::NamedBytes`](../crates/rocx-core/src/authoring/components.rs)
   and uses the name for resolved metadata, not for file lookup or format
   detection. Existing `Bytes` and `Path` inputs remain; downstream Rust
   exhaustive matches must account for the new public variant.
@@ -422,7 +422,7 @@ E04's report arrays; `before` is absent for a previously unset alignment.
    views, snapshot anchors and ordered preview reports, rule/path/cause,
    bounded rejection of cycles, no-op/nonmutation, and exact payloads of
    untouched parts (incl. relocated relationships, media and opaque parts).
-   Reuse `tests/fixtures/imported-editor.docx` as independently generated
+   Reuse `crates/rocx-core/tests/fixtures/imported-editor.docx` as independently generated
    input; reopen output and inspect basic features with python-docx without
    resaving, and perform package-level checks for lossless retention. Include
    focused Rust-equivalent fixtures for rows not exercised by the catalog.

@@ -17,7 +17,7 @@ contracts.
   projection. It selects using `BASE`, splices children, and errors when no
   fallback exists. It is neither runtime support nor the editor contract; in
   particular, its no-fallback error is not the consumer behavior described below.
-- [`src/ooxml/compatibility.rs`](../src/ooxml/compatibility.rs) currently checks
+- [`compatibility.rs`](../crates/rocx-core/src/ooxml/compatibility.rs) currently checks
   `MustUnderstand` on editable WordprocessingML roots and descendants, stops
   at foreign subtrees, and does not select alternatives. The runtime fixture
   `test_preserves_an_opaque_alternative_without_processing_it` in

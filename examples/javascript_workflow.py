@@ -7,7 +7,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 
 from rocx import declarative as d
 
-IMAGE = Path(__file__).resolve().parents[1] / "tests/fixtures/images/sample.png"
+IMAGE = Path(__file__).resolve().parents[1] / "crates/rocx-core/tests/fixtures/images/sample.png"
 
 
 def blocks() -> list:
