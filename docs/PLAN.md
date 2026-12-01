@@ -106,11 +106,13 @@ The installed MCP acceptance suite passed locally (298 tests on Rust 1.88).
 
 ## Shared native and browser renderer
 
-The first [#62](http://forgejo.home/reinder/rocx/issues/62) slice adds a
-demo-only gate for SVG image responses, including replacement while image
-decode is pending, and viewport-to-page coordinate mapping. Its Node tests
-use stub SVG. Worker/painter wiring, separate overlays in the SVG image
-view, and real pointer/drag qualification remain.
+[#62](http://forgejo.home/reinder/rocx/issues/62) uses the #61 Wasm painter
+for the fixed, working-text, styled, and multi-section fixtures. Requests
+and decoded replies must match the opening, revision, page, and request.
+The image view keeps layout hits and overlays separate from ink, and the
+demo explicitly selects the reference painter for other fixtures rather
+than installing SVG that omits a layer. Keep painter coverage for those
+layers, viewport scheduling, and cross-host acceptance in #65–#67.
 
 ## Interactive working text (#98, landed)
 
