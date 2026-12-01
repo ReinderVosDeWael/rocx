@@ -77,6 +77,11 @@ with only renderer Rust and experimental Wasm/UI checks enabled;
 `python`, `installed-mcp`, and `build` should skip. A layout source-only
 diff also runs the layout Rust and installed layout Python checks.
 An ordinary docs-only diff should run only `build` among the heavy jobs.
+Inspect the selector log as well as the job verdicts. In the renderer
+probe, the Rust logs should name only `rocx-render` in the test and MSRV
+package lists. The JavaScript consumer should run both SVG parity and
+Firefox smoke, but not the packed editor replay. Compiling core or
+layout as a renderer dependency is not the same as running their tests.
 
 Run deterministic selector tests with:
 

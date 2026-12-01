@@ -109,6 +109,26 @@ fn visible_outline_and_point_units_are_deterministic() {
 }
 
 #[test]
+fn whitespace_rows_keep_the_sheet_without_emitting_ink() {
+    let mut layout = session();
+    let snapshot = layout.layout_pages(&["   ".into()], spec()).unwrap();
+    assert!(!snapshot.rows[0].is_empty());
+    assert_eq!(snapshot.is_parity_blank(0), Some(false));
+
+    let svg = PagePainter::default()
+        .paint_page_svg(&layout, &snapshot, 0)
+        .unwrap();
+    let doc = Document::parse(&svg).unwrap();
+    assert_eq!(
+        doc.root_element().attribute("viewBox"),
+        Some("0 0 6401 4800")
+    );
+    assert_eq!(elements(&doc, "rect").count(), 1);
+    assert_eq!(elements(&doc, "path").count(), 0);
+    assert_eq!(elements(&doc, "use").count(), 0);
+}
+
+#[test]
 fn mixed_run_sizes_use_each_glyphs_scale_and_positions() {
     let mut layout = session();
     let opened = layout
