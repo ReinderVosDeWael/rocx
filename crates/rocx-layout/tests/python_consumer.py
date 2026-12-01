@@ -148,6 +148,7 @@ def check(args, target):
         check_direct_run_colors(session, target)
         check_direct_hyperlinks(session, target)
         check_inline_png(session, target)
+        check_sectioned_rejection(session, target, TESTS / "fixtures/physical-inline-ellipse.docx")
         check_minimum_line_spacing(session, target)
         check_direct_underlines(session, target)
         check_direct_left_tabs(session, target)
@@ -1003,15 +1004,17 @@ def check_inherited_fonts(target):
 
 def check_application_corpus(session, target):
     for name in ("writer-single-column.docx", "writer-two-columns.docx"):
-        path = TESTS / "fixtures" / "application-corpus" / name
-        # Cargo can emit build diagnostics on stderr even with --quiet.
-        expected = json.loads(native_output(target, "next_page_sections", path, "--diagnostic"))
-        try:
-            session.open_sized_section_pages(path.read_bytes())
-        except ValueError as error:
-            assert str(error) == expected
-        else:
-            raise AssertionError(f"{name} unexpectedly returned a layout snapshot")
+        check_sectioned_rejection(session, target, TESTS / "fixtures" / "application-corpus" / name)
+
+
+def check_sectioned_rejection(session, target, path):
+    expected = json.loads(native_output(target, "next_page_sections", path, "--diagnostic"))
+    try:
+        session.open_sized_section_pages(path.read_bytes())
+    except ValueError as error:
+        assert str(error) == expected
+    else:
+        raise AssertionError(f"{path.name} unexpectedly returned a layout snapshot")
 
 
 def check_two_level_lists(session, target):

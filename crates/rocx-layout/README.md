@@ -109,6 +109,10 @@ unchanged draft exports the original bytes exactly.
 | Read footnote and reference marker paint | `page_footnote` | `page_footnote_json` | `pageFootnoteJson` |
 | Read all footnotes on a sheet | `page_footnotes` | `page_footnotes_json` | `pageFootnotesJson` |
 
+The sectioned openers still reject inline vector shapes. The diagnostic for
+a guarded standalone solid ellipse reports its measured intrinsic box, but
+no snapshot, paint or source hit is produced.
+
 The footnote profile accepts distinct ordinary notes with one trailing
 reference per single-row left-aligned body paragraph. Notes stack in
 reference order and move with their reference rows. Markers and note paint

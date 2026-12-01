@@ -435,6 +435,25 @@ single-level `upperRoman` and `lowerRoman` reuse the decimal fixed
 tab/gutter contract. Counters run from 1 to 3999 and label changes do
 not enter body cache keys.
 
+### Standalone inline ellipse (#56)
+
+The [independent fixture](../crates/rocx-layout/tests/fixtures/inline-ellipse.md)
+isolates one textless solid sRGB ellipse in its own direct body paragraph.
+The raw guard requires the authoring compiler's locked canvas, without
+outline, effects, adjustment values, or active group/shape transforms.
+The outlined ellipse in the all-features catalog is outside this subset.
+The guard measures the intrinsic box from matching declared and transform
+extents in EMU, then rejects the opening until the paint path exists.
+
+For placement, validate inherited defaults and typed source agreement,
+then reserve the ellipse as an atomic non-text item with its original body
+block index. Expose its bounds and fill as separate page paint. No ellipse
+pixels should produce a body text hit, caret, selection, or text edit;
+navigation skips the slot and an edit to adjacent text preserves the drawing.
+Qualify exact fit and one-unit spill, unchanged placement on recolor,
+and native, installed Python, Wasm and browser paint parity before opening
+such documents successfully.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

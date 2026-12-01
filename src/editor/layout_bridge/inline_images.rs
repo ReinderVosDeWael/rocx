@@ -1,4 +1,6 @@
-//! Guard the measured, image-only body paragraph profile.
+//! Guard standalone body drawings. Only embedded PNGs proceed to layout.
+
+mod ellipse;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -101,7 +103,13 @@ fn extent(node: &Node, name: &str) -> Check<(i64, i64)> {
     Ok((dimension("cx")?, dimension("cy")?))
 }
 
-pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<GuardedImage<'_>> {
+struct InlineData<'a> {
+    extent: (i64, i64),
+    doc_properties: &'a Node,
+    graphic_data: &'a Node,
+}
+
+fn inline_data(paragraph: &Node) -> Check<InlineData<'_>> {
     shape(paragraph, "w:p", PARAGRAPH_IDS, Children::Elements)?;
     let run = without_empty_properties(paragraph, "w:pPr")?;
     shape(run, "w:r", RUN_IDS, Children::Elements)?;
@@ -136,6 +144,25 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
     shape(graphic, "a:graphic", &[], Children::Elements)?;
     let [data] = exact(graphic)?;
     shape(data, "a:graphicData", &["uri"], Children::Elements)?;
+    Ok(InlineData {
+        extent: (width_emu, height_emu),
+        doc_properties,
+        graphic_data: data,
+    })
+}
+
+pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<GuardedImage<'_>> {
+    let InlineData {
+        extent: (width_emu, height_emu),
+        doc_properties,
+        graphic_data: data,
+    } = inline_data(paragraph)?;
+    if data.get("uri") == Some(ellipse::CANVAS) {
+        // Admission and measurement do not make this drawable yet. In
+        // particular, never project it as an empty editable paragraph.
+        let ellipse = ellipse::measure(data, (width_emu, height_emu))?;
+        return Err(ellipse.unsupported_paint());
+    }
     if data.get("uri") != Some(PICTURE) {
         return Err("expected DrawingML picture data".into());
     }
@@ -228,12 +255,12 @@ impl GuardedImage<'_> {
     }
 }
 
-fn layout_extent(emu: i64) -> Check<i32> {
+fn layout_extent(emu: i64, drawing: &str) -> Check<i32> {
     emu.checked_mul(64)
         .and_then(|scaled| scaled.checked_add(6350))
         .and_then(|rounded| i32::try_from(rounded / 12700).ok())
         .filter(|&value| value > 0)
-        .ok_or_else(|| "image extent is outside the positive layout range".into())
+        .ok_or_else(|| format!("{drawing} extent is outside the positive layout range"))
 }
 
 fn verify_png(bytes: &[u8]) -> Check<()> {
@@ -274,8 +301,8 @@ pub(super) fn resolve(
                     .at(format!("body block {}", image.body_index))
             };
             image.verify_typed(doc).map_err(error)?;
-            let width = layout_extent(image.width_emu).map_err(error)?;
-            let height = layout_extent(image.height_emu).map_err(error)?;
+            let width = layout_extent(image.width_emu, "image").map_err(error)?;
+            let height = layout_extent(image.height_emu, "image").map_err(error)?;
             let id = image.relationship_id;
             let (part_name, png) = if let Some(asset) = assets.get(id) {
                 asset.clone()
@@ -577,11 +604,11 @@ mod tests {
 
     #[test]
     fn image_extent_rounds_and_rejects_zero_and_overflow() {
-        assert_eq!(layout_extent(12700).unwrap(), 64);
-        assert_eq!(layout_extent(198).unwrap(), 1);
-        assert_eq!(layout_extent(298).unwrap(), 2);
+        assert_eq!(layout_extent(12700, "image").unwrap(), 64);
+        assert_eq!(layout_extent(198, "image").unwrap(), 1);
+        assert_eq!(layout_extent(298, "image").unwrap(), 2);
         for invalid in [0, 99, i64::MAX, 426_141_286_400] {
-            assert!(layout_extent(invalid).is_err(), "{invalid}");
+            assert!(layout_extent(invalid, "image").is_err(), "{invalid}");
         }
     }
 }
