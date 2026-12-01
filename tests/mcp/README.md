@@ -1,7 +1,7 @@
 # Installed stdio acceptance
 
 Run this as a shell script from the repository root with Rust 1.88 or
-stable, Python 3.12, and `uv`. Use a fresh install prefix and reuse the
+stable, CPython 3.15, and `uv`. Use a fresh install prefix and reuse the
 checkout's Cargo target:
 
 ```sh
