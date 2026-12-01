@@ -154,11 +154,13 @@ Firefox verifies the painted cells and body-only selection.
 [PR #118](https://github.com/ReinderVosDeWael/rocx/pull/118) landed on `main`.
 [Horizontal cell spans (#117)](https://github.com/ReinderVosDeWael/rocx/issues/117)
 reuse the same renderer with cell widths taken from the covered grid
-columns ([PR #120](https://github.com/ReinderVosDeWael/rocx/pull/120)).
+columns; [PR #120](https://github.com/ReinderVosDeWael/rocx/pull/120) landed on `main`.
 [Repeated table headers (#119)](https://github.com/ReinderVosDeWael/rocx/issues/119)
-reserve space for leading header rows on continuation sheets.
+reserve space for leading header rows on continuation sheets
+([PR #122](https://github.com/ReinderVosDeWael/rocx/pull/122), landed).
 [Vertical table merges (#121)](https://github.com/ReinderVosDeWael/rocx/issues/121)
-keep connected row groups on one sheet ([PR #124](https://github.com/ReinderVosDeWael/rocx/pull/124)).
+keep connected row groups on one sheet
+([PR #124](https://github.com/ReinderVosDeWael/rocx/pull/124), landed).
 [Direct minimum table row heights
 (#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) follow that
 slice. [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
@@ -182,8 +184,11 @@ reserves additional row space without rewrapping or enlarging text hit boxes
 [Single run underlines (#137)](https://github.com/ReinderVosDeWael/rocx/issues/137)
 add decoration-only paint ([PR #139](https://github.com/ReinderVosDeWael/rocx/pull/139)).
 [Explicit left tabs (#140)](https://github.com/ReinderVosDeWael/rocx/issues/140)
-add selectable advances without glyphs.
+add selectable advances without glyphs
+([PR #142](https://github.com/ReinderVosDeWael/rocx/pull/142)).
 [Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
+display stored text without evaluation or preview edits in the field paragraph.
+[Direct tracked revisions (#143)](https://github.com/ReinderVosDeWael/rocx/issues/143)
 are the next read-only inline content slice.
 General table row fragmentation remains separate.
 

@@ -111,6 +111,7 @@ fn main() {
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let underlines = underline_fixture(font.clone(), font_size);
     let tabs = tab_fixture(font.clone(), font_size);
+    let fields = field_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -177,6 +178,7 @@ fn main() {
             "lineSpacing": line_spacing,
             "underlines": underlines,
             "tabs": tabs,
+            "fields": fields,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -186,6 +188,44 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn field_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let sources = [
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field.docx"
+        )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field-alt.docx"
+        )[..],
+    ];
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let revisions: Vec<_> = sources
+        .into_iter()
+        .map(|input| {
+            let opened = session.open_sized_section_pages(input).unwrap();
+            let geometry = opened.geometry();
+            let point = |offset| TextPoint {
+                paragraph: 0,
+                offset,
+            };
+            let regions = geometry.selection_rects(point(4), point(15));
+            let caret = geometry
+                .caret_box(
+                    TextPoint {
+                        paragraph: 1,
+                        offset: 2,
+                    },
+                    Affinity::Downstream,
+                )
+                .unwrap();
+            let export = opened
+                .preview_insert(caret.page, caret.x, caret.top, "!")
+                .unwrap();
+            json!({ "snapshot": physical_result(geometry), "regions": regions, "export": export })
+        })
+        .collect();
+    json!(revisions)
 }
 
 fn tab_fixture(font: Vec<u8>, font_size: i32) -> Value {

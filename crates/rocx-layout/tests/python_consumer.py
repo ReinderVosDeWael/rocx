@@ -151,6 +151,7 @@ def check(args, target):
         check_minimum_line_spacing(session, target)
         check_direct_underlines(session, target)
         check_direct_left_tabs(session, target)
+        check_stored_simple_fields(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -747,6 +748,35 @@ def check_direct_left_tabs(session, target):
         doc = Document(BytesIO(edited))
         assert [p.text for p in doc.paragraphs] == ["A\tB\nC\tD", "Af!ter"]
         assert doc.paragraphs[0].paragraph_format.tab_stops[0].position.twips == (400 if not suffix else 500)
+
+
+def check_stored_simple_fields(session, target):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    for suffix, instruction in (("", "DATE"), ("-alt", "TIME")):
+        path = TESTS / "fixtures" / f"physical-stored-simple-field{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == 2
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+        assert len(snapshot.selection_rects((0, 4), (0, 15))) == 2
+        caret = snapshot.caret_box(0, 4, downstream=True)
+        expect_value_error(opened.preview_insert, caret.page, caret.x, caret.top, "!")
+        after = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(after.page, after.x, after.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--field-edit")
+        doc = Document(BytesIO(edited))
+        field, = doc.paragraphs[0]._p.xpath("./w:fldSimple")
+        assert field.get(qn("w:instr")) == instruction
+        assert field.find(f"{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
+        assert doc.paragraphs[1].text == "Af!ter"
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ pub struct OpenedPages {
 pub struct SectionedPages(BoundPages);
 
 struct BoundPages {
+    field_paragraphs: Vec<usize>,
     source: ImportedDocument,
     geometry: Arc<PhysicalSnapshot>,
 }
@@ -123,7 +124,11 @@ impl LayoutSession {
         let geometry = Arc::new(self.layout_bound_pages(&text, spec, &styles, &sizes)?);
         Ok(OpenedPages {
             spec,
-            bound: BoundPages { source, geometry },
+            bound: BoundPages {
+                source,
+                geometry,
+                field_paragraphs: Vec::new(),
+            },
         })
     }
 
@@ -143,6 +148,7 @@ impl LayoutSession {
             colors,
             underlines,
             tab_stops,
+            field_paragraphs,
             links,
             images,
             ..
@@ -171,6 +177,7 @@ impl LayoutSession {
         Ok(SectionedPages(BoundPages {
             source,
             geometry: Arc::new(geometry),
+            field_paragraphs,
         }))
     }
 
@@ -192,6 +199,7 @@ impl LayoutSession {
                 colors: Vec::new(),
                 underlines: Vec::new(),
                 tab_stops: Vec::new(),
+                field_paragraphs: Vec::new(),
                 links: Vec::new(),
                 images: Vec::new(),
             })
@@ -439,14 +447,22 @@ impl SectionedPages {
 }
 
 impl BoundPages {
+    fn ensure_editable_paragraph(&self, paragraph: usize) -> Result<(), String> {
+        if self.geometry.has_hyperlink(paragraph) {
+            return Err("hyperlink paragraphs are read-only in this layout profile".into());
+        }
+        if self.field_paragraphs.binary_search(&paragraph).is_ok() {
+            return Err("simple field paragraphs are read-only in this layout profile".into());
+        }
+        Ok(())
+    }
+
     fn preview_insert(&self, page: usize, x: i32, y: i32, text: &str) -> Result<Vec<u8>, String> {
         let (index, offset) = self
             .geometry
             .hit_test(page, x, y)
             .ok_or("no text at page point")?;
-        if self.geometry.has_hyperlink(index) {
-            return Err("hyperlink paragraphs are read-only in this layout profile".into());
-        }
+        self.ensure_editable_paragraph(index)?;
         let Some(BodyBlock::Paragraph(p)) = self.source.body().get(index) else {
             return Err("source paragraph not found".into());
         };
@@ -478,9 +494,7 @@ impl BoundPages {
         } else {
             (focus, anchor)
         };
-        if self.geometry.has_hyperlink(start.paragraph) {
-            return Err("hyperlink paragraphs are read-only in this layout profile".into());
-        }
+        self.ensure_editable_paragraph(start.paragraph)?;
         for endpoint in [start, end] {
             self.geometry
                 .caret_box(endpoint, Affinity::Upstream)
