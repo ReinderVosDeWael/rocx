@@ -1,6 +1,7 @@
 // Run the real main module with a minimal DOM and deterministic worker delivery.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
 
 function element() {
   const listeners = new Map();
@@ -12,6 +13,7 @@ function element() {
     emit(type, event) { listeners.get(type)?.(event); },
     click() { if (!this.disabled) this.emit("click"); },
     append(...nodes) { this.children.push(...nodes); },
+    prepend(...nodes) { this.children.unshift(...nodes); },
     remove() {},
     replaceChildren(...nodes) { this.children = nodes; },
     setAttribute(name, value) { this.attributes[name] = String(value); },
@@ -20,10 +22,12 @@ function element() {
   };
 }
 
-async function setup(t) {
+async function setup(t, {
+  renderer = "reference", pageCount = 1, onTerminate = (status) => assert.fail(status),
+} = {}) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
-    "tablefragments", "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection", "directfonts",
+    "tablefragments", "colored", "linked", "pictured", "jpeg", "underlined", "footnoted", "bordered", "storyvariants", "oddsection", "directfonts",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -31,21 +35,34 @@ async function setup(t) {
     closest() { return this; },
     getScreenCTM() { return { inverse() {} }; },
   };
-  controls.pages.contains = (node) => node === root;
+  const frames = () => controls.pages.children;
+  const activeRoot = () => renderer === "svg" ? frames()[0].children.find(({ tag }) => tag === "svg") : root;
+  controls.pages.contains = (node) => node === activeRoot();
   const requests = [];
   const downloads = [];
+  const decodes = [];
   const worker = element();
   worker.postMessage = (message) => requests.push(message);
-  worker.terminate = () => assert.fail(controls.status.textContent);
+  worker.terminate = () => onTerminate(controls.status.textContent);
   const fakeGlobals = {
     document: {
       body: element(),
       querySelector: (selector) => controls[selector.slice(1)],
-      elementFromPoint: () => root,
-      createElementNS: (_namespace, tag) => ({ ...element(), tag }),
-      createElement: () => ({
+      elementFromPoint: activeRoot,
+      createElementNS: (_namespace, tag) => ({
+        ...element(), tag,
+        get dataset() { return { page: this.attributes["data-page"] }; },
+        closest() { return this; },
+        getBoundingClientRect() { return { left: -10, top: 5, width: 100, height: 200 }; },
+      }),
+      createElement: (tag) => ({
+        ...element(), tag,
         click() { downloads.push(this.href); },
-        remove() {},
+        decode() {
+          const deferred = Promise.withResolvers();
+          decodes.push({ image: this, ...deferred });
+          return deferred.promise;
+        },
       }),
     },
     Worker: class { constructor() { return worker; } },
@@ -64,7 +81,7 @@ async function setup(t) {
 
   await import(`./main.mjs?case=${encodeURIComponent(t.name)}`);
   const reply = (data) => worker.emit("message", {
-    data: data.type === "layout" ? { imageParts: new Map(), ...data } : data,
+    data: data.type === "layout" ? { renderer: "reference", imageParts: new Map(), ...data } : data,
   });
   const emptyPage = {
     index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
@@ -73,7 +90,8 @@ async function setup(t) {
   };
   const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
     type: "layout", id: request.id, revision: request.revision ?? request.id, requestId, geometry,
-    pages: [{ ...emptyPage, ...page }], editable: !!docx,
+    pages: Array.from({ length: pageCount }, (_, index) => ({ ...emptyPage, ...page, index })),
+    editable: !!docx, renderer,
     source: docx ? "working-text.docx" : undefined, edition: requestId ? 1 : 0,
   });
   reply({ type: "ready", atlas: { unitsPerEm: 2048, paths: ["M0 0L1 1Z"] } });
@@ -84,7 +102,7 @@ async function setup(t) {
   layout(opened, true);
 
   const pick = () => {
-    const pointer = { button: 0, pointerId: 1 };
+    const pointer = { button: 0, pointerId: 1, clientX: 15, clientY: 105 };
     controls.pages.emit("pointerdown", pointer);
     controls.pages.emit("pointerup", pointer);
     const point = requests.at(-1);
@@ -92,8 +110,98 @@ async function setup(t) {
     reply({ ...point, focus: { paragraph: 0, offset: 0 } });
     assert.equal(controls.apply.disabled, false);
   };
-  return { controls, downloads, requests, blobs, reply, layout, pick, opened, emptyPage, root };
+  return { controls, downloads, requests, blobs, reply, layout, pick, opened, emptyPage, root, frames, decodes };
 }
+
+const pageSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100"/></svg>';
+
+test("SVG demo discards late ink and points across edit and reopen", async (t) => {
+  const { controls, requests, reply, layout, pick, opened, frames, decodes } =
+    await setup(t, { renderer: "svg", pageCount: 2 });
+  const render = () => requests.filter(({ type }) => type === "render-page").slice(-2);
+  const respond = (request) => reply({ ...request, type: "page-svg", svg: pageSvg });
+  const paint = async (request) => {
+    respond(request);
+    decodes.at(-1).resolve();
+    await flush();
+    return decodes.at(-1).image;
+  };
+
+  const [first, late] = render();
+  const firstImage = await paint(first);
+  assert.equal(frames()[0].children[0], firstImage);
+  pick();
+  const picked = requests.at(-1);
+  assert.deepEqual([picked.page, picked.x, picked.y], [0, 801, 2304]);
+  assert.deepEqual(render(), [first, late], "a hit did not request page ink");
+  controls.apply.click();
+  const edit = requests.at(-1);
+  layout({ ...opened, revision: opened.id + 1 }, true, edit.id);
+  const [updated, decoding] = render();
+  const editImage = await paint(updated);
+  respond(late);
+  reply({ ...picked, focus: { paragraph: 0, offset: 99 },
+    caret: { page: 0, x: 1, top: 2, bottom: 3 } });
+  await flush();
+  assert.equal(decodes.length, 2, "late edit reply never started decoding");
+  assert.equal(frames()[0].children[0], editImage);
+  assert.equal(frames()[0].children[1].children[1].children.length, 0, "no stale caret");
+
+  respond(decoding);
+  const abandoned = decodes.at(-1);
+  controls.open.click();
+  const reopen = requests.at(-1);
+  assert.equal(reopen.type, "layout");
+  layout({ ...reopen, revision: updated.revision }, true); // Coincident revision, different opening.
+  const [, reopened] = render();
+  const currentImage = await paint(reopened);
+  abandoned.resolve();
+  respond(decoding);
+  await flush();
+  assert.equal(decodes.length, 4, "duplicate old opening never started decoding again");
+  assert.equal(frames()[1].children[0], currentImage);
+  assert.equal(frames()[1].children.filter(({ tag }) => tag === "img").length, 1);
+});
+
+test("failed SVG opening keeps installed ink and only reissues missing pages", async (t) => {
+  const { controls, requests, reply, opened, frames, decodes } =
+    await setup(t, { renderer: "svg", pageCount: 2 });
+  const [first, missing] = requests.slice(-2);
+  const respond = (request) => reply({ ...request, type: "page-svg", svg: pageSvg });
+  respond(first);
+  decodes[0].resolve();
+  await flush();
+  const installed = frames()[0].children[0];
+  controls.open.click();
+  const failed = requests.at(-1);
+  reply({ type: "error", request: "layout", id: failed.id, message: "Could not open" });
+  const retry = requests.at(-1);
+  assert.equal(requests.at(-2), failed, "only one render request was retried");
+  assert.deepEqual({ ...retry, id: missing.id }, missing);
+  assert.notEqual(retry.id, missing.id);
+  assert.equal(retry.layoutId, opened.id);
+  respond(missing);
+  respond(retry);
+  assert.equal(decodes.length, 2);
+  decodes[1].resolve();
+  await flush();
+  assert.equal(frames()[0].children[0], installed);
+  assert.equal(frames()[1].children[0], decodes[1].image);
+});
+
+test("a current SVG painter error is visible and does not install fallback ink", async (t) => {
+  const terminated = [];
+  const { requests, reply, frames, decodes } = await setup(t, {
+    renderer: "svg", onTerminate: (status) => terminated.push(status),
+  });
+  const request = requests.at(-1);
+  reply({ ...request, type: "page-svg", error: "UnsupportedLayer: unsupported Header on page 0" });
+  await flush();
+  assert.deepEqual(terminated,
+    ["Layout demo error: SVG page 1: UnsupportedLayer: unsupported Header on page 0"]);
+  assert.deepEqual(decodes, []);
+  assert.deepEqual(frames()[0].children.map(({ tag }) => tag), ["svg"]);
+});
 
 test("the same outline is painted at each glyph's resolved size", async (t) => {
   const { controls, requests, layout } = await setup(t);
@@ -313,6 +421,33 @@ test("the underline sample paints copied segments without taking pointer input",
   });
 });
 
+test("page borders paint below and above body ink without taking pointer input", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.bordered.click();
+  const request = requests.at(-1);
+  assert.equal(request.pageBorders, true);
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-page-borders.docx", editable: false,
+    pages: [{ ...emptyPage, borders: [
+      { side: "left", style: "dashed", behind: true, rgb: [96, 96, 96], left: 256, right: 320, top: 384, bottom: 6016 },
+      { side: "top", style: "single", behind: false, rgb: [32, 48, 96], left: 256, right: 11264, top: 384, bottom: 480 },
+    ] }],
+  });
+  const [, back, , , front, cursor] = controls.pages.children[0].children;
+  assert.ok(cursor);
+  assert.equal(back.attributes["data-page-borders"], "back");
+  assert.equal(front.attributes["data-page-borders"], "front");
+  assert.equal(back.attributes["pointer-events"], "none");
+  assert.equal(front.attributes["pointer-events"], "none");
+  assert.deepEqual(back.children[0].attributes, {
+    "data-page-border": "left", x1: "288", x2: "288", y1: "384", y2: "6016",
+    stroke: "rgb(96,96,96)", "stroke-width": "64", "stroke-linecap": "butt", "stroke-dasharray": "192 128",
+  });
+  assert.deepEqual(front.children[0].attributes, {
+    "data-page-border": "top", x: "256", y: "384", width: "11008", height: "96", fill: "rgb(32,48,96)",
+  });
+});
+
 test("footnote note and marker outlines paint without taking pointer input", async (t) => {
   const { controls, requests, reply, emptyPage } = await setup(t);
   controls.footnoted.click();
@@ -347,10 +482,10 @@ test("an image-only sheet paints internal bytes at the placement without a text 
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQI12NgYGD4DwABBAEAgLvRWwAAAABJRU5ErkJggg==";
   reply({
     type: "layout", id: request.id, revision: 4, source: "physical-inline-png.docx", editable: false,
-    imageParts: new Map([[part, Buffer.from(png, "base64")]]),
+    imageParts: new Map([[part, { mimeType: "image/png", bytes: Buffer.from(png, "base64") }]]),
     pages: [{
       ...emptyPage,
-      images: [{ body_index: 1, part_name: part, x: 64, top: 128, width: 2560, height: 2176 }],
+      images: [{ body_index: 1, part_name: part, mime_type: "image/png", x: 64, top: 128, width: 2560, height: 2176 }],
     }],
   });
   const [page] = controls.pages.children;
@@ -368,6 +503,26 @@ test("an image-only sheet paints internal bytes at the placement without a text 
   reply({ ...point, selection: [] });
   assert.match(controls.status.textContent, /read-only.*no text hit$/);
   assert.ok(page.children.filter(({ tag }) => tag === "g").every(({ children }) => !children.length));
+});
+
+test("image paint uses the worker MIME rather than the package part suffix", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.jpeg.click();
+  const request = requests.at(-1);
+  assert.equal(request.inlineJpeg, true);
+  const part = "word/media/selected.png";
+  const bytes = Buffer.of(0xff, 0xd8, 0xff, 0xd9);
+  reply({
+    type: "layout", id: request.id, revision: 1, source: "physical-inline-jpeg.docx", editable: false,
+    imageParts: new Map([[part, { mimeType: "image/jpeg", bytes }]]),
+    pages: [{
+      ...emptyPage,
+      images: [{ body_index: 1, part_name: part, mime_type: "image/jpeg", x: 64, top: 128, width: 2560, height: 2176 }],
+    }],
+  });
+  const [page] = controls.pages.children;
+  const image = page.children.find(({ tag }) => tag === "image");
+  assert.equal(image.attributes.href, `data:image/jpeg;base64,${bytes.toString("base64")}`);
 });
 
 test("margin stories share outlines with body ink without sharing selection layers", async (t) => {

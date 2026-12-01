@@ -35,7 +35,9 @@ fn image_only_sheet_stays_atomic_and_replacing_media_reuses_placed_pages() {
         (1, 640, 640, 2560, 2176)
     );
     assert_eq!(image.part_name.as_ref(), "word/media/image1.png");
+    assert_eq!(image.mime_type, "image/png");
     let a = geometry.image_png(&image.part_name).unwrap();
+    assert_eq!(geometry.image_bytes(&image.part_name), Some(a));
     assert!(a.starts_with(b"\x89PNG\r\n\x1a\n"));
     assert!(geometry.page_images(0).unwrap().is_empty());
     assert!(geometry.page_images(3).is_none());

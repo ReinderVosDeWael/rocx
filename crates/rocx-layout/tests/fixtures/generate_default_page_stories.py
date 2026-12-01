@@ -10,6 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from docx import Document
 from docx.enum.section import WD_SECTION_START
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Twips
@@ -28,9 +29,13 @@ BODY = (
     ("Row 8", "Row 9"),
 )
 STORIES = {"header": "Alpha Delta", "footer": "Footer"}
+DIRECT_ALIGNMENT = {
+    "aligned": {"header": WD_ALIGN_PARAGRAPH.CENTER, "footer": WD_ALIGN_PARAGRAPH.RIGHT},
+    "justified": {"header": WD_ALIGN_PARAGRAPH.CENTER, "footer": WD_ALIGN_PARAGRAPH.JUSTIFY},
+}
 
 
-def generate():
+def generate(alignment_fixture=None):
     doc = Document()
     doc.core_properties.title = "Physical default page stories fixture (#107)"
     stamp = datetime(2000, 1, 1, tzinfo=timezone.utc)
@@ -59,7 +64,9 @@ def generate():
         story = getattr(doc.sections[0], role)
         # The stock story's first paragraph is styled; replace it with plain text.
         placeholder = story.paragraphs[0]._p
-        story.add_paragraph(text)
+        paragraph = story.add_paragraph(text)
+        if alignment_fixture:
+            paragraph.alignment = DIRECT_ALIGNMENT[alignment_fixture][role]
         placeholder.getparent().remove(placeholder)
 
     defaults = doc.styles.element.find(qn("w:docDefaults"))
@@ -87,20 +94,24 @@ def generate():
     return result.getvalue()
 
 
-def verify_plain(paragraph, text, label, *, boundary=False):
+def verify_plain(paragraph, text, label, *, boundary=False, alignment=None):
     check(paragraph.tag, f"{W}p", f"{label} tag")
     check(paragraph.attrib, {}, f"{label} attributes")
-    check(tags(paragraph), ([f"{W}pPr"] if boundary else []) + [f"{W}r"], label)
+    check(tags(paragraph), ([f"{W}pPr"] if boundary or alignment is not None else []) + [f"{W}r"], label)
     if boundary:
         check(paragraph[0].attrib, {}, f"{label} properties attributes")
         check(tags(paragraph[0]), [f"{W}sectPr"], f"{label} properties")
+    if alignment is not None:
+        props = paragraph[0]
+        check((props.attrib, tags(props)), ({}, [f"{W}jc"]), f"{label} properties")
+        check((props[0].attrib, len(props[0])), ({f"{W}val": alignment}, 0), f"{label} alignment")
     run = paragraph[-1]
     check(run.attrib, {}, f"{label} run attributes")
     check(tags(run), [f"{W}t"], f"{label} run")
     check((run[0].attrib, len(run[0]), run[0].text), ({}, 0, text), f"{label} text")
 
 
-def verify(data):
+def verify(data, alignment_fixture=None):
     doc = Document(BytesIO(data))
     check(len(doc.sections), 2, "section count")
     for i, (section, page) in enumerate(zip(doc.sections, PAGES)):
@@ -114,6 +125,7 @@ def verify(data):
         "body runs",
     )
     for role, text in STORIES.items():
+        alignment = DIRECT_ALIGNMENT[alignment_fixture][role] if alignment_fixture else None
         original, inherited = (getattr(section, role) for section in doc.sections)
         check(
             (original.is_linked_to_previous, inherited.is_linked_to_previous),
@@ -126,6 +138,7 @@ def verify(data):
                 [(text,)],
                 f"{role} effective text",
             )
+            check(story.paragraphs[0].alignment, alignment, f"{role} direct alignment")
         check(original.part is inherited.part, True, f"{role} shared physical part")
 
     with ZipFile(BytesIO(data)) as package:
@@ -190,7 +203,11 @@ def verify(data):
                 root = ET.fromstring(package.read(target))
                 check(root.tag, f"{W}{'hdr' if role == 'header' else 'ftr'}", f"{role} root")
                 check(tags(root), [f"{W}p"], f"{role} part shape")
-                verify_plain(root[0], STORIES[role], role)
+                alignment = DIRECT_ALIGNMENT[alignment_fixture][role] if alignment_fixture else None
+                verify_plain(
+                    root[0], STORIES[role], role,
+                    alignment=alignment.xml_value if alignment is not None else None,
+                )
         check(story_ids, selected, "only the selected story relationships")
         check(
             {name for name in package.namelist() if name.startswith(("word/header", "word/footer"))},
@@ -212,14 +229,25 @@ def verify(data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--generate", action="store_true", help=f"regenerate {FIXTURE.name}")
+    parser.add_argument("--generate", action="store_true", help="regenerate the selected fixture")
+    parser.add_argument("--alignment-fixture", choices=DIRECT_ALIGNMENT)
     args = parser.parse_args()
-    data = generate() if args.generate else FIXTURE.read_bytes()
-    verify(data)
-    if data != generate():
+    mode = args.alignment_fixture
+    fixture = FIXTURE.with_name(f"physical-{mode}-page-stories.docx") if mode else FIXTURE
+    data = generate(mode) if args.generate else fixture.read_bytes()
+    verify(data, mode)
+    if data != generate(mode):
         parser.exit(1, "Fixture bytes differ from a fresh regeneration\n")
+    if mode:
+        with ZipFile(FIXTURE) as default, ZipFile(BytesIO(data)) as formatted:
+            check(formatted.namelist(), default.namelist(), "package part names")
+            check(
+                {name for name in default.namelist() if default.read(name) != formatted.read(name)},
+                {"word/header1.xml", "word/footer1.xml"},
+                "changed part payloads",
+            )
     if args.generate:
-        FIXTURE.write_bytes(data)
+        fixture.write_bytes(data)
     print("Fixture OK: two NextPage sections, shared default stories, 12 pt defaults, reproducible ZIP")
 
 

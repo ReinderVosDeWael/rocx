@@ -31,7 +31,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PNG = ROOT / "tests/fixtures/images/sample.png"
+PNG = ROOT / "crates/rocx-core/tests/fixtures/images/sample.png"
 PROTOCOL = "2025-11-25"
 EXPECTED_TOOLS = {
     "create_document": set(),

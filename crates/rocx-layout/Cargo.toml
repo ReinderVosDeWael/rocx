@@ -8,7 +8,7 @@ license = "LGPL-2.1-or-later"
 description = "Experimental incremental text layout for rocx editors"
 
 [dependencies]
-rocx = { path = "../..", features = ["layout-bridge"] }
+rocx = { path = "../rocx-core", features = ["layout-bridge"] }
 lru = { version = "0.16", default-features = false }
 rustybuzz = "0.20"
 serde = { version = "1", features = ["derive", "rc"] }
