@@ -153,7 +153,7 @@ def check(args, target):
         check_direct_left_tabs(session, target)
         check_stored_simple_fields(session, target)
         check_final_text_revisions(session, target)
-        check_inline_plain_text_controls(session, target)
+        check_inline_controls(session, target)
         check_direct_footnotes(session, target)
         check_multiple_footnotes(session, target)
         check_table_row_fragments(session, target)
@@ -170,8 +170,8 @@ def check(args, target):
 def expect_value_error(call, *args):
     try:
         call(*args)
-    except ValueError:
-        return
+    except ValueError as error:
+        return str(error)
     raise AssertionError(f"{call.__name__} should reject the input")
 
 
@@ -820,27 +820,45 @@ def check_final_text_revisions(session, target):
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
 
 
-def check_inline_plain_text_controls(session, target):
+def check_inline_controls(session, target):
     from docx import Document
     from docx.oxml.ns import qn
+    from lxml import etree
 
-    for suffix, tag in (("", "Original"), ("-alt", "Alternate")):
-        path = TESTS / "fixtures" / f"physical-inline-plain-text-control{suffix}.docx"
+    stale = TESTS / "fixtures" / "physical-inline-dropdown-control-stale.docx"
+    assert "drop-down cached text must match the stored selection display text" in expect_value_error(
+        session.open_sized_section_pages, stale.read_bytes()
+    )
+    for kind, suffix, tag in (
+        ("plain-text", "", "Original"),
+        ("plain-text", "-alt", "Alternate"),
+        ("dropdown", "", "Status"),
+        ("dropdown", "-alt", "Status"),
+    ):
+        path = TESTS / "fixtures" / f"physical-inline-{kind}-control{suffix}.docx"
         data = path.read_bytes()
         opened = session.open_sized_section_pages(data)
         snapshot = opened.geometry
         native = json.loads(native_output(target, "next_page_sections", path))
         assert len(native) == snapshot.page_count == 2
+        if suffix == "-alt":
+            assert snapshot.reuse[1:] == (2, 2)
         for page, output in enumerate(native):
             assert json.loads(snapshot.page_json(page)) == output["rows"]
         assert len(snapshot.selection_rects((0, 4), (0, 15))) == 2
         caret = snapshot.caret_box(0, 4, downstream=True)
-        expect_value_error(opened.preview_insert, caret.page, caret.x, caret.top, "!")
+        assert "content control paragraphs are read-only" in expect_value_error(
+            opened.preview_insert, caret.page, caret.x, caret.top, "!"
+        )
         after = snapshot.caret_box(1, 2, downstream=True)
         edited = opened.preview_insert(after.page, after.x, after.top, "!")
         assert edited == native_output(target, "next_page_sections", path, "--control-edit")
         first, second = Document(BytesIO(edited)).paragraphs
         control, = first._p.xpath("./w:sdt")
+        original, = Document(BytesIO(data)).paragraphs[0]._p.xpath("./w:sdt")
+        assert etree.tostring(control, method="c14n", exclusive=True) == etree.tostring(
+            original, method="c14n", exclusive=True
+        )
         assert control.find(f"{qn('w:sdtPr')}/{qn('w:tag')}").get(qn("w:val")) == tag
         assert control.find(f"{qn('w:sdtContent')}/{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
         assert second.text == "Af!ter"

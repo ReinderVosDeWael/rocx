@@ -253,10 +253,13 @@ Offsets count displayed scalars and the entire revision paragraph is
 read-only in layout previews. Opening does not accept or reject
 revisions in the package.
 
-Unbound direct inline plain-text controls also display only their
-stored text. Their paragraphs are selectable but read-only. Bound,
-nested, multiline, or placeholder content controls are not supported
-by this profile.
+Unbound direct inline plain-text and drop-down controls display only their
+stored text. A drop-down requires explicit single-line labels, unique
+nonempty choice values, and a stored selection (`w:lastValue`) whose label
+matches the single unformatted cached text run exactly. Layout does not
+select an item or repair stale text. The entire paragraph is selectable
+but read-only in layout previews. Block, rich, bound, nested, multiline,
+or placeholder controls are not supported by this profile.
 
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it

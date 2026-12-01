@@ -196,6 +196,15 @@ display inserted text and omit deleted text without changing the package
 [Inline plain-text controls (#145)](https://github.com/ReinderVosDeWael/rocx/issues/145)
 display stored text without resolving bindings or placeholders
 ([PR #148](https://github.com/ReinderVosDeWael/rocx/pull/148)).
+[Authored revisions and controls (#54)](http://forgejo.home/reinder/rocx/issues/54)
+adds a guarded inline drop-down slice: display a single unformatted stored
+run only when it matches the explicit choice. The entire paragraph remains
+read-only in layout, and stale caches reject. An edit to the following
+paragraph retains the control and unrelated package payloads. Rich and
+block controls and additional revision forms are not part of this slice.
+Native Rust tests (including compiler-authored markup), Clippy, and all
+45 Node/Wasm parity cases passed. The three independent packages pass
+Transitional schema/OPC validation.
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
 are the next page-space reservation milestone. The independent fixture pair
 is schema- and relationship-validated; only the stored note text differs.

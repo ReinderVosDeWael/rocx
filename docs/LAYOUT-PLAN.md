@@ -414,6 +414,13 @@ with unbound direct inline plain-text controls. Render stored text and
 refuse preview edits in their paragraphs. Do not resolve custom XML
 bindings or placeholders; leave control metadata out of layout keys.
 
+For [#54](http://forgejo.home/reinder/rocx/issues/54), admit direct inline
+drop-downs only when an explicit `w:lastValue` selects a unique nonempty
+value with a single-line label exactly matching the one unformatted
+cached text run. Reject inconsistent caches and richer forms; do not
+resolve or change the selection. Keep the same read-only paragraph policy
+and exclude unused labels from layout keys.
+
 For [#147](https://github.com/ReinderVosDeWael/rocx/issues/147), start
 with a measured plain footnote block on the sheet containing its
 reference. Treat note paint as a separate story and qualify how its

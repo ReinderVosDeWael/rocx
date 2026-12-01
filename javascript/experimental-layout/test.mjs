@@ -525,9 +525,16 @@ for (const [name, file, key, error] of [
   ["simple fields display stored results", "stored-simple-field", "fields", /simple field paragraphs are read-only/],
   ["tracked revisions display final text", "final-text-revisions", "finalText", /tracked revision paragraphs are read-only/],
   ["plain-text controls display stored text", "inline-plain-text-control", "controls", /content control paragraphs are read-only/],
+  ["drop-down controls display the stored selection", "inline-dropdown-control", "dropdowns", /content control paragraphs are read-only/],
 ]) test(`${name} without editing their paragraphs`, async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
+    if (key === "dropdowns") {
+      const stale = await readFile(new URL(
+        "../../crates/rocx-layout/tests/fixtures/physical-inline-dropdown-control-stale.docx", import.meta.url));
+      assert.throws(() => session.openSizedSectionPages(stale),
+        /drop-down cached text must match the stored selection display text/);
+    }
     for (const [index, suffix] of ["", "-alt"].entries()) {
       const data = await readFile(new URL(
         `../../crates/rocx-layout/tests/fixtures/physical-${file}${suffix}.docx`, import.meta.url));

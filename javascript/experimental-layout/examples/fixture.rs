@@ -128,7 +128,7 @@ fn main() {
     let tabs = tab_fixture(font.clone(), font_size);
     let fields = field_fixture(font.clone(), font_size);
     let final_text = final_text_fixture(font.clone(), font_size);
-    let controls = control_fixture(font.clone(), font_size);
+    let (controls, dropdowns) = control_fixtures(font.clone(), font_size);
     let notes = footnote_fixture(font.clone(), font_size);
     let stacked_notes = stacked_notes_fixture(font.clone(), font_size);
     let romans = roman_list_fixture(font.clone(), font_size);
@@ -219,6 +219,7 @@ fn main() {
             "fields": fields,
             "finalText": final_text,
             "controls": controls,
+            "dropdowns": dropdowns,
             "notes": notes,
             "stackedNotes": stacked_notes,
             "romans": romans,
@@ -317,8 +318,8 @@ fn final_text_fixture(font: Vec<u8>, font_size: i32) -> Value {
     read_only_inline_fixture(font, font_size, sources)
 }
 
-fn control_fixture(font: Vec<u8>, font_size: i32) -> Value {
-    let sources = [
+fn control_fixtures(font: Vec<u8>, font_size: i32) -> (Value, Value) {
+    let plain = [
         &include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-inline-plain-text-control.docx"
         )[..],
@@ -326,7 +327,18 @@ fn control_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "../../../crates/rocx-layout/tests/fixtures/physical-inline-plain-text-control-alt.docx"
         )[..],
     ];
-    read_only_inline_fixture(font, font_size, sources)
+    let dropdown = [
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-dropdown-control.docx"
+        )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-dropdown-control-alt.docx"
+        )[..],
+    ];
+    (
+        read_only_inline_fixture(font.clone(), font_size, plain),
+        read_only_inline_fixture(font, font_size, dropdown),
+    )
 }
 
 fn read_only_inline_fixture(font: Vec<u8>, font_size: i32, sources: [&[u8]; 2]) -> Value {
