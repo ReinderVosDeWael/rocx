@@ -477,7 +477,7 @@ mod tests {
 
         let stories = doc.stories().unwrap();
         assert_eq!(stories.len(), 12);
-        for (section_index, slots) in stories.chunks_exact(6).enumerate() {
+        for (section_index, slots) in stories.as_chunks::<6>().0.iter().enumerate() {
             use SectionStoryKind::{Footer, Header};
             assert_eq!(
                 slots
