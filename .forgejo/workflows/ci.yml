@@ -10,10 +10,57 @@ permissions:
   contents: read
 
 jobs:
+  impact:
+    name: verification-impact
+    runs-on: docker
+    outputs:
+      core_rust: ${{ steps.select.outputs.core_rust }}
+      layout_rust: ${{ steps.select.outputs.layout_rust }}
+      renderer_rust: ${{ steps.select.outputs.renderer_rust }}
+      core_python: ${{ steps.select.outputs.core_python }}
+      layout_python: ${{ steps.select.outputs.layout_python }}
+      mcp: ${{ steps.select.outputs.mcp }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        id: history
+        continue-on-error: true
+        uses: https://github.com/actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        shell: bash
+        env:
+          HISTORY: ${{ steps.history.outcome }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
+            echo "Full verification: $GITHUB_EVENT_NAME."
+          elif [[ $HISTORY != success || ! $PR_BASE =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Full verification: checkout history or event base unavailable."
+          elif ! scratch=$(mktemp -d); then
+            echo "Full verification: cannot stage base selector."
+          else
+            trap 'rm -rf "$scratch"' EXIT
+            if git show "$PR_BASE:tools/ci/impact.py" > "$scratch/impact.py" &&
+               GITHUB_OUTPUT="$scratch/output" python3 "$scratch/impact.py" &&
+               [[ -s "$scratch/output" ]]; then
+              cat "$scratch/output" >> "$GITHUB_OUTPUT"
+            else
+              echo "Full verification: base selector unavailable or failed."
+            fi
+          fi
+
   rust:
+    needs: impact
+    if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false' || needs.impact.outputs.renderer_rust != 'false'
     runs-on: docker
     env:
       PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
+      CORE_RUST: ${{ needs.impact.outputs.core_rust }}
+      LAYOUT_RUST: ${{ needs.impact.outputs.layout_rust }}
+      RENDERER_RUST: ${{ needs.impact.outputs.renderer_rust }}
     steps:
       - uses: https://github.com/actions/checkout@v4
         with:
@@ -21,20 +68,45 @@ jobs:
       - uses: https://github.com/dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: https://github.com/astral-sh/setup-uv@v6
-      - run: uv sync --locked --no-install-project --group test
-      - run: bash tools/ci/configure_libpython.sh
+      - if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false'
+        uses: https://github.com/astral-sh/setup-uv@v6
+      - if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false'
+        run: uv sync --locked --no-install-project --group test
+      - if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false'
+        run: bash tools/ci/configure_libpython.sh
       - run: cargo fmt --all --check
-      # The Rust readback tests use the provisioned python-docx, not rocx.
-      - run: UV_NO_SYNC=1 cargo test --locked -p rocx -p rocx-layout --all-features --all-targets
-      - run: cargo test --locked -p rocx -p rocx-layout --all-features --doc
-      - run: cargo clippy --locked -p rocx -p rocx-layout -p rocx-layout-python --all-features --all-targets -- -D warnings
+      - name: Test and lint affected Rust packages
+        shell: bash
+        run: |
+          packages=()
+          lint_extra=()
+          if [[ $CORE_RUST != false ]]; then packages+=(-p rocx); fi
+          if [[ $LAYOUT_RUST != false ]]; then
+            packages+=(-p rocx-layout)
+            lint_extra+=(-p rocx-layout-python)
+          fi
+          if [[ $RENDERER_RUST != false ]]; then
+            renderer=$(python3 -B tools/ci/renderer_member.py)
+            echo "Renderer workspace package: $renderer"
+            if [[ $renderer == present ]]; then packages+=(-p rocx-render); fi
+          fi
+          if (( ${#packages[@]} == 0 )); then
+            echo "No selected Rust package found." >&2
+            exit 1
+          fi
+          # Rust readback tests use the provisioned python-docx, not rocx.
+          UV_NO_SYNC=1 cargo test --locked "${packages[@]}" --all-features --all-targets
+          cargo test --locked "${packages[@]}" --all-features --doc
+          cargo clippy --locked "${packages[@]}" "${lint_extra[@]}" --all-features --all-targets -- -D warnings
+      - run: python3 -B -m unittest discover -s tools/ci -p 'test_*.py'
       - if: github.event_name != 'pull_request'
         run: cargo doc --locked --all-features --no-deps --document-private-items
         env:
           RUSTDOCFLAGS: -D warnings
 
   rust-msrv:
+    needs: impact
+    if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false' || needs.impact.outputs.renderer_rust != 'false' || needs.impact.outputs.mcp != 'false'
     runs-on: docker
     steps:
       - uses: https://github.com/actions/checkout@v4
@@ -44,10 +116,33 @@ jobs:
         with:
           toolchain: "1.88.0"
       # Keep the minimum Rust version and the feature-free build checked.
-      - run: cargo check --locked -p rocx --no-default-features --all-targets
-      - run: cargo check --locked -p rocx-layout -p rocx-mcp --all-targets
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - if: needs.impact.outputs.core_rust != 'false'
+        run: cargo check --locked -p rocx --no-default-features --all-targets
+      - if: needs.impact.outputs.layout_rust != 'false' || needs.impact.outputs.renderer_rust != 'false' || needs.impact.outputs.mcp != 'false'
+        name: Check affected downstream packages on MSRV
+        shell: bash
+        env:
+          LAYOUT_RUST: ${{ needs.impact.outputs.layout_rust }}
+          RENDERER_RUST: ${{ needs.impact.outputs.renderer_rust }}
+          MCP: ${{ needs.impact.outputs.mcp }}
+        run: |
+          packages=()
+          if [[ $LAYOUT_RUST != false ]]; then packages+=(-p rocx-layout); fi
+          if [[ $MCP != false ]]; then packages+=(-p rocx-mcp); fi
+          if [[ $RENDERER_RUST != false ]]; then
+            renderer=$(python3 -B tools/ci/renderer_member.py)
+            echo "Renderer workspace package: $renderer"
+            if [[ $renderer == present ]]; then packages+=(-p rocx-render); fi
+          fi
+          if (( ${#packages[@]} == 0 )); then
+            echo "No selected downstream MSRV package found." >&2
+            exit 1
+          fi
+          cargo check --locked "${packages[@]}" --all-targets
+      - if: needs.impact.outputs.mcp != 'false'
+        uses: https://github.com/astral-sh/setup-uv@v6
       - name: Check compiled editor inventory and MCP coverage
+        if: needs.impact.outputs.mcp != 'false'
         run: |
           python_version=$(cat .python-version)
           uv run --no-project --python "$python_version" python tools/mcp_parity_surface.py --check
@@ -55,6 +150,8 @@ jobs:
           uv run --no-project --python "$python_version" --with-requirements tests/mcp/requirements.txt pytest -q tests/mcp_parity
 
   python:
+    needs: impact
+    if: needs.impact.outputs.core_python != 'false' || needs.impact.outputs.layout_python != 'false'
     runs-on: docker
     env:
       ROCX_SCHEMA_DIR: ${{ github.workspace }}/.validation-schemas
@@ -65,13 +162,43 @@ jobs:
           persist-credentials: false
       - uses: https://github.com/dtolnay/rust-toolchain@stable
       - uses: https://github.com/astral-sh/setup-uv@v6
-      - run: uv sync --locked --group test
-      - run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
-      - run: uv run --no-sync pytest
-      - run: uv run --no-sync python tools/check_wheel.py
+      - if: needs.impact.outputs.core_python != 'false'
+        run: uv sync --locked --group test
+      - if: needs.impact.outputs.core_python == 'false'
+        run: uv sync --locked --no-install-project --group test
+      - if: needs.impact.outputs.core_python != 'false'
+        run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
+      - if: needs.impact.outputs.core_python != 'false'
+        run: uv run --no-sync pytest
+      - if: needs.impact.outputs.core_python != 'false'
+        run: uv run --no-sync python tools/check_wheel.py
       - name: Compare installed layout consumer against native geometry
+        if: needs.impact.outputs.layout_python != 'false'
         run: |
           uv pip install ./crates/rocx-layout
           .venv/bin/python crates/rocx-layout/tests/python_consumer.py --native
-      - run: cargo run --locked --example feature_parity -- "${{ runner.temp }}/features.docx"
-      - run: uv run --no-sync python tools/validate_ooxml.py "${{ runner.temp }}/features.docx"
+      - if: needs.impact.outputs.core_python != 'false'
+        run: cargo run --locked --example feature_parity -- "${{ runner.temp }}/features.docx"
+      - if: needs.impact.outputs.core_python != 'false'
+        run: uv run --no-sync python tools/validate_ooxml.py "${{ runner.temp }}/features.docx"
+
+  verification-qualified:
+    needs: [impact, rust, rust-msrv, python]
+    if: always()
+    runs-on: docker
+    env:
+      IMPACT: ${{ needs.impact.result }}
+      RUST: ${{ needs.rust.result }}
+      MSRV: ${{ needs.rust-msrv.result }}
+      PYTHON: ${{ needs.python.result }}
+      EXPECT_RUST: ${{ (needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false' || needs.impact.outputs.renderer_rust != 'false') && 'success' || 'skipped' }}
+      EXPECT_MSRV: ${{ (needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false' || needs.impact.outputs.renderer_rust != 'false' || needs.impact.outputs.mcp != 'false') && 'success' || 'skipped' }}
+      EXPECT_PYTHON: ${{ (needs.impact.outputs.core_python != 'false' || needs.impact.outputs.layout_python != 'false') && 'success' || 'skipped' }}
+    steps:
+      - shell: bash
+        run: |
+          echo "impact=$IMPACT; rust=$RUST (expected $EXPECT_RUST); rust-msrv=$MSRV (expected $EXPECT_MSRV); python=$PYTHON (expected $EXPECT_PYTHON)"
+          test "$IMPACT" = success
+          test "$RUST" = "$EXPECT_RUST"
+          test "$MSRV" = "$EXPECT_MSRV"
+          test "$PYTHON" = "$EXPECT_PYTHON"
