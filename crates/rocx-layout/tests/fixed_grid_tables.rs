@@ -2,7 +2,34 @@ use rocx_layout::{Affinity, CaretMove, LayoutSession, TextPoint};
 
 const INPUT: &[u8] = include_bytes!("fixtures/physical-fixed-grid-table.docx");
 const SPAN: &[u8] = include_bytes!("fixtures/physical-horizontal-table-span.docx");
+const REPEATED: &[u8] = include_bytes!("fixtures/physical-repeated-table-headers.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
+
+#[test]
+fn continued_table_materializes_header_paint_not_extra_source_rows() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let source = session.open_sized_section_pages(REPEATED).unwrap();
+    let geometry = source.geometry();
+    assert_eq!(
+        geometry.rows.iter().map(|r| r.len()).collect::<Vec<_>>(),
+        [1, 0, 0, 1]
+    );
+    let table = geometry.page_table_rows(2).unwrap();
+    assert_eq!(
+        table
+            .iter()
+            .map(|r| (r.row, r.repeated_header))
+            .collect::<Vec<_>>(),
+        [(0, true), (2, false)]
+    );
+    assert_eq!(table[0].top, 640);
+    assert_eq!(table[0].bottom, table[1].top);
+    let cell = &table[0].cells[0].rows[0];
+    assert!(geometry.hit_test(2, cell.x, cell.top).is_none());
+    let warm = session.open_sized_section_pages(REPEATED).unwrap();
+    assert_eq!(warm.geometry().layout.reuse.page_hits, 4);
+    assert_eq!(warm.geometry().page_table_rows(2).unwrap(), table);
+}
 
 #[test]
 fn horizontal_span_wraps_once_at_the_union_width() {

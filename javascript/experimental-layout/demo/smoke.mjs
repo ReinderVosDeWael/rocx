@@ -575,6 +575,18 @@ try {
   await mouse(move(spanCell), down, up);
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no hit on merged cell ink");
   console.log("Firefox table spans: one merged cell before two ordinary cells, on two sheets");
+
+  await click("#tableheaders");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-repeated-table-headers.docx · read-only"),
+    "opened repeated table headers DOCX");
+  const headerRows = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) =>
+    Array.from(page.querySelectorAll("[data-table-row]"), (row) =>
+      [Number(row.dataset.tableRow), row.hasAttribute("data-repeated-header"), row.querySelectorAll("use").length > 0])));
+  assert.deepEqual(headerRows, [[], [[0, false, true], [1, false, true]], [[0, true, true], [2, false, true]], []]);
+  const repeated = await tablePoint("[data-repeated-header] use");
+  await mouse(move(repeated), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no body hit on repeated header ink");
+  console.log("Firefox repeated headers: paint repeats on the continuation sheet without text stops");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

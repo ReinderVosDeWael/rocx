@@ -24,6 +24,7 @@ pub struct FixedGridTable {
     pub columns_twips: Vec<u32>,
     pub margins: TableMarginsTwips,
     pub row_count: usize,
+    pub header_rows: usize,
 }
 
 /// Size cascade for a guarded table, in physical row and cell order.
@@ -185,17 +186,26 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
         return Err("table width must match the sum of its explicit grid widths".into());
     }
     let mut paragraphs = Vec::new();
+    let mut header_rows = 0;
     for (index, row) in parts.enumerate() {
         if index == 256 {
             return Err("too many rows in fixed-grid table".into());
         }
-        paragraphs.push(
-            table_row(row, &columns_twips)
-                .map_err(|error| format!("table row {index}: {error}"))?,
-        );
+        let (cells, header) = table_row(row, &columns_twips)
+            .map_err(|error| format!("table row {index}: {error}"))?;
+        if header {
+            if header_rows != index {
+                return Err("expected table headers in one leading run".into());
+            }
+            header_rows += 1;
+        }
+        paragraphs.push(cells);
     }
     if paragraphs.is_empty() {
         return Err("expected at least one fixed-grid table row".into());
+    }
+    if header_rows == paragraphs.len() {
+        return Err("table headers require at least one following data row".into());
     }
     Ok(GuardedTable {
         geometry: FixedGridTable {
@@ -203,6 +213,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             columns_twips,
             margins,
             row_count: paragraphs.len(),
+            header_rows,
         },
         paragraphs,
     })
@@ -297,7 +308,7 @@ fn cell_margins(node: &Node) -> Check<TableMarginsTwips> {
     })
 }
 
-fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<Vec<&'a Node>> {
+fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<&'a Node>, bool)> {
     if node.name != "w:tr" {
         return Err("expected only direct table rows".into());
     }
@@ -310,15 +321,28 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<Vec<&'a Node>> {
         .ok_or("expected explicit row properties")?;
     attrs(props, &[])?;
     content(props, Children::Elements)?;
-    let Some([keep]) = exact_elements(props) else {
-        return Err("expected only w:cantSplit in w:trPr".into());
-    };
+    let mut row_properties = props.elements();
+    let keep = row_properties.next().ok_or("expected active w:cantSplit")?;
     attrs(keep, &["w:val"])?;
     content(keep, Children::Empty)?;
     if keep.name != "w:cantSplit" || !matches!(keep.get("w:val"), None | Some("true" | "1" | "on"))
     {
         return Err("expected active w:cantSplit".into());
     }
+    let header = if let Some(header) = row_properties.next() {
+        attrs(header, &["w:val"])?;
+        content(header, Children::Empty)?;
+        if header.name != "w:tblHeader" || row_properties.next().is_some() {
+            return Err("expected only w:cantSplit and optional w:tblHeader".into());
+        }
+        match header.get("w:val") {
+            None | Some("true" | "1" | "on") => true,
+            Some("false" | "0" | "off") => false,
+            _ => return Err("invalid w:tblHeader value".into()),
+        }
+    } else {
+        false
+    };
     let mut paragraphs = Vec::with_capacity(widths.len());
     let mut column = 0;
     for (index, cell) in elements.enumerate() {
@@ -330,7 +354,7 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<Vec<&'a Node>> {
     if column != widths.len() {
         return Err("row does not cover its fixed grid".into());
     }
-    Ok(paragraphs)
+    Ok((paragraphs, header))
 }
 
 fn table_cell<'a>(node: &'a Node, widths: &[u32]) -> Check<(&'a Node, usize)> {
@@ -397,6 +421,7 @@ mod tests {
                     left: 40
                 },
                 row_count: 2,
+                header_rows: 0,
             }]
         );
         use super::super::{

@@ -7,7 +7,8 @@ const stories = document.querySelector("#stories");
 const numbered = document.querySelector("#numbered");
 const tabled = document.querySelector("#tabled");
 const spanned = document.querySelector("#spanned");
-const layoutButtons = [change, open, styled, sections, stories, numbered, tabled, spanned];
+const tableheaders = document.querySelector("#tableheaders");
+const layoutButtons = [change, open, styled, sections, stories, numbered, tabled, spanned, tableheaders];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -64,8 +65,10 @@ function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline) {
 
 function paintTableRows(tableRows, outline) {
   const ink = svg("g", { "pointer-events": "none" });
-  for (const { body_index, row, cells } of tableRows) {
-    const tableRow = svg("g", { "data-table-row": row, "data-body-index": body_index });
+  for (const { body_index, row, cells, repeated_header } of tableRows) {
+    const attrs = { "data-table-row": row, "data-body-index": body_index };
+    if (repeated_header) attrs["data-repeated-header"] = "true";
+    const tableRow = svg("g", attrs);
     for (const [index, { rows, lines }] of cells.entries()) {
       const cell = svg("g", { "data-table-cell": index });
       // Cell row origins are already page-local, just like body row origins.
@@ -177,6 +180,7 @@ function requestLayout({
   docx = false, sized = false, sectioned = false, pageStories = false, decimalLists = false,
   fixedGridTables = false,
   tableSpan = false,
+  repeatedTableHeaders = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
@@ -186,7 +190,7 @@ function requestLayout({
   diagnostic.textContent = "";
   syncEditor();
   worker.postMessage({
-    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan, alternate,
+    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan, repeatedTableHeaders, alternate,
   });
 }
 
@@ -303,6 +307,7 @@ stories.addEventListener("click", () => requestLayout({ docx: true, pageStories:
 numbered.addEventListener("click", () => requestLayout({ docx: true, decimalLists: true }));
 tabled.addEventListener("click", () => requestLayout({ docx: true, fixedGridTables: true }));
 spanned.addEventListener("click", () => requestLayout({ docx: true, tableSpan: true }));
+tableheaders.addEventListener("click", () => requestLayout({ docx: true, repeatedTableHeaders: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

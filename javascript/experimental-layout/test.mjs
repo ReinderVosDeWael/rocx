@@ -463,6 +463,33 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("repeated table headers use the original row identity on every sheet", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-repeated-table-headers.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedSectionPages(docx);
+  const geometry = source.geometry();
+  try {
+    const native = fixture.tableHeaders;
+    checkPhysical(geometry, native.snapshot, 1);
+    assert.equal(geometry.pageCount, 4);
+    const pages = native.pages.map((_, index) => geometry.pageTableRows(index));
+    assert.deepEqual(pages, native.pages);
+    assert.equal(pages[1][0].repeated_header, false);
+    assert.equal(pages[2][0].repeated_header, true);
+    assert.equal(pages[2][0].row, 0);
+    const [{ x, top }] = pages[2][0].cells[0].rows;
+    assert.equal(geometry.hitTest(2, x, top), undefined);
+    const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    assert.equal(caret.page, 3);
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("horizontal spans occupy their full grid and match native paint and export", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-horizontal-table-span.docx", import.meta.url));

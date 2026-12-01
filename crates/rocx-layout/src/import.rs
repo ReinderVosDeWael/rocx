@@ -321,6 +321,7 @@ fn project_table(
     Ok(TableInput {
         body_index: geometry.body_index,
         width: widths.iter().sum(),
+        header_rows: geometry.header_rows,
         margins,
         rows,
     })
