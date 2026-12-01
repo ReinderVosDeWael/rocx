@@ -18,6 +18,10 @@ including inherited variants, and emits no story ink on parity blanks.
 The demo presents those sheets through shared SVG. Firefox checks the
 decoded margins and parity blank, and clicks visible margin ink to
 confirm it cannot create a body caret.
+The shared painter also draws qualified generated list labels at the
+first body baseline. They do not create editable source offsets. The
+browser list fixture stays on the reference painter until its migration
+is qualified.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |

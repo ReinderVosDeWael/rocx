@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 const [glue, fontPath, fixtureDir, svgPath, firstSectionSvg, secondSectionSvg, colorsSvg,
   underlinesSvg, firstMixedSvg, secondMixedSvg, backBorderSvg, frontBorderSvg, pngSvg, jpegSvg,
   firstStorySvg, evenStorySvg, defaultStorySvg, parityBlankSvg,
-  firstColumnRuleSvg, lastColumnRuleSvg] = process.argv.slice(2);
+  firstColumnRuleSvg, lastColumnRuleSvg, listLabelsSvg] = process.argv.slice(2);
 const glueUrl = pathToFileURL(resolve(glue));
 const { default: init, ExperimentalLayoutSession } = await import(glueUrl);
 await init({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
@@ -27,6 +27,7 @@ const bordered = session.openSizedSectionPages(await load("physical-page-borders
 const variants = session.openSizedSectionPages(await load("physical-variant-page-stories"));
 const oddSection = session.openSizedSectionPages(await load("physical-odd-page-section"));
 const ruled = session.openSizedSectionPages(await load("physical-equal-columns-separator"));
+const listed = session.openSizedSectionPages(await load("physical-decimal-lists"));
 const page = source.geometry();
 const sectionPages = sections.geometry();
 const mixedPages = mixed.geometry();
@@ -39,6 +40,7 @@ const withBorders = bordered.geometry();
 const variantPages = variants.geometry();
 const oddPages = oddSection.geometry();
 const ruledPages = ruled.geometry();
+const listPages = listed.geometry();
 try {
   assert.match(native, /<path id="f0g\d+" d="M[\d -]+[LQ]/);
   assert.match(native, /scale\(0\.328125 -0\.328125\)/);
@@ -104,9 +106,17 @@ try {
     assert.match(svg, /<line data-column-separator="" x1="2560" x2="2560"/);
     assert.equal(session.paintPageSvg(ruledPages, index), svg);
   }
+  const listSvg = await readFile(listLabelsSvg, "utf8");
+  assert.deepEqual(
+    [...listSvg.matchAll(/<g data-list-label="(\d+)" fill="black">\n<use /g)].map(([, p]) => Number(p)),
+    [1, 3, 4, 5, 6],
+  );
+  assert.equal(session.paintPageSvg(listPages, 0), listSvg);
   session.clearCaches();
   assert.equal(session.paintPageSvg(page, 0), native);
 } finally {
+  listPages.free();
+  listed.free();
   ruledPages.free();
   ruled.free();
   oddPages.free();

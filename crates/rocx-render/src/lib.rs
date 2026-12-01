@@ -8,8 +8,8 @@ use std::{
 
 use base64::{display::Base64Display, engine::general_purpose::STANDARD};
 use rocx_layout::{
-    GlyphColorSpan, ImagePlacement, LayoutSession, Line, PageBorderPaint, PageBorderSide,
-    PageBorderStyle, PhysicalSnapshot, Row, StoryKind, outline,
+    Glyph, GlyphColorSpan, ImagePlacement, LayoutSession, PageBorderPaint, PageBorderSide,
+    PageBorderStyle, PhysicalSnapshot, StoryKind, outline,
 };
 use ttf_parser::{Face, Tag, head::IndexToLocationFormat};
 
@@ -144,23 +144,20 @@ impl PagePainter {
 
         let mut parsed_faces = [None, None];
         let mut used = BTreeSet::new();
-        let mut write_line = |ink: &mut String,
-                              row: &Row,
-                              line: &Line,
-                              slot: u8,
-                              row_colors: &[GlyphColorSpan]|
+        let mut write_glyphs = |ink: &mut String,
+                                (left, baseline): (i32, i32),
+                                glyphs: &[Glyph],
+                                slot: u8,
+                                row_colors: &[GlyphColorSpan]|
          -> Result<(), RenderError> {
             let mut previous_end = 0;
             for span in row_colors {
-                if span.start < previous_end
-                    || span.end <= span.start
-                    || span.end > line.glyphs.len()
-                {
+                if span.start < previous_end || span.end <= span.start || span.end > glyphs.len() {
                     return Err(invalid.clone());
                 }
                 previous_end = span.end;
             }
-            if line.glyphs.is_empty() {
+            if glyphs.is_empty() {
                 return Ok(());
             }
             let i = usize::from(slot);
@@ -174,7 +171,7 @@ impl PagePainter {
             }
             let face = parsed_faces[i].as_ref().unwrap();
             let mut row_colors = row_colors.iter().peekable();
-            for (glyph_index, g) in line.glyphs.iter().enumerate() {
+            for (glyph_index, g) in glyphs.iter().enumerate() {
                 if g.font_size <= 0 {
                     return Err(invalid.clone());
                 }
@@ -198,8 +195,8 @@ impl PagePainter {
                 let scale = f64::from(g.font_size) / f64::from(face.units_per_em());
                 // Positions already include shaping offsets in y-down coordinates.
                 // Only the unscaled font outline is y-up.
-                let x = i64::from(row.x) + i64::from(g.x);
-                let y = i64::from(row.baseline) + i64::from(g.y);
+                let x = i64::from(left) + i64::from(g.x);
+                let y = i64::from(baseline) + i64::from(g.y);
                 used.insert((slot, id));
                 while row_colors
                     .peek()
@@ -239,7 +236,13 @@ impl PagePainter {
             let (row_colors, rest) =
                 colors.split_at(colors.partition_point(|span| span.row == row_index));
             colors = rest;
-            write_line(&mut body, row, line, slot, row_colors)?;
+            write_glyphs(
+                &mut body,
+                (row.x, row.baseline),
+                &line.glyphs,
+                slot,
+                row_colors,
+            )?;
         }
         if !colors.is_empty() {
             return Err(invalid);
@@ -259,9 +262,37 @@ impl PagePainter {
                     .ok_or_else(|| invalid.clone())?;
                 // Margin stories are laid out with the primary face, independently
                 // of any body paragraph that happens to share this local index.
-                write_line(&mut margin_ink, row, line, 0, &[])?;
+                write_glyphs(&mut margin_ink, (row.x, row.baseline), &line.glyphs, 0, &[])?;
             }
             margin_ink.push_str("</g>\n");
+        }
+        let mut list_ink = String::new();
+        let mut first_rows = rows.iter().filter(|row| row.line == 0);
+        for label in snapshot
+            .page_list_labels(page)
+            .ok_or_else(|| invalid.clone())?
+        {
+            let row = first_rows
+                .find(|row| row.paragraph == label.paragraph)
+                .ok_or_else(|| invalid.clone())?;
+            if row.baseline != label.baseline || row.x <= label.x {
+                return Err(invalid);
+            }
+            writeln!(
+                list_ink,
+                r#"<g data-list-label="{}" fill="black">"#,
+                label.paragraph
+            )
+            .unwrap();
+            // Generated labels use the primary face and have no source-run color.
+            write_glyphs(
+                &mut list_ink,
+                (label.x, label.baseline),
+                &label.glyphs,
+                0,
+                &[],
+            )?;
+            list_ink.push_str("</g>\n");
         }
         // Match the reference painter: decoration goes over the body glyphs.
         for span in snapshot
@@ -315,6 +346,7 @@ impl PagePainter {
         svg.push_str(&body);
         svg.push_str("</g>\n");
         svg.push_str(&margin_ink);
+        svg.push_str(&list_ink);
         svg.push_str(&image_ink);
         write_page_borders(&mut svg, borders, false, page)?;
         svg.push_str("</svg>\n");
@@ -434,7 +466,6 @@ fn write_page_borders(
 
 fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> {
     [
-        (Layer::ListLabels, nonempty(snapshot.page_list_labels(page))),
         (Layer::Tables, nonempty(snapshot.page_table_rows(page))),
         (Layer::Links, nonempty(snapshot.page_links(page))),
         (Layer::Footnotes, nonempty(snapshot.page_footnotes(page))),

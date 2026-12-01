@@ -26,8 +26,9 @@ placement and extent. Identical package parts share one data URI per sheet;
 the renderer does not fetch media or derive geometry from the pixels.
 Missing embedded bytes report `MissingImage`.
 The painter uses layout's selected header and footer, including inherited
-variants, and draws generated column separators at their supplied extent.
-If a page has labels, tables, links, or footnotes, it returns
+variants, and draws generated column separators and list labels from
+physical coordinates without adding source offsets.
+If a page has tables, links, or footnotes, it returns
 `UnsupportedLayer` instead of exporting partial ink. The renderer does
 not open DOCX files, shape, wrap, edit, or calculate selection and caret
 overlays.

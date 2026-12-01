@@ -604,11 +604,70 @@ fn selected_margin_stories_paint_with_exact_ink_on_each_sheet() {
 }
 
 #[test]
+fn generated_labels_paint_once_per_item_in_the_layout_gutter() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let face = ttf_parser::Face::parse(FONT, 0).unwrap();
+    for bytes in [
+        fixture!("physical-decimal-lists").as_slice(),
+        fixture!("physical-letter-lists"),
+        fixture!("physical-roman-lists"),
+        fixture!("physical-two-level-lists"),
+    ] {
+        let opened = layout.open_sized_section_pages(bytes).unwrap();
+        let geometry = opened.geometry();
+        let mut saw_labels = false;
+        for (page, rows) in geometry.rows.iter().enumerate() {
+            let labels = geometry.page_list_labels(page).unwrap();
+            saw_labels |= !labels.is_empty();
+            let svg = painter.paint_page_svg(&layout, geometry, page).unwrap();
+            let doc = Document::parse(&svg).unwrap();
+            let mut groups = elements(&doc, "g").filter(|g| g.has_attribute("data-list-label"));
+            for label in labels {
+                let group = groups.next().expect("one group per generated label");
+                assert_eq!(
+                    group.attribute("data-list-label"),
+                    Some(label.paragraph.to_string().as_str())
+                );
+                assert_eq!(group.attribute("fill"), Some("black"));
+                let row = rows
+                    .iter()
+                    .find(|row| row.paragraph == label.paragraph && row.line == 0)
+                    .unwrap();
+                assert!(label.x < row.x);
+                assert_eq!(label.baseline, row.baseline);
+                assert_eq!(geometry.hit_test(page, label.x, row.top), None);
+                let ink = group
+                    .children()
+                    .filter(|n| n.has_tag_name("use"))
+                    .collect::<Vec<_>>();
+                assert_eq!(ink.len(), label.glyphs.len());
+                for (node, glyph) in ink.iter().zip(&label.glyphs) {
+                    let scale = f64::from(glyph.font_size) / f64::from(face.units_per_em());
+                    let href = format!("#f0g{}", glyph.id);
+                    let position = format!(
+                        "translate({} {}) scale({scale} -{scale})",
+                        label.x + glyph.x,
+                        label.baseline + glyph.y
+                    );
+                    assert_eq!(node.attribute("href"), Some(href.as_str()));
+                    assert_eq!(node.attribute("transform"), Some(position.as_str()));
+                }
+            }
+            assert!(
+                groups.next().is_none(),
+                "continuations do not duplicate labels"
+            );
+        }
+        assert!(saw_labels);
+    }
+}
+
+#[test]
 fn rejects_unqualified_layers_instead_of_silently_exporting_partial_ink() {
     let mut layout = session();
     let mut painter = PagePainter::default();
     let fixtures: &[(Layer, &[u8])] = &[
-        (Layer::ListLabels, fixture!("physical-decimal-lists")),
         (Layer::Tables, fixture!("physical-fixed-grid-table")),
         (Layer::Links, fixture!("physical-direct-hyperlink")),
         (Layer::Footnotes, fixture!("physical-direct-footnote")),
@@ -617,10 +676,9 @@ fn rejects_unqualified_layers_instead_of_silently_exporting_partial_ink() {
         let opened = layout.open_sized_section_pages(bytes).unwrap();
         let geometry = opened.geometry();
         let check = |snapshot: &PhysicalSnapshot, page| match layer {
-            Layer::ListLabels => !snapshot.page_list_labels(page).unwrap().is_empty(),
             Layer::Tables => !snapshot.page_table_rows(page).unwrap().is_empty(),
             Layer::Links => !snapshot.page_links(page).unwrap().is_empty(),
-            Layer::Header | Layer::Footer | Layer::Images => unreachable!(),
+            Layer::Header | Layer::Footer | Layer::Images | Layer::ListLabels => unreachable!(),
             Layer::Footnotes => !snapshot.page_footnotes(page).unwrap().is_empty(),
         };
         let page = (0..geometry.rows.len())
