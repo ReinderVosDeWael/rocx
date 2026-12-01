@@ -189,6 +189,7 @@ struct Entry {
 
 struct Wrapped {
     widths: Widths,
+    tabs: Box<[i32]>,
     lines: Arc<Vec<Line>>,
     cost: usize,
 }
@@ -198,16 +199,16 @@ impl Entry {
         self.text.as_ref() == text && self.default_size == default_size && self.sizes == sizes
     }
 
-    fn lines(&mut self, widths: Widths) -> Option<Arc<Vec<Line>>> {
-        let index = self
-            .wraps
-            .iter()
-            .position(|v| v.as_ref().is_some_and(|v| v.widths == widths))?;
+    fn lines(&mut self, widths: Widths, tabs: &[i32]) -> Option<Arc<Vec<Line>>> {
+        let index = self.wraps.iter().position(|v| {
+            v.as_ref()
+                .is_some_and(|v| v.widths == widths && &*v.tabs == tabs)
+        })?;
         self.wraps[..=index].rotate_right(1);
         Some(Arc::clone(&self.wraps[0].as_ref()?.lines))
     }
 
-    fn remember(&mut self, widths: Widths, lines: &Arc<Vec<Line>>, budget: usize) {
+    fn remember(&mut self, widths: Widths, tabs: &[i32], lines: &Arc<Vec<Line>>, budget: usize) {
         let cost = lines.capacity() * size_of::<Line>()
             + lines
                 .iter()
@@ -215,7 +216,8 @@ impl Entry {
                     l.glyphs.capacity() * size_of::<Glyph>()
                         + l.carets.capacity() * size_of::<Caret>()
                 })
-                .sum::<usize>();
+                .sum::<usize>()
+            + std::mem::size_of_val(tabs);
         // A large output can be returned to the caller without evicting every
         // usable wrap variant or dropping an otherwise cacheable shape.
         if self.base_cost > budget || cost > budget - self.base_cost {
@@ -232,6 +234,7 @@ impl Entry {
         self.wraps.rotate_right(1);
         self.wraps[0] = Some(Wrapped {
             widths,
+            tabs: tabs.into(),
             lines: Arc::clone(lines),
             cost,
         });
@@ -386,7 +389,7 @@ impl LayoutSession {
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
     ) -> Result<(ParagraphGeometry, Reuse), String> {
-        self.paragraph_geometry_filtered(paragraphs, width_for, sizes, |_| false)
+        self.paragraph_geometry_filtered(paragraphs, width_for, sizes, &[], |_| false)
     }
 
     fn paragraph_geometry_filtered(
@@ -394,6 +397,7 @@ impl LayoutSession {
         paragraphs: &[String],
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
+        tab_stops: &[Vec<i32>],
         skip: impl Fn(usize) -> bool,
     ) -> Result<(ParagraphGeometry, Reuse), String> {
         if !sizes.is_empty() && sizes.len() != paragraphs.len() {
@@ -407,6 +411,12 @@ impl LayoutSession {
                 continue;
             }
             let text = paragraph.as_str();
+            let tabs = tab_stops.get(index).map_or(&[][..], Vec::as_slice);
+            if tabs.is_empty() && text.contains('\t') {
+                return Err(format!(
+                    "paragraph {index}: unsupported text character U+0009 without direct left tab stops"
+                ));
+            }
             let widths = width_for(index)?;
             let (default_size, spans) = sizes.get(index).map_or((self.size, &[][..]), |size| {
                 (size.default, size.spans.as_slice())
@@ -416,7 +426,7 @@ impl LayoutSession {
                 .entries
                 .get_mut(&key)
                 .filter(|e| e.matches(text, default_size, spans))
-                .and_then(|e| e.lines(widths))
+                .and_then(|e| e.lines(widths, tabs))
             {
                 reuse.shaped_hits += 1;
                 reuse.line_hits += 1;
@@ -434,8 +444,12 @@ impl LayoutSession {
                     entry
                 }
                 None => {
-                    let shaped = text::shape_sized(text, &self.font, default_size, spans)
-                        .map_err(|e| format!("paragraph {index}: {e}"))?;
+                    let shaped = if tabs.is_empty() {
+                        text::shape_sized(text, &self.font, default_size, spans)
+                    } else {
+                        text::shape_sized_with_tabs(text, &self.font, default_size, spans, true)
+                    }
+                    .map_err(|e| format!("paragraph {index}: {e}"))?;
                     let cost = size_of::<Entry>()
                         + text.len()
                         + std::mem::size_of_val(spans)
@@ -451,12 +465,15 @@ impl LayoutSession {
                     }
                 }
             };
-            let lines = Arc::new(
+            let wrapped = if tabs.is_empty() {
                 text::wrap_widths(&entry.shaped, widths)
-                    .map_err(|e| format!("paragraph {index}: {e}"))?,
-            );
-            entry.remember(widths, &lines, self.budget);
-            geometry.push(lines);
+            } else {
+                text::wrap_with_tabs(&entry.shaped, widths, tabs)
+            };
+            let wrapped = wrapped.map(Arc::new);
+            if let Ok(lines) = &wrapped {
+                entry.remember(widths, tabs, lines, self.budget);
+            }
             if entry.cost <= self.budget {
                 while self.used > self.budget - entry.cost || self.entries.len() >= 8192 {
                     self.used -= self.entries.pop_lru().unwrap().1.cost;
@@ -464,6 +481,7 @@ impl LayoutSession {
                 self.used += entry.cost;
                 self.entries.put(key, entry);
             }
+            geometry.push(wrapped.map_err(|e| format!("paragraph {index}: {e}"))?);
         }
         Ok((geometry, reuse))
     }

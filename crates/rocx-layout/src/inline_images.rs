@@ -175,6 +175,7 @@ mod tests {
                 &styles,
                 &sizes,
                 SectionAssets {
+                    tab_stops: &[],
                     tables: &[],
                     images,
                     paint: Default::default(),

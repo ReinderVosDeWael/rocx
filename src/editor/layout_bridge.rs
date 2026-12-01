@@ -377,6 +377,34 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
                 indents(prop)?;
                 continue;
             }
+            "w:tabs" if matches!(profile, Profile::SectionedTableFlow) => {
+                attrs(prop, &[])?;
+                content(prop, Children::Elements)?;
+                let Some(crate::editor::LayoutValue::Tabs(typed)) = values.get(&TabStops) else {
+                    return Err("unreadable direct tab stops".into());
+                };
+                if typed.is_empty() || typed.len() > 32 || typed.len() != prop.elements().count() {
+                    return Err("expected one to 32 direct left tab stops".into());
+                }
+                let mut last = 0;
+                for (raw, tab) in prop.elements().zip(typed) {
+                    attrs(raw, &["w:pos", "w:val", "w:leader"])?;
+                    content(raw, Children::Empty)?;
+                    if raw.name != "w:tab"
+                        || tab.alignment != "left"
+                        || raw.get("w:pos").and_then(|value| value.parse::<i32>().ok())
+                            != Some(tab.position)
+                        || tab.position <= last
+                        || !matches!(tab.leader.as_deref(), None | Some("none"))
+                    {
+                        return Err(
+                            "expected increasing positive left tab stops without leaders".into(),
+                        );
+                    }
+                    last = tab.position;
+                }
+                continue;
+            }
             "w:pStyle" if profile.allows_sizes() => {
                 attrs(prop, &["w:val"])?;
                 content(prop, Children::Empty)?;
@@ -520,6 +548,10 @@ fn run(node: &Node, profile: Profile) -> Check {
                 }
             }
             "w:cr" => {
+                attrs(child, &[])?;
+                content(child, Children::Empty)?;
+            }
+            "w:tab" if matches!(profile, Profile::SectionedTableFlow) => {
                 attrs(child, &[])?;
                 content(child, Children::Empty)?;
             }

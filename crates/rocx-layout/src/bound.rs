@@ -142,6 +142,7 @@ impl LayoutSession {
             tables,
             colors,
             underlines,
+            tab_stops,
             links,
             images,
             ..
@@ -155,6 +156,7 @@ impl LayoutSession {
             &styles,
             &sizes,
             crate::physical::SectionAssets {
+                tab_stops: &tab_stops,
                 tables: &tables,
                 images: &images,
                 paint: crate::hyperlinks::BodyPaint {
@@ -189,6 +191,7 @@ impl LayoutSession {
                 tables: Vec::new(),
                 colors: Vec::new(),
                 underlines: Vec::new(),
+                tab_stops: Vec::new(),
                 links: Vec::new(),
                 images: Vec::new(),
             })

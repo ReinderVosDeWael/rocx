@@ -34,6 +34,7 @@ pub(crate) struct Projection {
     // Sectioned body slots, including an empty entry for each table or image.
     pub(crate) colors: Vec<Vec<ColorSpan>>,
     pub(crate) underlines: Vec<Vec<UnderlineSpan>>,
+    pub(crate) tab_stops: Vec<Vec<i32>>,
     // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
     pub(crate) draft_sizes: Vec<i32>,
@@ -200,6 +201,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         Vec::new()
     };
     let mut underlines = Vec::new();
+    let mut tab_stops = Vec::new();
     let mut styles = match profile {
         Profile::Plain => Vec::new(),
         _ => Vec::with_capacity(body.len()),
@@ -224,6 +226,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 paragraphs.push(String::new());
                 colors.push(Vec::new());
                 underlines.push(Vec::new());
+                tab_stops.push(Vec::new());
                 links.push(Vec::new());
                 sizes.push(ParagraphSize {
                     default: baseline,
@@ -269,6 +272,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             paragraphs.push(String::new());
             colors.push(Vec::new());
             underlines.push(Vec::new());
+            tab_stops.push(Vec::new());
             links.push(Vec::new());
             sizes.push(ParagraphSize {
                 default: baseline,
@@ -285,6 +289,14 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             // the guarded text/size projection, before composing geometry.
             let mut spans = Vec::new();
             let mut underline_spans = Vec::new();
+            let stops = match paragraph.layout.get(&LayoutField::TabStops) {
+                Some(LayoutValue::Tabs(tabs)) => tabs
+                    .iter()
+                    .map(|tab| layout_measure(tab.position, "explicit left tab stop"))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(contextualize)?,
+                _ => Vec::new(),
+            };
             let guarded = checked_links.next().ok_or_else(|| {
                 contextualize("raw and typed hyperlink projections differ".into())
             })?;
@@ -294,9 +306,29 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 Some(&mut spans),
                 Some(&mut underline_spans),
                 Some((guarded, &mut link_spans)),
+                !stops.is_empty(),
             );
+            if !stops.is_empty()
+                && (style.align != FlowAlign::Left
+                    || style.left != 0
+                    || style.right != 0
+                    || style.first_line != 0
+                    || !spans.is_empty()
+                    || !underline_spans.is_empty()
+                    || !link_spans.is_empty()
+                    || doc
+                        .paragraph_numbering(&paragraph.anchor)
+                        .map_err(|e| contextualize(e.to_string()))?
+                        .is_some())
+            {
+                return Err(contextualize(
+                    "explicit tabs require undecorated, unindented, unnumbered left-aligned text"
+                        .into(),
+                ));
+            }
             colors.push(spans);
             underlines.push(underline_spans);
+            tab_stops.push(stops);
             projected
         } else {
             paragraph_text(doc, paragraph, metrics)
@@ -333,6 +365,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         sizes,
         colors,
         underlines,
+        tab_stops,
         links,
         draft_sizes,
         sections: page_sections,
@@ -606,6 +639,7 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
                     && rule == "atLeast"
                     && matches!(paragraph.layout.get(&LineHeight), Some(Integer(height)) if *height > 0) =>
                 {}
+            (TabStops, LayoutValue::Tabs(_)) if matches!(profile, Profile::Sectioned(_)) => (),
             (LeftIndent, Integer(twips)) if profile != Profile::Plain => {
                 style.left = layout_measure(*twips, "paragraph leftIndent")?;
             }
@@ -646,7 +680,7 @@ pub(crate) fn project_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
-    project_body_runs(inlines, metrics, None, None, None)
+    project_body_runs(inlines, metrics, None, None, None, false)
 }
 
 fn project_body_runs(
@@ -655,6 +689,7 @@ fn project_body_runs(
     mut colors: Option<&mut Vec<ColorSpan>>,
     mut underlines: Option<&mut Vec<UnderlineSpan>>,
     links: Option<(&[ResolvedBodyHyperlink], &mut Vec<LinkSpan>)>,
+    allow_tabs: bool,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
     let mut spans: Vec<SizeSpan> = Vec::new();
@@ -697,6 +732,7 @@ fn project_body_runs(
                 ImportedInline::Break(BreakType::Line | BreakType::TextWrapping) if !linked => {
                     text.push('\n');
                 }
+                ImportedInline::Tab if allow_tabs && !linked => text.push('\t'),
                 _ => return Err(format!("run {index}: unsupported run content")),
             }
         }
@@ -964,6 +1000,7 @@ mod tests {
             None,
             None,
             Some((&raw.hyperlinks[0], &mut Vec::new())),
+            false,
         )
         .err()
         .unwrap();

@@ -343,6 +343,19 @@ solid direct single underlines as separate per-page paint. Use the pinned
 font's underline position and thickness scaled to the run size, and the
 run's text color. Keep decoration out of shaping and pagination keys.
 
+For [#140](https://github.com/ReinderVosDeWael/rocx/issues/140), start
+with direct left tab stops on left-aligned unindented sectioned body
+paragraphs. A tab has a scalar range and advance but no glyph. Shape
+the text on either side independently from the stop positions. Keep stop
+positions with the wrapping inputs. Reject fallback stops, leaders, and
+tabbed hard rows that would require soft wrapping.
+
+For [#141](https://github.com/ReinderVosDeWael/rocx/issues/141), show
+eligible stored results of direct simple `DATE` and `TIME` fields as
+ordinary scalar text without evaluating the instruction. Mark their
+paragraphs read-only and keep instruction-only changes out of layout
+keys. Reject nested, complex, dirty, and out-of-profile fields.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break
