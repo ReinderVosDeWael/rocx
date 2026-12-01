@@ -50,6 +50,7 @@ pub(crate) struct Projection {
     pub(crate) field_paragraphs: Vec<usize>,
     pub(crate) control_paragraphs: Vec<usize>,
     pub(crate) revision_paragraphs: Vec<usize>,
+    pub(crate) page_break_paragraphs: Vec<usize>,
     // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
     pub(crate) draft_sizes: Vec<i32>,
@@ -194,6 +195,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         checked_tables,
         checked_images,
         footnotes,
+        trailing_page_breaks,
         even_page_stories,
     ) = match profile {
         Profile::Sized(baseline) | Profile::DirectFaces(baseline, ..) => {
@@ -228,6 +230,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
+                Vec::new(),
                 false,
             )
         }
@@ -247,10 +250,12 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 resolved.tables,
                 resolved.images,
                 resolved.footnotes,
+                resolved.trailing_page_breaks,
                 resolved.even_page_stories,
             )
         }
         _ => (
+            Vec::new(),
             Vec::new(),
             Vec::new(),
             Vec::new(),
@@ -366,7 +371,14 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             styles.push(FlowStyle::default());
             continue;
         }
-        let style = paragraph_style(paragraph, profile).map_err(contextualize)?;
+        let mut style = paragraph_style(paragraph, profile).map_err(contextualize)?;
+        if index.checked_sub(1).is_some_and(|previous| {
+            trailing_page_breaks
+                .binary_search_by_key(&previous, |&(body, _)| body)
+                .is_ok()
+        }) {
+            style.page_break_before = true;
+        }
         let mut link_spans = Vec::new();
         let (text, size) = if matches!(profile, Profile::Sectioned(_)) {
             // The sectioned opener validates and projects numbering after
@@ -401,7 +413,32 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 revision_paragraphs.push(index);
             }
             let note = footnotes.binary_search_by_key(&index, |note| note.body_index).ok();
-            let inlines = if let Some(note) = note.map(|i| &footnotes[i]) {
+            let break_index = trailing_page_breaks
+                .binary_search_by_key(&index, |&(body, _)| body)
+                .ok()
+                .map(|slot| trailing_page_breaks[slot].1);
+            let ordinary_metrics;
+            let mut paragraph_metrics = metrics;
+            let inlines = if let Some(break_index) = break_index {
+                let mismatch = || contextualize("raw and typed inline page break projections differ".into());
+                let Some((ImportedInlineNode::Run(last), text)) = paragraph.inline_structure.split_last() else {
+                    return Err(mismatch());
+                };
+                let sizes = metrics.ok_or_else(mismatch)?;
+                if text.len() != break_index
+                    || sizes.run_sizes.len() != break_index + 1
+                    || !matches!(last.items.as_slice(), [ImportedInline::Break(BreakType::Page)])
+                    || note.is_some()
+                {
+                    return Err(mismatch());
+                }
+                ordinary_metrics = ResolvedParagraphSizes {
+                    default_size: sizes.default_size,
+                    run_sizes: sizes.run_sizes[..break_index].to_vec(),
+                };
+                paragraph_metrics = Some(&ordinary_metrics);
+                text
+            } else if let Some(note) = note.map(|i| &footnotes[i]) {
                 let Some((ImportedInlineNode::Run(reference), text)) = paragraph.inline_structure.split_last() else {
                     return Err(contextualize("raw and typed footnote reference differ".into()));
                 };
@@ -419,7 +456,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             };
             let projected = project_body_runs(
                 inlines,
-                metrics,
+                paragraph_metrics,
                 Some(&mut spans),
                 Some(&mut underline_spans),
                 Some((guarded, &mut link_spans)),
@@ -494,6 +531,10 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         field_paragraphs,
         control_paragraphs,
         revision_paragraphs,
+        page_break_paragraphs: trailing_page_breaks
+            .into_iter()
+            .map(|(body, _)| body)
+            .collect(),
         links,
         draft_sizes,
         sections: page_sections,

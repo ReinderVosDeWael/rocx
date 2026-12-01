@@ -18,6 +18,7 @@ mod footnotes;
 mod hyperlinks;
 mod inline_controls;
 mod inline_images;
+mod inline_page_breaks;
 mod numbering;
 mod sectioned;
 mod stored_fields;
@@ -124,7 +125,7 @@ fn resolve_profile_sizes(
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
     if profile.allows_sections() {
-        sectioned::verify_settings(doc, profile, false)?;
+        sectioned::verify_settings(doc, profile, false, false)?;
         stories::verify_references(doc, body)?;
     }
     resolve_sizes(doc, body, baseline)
