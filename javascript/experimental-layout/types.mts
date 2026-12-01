@@ -5,6 +5,8 @@ import init, {
   type ExperimentalLayoutGlyphColorSpan,
   type ExperimentalLayoutImagePlacement,
   type ExperimentalLayoutLinkRegion,
+  type ExperimentalLayoutBookmarkRange,
+  type ExperimentalLayoutPageBorderPaint,
   type ExperimentalLayoutUnderlineSegment,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
@@ -46,6 +48,12 @@ snapshot.reuse.shaped_hits;
 
 const section = plainSection(new Uint8Array());
 const physical = session.layoutPages(section.paragraphs, section.spec);
+const svg: string = session.paintPageSvg(physical, 0);
+void svg;
+// @ts-expect-error Painting requires a physical, not fixed-grid, snapshot.
+session.paintPageSvg(snapshot, 0);
+// @ts-expect-error The page index must be a number.
+session.paintPageSvg(physical, "0");
 const physicalPage = physical.page(0);
 if (physicalPage) {
   const rows: Int32Array<ArrayBuffer> = physicalPage.rows;
@@ -138,9 +146,17 @@ physical.pageGlyphColors("0");
 // @ts-expect-error Only physical snapshots have glyph colors.
 snapshot.pageGlyphColors(0);
 const links: readonly ExperimentalLayoutLinkRegion[] | undefined = physical.pageLinks(0);
+const bookmarks: readonly ExperimentalLayoutBookmarkRange[] = physical.bookmarks();
+void bookmarks;
 const underlines: readonly ExperimentalLayoutUnderlineSegment[] | undefined = physical.pageUnderlines(0);
 const footnote: string | undefined = physical.pageFootnoteJson(0);
 const footnotes: string | undefined = physical.pageFootnotesJson(0);
+const borders: readonly ExperimentalLayoutPageBorderPaint[] | undefined = physical.pageBorders(0);
+void borders;
+// @ts-expect-error page indices are numbers
+physical.pageBorders("0");
+// @ts-expect-error Border paint is read-only.
+borders?.pop();
 void footnotes;
 void footnote;
 // @ts-expect-error page indices are numbers

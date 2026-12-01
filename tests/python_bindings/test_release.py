@@ -25,7 +25,8 @@ def write_tree(root: Path, **overrides: str) -> None:
         "runtime": "0.2.0",
     }
     versions.update(overrides)
-    (root / "Cargo.toml").write_text(
+    (root / "crates/rocx-core").mkdir(parents=True)
+    (root / "crates/rocx-core/Cargo.toml").write_text(
         f'[package]\nname = "rocx"\nversion = "{versions["cargo"]}"\n',
         encoding="utf-8",
     )
@@ -54,7 +55,7 @@ def test_matching_versions_pass(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("source", "keyword"),
     [
-        ("Cargo.toml", "cargo"),
+        ("crates/rocx-core/Cargo.toml", "cargo"),
         ("pyproject.toml", "pyproject"),
         ("Cargo.lock", "cargo_lock"),
         ("uv.lock", "uv_lock"),

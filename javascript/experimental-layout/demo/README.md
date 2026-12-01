@@ -5,6 +5,13 @@ module worker using the experimental Wasm API. Click a row for a scalar caret,
 drag across rows and pages for selection, or switch the title to reflow in the
 same session.
 
+The fixed text, working-text, styled, and multi-section fixtures display
+body-only SVG images painted by Wasm in the worker. The other fixtures
+explicitly use the JavaScript reference painter so their layers are not
+silently omitted. A Rust painter failure on the image path is reported rather
+than installing partial ink. The image and the interactive SVG overlay are
+separate: hit-testing, caret movement, and selection do not repaint the image.
+
 To try editing, choose **Open or reset DOCX sample**. Click the first paragraph,
 enter a string, and choose **Apply edit** to insert. Drag within that paragraph
 to replace; leave the field empty to delete a nonempty selection. **Discard
@@ -83,7 +90,7 @@ printf '%s  %s\n' ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11
   "$font" | sha256sum -c -
 printf '%s  %s\n' 0afd785d3eb73a66dcd69e9c9fa64426705d07b4812d6945aa60731812c5c208 \
   "$alternate_font" | sha256sum -c -
-cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs} "$scratch/"
+cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs,page-presentation.mjs} "$scratch/"
 cp "$font" "$scratch/font.ttf"
 cp "$alternate_font" "$scratch/alternate-font.ttf"
 cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
@@ -100,6 +107,7 @@ cp crates/rocx-layout/tests/fixtures/physical-inline-png.docx "$scratch/physical
 cp crates/rocx-layout/tests/fixtures/physical-direct-underlines.docx "$scratch/physical-direct-underlines.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-footnote-long.docx "$scratch/physical-direct-footnote-long.docx"
 cp crates/rocx-layout/tests/fixtures/physical-multiple-footnotes.docx "$scratch/physical-multiple-footnotes.docx"
+cp crates/rocx-layout/tests/fixtures/physical-page-borders.docx "$scratch/physical-page-borders.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
 cp crates/rocx-layout/tests/fonts/LICENSE-NotoSans.txt "$scratch/ALTERNATE-FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
@@ -125,7 +133,7 @@ the [pinned fonts' provenance](../../../crates/rocx-layout/tests/fonts/README.md
 Run the deterministic main-thread protocol regressions with Node 22 or newer:
 
 ```sh
-node --test javascript/experimental-layout/demo/protocol.test.mjs
+node --test javascript/experimental-layout/demo/*.test.mjs
 ```
 
 They exercise failed switches, stale replies, draft-edit rollback and no-op
@@ -136,6 +144,14 @@ link rectangles do not replace body selection. The image regression checks
 PNG-only URLs and hit handling on an image-only sheet. The face regression
 uses a colliding glyph ID to check both outline deduplication and face-specific
 scaling. No browser or server is needed.
+
+The [page presentation helper](page-presentation.mjs) correlates a
+`render-page` request and its `page-svg` reply by `id`, `layoutId` (opening),
+`revision` (snapshot), and zero-based `page`. The worker checks the key before
+painting. The main thread suspends responses during open, edit, or cancel and
+only installs a decoded image if the reply still matches afterward. The
+Node tests exercise that gate, including late replies and decodes after edit
+or reopen, and verify that stale hit replies cannot replace overlays.
 
 From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
 test Python environment installed, run the whole check (including build,
@@ -154,9 +170,11 @@ PYTHON=.venv/bin/python node javascript/experimental-layout/demo/smoke.mjs http:
 ```
 
 Optionally set `FIREFOX_BIN` to the Firefox binary if GeckoDriver cannot find
-it. `PYTHON` defaults to `python3`. The smoke checks real pointer actions,
-positioned outlines, cross-page selection, soft-wrap affinity, and stale
-messages in the fixed sample. It opens the [working-text fixture](../../../crates/rocx-layout/tests/fixtures/working-text.md),
+it. `PYTHON` defaults to `python3`. The smoke checks decoded SVG ink, then
+uses real pointer actions at 100% and 200% page zoom to compare both sides of a
+soft wrap and cross-page selection with layout, without replacing the ink
+image. It checks stale worker requests in the fixed sample. It opens the
+[working-text fixture](../../../crates/rocx-layout/tests/fixtures/working-text.md),
 inserts after an emoji, replaces a combining cluster, deletes text, and checks
 no-op, rejection, and cancel. It downloads each state from Firefox and
 independently checks text with `python-docx`, exact source and rollback
@@ -203,15 +221,20 @@ browser clock granularity make these observations, not performance limits.
 ## Geometry flow
 
 The worker owns `ExperimentalLayoutSession` and its current physical
-snapshot. `layoutPages` provides packed positioned glyphs and row geometry;
-the worker transfers their buffers. The main thread positions SVG outline
+snapshot. On the image path it calls `session.paintPageSvg(snapshot, page)`
+and sends SVG markup for an inert, separately decoded `<img>`. The visible
+overlay and the image fill the same page rectangle. On the reference path
+the worker transfers packed positioned glyphs and row geometry, and the main
+thread positions SVG outline
 instances with the row origin and baseline plus the glyph offsets. It scales
 font units into 1/64 pt and flips the outlines' y axis, not the glyph
 positions. The atlas is generated by glyph ID from the exact same font,
 including glyphs selected only by OpenType shaping. No browser text
 measurement, browser shaping, or Canvas text rendering is involved.
 
-An inverse SVG transform maps pointer coordinates to page-local 1/64 pt.
+The image view maps viewport coordinates through its current painted
+rectangle into page-local 1/64 pt; the reference view uses an inverse SVG
+transform.
 The worker calls `hitPosition`, which carries snapshot ownership and the
 caret affinity at a soft wrap. It passes the position's scalar point to
 `caretBox` and `selectionRects`. A drag across a gap keeps the last valid

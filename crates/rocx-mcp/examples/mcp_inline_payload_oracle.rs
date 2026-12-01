@@ -100,7 +100,7 @@ fn main() -> rocx::Result<()> {
         panic!("expected two source runs")
     };
 
-    let bytes = include_bytes!("../../../tests/fixtures/images/sample.png").to_vec();
+    let bytes = include_bytes!("../../rocx-core/tests/fixtures/images/sample.png").to_vec();
     let mut image = ImageRun::new(if rich {
         ImageData::NamedBytes {
             bytes,

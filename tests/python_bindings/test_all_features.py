@@ -268,10 +268,10 @@ def test_builder_inventory_rejects_a_missing_setter(tmp_path, monkeypatch) -> No
     tests_dir = tmp_path / "tests"
     tests_dir.mkdir()
     for name in ["authoring_builders.rs", "run_format_builders.rs"]:
-        (tests_dir / name).write_text((ROOT / "tests" / name).read_text())
-    source = (ROOT / "src/document/values.rs").read_text()
+        (tests_dir / name).write_text((checks.CORE / "tests" / name).read_text())
+    source = (ROOT / "crates/rocx-core/src/document/values.rs").read_text()
     (source_dir / "values.rs").write_text(source.replace("    with_bold => bold: optional<bool>,\n", "", 1))
-    monkeypatch.setattr(checks, "ROOT", tmp_path)
+    monkeypatch.setattr(checks, "CORE", tmp_path)
     with pytest.raises(AssertionError, match="Missing RunFormat builder fields"):
         checks.verify_rust_builder_inventory()
 

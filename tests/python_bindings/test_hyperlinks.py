@@ -115,7 +115,7 @@ async def test_illegal_nested_container_is_rejected_before_native_conversion_of_
 
 async def test_images_are_legal_display_children_and_snapshot_assets_are_captured(tmp_path: pathlib.Path) -> None:
     image = tmp_path / "image.png"
-    image.write_bytes((pathlib.Path(__file__).parents[1] / "fixtures/images/sample.png").read_bytes())
+    image.write_bytes((pathlib.Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png").read_bytes())
     snapshot = await d.Document([d.Section(children=[d.Paragraph(children=[
         d.Hyperlink(TARGET, [d.ImageRun(data=image), d.TextRun("picture")])])])]).resolve()
     image.unlink()
