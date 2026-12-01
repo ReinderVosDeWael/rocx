@@ -45,6 +45,8 @@ pub struct ResolvedSectionedFlow {
     pub paragraphs: Vec<ResolvedParagraphSizes>,
     /// Guarded hyperlinks in physical inline order, one vector per paragraph.
     pub hyperlinks: Vec<Vec<hyperlinks::ResolvedBodyHyperlink>>,
+    /// Guarded cached field results in physical inline order, one vector per paragraph.
+    pub stored_fields: Vec<Vec<super::ResolvedStoredField>>,
     pub tables: Vec<ResolvedFixedGridTable>,
     pub images: Vec<inline_images::ResolvedBodyImage>,
     /// Whether the relationship-selected settings enable even-page stories.
@@ -88,6 +90,7 @@ pub fn resolve_sectioned_table_flow(
     }
     let paragraphs = resolver.body_with_links(body, true)?;
     let hyperlinks = hyperlinks::resolve(doc, body)?;
+    let stored_fields = super::stored_fields::collect(body);
     let images = inline_images::resolve(doc, images)?;
     let tables = tables
         .into_iter()
@@ -96,6 +99,7 @@ pub fn resolve_sectioned_table_flow(
     Ok(ResolvedSectionedFlow {
         paragraphs,
         hyperlinks,
+        stored_fields,
         tables,
         images,
         even_page_stories,

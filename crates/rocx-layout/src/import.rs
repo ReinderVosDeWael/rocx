@@ -10,8 +10,8 @@ use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
     ImportedRowChild, ImportedSection, ImportedTable, ImportedTableChild, LayoutField, LayoutValue,
     layout_bridge::{
-        ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes, resolve_font_sizes,
-        resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
+        ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes, ResolvedStoredField,
+        resolve_font_sizes, resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
     },
 };
 use rocx::{BreakType, Color, RunFormat, Underline};
@@ -35,6 +35,7 @@ pub(crate) struct Projection {
     pub(crate) colors: Vec<Vec<ColorSpan>>,
     pub(crate) underlines: Vec<Vec<UnderlineSpan>>,
     pub(crate) tab_stops: Vec<Vec<i32>>,
+    pub(crate) field_paragraphs: Vec<usize>,
     // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
     pub(crate) draft_sizes: Vec<i32>,
@@ -158,32 +159,54 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         return Err("section 0: headers and footers are unsupported".into());
     }
     let body = doc.body();
-    let (resolved, checked_links, checked_tables, checked_images, even_page_stories) = match profile
-    {
+    let (
+        resolved,
+        checked_links,
+        checked_fields,
+        checked_tables,
+        checked_images,
+        even_page_stories,
+    ) = match profile {
         Profile::Sized(baseline) => {
             let resolved = resolve_font_sizes(doc, baseline).map_err(|e| e.to_string())?;
             if resolved.len() != body.len() {
                 return Err("sized source and body projection differ".into());
             }
-            (resolved, Vec::new(), Vec::new(), Vec::new(), false)
+            (
+                resolved,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                false,
+            )
         }
         Profile::Sectioned(baseline) => {
             let resolved =
                 resolve_sectioned_table_flow(doc, baseline).map_err(|e| e.to_string())?;
             if resolved.paragraphs.len() + resolved.tables.len() != body.len()
                 || resolved.hyperlinks.len() != resolved.paragraphs.len()
+                || resolved.stored_fields.len() != resolved.paragraphs.len()
             {
                 return Err("sized source and body projection differ".into());
             }
             (
                 resolved.paragraphs,
                 resolved.hyperlinks,
+                resolved.stored_fields,
                 resolved.tables,
                 resolved.images,
                 resolved.even_page_stories,
             )
         }
-        _ => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false),
+        _ => (
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            false,
+        ),
     };
     let mut sizes = Vec::with_capacity(resolved.len() + checked_tables.len());
     let mut draft_sizes = Vec::with_capacity(sizes.capacity());
@@ -192,6 +215,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     let mut checked_tables = checked_tables.into_iter();
     let mut checked_images = checked_images.into_iter().peekable();
     let mut checked_links = checked_links.iter();
+    let mut checked_fields = checked_fields.iter();
+    let mut field_paragraphs = Vec::new();
     let mut resolved = resolved.iter();
     let mut paragraphs = Vec::with_capacity(body.len());
     let mut links = Vec::with_capacity(body.len());
@@ -261,6 +286,11 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                     "image paragraphs cannot contain hyperlinks".into(),
                 ));
             }
+            if !checked_fields.next().is_some_and(Vec::is_empty) {
+                return Err(contextualize(
+                    "image paragraphs cannot contain simple fields".into(),
+                ));
+            }
             images.push(ImageInput {
                 body_index: image.body_index,
                 width: image.width,
@@ -300,12 +330,19 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             let guarded = checked_links.next().ok_or_else(|| {
                 contextualize("raw and typed hyperlink projections differ".into())
             })?;
+            let fields = checked_fields.next().ok_or_else(|| {
+                contextualize("raw and typed simple field projections differ".into())
+            })?;
+            if !fields.is_empty() {
+                field_paragraphs.push(index);
+            }
             let projected = project_body_runs(
                 &paragraph.inline_structure,
                 metrics,
                 Some(&mut spans),
                 Some(&mut underline_spans),
                 Some((guarded, &mut link_spans)),
+                fields,
                 !stops.is_empty(),
             );
             if !stops.is_empty()
@@ -366,6 +403,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         colors,
         underlines,
         tab_stops,
+        field_paragraphs,
         links,
         draft_sizes,
         sections: page_sections,
@@ -680,7 +718,12 @@ pub(crate) fn project_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
-    project_body_runs(inlines, metrics, None, None, None, false)
+    project_body_runs(inlines, metrics, None, None, None, &[], false)
+}
+
+enum TextRun<'a> {
+    Ordinary(&'a rocx::editor::ImportedRun),
+    Stored(&'a str),
 }
 
 fn project_body_runs(
@@ -689,6 +732,7 @@ fn project_body_runs(
     mut colors: Option<&mut Vec<ColorSpan>>,
     mut underlines: Option<&mut Vec<UnderlineSpan>>,
     links: Option<(&[ResolvedBodyHyperlink], &mut Vec<LinkSpan>)>,
+    fields: &[ResolvedStoredField],
     allow_tabs: bool,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
@@ -697,45 +741,63 @@ fn project_body_runs(
     let (guarded, mut link_spans) =
         links.map_or((&[][..], None), |(raw, spans)| (raw, Some(spans)));
     let mut guarded = guarded.iter().peekable();
+    let mut fields = fields.iter().peekable();
     const SIZE_MISMATCH: &str = "resolved run sizes differ from the paragraph projection";
     const LINK_MISMATCH: &str = "raw and typed hyperlink projections differ";
+    const FIELD_MISMATCH: &str = "raw and typed simple field projections differ";
     let mut run_count = 0;
-    let mut project_run = |run: &rocx::editor::ImportedRun, linked: bool, end: &mut u32| {
-        let index = run_count;
-        run_count += 1;
-        let size = metrics
-            .map(|m| m.run_sizes.get(index).copied().ok_or(SIZE_MISMATCH))
-            .transpose()?;
-        let rgb = match run.format.color {
-            Some(Color::Rgb(rgb)) if colors.is_some() => Some(rgb),
-            _ => None,
-        };
-        let expected_format = RunFormat {
-            size: metrics.and(run.format.size),
-            color: rgb.map(Color::Rgb),
-            underline: run.format.underline.filter(|value| {
-                underlines.is_some() && size.is_some() && *value == Underline::Single
-            }),
-            ..RunFormat::default()
-        };
-        if run.has_opaque_formatting
-            || run.property_revision.is_some()
-            || run.hidden.is_some()
-            || run.format != expected_format
-        {
-            return Err(format!("run {index}: unsupported run formatting"));
-        }
+    let mut project_run = |fragment: TextRun<'_>, linked: bool, end: &mut u32| {
         let first_byte = text.len();
-        for item in &run.items {
-            match item {
-                ImportedInline::Text(s) if !s.chars().any(char::is_control) => text.push_str(s),
-                ImportedInline::Break(BreakType::Line | BreakType::TextWrapping) if !linked => {
-                    text.push('\n');
+        let (size, rgb, underline) = match fragment {
+            TextRun::Stored(stored) => {
+                if stored.chars().any(char::is_control) {
+                    return Err("unsupported control character in stored field result".into());
                 }
-                ImportedInline::Tab if allow_tabs && !linked => text.push('\t'),
-                _ => return Err(format!("run {index}: unsupported run content")),
+                text.push_str(stored);
+                (Some(metrics.ok_or(SIZE_MISMATCH)?.default_size), None, None)
             }
-        }
+            TextRun::Ordinary(run) => {
+                let index = run_count;
+                run_count += 1;
+                let size = metrics
+                    .map(|m| m.run_sizes.get(index).copied().ok_or(SIZE_MISMATCH))
+                    .transpose()?;
+                let rgb = match run.format.color {
+                    Some(Color::Rgb(rgb)) if colors.is_some() => Some(rgb),
+                    _ => None,
+                };
+                let expected_format = RunFormat {
+                    size: metrics.and(run.format.size),
+                    color: rgb.map(Color::Rgb),
+                    underline: run.format.underline.filter(|value| {
+                        underlines.is_some() && size.is_some() && *value == Underline::Single
+                    }),
+                    ..RunFormat::default()
+                };
+                if run.has_opaque_formatting
+                    || run.property_revision.is_some()
+                    || run.hidden.is_some()
+                    || run.format != expected_format
+                {
+                    return Err(format!("run {index}: unsupported run formatting"));
+                }
+                for item in &run.items {
+                    match item {
+                        ImportedInline::Text(s) if !s.chars().any(char::is_control) => {
+                            text.push_str(s)
+                        }
+                        ImportedInline::Break(BreakType::Line | BreakType::TextWrapping)
+                            if !linked =>
+                        {
+                            text.push('\n');
+                        }
+                        ImportedInline::Tab if allow_tabs && !linked => text.push('\t'),
+                        _ => return Err(format!("run {index}: unsupported run content")),
+                    }
+                }
+                (size, rgb, expected_format.underline)
+            }
+        };
         if text.len() != first_byte && (size.is_some() || colors.is_some() || linked) {
             let start = *end;
             *end = u32::try_from(text[first_byte..].chars().count())
@@ -764,7 +826,7 @@ fn project_body_runs(
                 }
             }
             if let (Some(underlines), Some(size), Some(Underline::Single)) =
-                (underlines.as_deref_mut(), size, expected_format.underline)
+                (underlines.as_deref_mut(), size, underline)
             {
                 if let Some(previous) = underlines
                     .last_mut()
@@ -785,8 +847,19 @@ fn project_body_runs(
     };
     for (index, node) in inlines.iter().enumerate() {
         let checked = guarded.next_if(|link| link.inline_index == index);
+        if let Some(field) = fields.next_if(|field| field.inline_index == index) {
+            if checked.is_some()
+                || !matches!(node, ImportedInlineNode::Opaque(name) if name == "w:fldSimple")
+            {
+                return Err(format!("inline {index}: {FIELD_MISMATCH}"));
+            }
+            project_run(TextRun::Stored(&field.text), false, &mut end)?;
+            continue;
+        }
         match (node, checked) {
-            (ImportedInlineNode::Run(run), None) => project_run(run, false, &mut end)?,
+            (ImportedInlineNode::Run(run), None) => {
+                project_run(TextRun::Ordinary(run), false, &mut end)?
+            }
             (ImportedInlineNode::Hyperlink(link), Some(raw)) => {
                 if link.relationship_id.as_deref() != Some(&raw.relationship_id)
                     || link.bookmark.is_some()
@@ -800,7 +873,7 @@ fn project_body_runs(
                     let ImportedInlineNode::Run(run) = child else {
                         return Err(format!("inline {index}: {LINK_MISMATCH}"));
                     };
-                    project_run(run, true, &mut end)?;
+                    project_run(TextRun::Ordinary(run), true, &mut end)?;
                 }
                 if start == end {
                     return Err(format!("inline {index}: hyperlink requires nonempty text"));
@@ -829,6 +902,9 @@ fn project_body_runs(
     }
     if guarded.next().is_some() {
         return Err(LINK_MISMATCH.into());
+    }
+    if fields.next().is_some() {
+        return Err(FIELD_MISMATCH.into());
     }
     if metrics.is_some_and(|m| m.run_sizes.len() != run_count) {
         return Err(SIZE_MISMATCH.into());
@@ -1000,6 +1076,7 @@ mod tests {
             None,
             None,
             Some((&raw.hyperlinks[0], &mut Vec::new())),
+            &[],
             false,
         )
         .err()

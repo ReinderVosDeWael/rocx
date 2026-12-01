@@ -50,6 +50,7 @@ def stage(dest):
         "physical-minimum-line-spacing.docx",
         "physical-direct-underlines.docx",
         "physical-direct-left-tabs.docx",
+        "physical-stored-simple-field.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
     ):

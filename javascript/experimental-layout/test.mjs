@@ -463,6 +463,34 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("simple fields display only stored results and reject editing their paragraphs", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [index, suffix] of ["", "-alt"].entries()) {
+      const data = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(data);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.fields[index];
+        checkPhysical(geometry, native.snapshot, index + 1);
+        const point = (offset) => ({ paragraph: 0, offset });
+        assert.deepEqual(geometry.selectionRects(point(4), point(15)), native.regions);
+        if (index === 1) assert.equal(geometry.reuse.pageHits, 2);
+        const field = geometry.caretBox(point(4), "downstream");
+        assert.throws(() => source.previewInsert(field.page, field.x, field.top, "!"), /simple field paragraphs are read-only/);
+        const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("explicit left tabs preserve native source stops and invalidate only wrapping", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
