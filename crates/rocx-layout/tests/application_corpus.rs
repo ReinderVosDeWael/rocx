@@ -11,7 +11,10 @@ fn writer_documents_do_not_silently_publish_incomplete_geometry() {
     let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
     let before = session.open_sized_section_pages(GUARDED_CONTROL).unwrap();
     for (input, expected) in [
-        (WRITER_SINGLE, "section 0: unsupported pageFormat"),
+        (
+            WRITER_SINGLE,
+            "terminal section: unsupported section property w:formProt",
+        ),
         (WRITER_COLUMNS, "section 0: unsupported columnCount"),
     ] {
         let diagnostic = session
