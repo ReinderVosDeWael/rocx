@@ -154,10 +154,12 @@ to 256 effective slots and 32 physical parts, with at most 64 blocks,
 
 The direct-font opening is opt-in for the sized, single-section Latin
 profile. Supply two names and their font bytes up front. A paragraph uses
-one effective face: unqualified text uses slot zero; direct equal `ascii`
-and `hAnsi` declarations must match a supplied name exactly. It rejects
-mixed, unknown, inherited, and theme faces instead of substituting a system
-font. An outline atlas must use both the face slot and the glyph ID; scale
+one effective face. Equal `ascii` and `hAnsi` declarations resolve from
+document defaults, the selected paragraph style's base-to-leaf chain,
+and direct runs, in that order. Without a declaration, text uses slot zero.
+Empty paragraphs use their inherited face metrics. The opening rejects
+mixed, unknown, theme and non-Latin face selections rather than substituting
+a system font. An outline atlas must use both the face slot and glyph ID; scale
 with that face's units per em. Font declarations remain in the DOCX after
 eligible source-bound preview edits. This opening does not support working
 drafts, margin stories, or tables.
