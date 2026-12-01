@@ -118,6 +118,25 @@ impl LayoutSession {
     /// Open a guarded single-section DOCX whose paragraphs each use one
     /// effective face from the session's direct font catalog.
     pub fn open_direct_font_pages(&mut self, bytes: &[u8]) -> Result<OpenedPages, String> {
+        let (bound, spec) = self.open_direct_font_profile(bytes, false)?;
+        Ok(OpenedPages { bound, spec })
+    }
+
+    /// Open ordinary body paragraphs across guarded NextPage sections using
+    /// one effective Latin face per paragraph from the session's two-face catalog.
+    pub fn open_direct_font_section_pages(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<SectionedPages, String> {
+        self.open_direct_font_profile(bytes, true)
+            .map(|(bound, _)| SectionedPages(bound))
+    }
+
+    fn open_direct_font_profile(
+        &mut self,
+        bytes: &[u8],
+        sectioned: bool,
+    ) -> Result<(BoundPages, PageSpec), String> {
         let (primary, alternate) = self
             .direct_font_names()
             .ok_or("direct font opening requires a two-face catalog")?;
@@ -125,16 +144,21 @@ impl LayoutSession {
         let Projection {
             text,
             page: spec,
+            sections,
             styles,
             sizes,
             face_slots,
             ..
-        } = crate::import::section_direct_font_flow(&source, self.size, primary, alternate)?;
-        let geometry =
-            Arc::new(self.layout_direct_font_pages(&text, spec, &styles, &sizes, &face_slots)?);
-        Ok(OpenedPages {
-            spec,
-            bound: BoundPages {
+        } = crate::import::section_direct_font_flow(
+            &source, self.size, primary, alternate, sectioned,
+        )?;
+        let geometry = Arc::new(if sectioned {
+            self.layout_sectioned_direct_font_pages(&text, &sections, &styles, &sizes, &face_slots)?
+        } else {
+            self.layout_direct_font_pages(&text, spec, &styles, &sizes, &face_slots)?
+        });
+        Ok((
+            BoundPages {
                 source,
                 geometry,
                 field_paragraphs: Vec::new(),
@@ -142,7 +166,8 @@ impl LayoutSession {
                 revision_paragraphs: Vec::new(),
                 page_break_paragraphs: Vec::new(),
             },
-        })
+            spec,
+        ))
     }
 
     fn open_profile(&mut self, bytes: &[u8], sized: bool) -> Result<OpenedPages, String> {

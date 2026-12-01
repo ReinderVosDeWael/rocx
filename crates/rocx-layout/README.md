@@ -110,6 +110,7 @@ unchanged draft exports the original bytes exactly.
 | Open with resolved Latin sizes | `open_sized_pages`, `open_sized_working_pages` | same spellings | `openSizedPages`, `openSizedWorkingPages` |
 | Set up two caller-supplied named faces | `LayoutSession::with_direct_fonts` | `LayoutSession.with_direct_fonts` | `ExperimentalLayoutSession.withDirectFonts` |
 | Open with direct paragraph-uniform faces | `open_direct_font_pages` | `open_direct_font_pages` | `openDirectFontPages` |
+| Open ordinary NextPage sections with paragraph-uniform faces | `open_direct_font_section_pages` | `open_direct_font_section_pages` | `openDirectFontSectionPages` |
 | Query the paragraph's face slot | `paragraph_font_slot` | `paragraph_font_slot` | `paragraphFontSlot` |
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
@@ -164,6 +165,17 @@ indices stay global across sheets; a boundary paragraph belongs to the
 section it ends. Actual empty ranges, other transitions, and page
 number restarts are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
+
+The separate direct-font sectioned opening requires the two-face catalog. It
+uses the same document-default, paragraph-style and direct-run face cascade as
+the single-section direct-font opening. It supports ordinary body text and
+line breaks across single-column `NextPage` sections, including an empty
+section-boundary paragraph. Query each sheet's metrics and each paragraph's
+face slot; do not use glyph IDs without the slot's font. Unknown effective
+faces and missing glyphs are errors, not substitutions. Stories, tables,
+lists, rich inlines, and odd/even section starts are not admitted by this
+profile. One-shot previews do not validate the edited document's layout
+until reopened.
 
 Text headers and footers are separate paint layers for sectioned openings.
 Paragraphs wrap at the effective section's content width, and each line

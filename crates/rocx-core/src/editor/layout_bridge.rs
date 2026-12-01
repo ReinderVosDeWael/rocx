@@ -30,7 +30,9 @@ mod stories;
 mod tables;
 
 pub use bookmarks::ResolvedBodyBookmark;
-pub use direct_faces::{ResolvedDirectFontParagraph, resolve_direct_font_faces};
+pub use direct_faces::{
+    ResolvedDirectFontParagraph, resolve_direct_font_faces, resolve_sectioned_direct_font_faces,
+};
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
@@ -53,6 +55,7 @@ enum Profile {
     FontSizes,
     DirectFontFaces,
     SectionedFontSizes,
+    SectionedDirectFontFaces,
     SectionedTableFlow,
     StoryFontSizes,
     CellFontSizes,
@@ -60,14 +63,8 @@ enum Profile {
 
 impl Profile {
     fn allows_direct(self) -> bool {
-        matches!(
-            self,
-            Self::Direct
-                | Self::FontSizes
-                | Self::DirectFontFaces
-                | Self::SectionedFontSizes
-                | Self::SectionedTableFlow
-        )
+        matches!(self, Self::Direct | Self::FontSizes | Self::DirectFontFaces)
+            || self.allows_sections()
     }
 
     fn allows_sizes(self) -> bool {
@@ -76,6 +73,7 @@ impl Profile {
             Self::FontSizes
                 | Self::DirectFontFaces
                 | Self::SectionedFontSizes
+                | Self::SectionedDirectFontFaces
                 | Self::SectionedTableFlow
                 | Self::StoryFontSizes
                 | Self::CellFontSizes
@@ -83,6 +81,17 @@ impl Profile {
     }
 
     fn allows_sections(self) -> bool {
+        matches!(
+            self,
+            Self::SectionedFontSizes | Self::SectionedDirectFontFaces | Self::SectionedTableFlow
+        )
+    }
+
+    fn allows_faces(self) -> bool {
+        matches!(self, Self::DirectFontFaces | Self::SectionedDirectFontFaces)
+    }
+
+    fn allows_numbering(self) -> bool {
         matches!(self, Self::SectionedFontSizes | Self::SectionedTableFlow)
     }
 
@@ -366,7 +375,7 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     let mut children = node.elements().peekable();
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
         let props = children.next().unwrap();
-        if profile.allows_sections() && props.child("w:numPr").is_some() {
+        if profile.allows_numbering() && props.child("w:numPr").is_some() {
             numbering::direct_reference(node)?;
         }
         paragraph_properties(props, profile)?;
@@ -503,7 +512,7 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
             }
             // The native paragraph reader checks the reference values and
             // shape; it does not check the order of the two children.
-            "w:numPr" if profile.allows_sections() => {
+            "w:numPr" if profile.allows_numbering() => {
                 if prop
                     .elements()
                     .map(|child| child.name.as_str())
@@ -593,7 +602,7 @@ fn run(node: &Node, profile: Profile) -> Check {
                                 attrs(prop, &["w:val"])?;
                                 content(prop, Children::Empty)?;
                             }
-                            "w:rFonts" if matches!(profile, Profile::DirectFontFaces) => {
+                            "w:rFonts" if profile.allows_faces() => {
                                 direct_faces::declaration(prop)?;
                             }
                             "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
@@ -646,10 +655,18 @@ fn run(node: &Node, profile: Profile) -> Check {
                 if !matches!(child.get("w:clear"), None | Some("none")) {
                     return Err("unsupported w:br w:clear value".into());
                 }
-                if matches!(profile, Profile::StoryFontSizes)
-                    && !matches!(child.get("w:type"), None | Some("textWrapping"))
-                {
-                    return Err("only ordinary story line breaks are supported".into());
+                if !matches!(child.get("w:type"), None | Some("textWrapping")) {
+                    match profile {
+                        Profile::StoryFontSizes => {
+                            return Err("only ordinary story line breaks are supported".into());
+                        }
+                        Profile::SectionedDirectFontFaces => {
+                            return Err(
+                                "unsupported inline break; expected an ordinary line break".into(),
+                            );
+                        }
+                        _ => (),
+                    }
                 }
             }
             "w:cr" => {
@@ -709,6 +726,9 @@ fn section(props: &Node, profile: Profile) -> Check {
     for prop in props.elements() {
         if profile.allows_sections() {
             if stories::reference_kind(prop).is_some() {
+                if matches!(profile, Profile::SectionedDirectFontFaces) {
+                    return Err(format!("unsupported section property {}", prop.name));
+                }
                 if !profile.allows_story_variants() {
                     stories::verify_reference_shape(prop, profile)?;
                 }

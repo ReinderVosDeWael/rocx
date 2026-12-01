@@ -15,7 +15,8 @@ use rocx::editor::{
     layout_bridge::{
         ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes,
         ResolvedStoredInline, resolve_direct_font_faces, resolve_font_sizes,
-        resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
+        resolve_sectioned_direct_font_faces, resolve_sectioned_table_flow, verify_direct_flow,
+        verify_plain_flow,
     },
 };
 use rocx::{BreakType, Color, RunFormat, Underline};
@@ -25,7 +26,12 @@ enum Profile<'a> {
     Plain,
     Direct,
     Sized(i32),
-    DirectFaces(i32, &'a str, &'a str),
+    DirectFaces {
+        baseline: i32,
+        primary: &'a str,
+        alternate: &'a str,
+        sectioned: bool,
+    },
     Sectioned(i32),
 }
 
@@ -33,7 +39,7 @@ impl Profile<'_> {
     fn uses_resolved_sizes(self) -> bool {
         matches!(
             self,
-            Self::Sized(_) | Self::DirectFaces(..) | Self::Sectioned(_)
+            Self::Sized(_) | Self::DirectFaces { .. } | Self::Sectioned(_)
         )
     }
 }
@@ -122,10 +128,16 @@ pub(crate) fn section_direct_font_flow(
     baseline: i32,
     primary_name: &str,
     alternate_name: &str,
+    sectioned: bool,
 ) -> Result<Projection, String> {
     project_section(
         doc,
-        Profile::DirectFaces(baseline, primary_name, alternate_name),
+        Profile::DirectFaces {
+            baseline,
+            primary: primary_name,
+            alternate: alternate_name,
+            sectioned,
+        },
     )
 }
 
@@ -137,7 +149,16 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let sections = doc.sections().map_err(|e| format!("section layout: {e}"))?;
     let mut page_sections = Vec::new();
     let mut story_margins = Vec::new();
-    let page = if matches!(profile, Profile::Sectioned(_)) {
+    let layered = matches!(profile, Profile::Sectioned(_));
+    let sectioned = layered
+        || matches!(
+            profile,
+            Profile::DirectFaces {
+                sectioned: true,
+                ..
+            }
+        );
+    let page = if sectioned {
         let mut start = 0;
         for (index, section) in sections.iter().enumerate() {
             if section.body_start != start || section.body_end > doc.body().len() {
@@ -151,7 +172,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             page_sections.push(SectionPages {
                 end: section.body_end,
                 spec: page_spec(section, index, true)?,
-                start: section_start(section, index, true)?,
+                start: section_start(section, index, layered)?,
             });
             let distance = |field| match section.layout.get(&field) {
                 Some(LayoutValue::Integer(twips)) => layout_measure(*twips, &field.name())
@@ -183,7 +204,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         section_start(section, 0, false)?;
         page_spec(section, 0, false)?
     };
-    if !matches!(profile, Profile::Sectioned(_))
+    if !sectioned
         && !doc
             .stories()
             .map_err(|e| format!("section 0: {e}"))?
@@ -206,9 +227,20 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         even_page_stories,
         page_borders,
     ) = match profile {
-        Profile::Sized(baseline) | Profile::DirectFaces(baseline, ..) => {
-            let resolved = if let Profile::DirectFaces(_, primary, alternate) = profile {
-                resolve_direct_font_faces(doc, baseline, primary)
+        Profile::Sized(baseline) | Profile::DirectFaces { baseline, .. } => {
+            let resolved = if let Profile::DirectFaces {
+                primary,
+                alternate,
+                sectioned,
+                ..
+            } = profile
+            {
+                let resolve = if sectioned {
+                    resolve_sectioned_direct_font_faces
+                } else {
+                    resolve_direct_font_faces
+                };
+                resolve(doc, baseline, primary)
                     .map_err(|e| e.to_string())?
                     .into_iter()
                     .enumerate()
@@ -296,7 +328,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let mut resolved = resolved.iter();
     let mut paragraphs = Vec::with_capacity(body.len());
     let mut links = Vec::with_capacity(body.len());
-    let mut colors = if matches!(profile, Profile::Sectioned(_)) {
+    let mut colors = if layered {
         Vec::with_capacity(body.len())
     } else {
         Vec::new()
@@ -397,7 +429,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             style.page_break_before = true;
         }
         let mut link_spans = Vec::new();
-        let (text, size) = if matches!(profile, Profile::Sectioned(_)) {
+        let (text, size) = if layered {
             // The sectioned opener validates and projects numbering after
             // the guarded text/size projection, before composing geometry.
             let mut spans = Vec::new();
@@ -553,7 +585,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     match profile {
         Profile::Plain => verify_plain_flow(doc),
         Profile::Direct => verify_direct_flow(doc),
-        Profile::Sized(_) | Profile::DirectFaces(..) | Profile::Sectioned(_) => Ok(()),
+        Profile::Sized(_) | Profile::DirectFaces { .. } | Profile::Sectioned(_) => Ok(()),
     }
     .map_err(|e| e.to_string())?;
     Ok(Projection {

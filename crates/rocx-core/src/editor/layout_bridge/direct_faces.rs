@@ -1,5 +1,5 @@
 use super::{
-    ImportedDocument, Profile, ResolvedParagraphSizes, attrs, font_sizes::SizeResolver,
+    ImportedDocument, Profile, ResolvedParagraphSizes, attrs, sectioned, size_resolver,
     verify_document_profile,
 };
 use crate::{
@@ -30,11 +30,40 @@ pub fn resolve_direct_font_faces(
     baseline: i32,
     primary_name: &str,
 ) -> Result<Vec<ResolvedDirectFontParagraph>> {
+    resolve_body_faces(doc, baseline, primary_name, Profile::DirectFontFaces)
+}
+
+/// Resolve the same face and size cascade across original body paragraphs in
+/// a sectioned document. This profile excludes stories, non-paragraph blocks
+/// and non-ordinary inlines. The caller validates typed section geometry and
+/// transitions, catalog membership, and glyph coverage before publishing pages.
+pub fn resolve_sectioned_direct_font_faces(
+    doc: &ImportedDocument,
+    baseline: i32,
+    primary_name: &str,
+) -> Result<Vec<ResolvedDirectFontParagraph>> {
+    resolve_body_faces(
+        doc,
+        baseline,
+        primary_name,
+        Profile::SectionedDirectFontFaces,
+    )
+}
+
+fn resolve_body_faces(
+    doc: &ImportedDocument,
+    baseline: i32,
+    primary_name: &str,
+    profile: Profile,
+) -> Result<Vec<ResolvedDirectFontParagraph>> {
     let root = doc.package.word(&doc.main)?;
-    let body = verify_document_profile(&root, Profile::DirectFontFaces)?;
+    let body = verify_document_profile(&root, profile)?;
+    if profile.allows_sections() {
+        sectioned::verify_settings(doc, profile, false, false)?;
+    }
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
-    let mut resolver = SizeResolver::new_with_faces(styles, baseline)?;
+    let mut resolver = size_resolver(doc, styles, baseline, profile)?;
     resolver.verify_default_character_style(styles)?;
     body.elements()
         .enumerate()
@@ -435,6 +464,32 @@ mod tests {
                 &format!("<w:p><w:r>{primary}{inline}</w:r></w:p>"),
                 styles,
                 "ordinary line break changes the inherited font face",
+            );
+        }
+    }
+
+    #[test]
+    fn sectioned_faces_reject_mixed_fonts_and_theme_attributes_after_a_boundary() {
+        let alternate =
+            "<w:r><w:rPr><w:rFonts w:ascii='Alt' w:hAnsi='Alt'/></w:rPr><w:t>A</w:t></w:r>";
+        let theme = "<w:r><w:rPr><w:rFonts w:ascii='Alt' w:hAnsi='Alt' w:asciiTheme='minorHAnsi'/></w:rPr><w:t>A</w:t></w:r>";
+        for (second, expected) in [
+            (
+                format!("{alternate}<w:r><w:t>B</w:t></w:r>"),
+                "mixed effective font faces",
+            ),
+            (theme.into(), "attribute w:asciiTheme"),
+        ] {
+            let doc = document(
+                &format!("<w:p><w:pPr><w:sectPr/></w:pPr></w:p><w:p>{second}</w:p><w:sectPr/>"),
+                "",
+            );
+            let error = resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            let error = error.to_string();
+            assert!(
+                error.contains("body block 1") && error.contains(expected),
+                "{error}"
             );
         }
     }
