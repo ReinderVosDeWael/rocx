@@ -3,8 +3,6 @@ import importlib.util
 import io
 import os
 from pathlib import Path
-import subprocess
-import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from lxml import etree
@@ -383,10 +381,9 @@ async def test_invalid_extended_properties_relationship_fails(validator, mutatio
         validator.validate(data)
 
 
-def test_all_features_visual_catalog_passes_schema_and_bad_border_order_fails(validator, tmp_path):
+def test_all_features_visual_catalog_passes_schema_and_bad_border_order_fails(validator, python_authoring_catalog):
     import test_notes
-    catalog = tmp_path / "all-features.docx"
-    subprocess.run([sys.executable, ROOT / "examples/all_features.py", catalog], check=True)
+    catalog = python_authoring_catalog
     data = catalog.read_bytes()
     checked = validator.validate(data)
     assert {"word/charts/chart1.xml", "docProps/custom.xml", "docProps/app.xml"} <= set(checked)

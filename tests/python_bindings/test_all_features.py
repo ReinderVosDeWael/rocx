@@ -20,9 +20,11 @@ spec.loader.exec_module(checks)
 
 
 @pytest.fixture(scope="module")
-def catalogs(tmp_path_factory):
-    """Generate independently through the two public authoring APIs."""
-    return checks.generate(tmp_path_factory.mktemp("catalogs"))
+def catalogs(python_authoring_catalog):
+    """Run the Rust authoring program separately from the Python fixture."""
+    rust = python_authoring_catalog.with_name("all_features-rust.docx")
+    checks.generate_rust(rust)
+    return rust, python_authoring_catalog
 
 
 def test_installed_python_typed_catalog_readback(catalogs) -> None:

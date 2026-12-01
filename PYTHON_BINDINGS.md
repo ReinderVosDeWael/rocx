@@ -14,7 +14,7 @@ async def main():
 asyncio.run(main())
 ```
 
-Use CPython 3.12+. Wheels include the native extension; source builds need Rust. For an editable python-docx document, install `rocx[interop]` and call `await snapshot.to_docx()`. Native bytes and file output do not require python-docx.
+Use CPython 3.15. Wheels include the native extension; source builds need Rust. For an editable python-docx document, install `rocx[interop]` and call `await snapshot.to_docx()`. Native bytes and file output do not require python-docx.
 
 ## Resolve once or save directly
 
