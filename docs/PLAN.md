@@ -215,8 +215,8 @@ are implemented in [PR #171](https://github.com/ReinderVosDeWael/rocx/pull/171).
 An eligible final standalone break run moves its ordinary
 successor to the next sheet without adding a scalar or glyph. The break
 paragraph is read-only; successor preview edits must preserve the break.
-Native tests, Clippy, and 43 native/Wasm parity tests passed. Installed
-Python is being rerun with a namespace-independent paragraph comparison.
+Native tests, Clippy, 43 native/Wasm parity cases, and installed Python
+passed, including preservation of the page-break paragraph markup.
 [Inherited Latin faces (#172)](https://github.com/ReinderVosDeWael/rocx/issues/172)
 are in progress in `/tmp/opencode/rocx-inherited-faces.D8Qd89i3`. The next
 catalog slice resolves validated document defaults and paragraph-style
