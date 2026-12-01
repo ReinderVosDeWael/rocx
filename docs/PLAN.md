@@ -168,9 +168,12 @@ add a blank sheet only when a later section requests it
 add source-mapped regions without changing shape keys
 ([PR #134](https://github.com/ReinderVosDeWael/rocx/pull/134)).
 [Inline PNG images (#133)](https://github.com/ReinderVosDeWael/rocx/issues/133)
-are the first atomic drawing layout slice.
+are the first atomic drawing layout slice
+([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136)).
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
-will reserve more row space without rewrapping.
+reserves additional row space without rewrapping or enlarging text hit boxes.
+[Single run underlines (#137)](https://github.com/ReinderVosDeWael/rocx/issues/137)
+are the next decoration-only paint layer.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)

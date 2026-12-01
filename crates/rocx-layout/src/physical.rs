@@ -303,11 +303,12 @@ struct Metrics {
     ascent: i64,
     descent: i64,
     gap: i64,
+    minimum: i64,
 }
 
 impl Metrics {
     fn height(self) -> i64 {
-        self.ascent + self.descent
+        (self.ascent + self.descent).max(self.minimum)
     }
 }
 
@@ -327,6 +328,7 @@ impl FontMetrics {
                 descent: (-i64::from(face.descender())).max(0),
                 // Negative leading would overlap row hit boxes.
                 gap: i64::from(face.line_gap()).max(0),
+                minimum: 0,
             },
         })
     }
@@ -337,6 +339,7 @@ impl FontMetrics {
             ascent: scale(self.units.ascent),
             descent: scale(self.units.descent),
             gap: scale(self.units.gap),
+            minimum: 0,
         };
         if !(1..=i64::from(i32::MAX)).contains(&metrics.height()) {
             return Err("font row height is zero or overflows layout coordinates".into());
@@ -364,6 +367,13 @@ impl RowMetrics {
             Entry::Occupied(entry) => Ok(*entry.get()),
             Entry::Vacant(entry) => Ok(*entry.insert(self.font.scale(size)?)),
         }
+    }
+
+    fn row(&mut self, style: FlowStyle, index: usize, line: &Line) -> Result<Metrics, String> {
+        Ok(Metrics {
+            minimum: i64::from(style.line_minimum),
+            ..self.get(style.row_size(index, line))?
+        })
     }
 }
 
@@ -798,14 +808,14 @@ fn resolve_keep_next(
                 next = None;
                 continue;
             };
-            let first = metrics.get(style.row_size(0, first))?;
+            let first = metrics.row(style, 0, first)?;
             let mut height = first.height();
             let mut last_gap = first.gap;
-            for line in rest {
+            for (index, line) in rest.iter().enumerate() {
                 if height >= overflow {
                     break;
                 }
-                let row = metrics.get(line.font_size)?;
+                let row = metrics.row(style, index + 1, line)?;
                 height += last_gap.max(row.gap) + row.height();
                 last_gap = row.gap;
             }
@@ -993,7 +1003,7 @@ impl ComposedPage {
         if line == 0 && style.page_break_before {
             return Ok(true);
         }
-        let next_metrics = metrics.get(style.row_size(line, &current[paragraph][line]))?;
+        let next_metrics = metrics.row(style, line, &current[paragraph][line])?;
         let top = following_top(
             last,
             paragraph,
@@ -1092,7 +1102,7 @@ fn fit_rows(
     let mut bottom = top;
     let mut previous_gap = None;
     for (index, line) in lines.iter().enumerate().skip(start) {
-        let row = metrics.get(style.row_size(index, line))?;
+        let row = metrics.row(style, index, line)?;
         bottom += previous_gap.map_or(0, |gap| row.gap.max(gap)) + row.height();
         if bottom > limit {
             return Ok(index - start);
@@ -1117,8 +1127,8 @@ fn keep_lines_break(
     let limit = i64::from(page.limit);
     let mut bottom = fresh_top + first.height();
     let mut previous_gap = first.gap;
-    for line in &lines[1..] {
-        let row_metrics = metrics.get(line.font_size)?;
+    for (index, line) in lines.iter().enumerate().skip(1) {
+        let row_metrics = metrics.row(style, index, line)?;
         bottom += previous_gap.max(row_metrics.gap) + row_metrics.height();
         if bottom > limit {
             return Ok(false);
@@ -1218,7 +1228,7 @@ fn compose_page(
             break;
         }
         let wrapped = &paragraphs[paragraph][line];
-        let row_metrics = metrics.get(style.row_size(line, wrapped))?;
+        let row_metrics = metrics.row(style, line, wrapped)?;
         let top = if let Some(previous) = tail {
             following_top(
                 previous,
@@ -1235,7 +1245,8 @@ fn compose_page(
         };
         let baseline = top + row_metrics.ascent;
         let bottom = baseline + row_metrics.descent;
-        if bottom > i64::from(page.limit) {
+        let reserved_bottom = top + row_metrics.height();
+        if reserved_bottom > i64::from(page.limit) {
             if tail.is_none() {
                 return Err(format!(
                     "paragraph {paragraph}, line {line}: row does not fit on a page"
@@ -1305,7 +1316,7 @@ fn compose_page(
         });
         tail = Some(FlowTail {
             cursor: (paragraph, line),
-            bottom: bottom as i32,
+            bottom: reserved_bottom as i32,
             gap: row_metrics.gap,
             non_text: false,
         });
@@ -1454,6 +1465,52 @@ mod tests {
 
     fn input(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).into()).collect()
+    }
+
+    #[test]
+    fn minimum_line_spacing_counts_for_exact_fit_keep_next_and_widows() {
+        let layout = |text: &[&str], styles: &[FlowStyle], height| {
+            let sizes = vec![uniform_size(SIZE); text.len()];
+            session()
+                .layout_sized_pages(&input(text), spec(height), styles, &sizes)
+                .unwrap()
+                .rows
+                .iter()
+                .map(|rows| rows.len())
+                .collect::<Vec<_>>()
+        };
+        let minimum = FlowStyle {
+            line_minimum: 1100,
+            ..FlowStyle::default()
+        };
+        assert_eq!(layout(&["A\nB"], &[minimum], 2200), [2]);
+        assert_eq!(layout(&["A\nB"], &[minimum], 2199), [1, 1]);
+        assert_eq!(
+            layout(
+                &["A", "B", "C"],
+                &[
+                    FlowStyle::default(),
+                    FlowStyle {
+                        keep_next: true,
+                        ..minimum
+                    },
+                    minimum,
+                ],
+                2300,
+            ),
+            [1, 2]
+        );
+        assert_eq!(
+            layout(
+                &["A\nB\nC\nD"],
+                &[FlowStyle {
+                    widow_control: true,
+                    ..minimum
+                }],
+                3300,
+            ),
+            [2, 2]
+        );
     }
 
     #[test]
