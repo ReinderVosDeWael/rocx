@@ -152,7 +152,9 @@ its marker without adding body scalar offsets. Exact-fit, cached reflow,
 ([PR #149](https://github.com/ReinderVosDeWael/rocx/pull/149)).
 [Multiple footnotes (#152)](https://github.com/ReinderVosDeWael/rocx/issues/152)
 stack distinct notes in body reference order and spill only with their
-own reference rows. Cross-host qualification is in progress.
+own reference rows. Exact fit, warm/cold placement, 38 native/Wasm
+parity cases, installed Python, and Firefox passed locally
+([PR #153](https://github.com/ReinderVosDeWael/rocx/pull/153)).
 [Direct Roman list labels (#150)](https://github.com/ReinderVosDeWael/rocx/issues/150)
 extend the fixed-gutter list profile without changing body scalar positions.
 Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed
