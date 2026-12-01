@@ -26,6 +26,21 @@ line from the snapshot. It carries no editable document anchor. Glyph positions
 are local to the line; use the supplied font to paint them. Hits outside the
 line return no result. Row numbers start at zero.
 
+### Catalog admission audit
+
+Pass Rocx-generated DOCX artifacts to the native audit:
+
+```sh
+cargo run --locked -p rocx-layout --example catalog_admission -- \
+  crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf path/to/catalog.docx
+```
+
+The audit writes JSON with either a page count or the first layout
+diagnostic for each input. In inventory mode, a rejected artifact is a
+result, not a failed invocation. Add `--require-supported` before the
+font path to fail the command if any artifact was rejected. This checks
+admission only, not layout fidelity, cache behavior, or cross-host parity.
+
 ## Physical pages and edits
 
 `layout_pages(paragraphs, spec)` accepts a `PageSpec` with page dimensions,
