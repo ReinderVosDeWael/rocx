@@ -7,6 +7,12 @@ separately from layout coverage. Move the Rust package, its Rust tests and
 examples, and bundled assets to `crates/rocx-core/`. Keep the published names
 and root Cargo default unchanged. Before merge, verify the Rust package,
 Python wheel and source distribution, and packed npm/Wasm replay.
+Local checks passed: core Rust tests, Python DOCX readback, layout and MCP
+all-target checks, packaged Rust and wheel quickstarts, wheel rebuild from
+the Python source distribution, and byte-identical offline Wasm replay.
+[PR #68](http://forgejo.home/reinder/rocx/pulls/68) is WIP pending full
+verification. The local topic worktree can be removed after the PR lands
+and any local checks or follow-ups are complete.
 
 ## Forgejo migration
 
