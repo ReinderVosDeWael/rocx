@@ -150,6 +150,10 @@ Each cell contains page-local row coordinates and its own line geometry;
 table-only sheets have an empty body row buffer. Existing pages without
 tables return `[]`; missing pages return `undefined`. Cell text is not
 included in body hit testing or editing.
+Row fragments retain the original `row` index and report the half-open
+visual band range `fragment_start`/`fragment_end`. Each cell row's `line`
+indexes that cell's fragment-local `lines`; an exhausted cell still occupies
+its grid slot but has no lines to paint.
 Repeated leading header rows retain the original `row` index and are
 identified by `repeated_header`.
 Each cell's `row_span` is one for an ordinary cell, the covered row count

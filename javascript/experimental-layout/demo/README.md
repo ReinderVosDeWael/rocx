@@ -36,6 +36,11 @@ table with wrapped cell text. Rows stay together when moving to another sheet,
 including one sheet that contains only a table row. The sample is read-only,
 and only the body paragraphs outside the table participate in hits and selections.
 
+Choose **Open split table row DOCX sample** to see the same source row continue
+onto a second sheet. Each sheet paints just its own cell lines; the shorter
+cell remains present but empty on the second sheet. The table is read-only
+and neither fragment yields a body text hit.
+
 Choose **Open run color DOCX sample** to see direct RGB run colors in body
 text. This sample is read-only; click or drag across colored and uncolored
 text to inspect the same scalar carets and selections. Colors are not applied
@@ -78,6 +83,7 @@ cp crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx "$scratch/
 cp crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx "$scratch/physical-default-page-stories.docx"
 cp crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx "$scratch/physical-decimal-lists.docx"
 cp crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx "$scratch/physical-fixed-grid-table.docx"
+cp crates/rocx-layout/tests/fixtures/physical-table-row-fragments.docx "$scratch/physical-table-row-fragments.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-run-colors.docx "$scratch/physical-direct-run-colors.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-hyperlink.docx "$scratch/physical-direct-hyperlink.docx"
 cp crates/rocx-layout/tests/fixtures/physical-inline-png.docx "$scratch/physical-inline-png.docx"
@@ -155,6 +161,9 @@ body hit.
 For the [fixed-grid table fixture](../../../crates/rocx-layout/tests/fixtures/fixed-grid-table.md),
 it compares the served bytes, checks wrapped cell outlines on a table-only
 sheet, and verifies that clicks in table cells do not yield body hits.
+For the split table row fixture, it checks the shared source identity and
+nonoverlapping bands on two sheets, with no duplicate glyphs or body hits on
+continuation ink.
 For the [direct run colors fixture](../../../crates/rocx-layout/tests/fixtures/direct-run-colors.md),
 it compares the served bytes, checks colored and uncolored glyphs against the
 row-local spans, and drags across colored text to verify scalar selection.
@@ -216,8 +225,11 @@ selection geometry.
 and shaped glyphs. The worker posts them alongside the page buffers, without
 adding them to the transfer list. Labels use the same glyph outlines as the
 body and stories in a separate, nonselectable layer.
-`pageTableRows(index)` provides copied table row and cell geometry without
-adding body rows. The painter combines each cell row's page-local origin and
+`pageTableRows(index)` (`page_table_rows` in Rust; `page_table_rows_json` in
+Python) provides copied table row and cell geometry without adding body rows.
+Each fragment retains the source `body_index` and `row` and reports its
+half-open band range `[fragment_start, fragment_end)`. Atomic rows report
+`[0, 1)`. The painter combines each placed cell row's page-local origin and
 baseline with its shaped glyph offsets and sizes. The separate table layer
 shares the page's outline definitions but does not participate in body navigation.
 `pageGlyphColors(index)` returns body paint spans `{ row, start, end, rgb }`
