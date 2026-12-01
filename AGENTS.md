@@ -1,6 +1,21 @@
 Before doing anything, consult `docs/PLAN.md`. Update that plan when your work
 or the engineer's direction changes it.
 
+## Active “don’t stop” assignment
+
+Continue building the DOCX layout engine until the coverage and qualification
+gates in `docs/PLAN.md` and `docs/LAYOUT-PLAN.md` are met. A completed slice,
+an open PR, or pending hosted checks is not a stopping point: advance the next
+ready slice and the merge queue in parallel. Keep the plan current with
+remaining work, verification, and blockers so work can resume across sessions.
+Honor later user direction; if no safe in-scope work can proceed, report the
+blocker rather than guessing or bypassing a gate.
+
+When the assignment is complete, record that in the plan and retire this
+entry. When the user gives a new “don’t stop” instruction, update this section
+with the newly authorized task and its completion criteria. Do not substitute
+an unrelated task without that direction.
+
 Never start or resume an Astra subagent unless the user explicitly authorizes
 Astra for that task. General permission to delegate or parallelize is not
 authorization to use Astra. Otherwise, explicitly select Sol for difficult
