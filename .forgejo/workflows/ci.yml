@@ -1,0 +1,77 @@
+name: Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: docker
+    env:
+      PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: uv sync --locked --no-install-project --group test
+      - run: bash tools/ci/configure_libpython.sh
+      - run: cargo fmt --all --check
+      # The Rust readback tests use the provisioned python-docx, not rocx.
+      - run: UV_NO_SYNC=1 cargo test --locked -p rocx -p rocx-layout --all-features --all-targets
+      - run: cargo test --locked -p rocx -p rocx-layout --all-features --doc
+      - run: cargo clippy --locked -p rocx -p rocx-layout -p rocx-layout-python --all-features --all-targets -- -D warnings
+      - if: github.event_name != 'pull_request'
+        run: cargo doc --locked --all-features --no-deps --document-private-items
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  rust-msrv:
+    runs-on: docker
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: https://github.com/dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.88.0"
+      # Keep the minimum Rust version and the feature-free build checked.
+      - run: cargo check --locked -p rocx --no-default-features --all-targets
+      - run: cargo check --locked -p rocx-layout -p rocx-mcp --all-targets
+      - uses: https://github.com/astral-sh/setup-uv@v6
+      - name: Check compiled editor inventory and MCP coverage
+        run: |
+          python_version=$(cat .python-version)
+          uv run --no-project --python "$python_version" python tools/mcp_parity_surface.py --check
+          uv run --no-project --python "$python_version" python tools/check_mcp_parity.py --require-complete
+          uv run --no-project --python "$python_version" --with-requirements tests/mcp/requirements.txt pytest -q tests/mcp_parity
+
+  python:
+    runs-on: docker
+    env:
+      ROCX_SCHEMA_DIR: ${{ github.workspace }}/.validation-schemas
+      ROCX_REQUIRE_SCHEMAS: "1"
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: uv sync --locked --group test
+      - run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
+      - run: uv run --no-sync pytest
+      - run: uv run --no-sync python tools/check_wheel.py
+      - name: Compare installed layout consumer against native geometry
+        run: |
+          uv pip install ./crates/rocx-layout
+          .venv/bin/python crates/rocx-layout/tests/python_consumer.py --native
+      - run: cargo run --locked --example feature_parity -- "${{ runner.temp }}/features.docx"
+      - run: uv run --no-sync python tools/validate_ooxml.py "${{ runner.temp }}/features.docx"
