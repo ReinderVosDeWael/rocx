@@ -183,9 +183,10 @@ single-column document and `columnCount` for the two-column counterpart.
 Neither publishes geometry at this baseline. The exact diagnostics agree
 in native Rust, installed Python, and Wasm (41 parity tests passed locally).
 [Inactive Writer grid metadata (#161)](https://github.com/ReinderVosDeWael/rocx/issues/161)
-is in progress in `/tmp/opencode/rocx-writer-metadata.bI0kr0yN`. Retain
-that worktree until tests and changes are committed, then remove it once
-no session is using it.
+no longer blocks the single-column fixture when the grid is explicitly
+disabled. Active grid modes and columns remain guarded. The next rejection
+is `pageFormat`; the sectioned profile must handle explicit decimal
+numbering without implying support for active numbering fields or restarts.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
 is the next typography slice: an opt-in caller-supplied catalog, one
 effective face per paragraph, no system font discovery, and face-aware
