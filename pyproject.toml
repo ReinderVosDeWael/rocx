@@ -33,6 +33,7 @@ test = [
 ]
 
 [tool.maturin]
+manifest-path = "crates/rocx-core/Cargo.toml"
 python-source = "python"
 module-name = "rocx._native"
 features = ["python-bindings", "pyo3/extension-module"]
@@ -42,8 +43,9 @@ cache-keys = [
     { file = "pyproject.toml" },
     { file = "Cargo.toml" },
     { file = "Cargo.lock" },
-    { file = "src/**/*.rs" },
-    { file = "assets/*" },
+    { file = "crates/rocx-core/Cargo.toml" },
+    { file = "crates/rocx-core/src/**/*.rs" },
+    { file = "crates/rocx-core/assets/*" },
     { file = "python/**/*.py" },
 ]
 

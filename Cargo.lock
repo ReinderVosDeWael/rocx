@@ -721,6 +721,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rocx-render"
+version = "0.1.0"
+dependencies = [
+ "rocx-layout",
+ "roxmltree",
+ "ttf-parser",
+]
+
+[[package]]
 name = "roxmltree"
 version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

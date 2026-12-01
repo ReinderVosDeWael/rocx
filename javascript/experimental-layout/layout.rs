@@ -55,6 +55,7 @@ pub fn plain_section(bytes: &[u8]) -> Result<JsValue, JsError> {
 pub struct ExperimentalLayoutSession {
     session: LayoutSession,
     revision: u32,
+    painter: rocx_render::PagePainter,
 }
 
 #[wasm_bindgen]
@@ -69,6 +70,7 @@ impl ExperimentalLayoutSession {
         Ok(Self {
             session,
             revision: 0,
+            painter: Default::default(),
         })
     }
 
@@ -83,6 +85,7 @@ impl ExperimentalLayoutSession {
         Ok(Self {
             session: LayoutSession::with_cache_budget(font, size, budget).map_err(js_error)?,
             revision: 0,
+            painter: Default::default(),
         })
     }
 
@@ -107,7 +110,25 @@ impl ExperimentalLayoutSession {
         Ok(Self {
             session,
             revision: 0,
+            painter: Default::default(),
         })
+    }
+
+    /// Paint an existing body-only physical page without shaping or reflow.
+    #[wasm_bindgen(js_name = paintPageSvg)]
+    pub fn paint_page_svg(
+        &mut self,
+        snapshot: &ExperimentalPhysicalLayoutSnapshot,
+        #[wasm_bindgen(unchecked_param_type = "number")] page: JsValue,
+    ) -> Result<String, JsValue> {
+        let page = integer(&page, "page", 0, u32::MAX.into())? as usize;
+        self.painter
+            .paint_page_svg(&self.session, &snapshot.snapshot, page)
+            .map_err(|error| {
+                let js = js_sys::Error::new(&error.to_string());
+                js.set_name(error.code());
+                JsValue::from(js)
+            })
     }
 
     #[wasm_bindgen(getter,js_name=cacheStats,unchecked_return_type="ExperimentalLayoutCacheStats")]
@@ -124,6 +145,7 @@ impl ExperimentalLayoutSession {
     #[wasm_bindgen(js_name=clearCaches)]
     pub fn clear_caches(&mut self) {
         self.session.clear_caches();
+        self.painter.clear_cache();
     }
 
     /// Lay out plain paragraphs, retaining the resulting geometry in Wasm.
@@ -197,24 +219,23 @@ impl ExperimentalLayoutSession {
     }
 
     /// Open a DOCX with resolved font sizes and NextPage sections.
+    /// Eligible body rows support direct left, center, and right tab stops
+    /// without leaders, fallback stops, or soft wrapping.
     #[wasm_bindgen(js_name = openSizedSectionPages)]
     pub fn open_sized_section_pages(
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
     ) -> Result<ExperimentalSectionedPages, JsError> {
-        let bytes = docx_bytes(bytes)?;
-        let revision = self.next_revision()?;
-        let opened = self
-            .session
-            .open_sized_section_pages(&bytes.to_vec())
-            .map_err(js_error)?;
-        let snapshot_id = next_physical_snapshot_id()?;
-        self.revision = revision;
-        Ok(ExperimentalSectionedPages {
-            opened,
-            revision,
-            snapshot_id,
-        })
+        self.open_section_pages_with(bytes, LayoutSession::open_sized_section_pages)
+    }
+
+    /// Open ordinary body paragraphs across NextPage sections with the session's named faces.
+    #[wasm_bindgen(js_name = openDirectFontSectionPages)]
+    pub fn open_direct_font_section_pages(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
+    ) -> Result<ExperimentalSectionedPages, JsError> {
+        self.open_section_pages_with(bytes, LayoutSession::open_direct_font_section_pages)
     }
 
     /// Open a working-text draft for one zero-based editable paragraph.
@@ -239,6 +260,23 @@ impl ExperimentalLayoutSession {
 }
 
 impl ExperimentalLayoutSession {
+    fn open_section_pages_with(
+        &mut self,
+        bytes: JsValue,
+        open: fn(&mut LayoutSession, &[u8]) -> Result<SectionedPages, String>,
+    ) -> Result<ExperimentalSectionedPages, JsError> {
+        let bytes = docx_bytes(bytes)?;
+        let revision = self.next_revision()?;
+        let opened = open(&mut self.session, &bytes.to_vec()).map_err(js_error)?;
+        let snapshot_id = next_physical_snapshot_id()?;
+        self.revision = revision;
+        Ok(ExperimentalSectionedPages {
+            opened,
+            revision,
+            snapshot_id,
+        })
+    }
+
     fn open_pages_with(
         &mut self,
         bytes: JsValue,
@@ -478,6 +516,12 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&links)
     }
 
+    /// Copy read-only source bookmark ranges in body order, or [].
+    #[wasm_bindgen(unchecked_return_type = "readonly ExperimentalLayoutBookmarkRange[]")]
+    pub fn bookmarks(&self) -> Result<JsValue, JsError> {
+        to_js(&self.snapshot.bookmarks())
+    }
+
     /// Copy body underline paint: [] if empty, undefined if the sheet is missing.
     #[wasm_bindgen(js_name = pageUnderlines, unchecked_return_type = "readonly ExperimentalLayoutUnderlineSegment[] | undefined")]
     pub fn page_underlines(
@@ -519,6 +563,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
             .map(serde_json::to_string)
             .transpose()
             .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Copy page border paint: [] if unpainted, undefined if the sheet is missing.
+    #[wasm_bindgen(js_name = pageBorders, unchecked_return_type = "readonly ExperimentalLayoutPageBorderPaint[] | undefined")]
+    pub fn page_borders(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(borders) = self.snapshot.page_borders(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&borders)
     }
 
     /// Copy body image placements for a zero-based sheet: [] if empty, undefined if missing.

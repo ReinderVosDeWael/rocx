@@ -191,7 +191,7 @@ what is displayed.
 | --- | --- | --- |
 | 1 | Resolved run and paragraph formatting | [#99](https://github.com/ReinderVosDeWael/rocx/issues/99): pin one face; combine inherited/direct sizes, line metrics, and cache keys without splitting graphemes or wrapping at equivalent run boundaries. |
 | 2 | Font choice, scripts, tabs, justification and decorative paint | Resolve style/default/theme precedence and font fallback; verify shaping, bidi caret order, and selectable logical text separately. |
-| 3 | Break policy, sections, columns, headers and footers | Add keeps, widows, explicit breaks and section continuation; qualify page-dependent story selection and preserved checkpoints. |
+| 3 | Break policy, sections, columns, headers, footers and page borders | Add keeps, widows, explicit breaks and section continuation; qualify page-dependent story and border selection and preserved checkpoints. |
 | 4 | Lists and tables | Resolve counters, labels and styles; use independent fixtures for cell grids, merges, row fragmentation and repeated headers. |
 | 5 | Links, fields, revisions, controls, comments and notes | Establish display policies and source-mapped overlays; qualify footnote reservation and repagination. |
 | 6 | Inline and floating objects | Start with measured inline images; qualify shapes, text boxes, charts, fractions, then wrapping and stacking of anchored objects. |
@@ -242,6 +242,16 @@ metrics, and outline lookup by face identity. Qualify with fonts of
 different units per em and colliding numeric glyph IDs, checking both
 face-only reflow and package-preserving edits.
 
+For [#45](http://forgejo.home/reinder/rocx/issues/45), compose the guarded
+inherited and direct Latin face cascade with `NextPage` section geometry in
+an explicit two-face opening. Limit it to ordinary body runs and line
+breaks, including empty boundary paragraphs and their inherited metrics.
+Do not admit stories, tables, numbering, other rich inlines, or odd/even
+starts through this profile. Keep the sized sectioned and single-section
+direct-face openings unchanged. Test a style-only face change across
+different section dimensions, unchanged-section reuse, and later-section
+preview bytes using pinned faces in Rust, Python, and Wasm.
+
 For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
 break-only run after ordinary text sets the existing physical break
 boundary before the next eligible paragraph in the same section. Do not
@@ -280,6 +290,10 @@ working drafts, stories, and other transition types are later slices.
 [#107](https://github.com/ReinderVosDeWael/rocx/issues/107) paints default
 header/footer stories, including inherited references, as read-only margin
 layers. Fit them at the owning section's width without changing body flow.
+Direct left, center and right paragraph alignment is resolved from the
+physical story part but placed per line at each effective section's width.
+The story remains read-only; do not infer inherited alignment or accept
+justification, and keep the existing band bounds and variant selection.
 
 [#109](https://github.com/ReinderVosDeWael/rocx/issues/109) supports one
 direct decimal level (`%1.`) per concrete numbering instance, with an
@@ -345,6 +359,16 @@ cell deficits and preparing repeated headers; reject exact and automatic
 height rules in this slice. Keep cell text top-aligned and use the larger
 row extent for cache validation and pagination.
 
+For [#50](http://forgejo.home/reinder/rocx/issues/50), admit direct positive
+`exact` heights in otherwise eligible fixed-grid tables without split rows,
+repeated headers, or vertical merges. Measure each cell at its actual grid
+width with its margins; reject when the natural line boxes, ink, and margins
+exceed the requested height. Use the declared height for page fit and row
+placement, without clipping, scaling or vertically shifting text. Prove
+the one-layout-unit pagination and clipping boundaries independently,
+compare warm and cold snapshots, and use the same fixtures to compare
+geometry, diagnostics and a following-paragraph preview across hosts.
+
 For [#125](https://github.com/ReinderVosDeWael/rocx/issues/125), project
 direct body run RGB colors without putting them in shaping or page keys.
 Rebuild the paint mapping from current source spans. Reject supported
@@ -366,12 +390,38 @@ caret stops. Insert it when publishing the physical page sequence, not
 into the section's reusable row checkpoints. First/even stories use
 the final physical sheet numbers.
 
+For [Forgejo #47](http://forgejo.home/reinder/rocx/issues/47), paint guarded
+direct section borders without changing the body box, row checkpoints,
+selection, or source scalars. Space is in points and is measured from the
+paper edge to the outer stroke edge (`page`), or from the body margin to
+the inner stroke edge (`text`, default). Strokes extend inward from paper
+or outward from the body box, respectively. On a missing adjacent side,
+the span stops at the paper edge or body margin; at a corner, the horizontal
+edge paints over the vertical edge. Stroke size is in eighths of a point.
+Only explicit RGB single and dashed edges are projected; the demo uses a
+fixed visual dash pattern, not a claim of Word-exact dash phase or corner
+rendering. Honor `firstPage`, `notFirstPage`, and default `allPages` per
+section, without painting synthesized parity sheets. Reject out-of-sheet
+strokes, collapsed spans, art, theme/automatic colors, and shadow/frame or
+other opaque settings. Reject text-relative borders with effective margin
+stories, including inherited ones: the profile does not resolve the border
+settings that determine whether to surround header or footer text. Columns
+remain a separate pagination slice.
+
 [#131](https://github.com/ReinderVosDeWael/rocx/issues/131) starts with
 direct relationship-selected HTTP(S) hyperlinks in body text. Preserve
 their source scalars in the normal row stream and expose read-only
 page regions separately. Reject unsupported link structures and
 cluster-cutting boundaries; never follow or fetch a target as part of
 layout. Link target changes should not invalidate positioning.
+
+For [#51](http://forgejo.home/reinder/rocx/issues/51), start with direct,
+nonempty, nonoverlapping same-paragraph bookmark pairs in the sectioned
+body profile. Require unambiguous IDs and names, ordinary text runs, and
+valid shaped caret boundaries. Expose half-open body scalar ranges separately
+from paint and cache keys. Block previews in bookmark paragraphs and verify
+that an unrelated preview preserves the markers. Defer collapsed and
+cross-paragraph bookmarks, comments, and bookmark-link targets/navigation.
 
 For [#133](https://github.com/ReinderVosDeWael/rocx/issues/133), begin with
 paragraphs containing just one plain embedded inline PNG. Reserve its
@@ -406,6 +456,15 @@ the text on either side independently from the stop positions. Keep stop
 positions with the wrapping inputs. Reject fallback stops, leaders, and
 tabbed hard rows that would require soft wrapping.
 
+The first [#46](http://forgejo.home/reinder/rocx/issues/46) increment adds
+center and right stops to that profile. Select the first authored stop
+ahead of the current pen. Align the following field's shaped advance
+midpoint or end, stopping at the next tab or hard row end. Reject a
+placement that leaves no positive selectable advance; do not try later
+or implicit stops. A stop's position and alignment both belong to the
+wrap key, not the shape key. Decimal, bar, clear, logical alignment,
+inherited/default stops, leaders, and tabbed soft wrapping stay guarded.
+
 For [#141](https://github.com/ReinderVosDeWael/rocx/issues/141), show
 eligible stored results of direct simple `DATE` and `TIME` fields as
 ordinary scalar text without evaluating the instruction. Mark their
@@ -421,6 +480,13 @@ For [#145](https://github.com/ReinderVosDeWael/rocx/issues/145), start
 with unbound direct inline plain-text controls. Render stored text and
 refuse preview edits in their paragraphs. Do not resolve custom XML
 bindings or placeholders; leave control metadata out of layout keys.
+
+For [#54](http://forgejo.home/reinder/rocx/issues/54), admit direct inline
+drop-downs only when an explicit `w:lastValue` selects a unique nonempty
+value with a single-line label exactly matching the one unformatted
+cached text run. Reject inconsistent caches and richer forms; do not
+resolve or change the selection. Keep the same read-only paragraph policy
+and exclude unused labels from layout keys.
 
 For [#147](https://github.com/ReinderVosDeWael/rocx/issues/147), start
 with a measured plain footnote block on the sheet containing its
@@ -438,10 +504,29 @@ notes on the sheet, with a gap before each note. A candidate row must fit
 with its own note as well as notes already placed. The page cache compares
 reservation heights only; note ink and marker numbers are repainted.
 
+[Forgejo #53](http://forgejo.home/reinder/rocx/issues/53) starts with
+document-wide continuous footnote numbering in those existing bands.
+Accept an authored decimal start and decimal or Roman format, checking the
+last counter before shaping. Use the same formatted label in the trailing
+body marker and note text. Check advances and ink in the remaining trailing
+width and reject markers that do not fit on one row. Marker shape/wrap reuse
+keys include its text and available width as usual; body wrap keys are
+unchanged. The page cache still depends on reservation heights, not the
+formatted label. Per-section/page restarts, alternate placement, custom
+marks, special entries, continuations and endnote flow are separate work.
+
 For [#150](https://github.com/ReinderVosDeWael/rocx/issues/150), direct
 single-level `upperRoman` and `lowerRoman` reuse the decimal fixed
 tab/gutter contract. Counters run from 1 to 3999 and label changes do
 not enter body cache keys.
+
+For [Forgejo #49](http://forgejo.home/reinder/rocx/issues/49), direct
+single-level `upperLetter` and `lowerLetter` reuse that gutter. Repeat the
+letter at each rollover (`Z.`, `AA.`, `BB.`) and bound generated labels to
+32 letters before shaping. Case changes repaint labels without modifying
+body geometry, scalar offsets, or the source numbering part. Keep glyph
+bullets, overrides, explicit restarts, style links, and broader multilevel
+numbering separate.
 
 ## Delivery order and exit tests
 

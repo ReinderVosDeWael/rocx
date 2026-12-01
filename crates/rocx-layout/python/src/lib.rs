@@ -172,9 +172,19 @@ impl Session {
             .map_err(PyValueError::new_err)
     }
     /// Open a DOCX with resolved font sizes and NextPage sections.
+    /// Eligible body rows support direct left, center, and right tab stops
+    /// without leaders, fallback stops, or soft wrapping.
     fn open_sized_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
         self.0
             .open_sized_section_pages(docx)
+            .map(Mutex::new)
+            .map(Sectioned)
+            .map_err(PyValueError::new_err)
+    }
+    /// Open ordinary body paragraphs across NextPage sections with the session's named faces.
+    fn open_direct_font_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
+        self.0
+            .open_direct_font_section_pages(docx)
             .map(Mutex::new)
             .map(Sectioned)
             .map_err(PyValueError::new_err)
@@ -469,6 +479,11 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize read-only source bookmark ranges in body order, or `"[]"`.
+    fn bookmarks_json(&self) -> PyResult<String> {
+        serde_json::to_string(self.0.bookmarks()).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// Serialize page-local underline paint, or return None for a missing page.
     fn page_underlines_json(&self, index: usize) -> PyResult<Option<String>> {
         self.0
@@ -491,6 +506,15 @@ impl Physical {
     fn page_footnotes_json(&self, index: usize) -> PyResult<Option<String>> {
         self.0
             .page_footnotes(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Serialize border paint; `"[]"` on an unpainted sheet, None on a missing sheet.
+    fn page_borders_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_borders(index)
             .map(serde_json::to_string)
             .transpose()
             .map_err(|e| PyValueError::new_err(e.to_string()))

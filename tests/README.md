@@ -38,7 +38,7 @@ This is environment configuration, not a library dependency.
   [catalog inventory](../examples/ALL_FEATURES.md).
 
 Content and serialization tests assert the documented native contract directly.
-Feature-specific test builders live in `tests/support`, independent of example
+Feature-specific test builders live in `crates/rocx-core/tests/support`, independent of example
 implementations. The catalog tests intentionally run the actual example programs
 so the documents used for visual inspection cannot drift from their checks.
 

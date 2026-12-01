@@ -10,7 +10,46 @@ permissions:
   contents: read
 
 jobs:
+  impact:
+    name: mcp-impact
+    runs-on: docker
+    outputs:
+      mcp: ${{ steps.select.outputs.mcp }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        id: history
+        continue-on-error: true
+        uses: https://github.com/actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        shell: bash
+        env:
+          HISTORY: ${{ steps.history.outcome }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
+            echo "Full verification: $GITHUB_EVENT_NAME."
+          elif [[ $HISTORY != success || ! $PR_BASE =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Full verification: checkout history or event base unavailable."
+          elif ! scratch=$(mktemp -d); then
+            echo "Full verification: cannot stage base selector."
+          else
+            trap 'rm -rf "$scratch"' EXIT
+            if git show "$PR_BASE:tools/ci/impact.py" > "$scratch/impact.py" &&
+               GITHUB_OUTPUT="$scratch/output" python3 "$scratch/impact.py" &&
+               [[ -s "$scratch/output" ]]; then
+              cat "$scratch/output" >> "$GITHUB_OUTPUT"
+            else
+              echo "Full verification: base selector unavailable or failed."
+            fi
+          fi
+
   installed-mcp:
+    needs: impact
+    if: needs.impact.outputs.mcp != 'false'
     runs-on: docker
     timeout-minutes: 35
     env:
@@ -30,10 +69,25 @@ jobs:
       - uses: https://github.com/dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: bash tools/ci/install_uv.sh
       - run: cargo test --locked -p rocx-mcp --all-targets
       - run: cargo clippy --locked -p rocx-mcp --all-targets -- -D warnings
       - run: cargo install --locked --path crates/rocx-mcp --root "$ROCX_MCP_INSTALL_PREFIX"
       - run: cargo build --locked -p rocx-mcp --examples
       - run: uv run --no-project --python "$(cat .python-version)" --with-requirements tests/mcp/requirements.txt python tools/validate_ooxml.py --download-schemas
       - run: uv run --no-project --python "$(cat .python-version)" --with-requirements tests/mcp/requirements.txt pytest -q -p no:cacheprovider tests/mcp
+
+  mcp-qualified:
+    needs: [impact, installed-mcp]
+    if: always()
+    runs-on: docker
+    env:
+      IMPACT: ${{ needs.impact.result }}
+      MCP: ${{ needs.installed-mcp.result }}
+      EXPECT_MCP: ${{ (needs.impact.outputs.mcp != 'false') && 'success' || 'skipped' }}
+    steps:
+      - shell: bash
+        run: |
+          echo "impact=$IMPACT; installed-mcp=$MCP (expected $EXPECT_MCP)"
+          test "$IMPACT" = success
+          test "$MCP" = "$EXPECT_MCP"

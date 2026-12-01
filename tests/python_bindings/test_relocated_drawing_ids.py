@@ -11,7 +11,7 @@ from rocx.editor import HeaderImageEdit, ImportedDocument
 
 
 async def test_python_docx_relocated_header_drawing_ids():
-    image_bytes = (Path(__file__).parents[1] / "fixtures/images/sample.png").read_bytes()
+    image_bytes = (Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png").read_bytes()
     source = docx.Document()
     source.sections[0].header.paragraphs[0].add_run().add_picture(io.BytesIO(image_bytes))
     stream = io.BytesIO()

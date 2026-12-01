@@ -321,6 +321,7 @@ dependencies = [
  "js-sys",
  "rocx",
  "rocx-layout",
+ "rocx-render",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
@@ -337,6 +338,14 @@ dependencies = [
  "rustybuzz",
  "serde",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "rocx-render"
+version = "0.1.0"
+dependencies = [
+ "rocx-layout",
+ "ttf-parser",
 ]
 
 [[package]]

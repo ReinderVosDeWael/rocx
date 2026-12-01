@@ -13,7 +13,7 @@ fn writer_documents_do_not_silently_publish_incomplete_geometry() {
     for (input, expected) in [
         (
             WRITER_SINGLE,
-            "body block 0 inline 1: inline page break requires a final standalone break run between ordinary nonempty text paragraphs in the same section",
+            "styles: unsupported inherited run property w:rFonts",
         ),
         (WRITER_COLUMNS, "section 0: unsupported columnCount"),
     ] {
