@@ -4,9 +4,9 @@ Use the existing sectioned-layout fixtures under
 [`crates/rocx-layout/tests/fixtures/`](../crates/rocx-layout/tests/fixtures/).
 Select pages by the listed layout property, not by a hard-coded page index.
 These are test inputs for [#65](http://forgejo.home/reinder/rocx/issues/65).
-Native and Wasm agree on body color and underline ink; the demo still uses
-the reference painter for those rich fixtures. The other rich layers below
-are not yet implemented in the shared SVG painter.
+Native and Wasm agree on body color and underline ink. The demo uses Rust SVG
+for those fixtures and the reference painter for rich sources whose full ink
+is not yet supported.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |

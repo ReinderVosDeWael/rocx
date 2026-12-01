@@ -817,10 +817,14 @@ try {
   await click("#colored");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-run-colors.docx · read-only"),
     "opened run color DOCX");
+  await waitForInk();
   assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
     ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
 
-  const { actual, expected, uniqueOutlines, missing, start: colorDragStart, end: colorDragEnd } = await evaluate(async (fixture) => {
+  const {
+    actual, expected, uniqueOutlines, missing, inkSources, rasterColors,
+    start: colorDragStart, end: colorDragEnd,
+  } = await evaluate(async (fixture) => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();
     const load = (name) => fetch(new URL(name, location.href));
@@ -847,8 +851,8 @@ try {
             const scale = glyphSizes[glyph] / atlas.unitsPerEm;
             const gx = x + (glyphs[glyph * 5 + 1] | 0);
             const gy = baseline + (glyphs[glyph * 5 + 2] | 0);
-            visible.push([`#page-${index}-glyph-${id}`, `translate(${gx} ${gy}) scale(${scale} ${-scale})`,
-              span ? `rgb(${span.rgb.join(", ")})` : "rgb(0, 0, 0)", !!span]);
+            const fill = span ? `#${span.rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}` : "#000000";
+            visible.push([`#f0g${id}`, `translate(${gx} ${gy}) scale(${scale} ${-scale})`, fill, !!span]);
           }
           if (!start && visible.length - firstVisible > 1 && visible.slice(firstVisible).some((glyph) => glyph[3])) {
             const width = lines[row * 9 + 4] | 0;
@@ -858,16 +862,36 @@ try {
         }
         return visible;
       });
-      const pages = [...document.querySelectorAll("svg.docx")];
+      const images = [...document.querySelectorAll("#pages img.page-ink")];
+      const pages = await Promise.all(images.map(async (image) =>
+        new DOMParser().parseFromString(await (await fetch(image.src)).text(), "image/svg+xml")));
+      const knownColors = [[192, 32, 48], [32, 80, 176], [0, 0, 0]];
+      const raster = new Set();
+      for (const image of images) {
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth * 4;
+        canvas.height = image.naturalHeight * 4;
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0; i < pixels.length; i += 4) {
+          for (const [index, [r, g, b]] of knownColors.entries()) {
+            if (pixels[i] === r && pixels[i + 1] === g && pixels[i + 2] === b && pixels[i + 3] === 255) {
+              raster.add(index);
+            }
+          }
+        }
+      }
       return {
-        expected, start, end,
-        actual: pages.map((page) => [...page.querySelectorAll(":scope > g > use")].map((use) => [
-          use.getAttribute("href"), use.getAttribute("transform"), getComputedStyle(use).fill, use.hasAttribute("fill"),
+        expected, start, end, inkSources: images.map((image) => image.src),
+        rasterColors: [...raster].sort(),
+        actual: pages.map((page) => [...page.querySelectorAll("svg > g > use")].map((use) => [
+          use.getAttribute("href"), use.getAttribute("transform"), use.getAttribute("fill") ?? "#000000", use.hasAttribute("fill"),
         ])),
         uniqueOutlines: pages.every((page) => {
           const paths = [...page.querySelectorAll("defs path")];
           return paths.length === new Set(paths.map((path) => path.id)).size &&
-            paths.every((path) => path.getAttribute("d") === atlas.paths[Number(path.id.split("-").at(-1))] &&
+            paths.every((path) => path.getAttribute("d") === atlas.paths[Number(path.id.slice(3))] &&
               !path.hasAttribute("fill"));
         }),
         missing: geometry.pageGlyphColors(geometry.pageCount) === undefined,
@@ -880,8 +904,9 @@ try {
   }, colorFixture);
   assert.ok(uniqueOutlines && missing, "uncolored shared outlines and undefined for a missing sheet");
   assert.deepEqual(new Set(actual.flat().map((glyph) => glyph[2])),
-    new Set(["rgb(192, 32, 48)", "rgb(32, 80, 176)", "rgb(0, 0, 0)"]),
+    new Set(["#c02030", "#2050b0", "#000000"]),
     "both fixture colors and default black appear on visible glyphs");
+  assert.deepEqual(rasterColors, [0, 1, 2], "both run colors and black are visible in the decoded images");
   assert.deepEqual(actual, expected, "only the specified row-local glyphs receive fills, without changing geometry");
 
   assert.ok(colorDragStart && colorDragEnd, "fixture has a selectable colored row with multiple glyphs");
@@ -891,6 +916,9 @@ try {
   await mouse(move(colorStart), down, move(colorEnd), up);
   await waitFor(() => document.querySelector(".selection") && document.querySelector(".caret") &&
     document.querySelector("#status").textContent.includes("scalar offset"), "colored body text remains selectable");
+  assert.deepEqual(await evaluate(() => [...document.querySelectorAll("#pages img.page-ink")].map((img) => img.src)),
+    inkSources, "the selection overlay leaves the displayed colored ink in place");
+  console.log("Firefox SVG run colors: decoded RGB ink, shared outlines and scalar selection");
 
   const linkFixture = "physical-direct-hyperlink.docx";
   const linkResponse = await fetch(new URL(linkFixture, url));
@@ -1088,21 +1116,32 @@ try {
   await mouse(move(blankPoint), down, up);
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "parity blank does not admit a caret");
   console.log("Firefox odd section start: a fully blank fourth sheet precedes the authored fifth sheet");
-  console.log("Firefox run colors: per-glyph RGB fills, shared outlines and scalar selection");
 
   await click("#underlined");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-underlines.docx · read-only"),
     "direct underlines sample");
-  const underlines = await evaluate(() => Array.from(document.querySelectorAll("[data-underline]"), (rect) => [
-    rect.closest("svg").getAttribute("data-page"),
-    rect.getAttribute("fill"),
-    Number(rect.getAttribute("width")) > 0 && Number(rect.getAttribute("height")) > 0,
-    getComputedStyle(rect).pointerEvents,
-  ]));
-  assert.deepEqual(underlines, [
-    ["0", null, true, "none"], ["0", "rgb(37,60,153)", true, "none"], ["0", "rgb(37,60,153)", true, "none"],
-  ]);
-  console.log("Firefox underlines: visible wrapped decoration with the run's color");
+  await waitForInk();
+  const underlines = await evaluate(async () => {
+    const image = document.querySelector("#pages img.page-ink");
+    const documentSvg = new DOMParser().parseFromString(await (await fetch(image.src)).text(), "image/svg+xml");
+    const [, , width, height] = documentSvg.documentElement.getAttribute("viewBox").split(" ").map(Number);
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth * 8;
+    canvas.height = image.naturalHeight * 8;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return [...documentSvg.querySelectorAll("svg > g > rect")].map((rect) => {
+      const [x, y, w, h] = ["x", "y", "width", "height"].map((name) => Number(rect.getAttribute(name)));
+      const fill = rect.getAttribute("fill");
+      const sx = Math.floor((x + w / 2) * canvas.width / width);
+      const sy = Math.floor((y + h / 2) * canvas.height / height);
+      const [r, g, b] = context.getImageData(sx, sy, 1, 1).data;
+      const visible = fill ? b > r + 30 && b > g + 25 : Math.max(r, g, b) < 100;
+      return [fill, w > 0 && h > 0, visible];
+    });
+  });
+  assert.deepEqual(underlines, [[null, true, true], ["#253c99", true, true], ["#253c99", true, true]]);
+  console.log("Firefox SVG underlines: decoded default and RGB ink across the wrap");
 
   const tabSelection = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));

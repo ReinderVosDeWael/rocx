@@ -6,7 +6,8 @@ drag across rows and pages for selection, or switch the title to reflow in the
 same session.
 
 The fixed text, working-text, styled, and multi-section fixtures display
-body-only SVG images painted by Wasm in the worker. The other fixtures
+SVG images painted by Wasm in the worker, including direct run colors and
+solid underlines. The other rich fixtures
 explicitly use the JavaScript reference painter so their layers are not
 silently omitted. A Rust painter failure on the image path is reported rather
 than installing partial ink. The image and the interactive SVG overlay are
@@ -198,8 +199,9 @@ For the split table row fixture, it checks the shared source identity and
 nonoverlapping bands on two sheets, with no duplicate glyphs or body hits on
 continuation ink.
 For the [direct run colors fixture](../../../crates/rocx-layout/tests/fixtures/direct-run-colors.md),
-it compares the served bytes, checks colored and uncolored glyphs against the
-row-local spans, and drags across colored text to verify scalar selection.
+it compares the served bytes, checks colored glyphs against the row-local
+spans and observes the decoded image pixels. Dragging over colored text
+updates scalar selection without replacing the displayed ink.
 For the [direct hyperlink fixture](../../../crates/rocx-layout/tests/fixtures/direct-hyperlinks.md),
 it compares link regions with both the painted rectangles and scalar selection
 geometry, and clicks and drags inside the link without navigating.
@@ -210,7 +212,7 @@ drags across the image-only sheet without yielding a text hit.
 For the [inline JPEG fixture](../../../crates/rocx-layout/tests/fixtures/inline-jpeg.md),
 it also checks the JPEG MIME, original bytes, extent and stretched edge pixels.
 For the [direct underline fixture](../../../crates/rocx-layout/tests/fixtures/direct-underlines.md),
-it checks separate wrapped paint, run RGB, and pointer-inert decoration.
+it checks the default and RGB decoration on decoded image pixels across a wrap.
 For the [direct face fixture](../../../crates/rocx-layout/tests/fixtures/direct-faces.md),
 it checks the pinned assets, the outlines and scales for colliding glyph IDs,
 and a pointer selection in an alternate-face paragraph.

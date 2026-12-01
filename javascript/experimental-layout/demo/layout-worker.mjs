@@ -25,9 +25,9 @@ const footnoted = "physical-direct-footnote-long.docx";
 const stackedNotes = "physical-multiple-footnotes.docx";
 const bordered = "physical-page-borders.docx";
 const directFaces = "physical-direct-faces-alt.docx";
-// Opt in only known body-only fixtures. The reference view remains responsible
-// for the rich-layer fixtures; a painter failure must not imply complete ink.
-const svgSources = new Set([undefined, sample, styled, sections]);
+// Opt in fixtures whose complete ink is supported. Keep the other rich
+// layers on the reference painter instead of displaying partial SVG ink.
+const svgSources = new Set([undefined, sample, styled, sections, colored, underlined]);
 const lineStride = 9;
 const spec = {
   width: 350 * pt, height: 190 * pt,
