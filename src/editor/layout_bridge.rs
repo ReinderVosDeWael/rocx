@@ -11,18 +11,21 @@ use crate::{
 
 type Check = std::result::Result<(), String>;
 
+mod direct_faces;
 mod final_revisions;
 mod font_sizes;
 mod footnotes;
 mod hyperlinks;
 mod inline_controls;
 mod inline_images;
+mod inline_page_breaks;
 mod numbering;
 mod sectioned;
 mod stored_fields;
 mod stories;
 mod tables;
 
+pub use direct_faces::{ResolvedDirectFontParagraph, resolve_direct_font_faces};
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
@@ -41,6 +44,7 @@ enum Profile {
     Plain,
     Direct,
     FontSizes,
+    DirectFontFaces,
     SectionedFontSizes,
     SectionedTableFlow,
     StoryFontSizes,
@@ -51,7 +55,11 @@ impl Profile {
     fn allows_direct(self) -> bool {
         matches!(
             self,
-            Self::Direct | Self::FontSizes | Self::SectionedFontSizes | Self::SectionedTableFlow
+            Self::Direct
+                | Self::FontSizes
+                | Self::DirectFontFaces
+                | Self::SectionedFontSizes
+                | Self::SectionedTableFlow
         )
     }
 
@@ -59,6 +67,7 @@ impl Profile {
         matches!(
             self,
             Self::FontSizes
+                | Self::DirectFontFaces
                 | Self::SectionedFontSizes
                 | Self::SectionedTableFlow
                 | Self::StoryFontSizes
@@ -116,7 +125,7 @@ fn resolve_profile_sizes(
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
     if profile.allows_sections() {
-        sectioned::verify_settings(doc, profile, false)?;
+        sectioned::verify_settings(doc, profile, false, false)?;
         stories::verify_references(doc, body)?;
     }
     resolve_sizes(doc, body, baseline)
@@ -509,6 +518,9 @@ fn run(node: &Node, profile: Profile) -> Check {
                             "w:sz" => {
                                 attrs(prop, &["w:val"])?;
                                 content(prop, Children::Empty)?;
+                            }
+                            "w:rFonts" if matches!(profile, Profile::DirectFontFaces) => {
+                                direct_faces::declaration(prop)?;
                             }
                             "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
                                 direct_rgb(prop)?;
