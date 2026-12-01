@@ -812,11 +812,15 @@ def verify_content(data: bytes, template: bytes) -> None:
         assert package.read("word/theme/theme1.xml") == seed.read("word/theme/theme1.xml"), "Untouched opaque theme payload retained"
 
 
+def generate_rust(path: pathlib.Path) -> None:
+    subprocess.run(["cargo", "run", "--quiet", "--locked", "--example", "all_features", "--", str(path.resolve())], cwd=ROOT, check=True)
+
+
 def generate(directory: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     """Run both independent API programs, including each program's repeat check."""
     directory.mkdir(parents=True, exist_ok=True)
     rust, python = (directory / f"all_features-{name}.docx" for name in ["rust", "python"])
-    subprocess.run(["cargo", "run", "--quiet", "--locked", "--example", "all_features", "--", str(rust.resolve())], cwd=ROOT, check=True)
+    generate_rust(rust)
     subprocess.run([sys.executable, str(ROOT / "examples/all_features.py"), str(python.resolve())], cwd=ROOT, check=True)
     return rust, python
 
