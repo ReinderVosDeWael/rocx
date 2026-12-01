@@ -165,9 +165,17 @@ mixed vertical merges, repeated headers, or explicit minimum row heights.
 Warm/cold layout, 39 native/Wasm parity cases, installed Python, and Firefox
 passed locally ([PR #155](https://github.com/ReinderVosDeWael/rocx/pull/155)).
 [Two-level decimal lists (#156)](https://github.com/ReinderVosDeWael/rocx/issues/156)
-are in progress. Direct child items use the current parent number and restart
+use the current parent number for direct child items and restart counting
 under each new parent; existing single-level decimal and Roman lists remain
-unchanged. Overrides and explicit restart settings are deferred.
+unchanged. Rust, 40 native/Wasm parity cases, installed Python, and Firefox
+passed locally ([PR #157](https://github.com/ReinderVosDeWael/rocx/pull/157)).
+Overrides and explicit restart settings are deferred.
+[Application-authored corpus (#158)](https://github.com/ReinderVosDeWael/rocx/issues/158)
+is in progress in `/tmp/opencode/rocx-layout-corpus.0oV5ebaA`. Keep the
+worktree until Writer fixtures and admission checks are committed and
+verified; then remove it once no session is using it. Actual Word-authored
+samples still need verified provenance. The first Writer round-trip probe
+rejected a page-format declaration; don't treat that as a pagination result.
 
 ## Active interface milestone: local MCP server (#52)
 
