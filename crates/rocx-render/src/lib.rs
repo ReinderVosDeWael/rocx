@@ -8,8 +8,8 @@ use std::{
 
 use base64::{display::Base64Display, engine::general_purpose::STANDARD};
 use rocx_layout::{
-    Glyph, GlyphColorSpan, ImagePlacement, LayoutSession, PageBorderPaint, PageBorderSide,
-    PageBorderStyle, PhysicalSnapshot, StoryKind, outline,
+    Glyph, GlyphColorSpan, ImagePlacement, LayoutSession, Line, PageBorderPaint, PageBorderSide,
+    PageBorderStyle, PhysicalSnapshot, Row, StoryGeometry, StoryKind, outline,
 };
 use ttf_parser::{Face, Tag, head::IndexToLocationFormat};
 
@@ -247,19 +247,41 @@ impl PagePainter {
         if !colors.is_empty() {
             return Err(invalid);
         }
+        let mut note_ink = String::new();
+        for note in snapshot
+            .page_footnotes(page)
+            .ok_or_else(|| invalid.clone())?
+        {
+            let [marker] = note.marker.as_slice() else {
+                return Err(invalid);
+            };
+            writeln!(
+                note_ink,
+                r#"<g data-footnote="{}" fill="black">"#,
+                note.number
+            )
+            .unwrap();
+            write_glyphs(
+                &mut note_ink,
+                (note.marker_x, note.marker_baseline),
+                &marker.glyphs,
+                0,
+                &[],
+            )?;
+            for line in story_lines(&note.story) {
+                let (row, line) = line.ok_or_else(|| invalid.clone())?;
+                write_glyphs(&mut note_ink, (row.x, row.baseline), &line.glyphs, 0, &[])?;
+            }
+            note_ink.push_str("</g>\n");
+        }
         let mut margin_ink = String::new();
         for (kind, name) in [(StoryKind::Header, "header"), (StoryKind::Footer, "footer")] {
             let Some(story) = snapshot.page_story(page, kind) else {
                 continue;
             };
             writeln!(margin_ink, r#"<g data-story="{name}" fill="black">"#).unwrap();
-            for row in &*story.rows {
-                let line = story
-                    .layout
-                    .paragraphs
-                    .get(row.paragraph)
-                    .and_then(|lines| lines.get(row.line))
-                    .ok_or_else(|| invalid.clone())?;
+            for line in story_lines(story) {
+                let (row, line) = line.ok_or_else(|| invalid.clone())?;
                 // Margin stories are laid out with the primary face, independently
                 // of any body paragraph that happens to share this local index.
                 write_glyphs(&mut margin_ink, (row.x, row.baseline), &line.glyphs, 0, &[])?;
@@ -345,6 +367,7 @@ impl PagePainter {
         svg.push_str("<g fill=\"black\">\n");
         svg.push_str(&body);
         svg.push_str("</g>\n");
+        svg.push_str(&note_ink);
         svg.push_str(&margin_ink);
         svg.push_str(&list_ink);
         svg.push_str(&image_ink);
@@ -352,6 +375,13 @@ impl PagePainter {
         svg.push_str("</svg>\n");
         Ok(svg)
     }
+}
+
+fn story_lines(story: &StoryGeometry) -> impl Iterator<Item = Option<(&Row, &Line)>> {
+    story.rows.iter().map(|row| {
+        let line = story.layout.paragraphs.get(row.paragraph)?.get(row.line)?;
+        Some((row, line))
+    })
 }
 
 fn write_images<'a>(
@@ -468,7 +498,6 @@ fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> 
     [
         (Layer::Tables, nonempty(snapshot.page_table_rows(page))),
         (Layer::Links, nonempty(snapshot.page_links(page))),
-        (Layer::Footnotes, nonempty(snapshot.page_footnotes(page))),
     ]
     .into_iter()
     .find_map(|(layer, present)| present.then_some(layer))
