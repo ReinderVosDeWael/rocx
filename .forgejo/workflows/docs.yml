@@ -4,6 +4,21 @@ on:
   push:
     branches: [main]
   pull_request:
+    paths:
+      - '.forgejo/workflows/docs.yml'
+      - '.python-version'
+      - 'docs/**'
+      - 'examples/**'
+      - '**/*.md'
+      - 'javascript/types/**'
+      - 'javascript/*.d.ts'
+      - 'mkdocs.yml'
+      - 'python/**'
+      - 'pyproject.toml'
+      - 'tools/**'
+      - 'tests/python_bindings/test_docs.py'
+      - 'uv.lock'
+      - '!docs/PLAN.md'
   workflow_dispatch:
 
 permissions:
@@ -12,14 +27,15 @@ permissions:
 jobs:
   build:
     runs-on: docker
+    env:
+      PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
     steps:
       - uses: https://github.com/actions/checkout@v4
         with:
           persist-credentials: false
       - uses: https://github.com/dtolnay/rust-toolchain@stable
       - uses: https://github.com/astral-sh/setup-uv@v6
-      - run: uv sync --locked --group test --group docs --python 3.12
-      - run: uv run --no-sync pytest -q tests/python_bindings/test_docs.py
+      - run: uv sync --locked --group test --group docs
       - run: uv run --no-sync python tools/build_docs.py
       - uses: https://data.forgejo.org/forgejo/upload-artifact@v4
         with:

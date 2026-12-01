@@ -25,6 +25,26 @@ Continue layout on Forgejo. The first layout PR to qualify is
 inherited Latin face selection
 ([#20](http://forgejo.home/reinder/rocx/issues/20)).
 
+## Forgejo verification runtime and cost
+
+Support CPython 3.15 only (CI pins 3.15.2) and Node 26.13.1 only. Keep the
+support declarations, ABI floor and runner pins in sync. Run one Python
+suite with required schemas instead of a matrix and a duplicate standards
+job, and one packed JavaScript run instead of two. Keep a checked Rust
+1.88 build but run the overlapping native and installed MCP behavioral
+suites only once on stable. Use the checksum-pinned upstream Wasm CLI
+instead of compiling it in each run. Keep Firefox and full Rustdoc for
+`main` and manual runs; scope PR documentation builds to their inputs.
+This reduces the maximum automatically triggered job count per PR from
+11 to 6 (5 without a documentation build), excluding manual release
+qualification. Python catalog readback and schema tests share their
+read-only Python-generated package instead of generating it twice; the
+schema test call measured 0.79 s instead of 11.64 s in local runs.
+Keep this topic independent of the active layout stack.
+After its first hosted run, verify required-check names against the branch
+rules and compare execution and queue times separately. Retain the topic
+worktree until hosted verification and any follow-up are done.
+
 Documentation pass: publish user guides and API references only. Keep build, architecture, release and verification procedures such as the [viewer observation record](VIEWER-COMPATIBILITY-RECORD.md) in the repository.
 
 Local build hygiene ([#82](https://github.com/ReinderVosDeWael/rocx/issues/82)):
