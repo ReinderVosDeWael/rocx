@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const [glue, fontPath, fixtureDir, svgPath, firstSectionSvg, secondSectionSvg, colorsSvg,
-  underlinesSvg, ...mixedSectionSvgs] = process.argv.slice(2);
+  underlinesSvg, firstMixedSvg, secondMixedSvg, backBorderSvg, frontBorderSvg] = process.argv.slice(2);
 const glueUrl = pathToFileURL(resolve(glue));
 const { default: init, ExperimentalLayoutSession } = await import(glueUrl);
 await init({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
@@ -46,8 +46,7 @@ try {
   assert.match(underlined, /<rect x="[^"]+" y="[^"]+" [^>]+ fill="#253c99"\/>/);
   assert.equal(session.paintPageSvg(underlinedPages, 0), underlined);
   assert.equal(mixedPages.pageCount, 2);
-  assert.equal(mixedSectionSvgs.length, mixedPages.pageCount);
-  for (const [index, path] of mixedSectionSvgs.entries()) {
+  for (const [index, path] of [firstMixedSvg, secondMixedSvg].entries()) {
     const expected = await readFile(path, "utf8");
     assert.match(expected, /scale\(0\.375 -0\.375\)/);
     assert.match(expected, /scale\(0\.609375 -0\.609375\)/);
@@ -62,13 +61,12 @@ try {
     .find(i => withImage.pageImages(i)?.length);
   assert.notEqual(imagePage, undefined);
   assert.throws(() => session.paintPageSvg(withImage, imagePage), { name: "UnsupportedLayer" });
-  const borderPage = Array.from({ length: withBorders.pageCount }, (_, i) => i)
-    .find(i => withBorders.pageBorders(i)?.length);
-  assert.notEqual(borderPage, undefined);
-  assert.throws(() => session.paintPageSvg(withBorders, borderPage), {
-    name: "UnsupportedLayer",
-    message: /PageBorders/,
-  });
+  assert.equal(withBorders.pageCount, 6);
+  for (const [index, path] of [[0, backBorderSvg], [5, frontBorderSvg]]) {
+    const svg = await readFile(path, "utf8");
+    assert.match(svg, /stroke-dasharray="192 128"/);
+    assert.equal(session.paintPageSvg(withBorders, index), svg);
+  }
   session.clearCaches();
   assert.equal(session.paintPageSvg(page, 0), native);
 } finally {

@@ -384,13 +384,69 @@ fn direct_underlines_paint_after_glyphs_without_moving_them() {
 }
 
 #[test]
+fn section_borders_preserve_the_body_and_paint_on_the_declared_side() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let plain = layout
+        .open_sized_section_pages(fixture!("physical-page-borders-plain"))
+        .unwrap();
+    let bordered = layout
+        .open_sized_section_pages(fixture!("physical-page-borders"))
+        .unwrap();
+    for (page, count) in [4, 0, 0, 0, 0, 2].into_iter().enumerate() {
+        let svg = painter
+            .paint_page_svg(&layout, bordered.geometry(), page)
+            .unwrap();
+        let unchanged = painter
+            .paint_page_svg(&layout, plain.geometry(), page)
+            .unwrap();
+        let doc = Document::parse(&svg).unwrap();
+        let children: Vec<_> = doc
+            .root_element()
+            .children()
+            .filter(|node| node.is_element())
+            .collect();
+        let body = children
+            .iter()
+            .position(|node| node.has_tag_name("g"))
+            .unwrap();
+        assert_eq!(children.len(), 3 + count);
+        assert_eq!(body, if page == 0 { 6 } else { 2 });
+        let main_only = svg
+            .split_inclusive('\n')
+            .filter(|line| !line.starts_with("<line x1=") && !line.starts_with("<rect x="))
+            .collect::<String>();
+        assert_eq!(main_only, unchanged);
+        if count == 0 {
+            continue;
+        }
+        let edge = if page == 0 { children[2] } else { children[3] };
+        let solid = children[4];
+        assert!(edge.has_tag_name("line") && solid.has_tag_name("rect"));
+        assert_eq!(edge.attribute("stroke-dasharray"), Some("192 128"));
+        assert_eq!(edge.attribute("stroke-linecap"), Some("butt"));
+        let (x, top, bottom, dash_color, fill, height) = if page == 0 {
+            ("288", "384", "6016", "#606060", "#203060", "96")
+        } else {
+            ("1184", "1056", "5184", "#004488", "#884422", "32")
+        };
+        assert_eq!(edge.attribute("x1"), Some(x));
+        assert_eq!(edge.attribute("x2"), Some(x));
+        assert_eq!(edge.attribute("y1"), Some(top));
+        assert_eq!(edge.attribute("y2"), Some(bottom));
+        assert_eq!(edge.attribute("stroke"), Some(dash_color));
+        assert_eq!(solid.attribute("fill"), Some(fill));
+        assert_eq!(solid.attribute("height"), Some(height));
+    }
+}
+
+#[test]
 fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
     let mut layout = session();
     let mut painter = PagePainter::default();
     let fixtures: &[(Layer, &[u8])] = &[
         (Layer::Header, fixture!("physical-default-page-stories")),
         (Layer::ListLabels, fixture!("physical-decimal-lists")),
-        (Layer::PageBorders, fixture!("physical-page-borders")),
         (Layer::Tables, fixture!("physical-fixed-grid-table")),
         (Layer::Links, fixture!("physical-direct-hyperlink")),
         (Layer::Images, fixture!("physical-inline-png")),
@@ -404,7 +460,6 @@ fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
                 .page_story(page, rocx_layout::StoryKind::Header)
                 .is_some(),
             Layer::ListLabels => !snapshot.page_list_labels(page).unwrap().is_empty(),
-            Layer::PageBorders => !snapshot.page_borders(page).unwrap().is_empty(),
             Layer::Tables => !snapshot.page_table_rows(page).unwrap().is_empty(),
             Layer::Links => !snapshot.page_links(page).unwrap().is_empty(),
             Layer::Images => !snapshot.page_images(page).unwrap().is_empty(),

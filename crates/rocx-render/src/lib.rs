@@ -6,7 +6,10 @@ use std::{
     sync::Arc,
 };
 
-use rocx_layout::{LayoutSession, PhysicalSnapshot, StoryKind, outline};
+use rocx_layout::{
+    LayoutSession, PageBorderPaint, PageBorderSide, PageBorderStyle, PhysicalSnapshot, StoryKind,
+    outline,
+};
 use ttf_parser::{Face, Tag, head::IndexToLocationFormat};
 
 /// A page feature outside the body-ink profile.
@@ -15,7 +18,6 @@ pub enum Layer {
     Header,
     Footer,
     ListLabels,
-    PageBorders,
     Tables,
     Links,
     Images,
@@ -256,17 +258,75 @@ impl PagePainter {
                 .unwrap();
             writeln!(svg, r#"<path id="f{slot}g{id}" d="{path}"/>"#).unwrap();
         }
-        svg.push_str(
-            "</defs>\n<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n<g fill=\"black\">\n",
-        );
+        svg.push_str("</defs>\n<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n");
+        let borders = snapshot.page_borders(page).ok_or_else(|| invalid.clone())?;
+        write_page_borders(&mut svg, borders, true, page)?;
+        svg.push_str("<g fill=\"black\">\n");
         svg.push_str(&body);
-        svg.push_str("</g>\n</svg>\n");
+        svg.push_str("</g>\n");
+        write_page_borders(&mut svg, borders, false, page)?;
+        svg.push_str("</svg>\n");
         Ok(svg)
     }
 }
 
 fn write_fill(svg: &mut String, [r, g, b]: [u8; 3]) {
     write!(svg, r##" fill="#{r:02x}{g:02x}{b:02x}""##).unwrap();
+}
+
+fn write_page_borders(
+    svg: &mut String,
+    borders: &[PageBorderPaint],
+    behind: bool,
+    page: usize,
+) -> Result<(), RenderError> {
+    for border in borders.iter().filter(|border| border.behind == behind) {
+        let PageBorderPaint {
+            side,
+            style,
+            rgb,
+            left,
+            top,
+            right,
+            bottom,
+            ..
+        } = *border;
+        let width = i64::from(right) - i64::from(left);
+        let height = i64::from(bottom) - i64::from(top);
+        if width <= 0 || height <= 0 {
+            return Err(RenderError::InvalidPageGeometry { page });
+        }
+        match style {
+            PageBorderStyle::Single => {
+                write!(
+                    svg,
+                    r#"<rect x="{left}" y="{top}" width="{width}" height="{height}""#
+                )
+                .unwrap();
+                write_fill(svg, rgb);
+                svg.push_str("/>\n");
+            }
+            PageBorderStyle::Dashed => {
+                let vertical = matches!(side, PageBorderSide::Left | PageBorderSide::Right);
+                let (thickness, x1, y1, x2, y2) = if vertical {
+                    let x = (f64::from(left) + f64::from(right)) / 2.0;
+                    (width, x, f64::from(top), x, f64::from(bottom))
+                } else {
+                    let y = (f64::from(top) + f64::from(bottom)) / 2.0;
+                    (height, f64::from(left), y, f64::from(right), y)
+                };
+                let [r, g, b] = rgb;
+                let dash = 3 * thickness;
+                let gap = 2 * thickness;
+                writeln!(
+                    svg,
+                    r##"<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="#{r:02x}{g:02x}{b:02x}" stroke-width="{thickness}" stroke-linecap="butt" stroke-dasharray="{dash} {gap}"/>"##
+                )
+                .unwrap();
+            }
+        }
+    }
+    Ok(())
 }
 
 fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> {
@@ -280,7 +340,6 @@ fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> 
             snapshot.page_story(page, StoryKind::Footer).is_some(),
         ),
         (Layer::ListLabels, nonempty(snapshot.page_list_labels(page))),
-        (Layer::PageBorders, nonempty(snapshot.page_borders(page))),
         (Layer::Tables, nonempty(snapshot.page_table_rows(page))),
         (Layer::Links, nonempty(snapshot.page_links(page))),
         (Layer::Images, nonempty(snapshot.page_images(page))),

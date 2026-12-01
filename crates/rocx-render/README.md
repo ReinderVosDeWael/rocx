@@ -19,7 +19,9 @@ and revisions of the same face; `clear_cache` releases its cache.
 
 This slice accepts static TrueType outline faces at index zero. Other face
 formats and any face advertising color/bitmap/SVG glyphs are unsupported.
-If a page has headers, footers, labels, page borders, tables, links,
+The painter draws supported solid and dashed section borders in their
+page-local bands, before or after the body according to layout's paint order.
+If a page has headers, footers, labels, tables, links,
 inline images, or footnotes, it returns `UnsupportedLayer`
 instead of exporting partial ink. The renderer does not open DOCX files,
 shape, wrap, edit, or calculate selection and caret overlays.
