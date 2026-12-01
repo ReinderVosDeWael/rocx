@@ -463,6 +463,20 @@ impl ExperimentalPhysicalLayoutSnapshot {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// Serialize all footnotes; "[]" on an empty sheet, undefined on a missing page.
+    #[wasm_bindgen(js_name = pageFootnotesJson)]
+    pub fn page_footnotes_json(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<Option<String>, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        self.snapshot
+            .page_footnotes(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// Copy body image placements for a zero-based sheet: [] if empty, undefined if missing.
     #[wasm_bindgen(js_name = pageImages, unchecked_return_type = "readonly ExperimentalLayoutImagePlacement[] | undefined")]
     pub fn page_images(

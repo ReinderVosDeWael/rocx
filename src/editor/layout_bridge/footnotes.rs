@@ -1,6 +1,7 @@
-//! Relationship-selected, direct footnotes in the first reservation profile.
+//! Relationship-selected, direct footnotes in the guarded reservation profile.
 use super::{Children, ImportedDocument, Node, Profile, RUN_IDS, attrs, content, run};
 use crate::{Diagnostic, Result, Rule, editor::EntryKind, ooxml::WordParts, xml::Content};
+use std::collections::BTreeMap;
 
 /// One trailing body reference and its unformatted note story.
 #[derive(Debug)]
@@ -31,9 +32,9 @@ pub(super) fn reference(run: &Node) -> std::result::Result<&str, String> {
         .ok_or_else(|| "footnote reference requires a positive decimal ID".into())
 }
 
-pub(super) fn resolve(doc: &ImportedDocument, body: &Node) -> Result<Option<ResolvedFootnote>> {
+pub(super) fn resolve(doc: &ImportedDocument, body: &Node) -> Result<Vec<ResolvedFootnote>> {
     let unsupported = |message: &str| Diagnostic::new(Rule::UnsupportedProfile, message);
-    let mut found = None;
+    let mut found = Vec::new();
     for (body_index, paragraph) in body.elements().enumerate().filter(|(_, n)| n.name == "w:p") {
         let mut inlines = paragraph
             .elements()
@@ -45,18 +46,21 @@ pub(super) fn resolve(doc: &ImportedDocument, body: &Node) -> Result<Option<Reso
                 continue;
             }
             let source_id = reference(child).map_err(|error| unsupported(&error))?;
-            if found.is_some() || inline_index == 0 || inlines.peek().is_some() {
+            if inline_index == 0 || inlines.peek().is_some() {
                 return Err(unsupported(
                     "expected one trailing footnote reference in a nonempty body paragraph",
                 )
                 .into());
             }
-            found = Some((body_index, inline_index, source_id));
+            found.push((body_index, inline_index, source_id));
+            if found.len() > 64 {
+                return Err(unsupported("at most 64 direct footnotes are supported").into());
+            }
         }
     }
-    let Some((body_index, inline_index, source_id)) = found else {
-        return Ok(None);
-    };
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
     if let Some((_, settings)) =
         super::super::resource_fields::Part::Settings.load(&doc.package, &doc.main)?
         && settings.child("w:footnotePr").is_some()
@@ -69,34 +73,55 @@ pub(super) fn resolve(doc: &ImportedDocument, body: &Node) -> Result<Option<Reso
         .filter(|entry| entry.kind == EntryKind::Footnote);
     let entry = entries
         .next()
-        .filter(|entry| entry.id == source_id)
         .ok_or_else(|| unsupported("missing relationship-selected footnote entry"))?;
-    if entries.next().is_some() {
-        return Err(unsupported("expected a single ordinary footnote entry").into());
-    }
     let root = doc.package.word(&entry.part_name)?;
-    let text = note_text(&root, source_id).map_err(|error| unsupported(&error))?;
-    Ok(Some(ResolvedFootnote {
-        body_index,
-        inline_index,
-        source_id: source_id.into(),
-        part_name: entry.part_name.clone(),
-        text,
-    }))
+    let mut notes = notes_by_id(&root).map_err(|error| unsupported(&error))?;
+    let mut resolved = Vec::with_capacity(found.len());
+    for (body_index, inline_index, source_id) in found {
+        let note = notes
+            .remove(&source_id.parse::<u32>().expect("checked ID"))
+            .filter(|note| note.get("w:id") == Some(source_id))
+            .ok_or_else(|| unsupported("missing or repeated guarded footnote reference"))?;
+        let text = note_text(note).map_err(|error| unsupported(&error))?;
+        resolved.push(ResolvedFootnote {
+            body_index,
+            inline_index,
+            source_id: source_id.into(),
+            part_name: entry.part_name.clone(),
+            text,
+        });
+    }
+    if !notes.is_empty() {
+        return Err(unsupported("unreferenced footnote entries are unsupported").into());
+    }
+    Ok(resolved)
 }
 
-fn note_text(root: &Node, id: &str) -> std::result::Result<String, String> {
+fn notes_by_id(root: &Node) -> std::result::Result<BTreeMap<u32, &Node>, String> {
     attrs(root, &[])?;
     content(root, Children::Elements)?;
+    let mut notes = BTreeMap::new();
+    for note in root.elements() {
+        if note.name != "w:footnote" || !matches!(note.get("w:type"), None | Some("normal")) {
+            return Err("expected only ordinary footnote entries".into());
+        }
+        let id = note
+            .get("w:id")
+            .and_then(|id| id.parse::<u32>().ok())
+            .filter(|&id| id > 0)
+            .ok_or("expected a positive footnote entry ID")?;
+        if notes.insert(id, note).is_some() {
+            return Err("duplicate footnote entry ID".into());
+        }
+        if notes.len() > 64 {
+            return Err("at most 64 ordinary footnote entries are supported".into());
+        }
+    }
+    Ok(notes)
+}
+
+fn note_text(note: &Node) -> std::result::Result<String, String> {
     let only = |node: &Node| node.elements().count() == 1;
-    let note = root
-        .child("w:footnote")
-        .filter(|node| {
-            only(root)
-                && node.get("w:id") == Some(id)
-                && matches!(node.get("w:type"), None | Some("normal"))
-        })
-        .ok_or("expected a single ordinary footnote entry")?;
     attrs(note, &["w:id", "w:type"])?;
     content(note, Children::Elements)?;
     let paragraph = note
@@ -138,6 +163,24 @@ fn note_text(root: &Node, id: &str) -> std::result::Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn footnote_catalog_rejects_duplicate_numeric_ids_and_special_entries() {
+        let parse = |body| {
+            Node::parse(
+                format!(
+                    "<w:footnotes xmlns:w='{}'>{body}</w:footnotes>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let ordinary = parse("<w:footnote w:id='9'/><w:footnote w:id='2'/>");
+        assert_eq!(notes_by_id(&ordinary).unwrap().len(), 2);
+        assert!(notes_by_id(&parse("<w:footnote w:id='2'/><w:footnote w:id='02'/>")).is_err());
+        assert!(notes_by_id(&parse("<w:footnote w:id='2' w:type='separator'/>")).is_err());
+    }
 
     #[test]
     fn reference_rejects_custom_mark_or_mixed_run() {

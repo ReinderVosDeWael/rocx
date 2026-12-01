@@ -971,6 +971,13 @@ try {
   });
   assert.deepEqual(note, ["1", true, "none"]);
   console.log("Firefox footnotes: marker and note paint stay on the reference sheet");
+  await click("#footnoted");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-multiple-footnotes.docx · read-only"),
+    "stacked footnote sample");
+  const stacked = await evaluate(() => Array.from(document.querySelectorAll("[data-footnote]"), (region) =>
+    [region.closest("svg").getAttribute("data-page"), region.getAttribute("data-footnote"), getComputedStyle(region).pointerEvents]));
+  assert.deepEqual(stacked, [["0", "9", "none"], ["0", "2", "none"]]);
+  console.log("Firefox stacked footnotes: both note bands paint on the first sheet in reference order");
   const romans = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();

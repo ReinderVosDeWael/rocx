@@ -58,6 +58,8 @@ The inline control fixtures render the same stored text when only the
 control tag changes, reusing layout and preserving the wrapper.
 The direct footnote fixtures compare a one-row and two-row note band.
 The reference moves when the larger note no longer fits on its old sheet.
+The multiple-footnote fixtures stack two note bands, reuse placement on a
+same-height text change, and move the second note with its reference on spill.
 Roman numbering fixtures preserve body positions when only label case changes.
 
 The catalog's block control is also inspected in all three languages: Rust

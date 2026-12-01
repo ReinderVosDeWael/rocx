@@ -75,7 +75,7 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     pub(crate) underlines: Vec<Vec<UnderlineSegment>>,
     #[serde(skip)]
-    pub(crate) footnote: Option<(usize, crate::FootnoteGeometry)>,
+    pub(crate) footnotes: Vec<Vec<crate::FootnoteGeometry>>,
 }
 
 impl PhysicalSnapshot {
@@ -239,7 +239,7 @@ type Cursor = (usize, usize);
 
 #[derive(Clone, Copy)]
 struct FlowLines<'a> {
-    footnote: Option<(usize, i32)>,
+    footnotes: &'a [(usize, i32)],
     paragraphs: &'a [Arc<Vec<Line>>],
     tables: Option<&'a PreparedTables>,
     images: Option<&'a PreparedImages<'a>>,
@@ -247,7 +247,7 @@ struct FlowLines<'a> {
 
 #[derive(Default)]
 struct Layers<'a> {
-    footnote: Option<&'a rocx::editor::layout_bridge::ResolvedFootnote>,
+    footnotes: &'a [rocx::editor::layout_bridge::ResolvedFootnote],
     tables: Option<&'a PreparedTables>,
     images: Option<&'a PreparedImages<'a>>,
     paint: BodyPaint<'a>,
@@ -255,7 +255,7 @@ struct Layers<'a> {
 }
 
 pub(crate) struct SectionAssets<'a> {
-    pub(crate) footnote: Option<&'a rocx::editor::layout_bridge::ResolvedFootnote>,
+    pub(crate) footnotes: &'a [rocx::editor::layout_bridge::ResolvedFootnote],
     pub(crate) tables: &'a [TableInput],
     pub(crate) images: &'a [ImageInput],
     pub(crate) paint: BodyPaint<'a>,
@@ -264,9 +264,9 @@ pub(crate) struct SectionAssets<'a> {
 
 impl<'a> FlowLines<'a> {
     fn note_reserve(self, block: usize) -> i32 {
-        self.footnote
-            .filter(|&(index, _)| index == block)
-            .map_or(0, |(_, reserve)| reserve)
+        self.footnotes
+            .binary_search_by_key(&block, |&(index, _)| index)
+            .map_or(0, |index| self.footnotes[index].1)
     }
     fn table(self, block: usize) -> Option<&'a Arc<PreparedTable>> {
         self.tables?.get(&block)
@@ -304,6 +304,7 @@ struct FlowTail {
 
 #[derive(Clone, Debug)]
 struct ComposedPage {
+    note_reserve: i32,
     rows: Arc<Vec<Row>>,
     tables: Arc<Vec<TableRow>>,
     images: Option<Arc<Vec<PlacedImage>>>,
@@ -525,14 +526,14 @@ impl LayoutSession {
         styles: &[FlowStyle],
         sizes: &[ParagraphSize],
         SectionAssets {
-            footnote,
+            footnotes,
             tables,
             images,
             paint,
             tab_stops,
         }: SectionAssets<'_>,
     ) -> Result<PhysicalSnapshot, String> {
-        if footnote.is_none() && images.is_empty() && tab_stops.iter().all(Vec::is_empty) {
+        if footnotes.is_empty() && images.is_empty() && tab_stops.iter().all(Vec::is_empty) {
             return self
                 .layout_sectioned_painted_pages(text, sections, styles, sizes, tables, paint);
         }
@@ -553,7 +554,7 @@ impl LayoutSession {
             Some(sizes),
             true,
             Layers {
-                footnote,
+                footnotes,
                 tables: tables.as_ref(),
                 images: (!images.is_empty()).then_some(&images),
                 paint,
@@ -584,7 +585,7 @@ impl LayoutSession {
             sizes,
         )?;
         let flow = FlowLines {
-            footnote: None,
+            footnotes: &[],
             paragraphs: &paragraphs,
             tables: None,
             images: None,
@@ -645,7 +646,7 @@ impl LayoutSession {
         sizes: Option<&[ParagraphSize]>,
         sectioned: bool,
         Layers {
-            footnote,
+            footnotes,
             tables,
             images,
             paint,
@@ -725,22 +726,33 @@ impl LayoutSession {
         glyph_colors::validate(&geometry, paint.colors)?;
         hyperlinks::validate(&geometry, paint.links)?;
         let underline_metrics = underlines::validate(&self.font, &geometry, paint.underlines)?;
-        let prepared_note = if let Some(note) = footnote {
+        let mut prepared_notes = Vec::with_capacity(footnotes.len());
+        if !footnotes.is_empty() {
             if (0..paragraphs.len()).any(|index| {
                 let style = styles.get(index);
                 style.keep_next || style.keep_lines || style.widow_control
             }) {
                 return Err("footnotes with keep or widow rules are unsupported".into());
             }
-            let section = plan
-                .get(plan.partition_point(|section| section.end <= note.body_index))
-                .ok_or("footnote reference has no owning section")?;
-            let body = &geometry[note.body_index];
-            let size = body.first().map_or(self.size, |line| line.font_size);
-            Some(self.prepare_footnote(note, body, section.spec, size)?)
-        } else {
-            None
-        };
+            for (index, note) in footnotes.iter().enumerate() {
+                let section = plan
+                    .get(plan.partition_point(|section| section.end <= note.body_index))
+                    .ok_or("footnote reference has no owning section")?;
+                let body = &geometry[note.body_index];
+                let size = body.first().map_or(self.size, |line| line.font_size);
+                prepared_notes.push(self.prepare_footnote(
+                    note,
+                    body,
+                    section.spec,
+                    size,
+                    index + 1,
+                )?);
+            }
+        }
+        let reserves: Vec<_> = prepared_notes
+            .iter()
+            .map(|note| (note.paragraph, note.reserve))
+            .collect();
         let resolved_styles = match styles {
             Styles::Explicit(styles) if styles.iter().any(|style| style.keep_next) => {
                 let mut resolved = styles.to_vec();
@@ -752,9 +764,7 @@ impl LayoutSession {
         let styles = resolved_styles.as_deref().map_or(styles, Styles::Explicit);
         reuse.page_hits = self.physical.paginate(
             FlowLines {
-                footnote: prepared_note
-                    .as_ref()
-                    .map(|note| (note.paragraph, note.reserve)),
+                footnotes: &reserves,
                 paragraphs: &geometry,
                 tables,
                 images,
@@ -818,18 +828,7 @@ impl LayoutSession {
                 .collect()
         });
         let glyph_colors = glyph_colors::paint(&rows, &geometry, paint.colors);
-        let footnote = prepared_note.map(|note| {
-            let (page, row) = rows
-                .iter()
-                .enumerate()
-                .find_map(|(page, rows)| {
-                    rows.iter()
-                        .find(|row| row.paragraph == note.paragraph)
-                        .map(|row| (page, row))
-                })
-                .expect("a successfully composed footnote has a body row");
-            (page, note.paint(row, &geometry[row.paragraph][row.line]))
-        });
+        let footnotes = crate::footnotes::place(prepared_notes, &rows, &geometry);
         let mut snapshot = PhysicalSnapshot {
             owner: Arc::new(()),
             layout: LayoutSnapshot {
@@ -838,7 +837,7 @@ impl LayoutSession {
                 reuse,
             },
             rows,
-            footnote,
+            footnotes,
             page_metrics,
             stories: Vec::new(),
             list_labels: Vec::new(),
@@ -1067,12 +1066,7 @@ impl ComposedPage {
         let Some((paragraph, line)) = self.next else {
             return Ok(true);
         };
-        if let Some((_, reserve)) = flow
-            .footnote
-            .filter(|(index, _)| (first..=last_block).contains(index) || *index == paragraph)
-        {
-            page.limit -= reserve;
-        }
+        page.limit -= self.note_reserve;
         if self.widow_split {
             // This continuation is within the last paragraph already matched
             // above, so its wrap and the entire placed segment are unchanged.
@@ -1101,7 +1095,9 @@ impl ComposedPage {
                 last.gap.max(next_metrics.gap)
             },
         );
-        if top + next_metrics.height() > i64::from(page.limit) {
+        if top + next_metrics.height() + i64::from(flow.note_reserve(paragraph))
+            > i64::from(page.limit)
+        {
             return Ok(true);
         }
         if line == 0 && keep_next_break(style, page, top) {
@@ -1236,6 +1232,7 @@ fn compose_page(
     let mut rows: Vec<Row> = Vec::new();
     let mut tables = Vec::new();
     let mut images = Vec::new();
+    let mut notes_reserved = 0;
     let mut next = Some(start);
     let mut tail: Option<FlowTail> = None;
     let mut widow_stop = None;
@@ -1343,6 +1340,7 @@ fn compose_page(
             break;
         }
         page.limit -= note_reserve;
+        notes_reserved += note_reserve;
         if line == 0 && tail.is_some() {
             if keep_next_break(style, page, top) {
                 break;
@@ -1419,6 +1417,7 @@ fn compose_page(
         })
         .collect();
     Ok(ComposedPage {
+        note_reserve: notes_reserved,
         rows: Arc::new(rows),
         tables: Arc::new(tables),
         images: (!images.is_empty()).then(|| Arc::new(images)),
@@ -1563,14 +1562,14 @@ mod tests {
         let text = input(&["Before", "Ref"]);
         let styles = [FlowStyle::default(); 2];
         let sizes = [(); 2].map(|_| uniform_size(SIZE));
-        let note = ResolvedFootnote {
-            body_index: 1,
+        let note = |body_index| ResolvedFootnote {
+            body_index,
             inline_index: 1,
-            source_id: "1".into(),
+            source_id: format!("{}", body_index + 1),
             part_name: "word/footnotes.xml".into(),
             text: " Note".into(),
         };
-        let layout = |session: &mut LayoutSession, height| {
+        let layout = |session: &mut LayoutSession, height, footnotes: &[ResolvedFootnote]| {
             session
                 .layout_sectioned_asset_pages(
                     &text,
@@ -1578,7 +1577,7 @@ mod tests {
                     &styles,
                     &sizes,
                     SectionAssets {
-                        footnote: Some(&note),
+                        footnotes,
                         tables: &[],
                         images: &[],
                         paint: BodyPaint::default(),
@@ -1587,17 +1586,30 @@ mod tests {
                 )
                 .unwrap()
         };
-        let exact = layout(&mut session, 3 * ROW_HEIGHT + 128);
+        let single = [note(1)];
+        let exact = layout(&mut session, 3 * ROW_HEIGHT + 128, &single);
         assert_eq!(exact.rows.len(), 1);
         assert_eq!(
             exact.rows[0][1].bottom + 128,
             exact.page_footnote(0).unwrap().story.rows[0].top
         );
-        let spill = layout(&mut session, 3 * ROW_HEIGHT + 127);
+        let spill = layout(&mut session, 3 * ROW_HEIGHT + 127, &single);
         assert_eq!(spill.rows.len(), 2);
         assert_eq!(spill.layout.reuse.line_hits, 2);
         assert!(spill.page_footnote(0).is_none());
         assert!(spill.page_footnote(1).is_some());
+
+        let multiple = [note(0), note(1)];
+        let exact = layout(&mut session, 4 * ROW_HEIGHT + 256, &multiple);
+        let [first, second] = exact.page_footnotes(0).unwrap() else {
+            panic!("both notes should fit on the first sheet");
+        };
+        assert_eq!(exact.rows[0][1].bottom + 128, first.story.rows[0].top);
+        assert_eq!(first.story.rows[0].bottom + 128, second.story.rows[0].top);
+        let spill = layout(&mut session, 4 * ROW_HEIGHT + 255, &multiple);
+        assert_eq!(spill.page_footnote(0).unwrap().number, 1);
+        assert_eq!(spill.page_footnote(1).unwrap().number, 2);
+        assert_eq!(spill.layout.reuse.line_hits, 2);
     }
 
     #[test]

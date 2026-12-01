@@ -104,12 +104,14 @@ unchanged draft exports the original bytes exactly.
 | Read atomic inline PNG paint | `page_images`, `image_png` | `page_images_json`, `image_png` | `pageImages`, `imagePng` |
 | Read direct single underline paint | `page_underlines` | `page_underlines_json` | `pageUnderlines` |
 | Read footnote and reference marker paint | `page_footnote` | `page_footnote_json` | `pageFootnoteJson` |
+| Read all footnotes on a sheet | `page_footnotes` | `page_footnotes_json` | `pageFootnotesJson` |
 
-The footnote profile accepts one ordinary note with one trailing reference
-on a single left-aligned body row. It reserves the measured note band on
-that sheet. The marker and note paint are separate from body scalar stops;
-the reference paragraph is read-only. Multiple notes, custom numbering,
-continuations, and keep or widow rules are outside this profile.
+The footnote profile accepts distinct ordinary notes with one trailing
+reference per single-row left-aligned body paragraph. Notes stack in
+reference order and move with their reference rows. Markers and note paint
+are separate from body scalar stops; reference paragraphs are read-only.
+The singular queries return the first note. Custom numbering, continuations,
+and keep or widow rules remain outside this profile.
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,

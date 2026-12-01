@@ -115,6 +115,7 @@ fn main() {
     let final_text = final_text_fixture(font.clone(), font_size);
     let controls = control_fixture(font.clone(), font_size);
     let notes = footnote_fixture(font.clone(), font_size);
+    let stacked_notes = stacked_notes_fixture(font.clone(), font_size);
     let romans = roman_list_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
@@ -186,6 +187,7 @@ fn main() {
             "finalText": final_text,
             "controls": controls,
             "notes": notes,
+            "stackedNotes": stacked_notes,
             "romans": romans,
             "keepNext": keep_next,
             "widowControl": widow_control,
@@ -206,15 +208,35 @@ fn footnote_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "../../../crates/rocx-layout/tests/fixtures/physical-direct-footnote-long.docx"
         )[..],
     ];
+    footnote_revisions(font, font_size, &sources)
+}
+
+fn stacked_notes_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let sources = [
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-multiple-footnotes.docx"
+        )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-multiple-footnotes-repaint.docx"
+        )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-multiple-footnotes-spill.docx"
+        )[..],
+    ];
+    footnote_revisions(font, font_size, &sources)
+}
+
+fn footnote_revisions(font: Vec<u8>, font_size: i32, sources: &[&[u8]]) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let revisions: Vec<_> = sources
-        .into_iter()
-        .map(|source| {
+        .iter()
+        .map(|&source| {
             let opened = session.open_sized_section_pages(source).unwrap();
             let geometry = opened.geometry();
             let notes: Vec<_> = (0..geometry.rows.len())
                 .map(|page| geometry.page_footnote(page))
                 .collect();
+            let all: Vec<_> = (0..geometry.rows.len()).map(|page| geometry.page_footnotes(page).unwrap()).collect();
             let caret = geometry
                 .caret_box(
                     TextPoint {
@@ -227,7 +249,7 @@ fn footnote_fixture(font: Vec<u8>, font_size: i32) -> Value {
             let export = opened
                 .preview_insert(caret.page, caret.x, caret.top, "!")
                 .unwrap();
-            json!({ "snapshot": physical_result(geometry), "notes": notes, "export": export })
+            json!({ "snapshot": physical_result(geometry), "notes": notes, "all": all, "export": export })
         })
         .collect();
     json!(revisions)

@@ -26,15 +26,21 @@ def generate(text):
     doc = base_document("Guarded direct footnote fixture (#147)")
     doc.sections[0].page_height = Twips(1300)
     doc.add_paragraph("Before")
-    reference_run = doc.add_paragraph("Ref").add_run()
-    reference = OxmlElement("w:footnoteReference")
-    reference.set(qn("w:id"), "1")
-    reference_run._r.append(reference)
+    add_reference(doc.add_paragraph("Ref"), "1")
     doc.add_paragraph("After")
+    attach_notes(doc, [("1", text)])
+    return deterministic_docx(doc)
 
-    footnotes = OxmlElement("w:footnotes")
+
+def add_reference(paragraph, id_):
+    reference = OxmlElement("w:footnoteReference")
+    reference.set(qn("w:id"), id_)
+    paragraph.add_run()._r.append(reference)
+
+
+def note_element(id_, text):
     note = OxmlElement("w:footnote")
-    note.set(qn("w:id"), "1")
+    note.set(qn("w:id"), id_)
     paragraph = OxmlElement("w:p")
     marker = OxmlElement("w:r")
     marker.append(OxmlElement("w:footnoteRef"))
@@ -46,10 +52,15 @@ def generate(text):
     run.append(label)
     paragraph.append(run)
     note.append(paragraph)
-    footnotes.append(note)
+    return note
+
+
+def attach_notes(doc, entries):
+    footnotes = OxmlElement("w:footnotes")
+    for id_, text in entries:
+        footnotes.append(note_element(id_, text))
     part = Part(PackURI(f"/{PART}"), CT.WML_FOOTNOTES, tostring(footnotes), doc.part.package)
     doc.part.relate_to(part, RT.FOOTNOTES)
-    return deterministic_docx(doc)
 
 
 def verify():
