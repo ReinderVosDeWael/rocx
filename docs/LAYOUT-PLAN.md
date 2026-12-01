@@ -430,6 +430,17 @@ notes on the sheet, with a gap before each note. A candidate row must fit
 with its own note as well as notes already placed. The page cache compares
 reservation heights only; note ink and marker numbers are repainted.
 
+[Forgejo #53](http://forgejo.home/reinder/rocx/issues/53) starts with
+document-wide continuous footnote numbering in those existing bands.
+Accept an authored decimal start and decimal or Roman format, checking the
+last counter before shaping. Use the same formatted label in the trailing
+body marker and note text. Check advances and ink in the remaining trailing
+width and reject markers that do not fit on one row. Marker shape/wrap reuse
+keys include its text and available width as usual; body wrap keys are
+unchanged. The page cache still depends on reservation heights, not the
+formatted label. Per-section/page restarts, alternate placement, custom
+marks, special entries, continuations and endnote flow are separate work.
+
 For [#150](https://github.com/ReinderVosDeWael/rocx/issues/150), direct
 single-level `upperRoman` and `lowerRoman` reuse the decimal fixed
 tab/gutter contract. Counters run from 1 to 3999 and label changes do

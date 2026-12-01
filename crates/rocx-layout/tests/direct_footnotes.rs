@@ -6,6 +6,160 @@ const LONG: &[u8] = include_bytes!("fixtures/physical-direct-footnote-long.docx"
 const STACKED: &[u8] = include_bytes!("fixtures/physical-multiple-footnotes.docx");
 const SPILL: &[u8] = include_bytes!("fixtures/physical-multiple-footnotes-spill.docx");
 const REPAINT: &[u8] = include_bytes!("fixtures/physical-multiple-footnotes-repaint.docx");
+const NUM_DECIMAL: &[u8] = include_bytes!("fixtures/physical-footnote-numbering-decimal.docx");
+const NUM_LOWER: &[u8] = include_bytes!("fixtures/physical-footnote-numbering-lower-roman.docx");
+const NUM_UPPER: &[u8] = include_bytes!("fixtures/physical-footnote-numbering-upper-roman.docx");
+
+#[test]
+fn authored_numbers_paint_the_same_label_in_body_and_story_without_body_scalars() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let mut marker_oracle = LayoutSession::new(FONT.to_vec(), 512).unwrap();
+    let mut story_oracle = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    for (source, labels) in [
+        (NUM_DECIMAL, ["7", "8"]),
+        (NUM_LOWER, ["vii", "viii"]),
+        (NUM_UPPER, ["VII", "VIII"]),
+    ] {
+        let opened = session.open_sized_section_pages(source).unwrap();
+        let geometry = opened.geometry();
+        let notes: Vec<_> = (0..geometry.rows.len())
+            .flat_map(|page| {
+                geometry
+                    .page_footnotes(page)
+                    .unwrap()
+                    .iter()
+                    .map(move |note| (page, note))
+            })
+            .collect();
+        assert_eq!(notes.len(), 2);
+        for (i, (page, note)) in notes.into_iter().enumerate() {
+            let layout = geometry.page_metrics(page).unwrap().spec;
+            let width = layout.width - layout.left - layout.right;
+            assert_eq!(
+                (note.source_id.as_str(), note.number, note.paragraph),
+                (["9", "2"][i], 7 + i, i)
+            );
+            assert_eq!(
+                note.marker,
+                marker_oracle
+                    .layout(&[labels[i].into()], width, 16)
+                    .unwrap()
+                    .paragraphs[0]
+            );
+            assert_eq!(
+                note.story.layout.paragraphs,
+                story_oracle
+                    .layout(
+                        &[format!("{} {}", labels[i], ["Note", "Alpha A"][i])],
+                        width,
+                        16
+                    )
+                    .unwrap()
+                    .paragraphs
+            );
+            let end = geometry
+                .caret_box(
+                    TextPoint {
+                        paragraph: i,
+                        offset: 3,
+                    },
+                    Affinity::Upstream,
+                )
+                .unwrap();
+            assert_eq!(note.marker_x - end.x, 64);
+            assert_eq!(geometry.hit_test(page, note.marker_x, end.top), None);
+            assert!(
+                geometry
+                    .caret_box(
+                        TextPoint {
+                            paragraph: i,
+                            offset: 4
+                        },
+                        Affinity::Upstream
+                    )
+                    .is_none()
+            );
+        }
+    }
+}
+
+#[test]
+fn authored_format_reflows_only_if_it_changes_the_note_reservation() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let decimal = session.open_sized_section_pages(NUM_DECIMAL).unwrap();
+    let lower = session.open_sized_section_pages(NUM_LOWER).unwrap();
+    let upper = session.open_sized_section_pages(NUM_UPPER).unwrap();
+    let cold = LayoutSession::new(FONT.to_vec(), 768)
+        .unwrap()
+        .open_sized_section_pages(NUM_UPPER)
+        .unwrap();
+    let (decimal, lower, upper, cold) = (
+        decimal.geometry(),
+        lower.geometry(),
+        upper.geometry(),
+        cold.geometry(),
+    );
+    assert_eq!(decimal.page_footnotes(0).unwrap().len(), 2);
+    assert_eq!(lower.page_footnotes(0).unwrap().len(), 1);
+    assert_eq!(lower.page_footnote(1).unwrap().number, 8);
+    assert_eq!(lower.page_footnote(1).unwrap().story.rows.len(), 2);
+    assert_eq!(lower.layout.reuse.line_hits, 3);
+    assert_eq!(upper.layout.reuse.line_hits, 3);
+    assert!(lower.layout.reuse.page_hits < lower.rows.len());
+    assert_eq!(upper.layout.reuse.page_hits, upper.rows.len());
+    assert!(std::sync::Arc::ptr_eq(&lower.rows[1], &upper.rows[1]));
+    assert_eq!(upper.rows, cold.rows);
+    for page in 0..upper.rows.len() {
+        let upper_note = upper.page_footnote(page).unwrap();
+        let lower_note = lower.page_footnote(page).unwrap();
+        let cold_note = cold.page_footnote(page).unwrap();
+        assert_ne!(upper_note.marker, lower_note.marker);
+        assert_eq!(upper_note.marker, cold_note.marker);
+        assert_eq!(upper_note.story.rows, cold_note.story.rows);
+        assert_eq!(
+            upper_note.story.layout.paragraphs,
+            cold_note.story.layout.paragraphs
+        );
+    }
+}
+
+#[test]
+fn rejected_numbering_preserves_displayed_geometry_and_does_not_poison_retry() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let original = session.open_sized_section_pages(NUM_DECIMAL).unwrap();
+    for (bytes, message) in [
+        (
+            &include_bytes!("fixtures/physical-footnote-numbering-overflow.docx")[..],
+            "footnote numbering exceeds the u32 range",
+        ),
+        (
+            &include_bytes!("fixtures/physical-footnote-numbering-roman-range.docx")[..],
+            "Roman footnote counters must be in 1–3999",
+        ),
+        (
+            &include_bytes!("fixtures/physical-footnote-numbering-wide-marker.docx")[..],
+            "footnote marker does not fit the body row",
+        ),
+        (
+            &include_bytes!("fixtures/physical-footnote-numbering-restart.docx")[..],
+            "only continuous footnote numbering is supported",
+        ),
+    ] {
+        assert!(
+            session
+                .open_sized_section_pages(bytes)
+                .unwrap_err()
+                .contains(message)
+        );
+    }
+    let retried = session.open_sized_section_pages(NUM_DECIMAL).unwrap();
+    assert_eq!(retried.geometry().rows, original.geometry().rows);
+    assert_eq!(original.geometry().page_footnote(0).unwrap().number, 7);
+    assert_eq!(
+        retried.geometry().layout.reuse.page_hits,
+        original.geometry().rows.len()
+    );
+}
 
 #[test]
 fn notes_stack_in_reference_order_and_spill_with_their_own_body_rows() {

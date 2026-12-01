@@ -208,6 +208,12 @@ stack distinct notes in body reference order and spill only with their
 own reference rows. Exact fit, warm/cold placement, 38 native/Wasm
 parity cases, installed Python, and Firefox passed locally
 ([PR #153](https://github.com/ReinderVosDeWael/rocx/pull/153)).
+[Guarded note layout (#53)](http://forgejo.home/reinder/rocx/issues/53)
+starts with authored continuous footnote starts and decimal/Roman labels
+in existing page-bottom bands. Settings-only fixtures cover a changed
+reservation that moves the second note and its reference, and a case
+change that reuses both pages. Endnote flow and other restart modes remain
+open.
 [Direct Roman list labels (#150)](https://github.com/ReinderVosDeWael/rocx/issues/150)
 extend the fixed-gutter list profile without changing body scalar positions.
 Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed

@@ -145,12 +145,19 @@ impl LayoutSession {
     }
 }
 
-fn label_text(mut value: u32, format: ListLabelFormat) -> Result<String, String> {
+fn label_text(value: u32, format: ListLabelFormat) -> Result<String, String> {
     if format == ListLabelFormat::Decimal {
         return Ok(format!("{value}."));
     }
+    let mut text = roman_text(value, format == ListLabelFormat::LowerRoman)
+        .ok_or("Roman list counters must be in 1–3999")?;
+    text.push('.');
+    Ok(text)
+}
+
+pub(crate) fn roman_text(mut value: u32, lower: bool) -> Option<String> {
     if !(1..=3999).contains(&value) {
-        return Err("Roman list counters must be in 1–3999".into());
+        return None;
     }
     let mut text = String::new();
     for (unit, glyphs) in [
@@ -173,11 +180,10 @@ fn label_text(mut value: u32, format: ListLabelFormat) -> Result<String, String>
             text.push_str(glyphs);
         }
     }
-    if format == ListLabelFormat::LowerRoman {
+    if lower {
         text.make_ascii_lowercase();
     }
-    text.push('.');
-    Ok(text)
+    Some(text)
 }
 
 fn label_fits(font: &[u8], glyphs: &[Glyph], origin: i32, hanging: i32) -> bool {

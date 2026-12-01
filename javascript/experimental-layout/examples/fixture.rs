@@ -131,6 +131,7 @@ fn main() {
     let controls = control_fixture(font.clone(), font_size);
     let notes = footnote_fixture(font.clone(), font_size);
     let stacked_notes = stacked_notes_fixture(font.clone(), font_size);
+    let note_numbering = note_numbering_fixture(font.clone(), font_size);
     let romans = roman_list_fixture(font.clone(), font_size);
     let nested_lists = {
         let first = include_bytes!(
@@ -221,6 +222,7 @@ fn main() {
             "controls": controls,
             "notes": notes,
             "stackedNotes": stacked_notes,
+            "noteNumbering": note_numbering,
             "romans": romans,
             "nestedLists": nested_lists,
             "writerCorpus": writer_corpus,
@@ -262,6 +264,36 @@ fn stacked_notes_fixture(font: Vec<u8>, font_size: i32) -> Value {
         )[..],
     ];
     footnote_revisions(font, font_size, &sources)
+}
+
+fn note_numbering_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! source {
+        ($suffix:literal) => {
+            &include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-footnote-numbering-",
+                $suffix,
+                ".docx"
+            ))[..]
+        };
+    }
+    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+    let errors = [
+        source!("overflow"),
+        source!("roman-range"),
+        source!("wide-marker"),
+        source!("restart"),
+    ]
+    .map(|input| session.open_sized_section_pages(input).unwrap_err());
+    let revisions = footnote_revisions(
+        font,
+        font_size,
+        &[
+            source!("decimal"),
+            source!("lower-roman"),
+            source!("upper-roman"),
+        ],
+    );
+    json!({"errors": errors, "revisions": revisions})
 }
 
 fn footnote_revisions(font: Vec<u8>, font_size: i32, sources: &[&[u8]]) -> Value {

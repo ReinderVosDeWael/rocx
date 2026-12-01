@@ -156,6 +156,7 @@ def check(args, target):
         check_inline_plain_text_controls(session, target)
         check_direct_footnotes(session, target)
         check_multiple_footnotes(session, target)
+        check_footnote_numbering(session, target)
         check_table_row_fragments(session, target)
         check_roman_lists(session, target)
         check_two_level_lists(session, target)
@@ -1060,6 +1061,51 @@ def check_multiple_footnotes(session, target):
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_footnote_numbering(session, target):
+    from docx import Document
+
+    def fixture(name):
+        return TESTS / "fixtures" / f"physical-footnote-numbering-{name}.docx"
+
+    for name in ("decimal", "lower-roman", "upper-roman"):
+        path = fixture(name)
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == 2
+        notes = [json.loads(snapshot.page_footnotes_json(page)) for page in range(2)]
+        assert [[note["number"] for note in page] for page in notes] == (
+            [[7, 8], []] if name == "decimal" else [[7], [8]]
+        )
+        for page, expected in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == expected["rows"]
+            for note in notes[page] + expected["footnotes"]:
+                del note["story"]["layout"]["reuse"]
+            assert notes[page] == expected["footnotes"]
+        if name == "upper-roman":
+            assert snapshot.reuse[2] == snapshot.page_count
+        body = snapshot.caret_box(0, 3)
+        assert snapshot.hit_test(0, notes[0][0]["marker_x"], body.top) is None
+        expect_value_error(opened.preview_insert, 0, body.x, body.top, "!")
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--footnote-edit")
+        assert [p.text for p in Document(BytesIO(edited)).paragraphs] == ["One", "Two", "Af!ter"]
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+    for name in ("overflow", "roman-range", "wide-marker", "restart"):
+        path = fixture(name)
+        diagnostic = json.loads(native_output(target, "next_page_sections", path, "--diagnostic"))
+        try:
+            session.open_sized_section_pages(path.read_bytes())
+        except ValueError as error:
+            assert str(error) == diagnostic
+        else:
+            raise AssertionError(f"expected {name} to reject")
 
 
 def check_table_row_fragments(session, target):

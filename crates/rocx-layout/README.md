@@ -113,7 +113,15 @@ The footnote profile accepts distinct ordinary notes with one trailing
 reference per single-row left-aligned body paragraph. Notes stack in
 reference order and move with their reference rows. Markers and note paint
 are separate from body scalar stops; reference paragraphs are read-only.
-The singular queries return the first note. Custom numbering, continuations,
+The singular queries return the first note. The document settings may
+specify a nonnegative `numStart`, `decimal`, `lowerRoman`, or `upperRoman`
+`numFmt`, and `continuous` `numRestart`. The default is decimal starting at
+1. Both the body marker and the note prefix use the format; `number` remains
+the numeric counter. Decimal counters must fit `u32`; Roman counters must
+stay in 1–3999. The smaller trailing marker must fit the remaining body row
+without wrapping. A label that changes the note band height can repaginate
+the body without rewrapping its text. Explicit placement, section overrides,
+other restart modes, custom marks, separators, continuations, endnote flow,
 and keep or widow rules remain outside this profile.
 
 The size-aware opening is opt-in. It resolves the caller baseline, document

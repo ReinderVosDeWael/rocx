@@ -842,19 +842,13 @@ impl LayoutSession {
             }) {
                 return Err("footnotes with keep or widow rules are unsupported".into());
             }
-            for (index, note) in footnotes.iter().enumerate() {
+            for note in footnotes {
                 let section = plan
                     .get(plan.partition_point(|section| section.end <= note.body_index))
                     .ok_or("footnote reference has no owning section")?;
                 let body = &geometry[note.body_index];
                 let size = body.first().map_or(self.size, |line| line.font_size);
-                prepared_notes.push(self.prepare_footnote(
-                    note,
-                    body,
-                    section.spec,
-                    size,
-                    index + 1,
-                )?);
+                prepared_notes.push(self.prepare_footnote(note, body, section.spec, size)?);
             }
         }
         let reserves: Vec<_> = prepared_notes

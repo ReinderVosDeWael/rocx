@@ -60,6 +60,9 @@ The direct footnote fixtures compare a one-row and two-row note band.
 The reference moves when the larger note no longer fits on its old sheet.
 The multiple-footnote fixtures stack two note bands, reuse placement on a
 same-height text change, and move the second note with its reference on spill.
+The authored footnote numbering fixtures start at 7 and compare decimal,
+lower-Roman, and upper-Roman labels. Only note settings change; the wider
+Roman prefix can move its reference and band to another sheet.
 Roman numbering fixtures preserve body positions when only label case changes.
 The two-level decimal fixtures show independent parent and child counters,
 default child restarts, and page reuse after a numbering-only edit.

@@ -493,6 +493,45 @@ test("multiple notes stack and spill while warm paint matches native bytes", asy
   }
 });
 
+test("authored note starts and formats match native geometry, errors and preview bytes", async () => {
+  const read = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-footnote-numbering-${suffix}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, name] of ["decimal", "lower-roman", "upper-roman"].entries()) {
+      const source = session.openSizedSectionPages(await read(name));
+      const geometry = source.geometry();
+      try {
+        const native = fixture.noteNumbering.revisions[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        const notes = native.all.map((_, page) => JSON.parse(geometry.pageFootnotesJson(page)));
+        assert.deepEqual(notes, native.all);
+        assert.deepEqual(notes.map(page => page.map(note => note.number)), i === 0 ? [[7, 8], []] : [[7], [8]]);
+        if (i === 2) assert.equal(geometry.reuse.pageHits, geometry.pageCount);
+        const marker = notes[0][0];
+        const body = geometry.caretBox({ paragraph: 0, offset: 3 }, "upstream");
+        assert.equal(geometry.hitPosition(0, marker.marker_x, body.top), undefined);
+        assert.throws(() => source.previewInsert(0, body.x, body.top, "!"), /read-only/);
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+        if (i === 2) {
+          for (const [index, invalid] of ["overflow", "roman-range", "wide-marker", "restart"].entries()) {
+            const data = await read(invalid);
+            assert.throws(() => session.openSizedSectionPages(data),
+              (error) => error.message === fixture.noteNumbering.errors[index]);
+          }
+          assert.deepEqual(JSON.parse(geometry.pageFootnotesJson(0)), notes[0]);
+        }
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("note height reflows body while note and marker paint match native", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
