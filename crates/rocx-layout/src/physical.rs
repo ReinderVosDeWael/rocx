@@ -1830,12 +1830,14 @@ mod tests {
         let text = input(&["Before", "Ref"]);
         let styles = [FlowStyle::default(); 2];
         let sizes = [(); 2].map(|_| uniform_size(SIZE));
-        let note = |body_index| ResolvedFootnote {
+        let note = |body_index, number| ResolvedFootnote {
             body_index,
             inline_index: 1,
             source_id: format!("{}", body_index + 1),
             part_name: "word/footnotes.xml".into(),
             text: " Note".into(),
+            number,
+            format: rocx::NoteNumberFormat::Decimal,
         };
         let layout = |session: &mut LayoutSession, height, footnotes: &[ResolvedFootnote]| {
             session
@@ -1854,7 +1856,7 @@ mod tests {
                 )
                 .unwrap()
         };
-        let single = [note(1)];
+        let single = [note(1, 1)];
         let exact = layout(&mut session, 3 * ROW_HEIGHT + 128, &single);
         assert_eq!(exact.rows.len(), 1);
         assert_eq!(
@@ -1867,7 +1869,7 @@ mod tests {
         assert!(spill.page_footnote(0).is_none());
         assert!(spill.page_footnote(1).is_some());
 
-        let multiple = [note(0), note(1)];
+        let multiple = [note(0, 1), note(1, 2)];
         let exact = layout(&mut session, 4 * ROW_HEIGHT + 256, &multiple);
         let [first, second] = exact.page_footnotes(0).unwrap() else {
             panic!("both notes should fit on the first sheet");
@@ -1895,6 +1897,8 @@ mod tests {
             source_id: "1".into(),
             part_name: "word/footnotes.xml".into(),
             text: " Note".into(),
+            number: 1,
+            format: rocx::NoteNumberFormat::Decimal,
         }];
         let tables = [TableInput {
             body_index: 1,
