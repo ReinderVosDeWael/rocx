@@ -147,6 +147,7 @@ def check(args, target):
         check_repeated_table_headers(session, target)
         check_vertical_table_merge(session, target)
         check_minimum_table_row_height(session, target)
+        check_exact_table_row_height(session, target)
         check_direct_run_colors(session, target)
         check_direct_hyperlinks(session, target)
         check_inline_png(session, target)
@@ -570,6 +571,52 @@ def check_minimum_table_row_height(session, target):
     document = Document(BytesIO(edited))
     assert document.tables[0].rows[1].height_rule == WD_ROW_HEIGHT_RULE.AT_LEAST
     assert document.tables[0].rows[1].height.twips == 700
+
+
+def check_exact_table_row_height(session, target):
+    from docx import Document
+    from docx.enum.table import WD_ROW_HEIGHT_RULE
+    from xml.etree import ElementTree as ET
+
+    path = TESTS / "fixtures" / "physical-exact-table-row-height.docx"
+    original = path.read_bytes()
+    opened = session.open_sized_section_pages(original)
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert snapshot.page_count == len(native) == 4
+    for page, output in enumerate(native):
+        assert json.loads(snapshot.page_table_rows_json(page)) == output["tables"]
+        assert json.loads(snapshot.page_json(page)) == output["rows"]
+    row, = native[2]["tables"]
+    assert (row["row"], row["fragment_start"], row["fragment_end"]) == (1, 0, 1)
+    assert (row["top"], row["bottom"]) == (640, 2880)
+    ink = row["cells"][0]["rows"][0]
+    assert snapshot.hit_test(2, ink["x"], ink["top"]) is None
+    clipping = path.with_stem(path.stem + "-clip")
+    diagnostic = json.loads(native_output(target, "next_page_sections", clipping, "--diagnostic"))
+    try:
+        session.open_sized_section_pages(clipping.read_bytes())
+    except ValueError as error:
+        assert str(error) == diagnostic
+    else:
+        raise AssertionError("one layout unit of clipping must reject the opening")
+    caret = snapshot.caret_box(2, 2, downstream=True)
+    assert caret.page == 3 and snapshot.hit_test(caret.page, caret.x, caret.top) == (2, 2)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+    document = Document(BytesIO(edited))
+    assert document.paragraphs[1].text == "Af!ter"
+    assert document.tables[0].rows[1].height_rule == WD_ROW_HEIGHT_RULE.EXACTLY
+    assert document.tables[0].rows[1].height.twips == 700
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+    def table(package):
+        return ET.tostring(ET.fromstring(package.read("word/document.xml")).find(f".//{w}tbl"))
+
+    with ZipFile(BytesIO(original)) as before, ZipFile(BytesIO(edited)) as after:
+        assert set(before.namelist()) == set(after.namelist())
+        assert [n for n in before.namelist() if before.read(n) != after.read(n)] == ["word/document.xml"]
+        assert table(before) == table(after)
 
 
 def check_direct_run_colors(session, target):

@@ -1,6 +1,7 @@
 // Run the real main module with a minimal DOM and deterministic worker delivery.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
 
 function element() {
   const listeners = new Map();
@@ -12,6 +13,7 @@ function element() {
     emit(type, event) { listeners.get(type)?.(event); },
     click() { if (!this.disabled) this.emit("click"); },
     append(...nodes) { this.children.push(...nodes); },
+    prepend(...nodes) { this.children.unshift(...nodes); },
     remove() {},
     replaceChildren(...nodes) { this.children = nodes; },
     setAttribute(name, value) { this.attributes[name] = String(value); },
@@ -20,7 +22,9 @@ function element() {
   };
 }
 
-async function setup(t) {
+async function setup(t, {
+  renderer = "reference", pageCount = 1, onTerminate = (status) => assert.fail(status),
+} = {}) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
     "tablefragments", "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection", "directfonts",
@@ -31,21 +35,34 @@ async function setup(t) {
     closest() { return this; },
     getScreenCTM() { return { inverse() {} }; },
   };
-  controls.pages.contains = (node) => node === root;
+  const frames = () => controls.pages.children;
+  const activeRoot = () => renderer === "svg" ? frames()[0].children.find(({ tag }) => tag === "svg") : root;
+  controls.pages.contains = (node) => node === activeRoot();
   const requests = [];
   const downloads = [];
+  const decodes = [];
   const worker = element();
   worker.postMessage = (message) => requests.push(message);
-  worker.terminate = () => assert.fail(controls.status.textContent);
+  worker.terminate = () => onTerminate(controls.status.textContent);
   const fakeGlobals = {
     document: {
       body: element(),
       querySelector: (selector) => controls[selector.slice(1)],
-      elementFromPoint: () => root,
-      createElementNS: (_namespace, tag) => ({ ...element(), tag }),
-      createElement: () => ({
+      elementFromPoint: activeRoot,
+      createElementNS: (_namespace, tag) => ({
+        ...element(), tag,
+        get dataset() { return { page: this.attributes["data-page"] }; },
+        closest() { return this; },
+        getBoundingClientRect() { return { left: -10, top: 5, width: 100, height: 200 }; },
+      }),
+      createElement: (tag) => ({
+        ...element(), tag,
         click() { downloads.push(this.href); },
-        remove() {},
+        decode() {
+          const deferred = Promise.withResolvers();
+          decodes.push({ image: this, ...deferred });
+          return deferred.promise;
+        },
       }),
     },
     Worker: class { constructor() { return worker; } },
@@ -64,7 +81,7 @@ async function setup(t) {
 
   await import(`./main.mjs?case=${encodeURIComponent(t.name)}`);
   const reply = (data) => worker.emit("message", {
-    data: data.type === "layout" ? { imageParts: new Map(), ...data } : data,
+    data: data.type === "layout" ? { renderer: "reference", imageParts: new Map(), ...data } : data,
   });
   const emptyPage = {
     index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
@@ -73,7 +90,8 @@ async function setup(t) {
   };
   const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
     type: "layout", id: request.id, revision: request.revision ?? request.id, requestId, geometry,
-    pages: [{ ...emptyPage, ...page }], editable: !!docx,
+    pages: Array.from({ length: pageCount }, (_, index) => ({ ...emptyPage, ...page, index })),
+    editable: !!docx, renderer,
     source: docx ? "working-text.docx" : undefined, edition: requestId ? 1 : 0,
   });
   reply({ type: "ready", atlas: { unitsPerEm: 2048, paths: ["M0 0L1 1Z"] } });
@@ -84,7 +102,7 @@ async function setup(t) {
   layout(opened, true);
 
   const pick = () => {
-    const pointer = { button: 0, pointerId: 1 };
+    const pointer = { button: 0, pointerId: 1, clientX: 15, clientY: 105 };
     controls.pages.emit("pointerdown", pointer);
     controls.pages.emit("pointerup", pointer);
     const point = requests.at(-1);
@@ -92,8 +110,98 @@ async function setup(t) {
     reply({ ...point, focus: { paragraph: 0, offset: 0 } });
     assert.equal(controls.apply.disabled, false);
   };
-  return { controls, downloads, requests, blobs, reply, layout, pick, opened, emptyPage, root };
+  return { controls, downloads, requests, blobs, reply, layout, pick, opened, emptyPage, root, frames, decodes };
 }
+
+const pageSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100"/></svg>';
+
+test("SVG demo discards late ink and points across edit and reopen", async (t) => {
+  const { controls, requests, reply, layout, pick, opened, frames, decodes } =
+    await setup(t, { renderer: "svg", pageCount: 2 });
+  const render = () => requests.filter(({ type }) => type === "render-page").slice(-2);
+  const respond = (request) => reply({ ...request, type: "page-svg", svg: pageSvg });
+  const paint = async (request) => {
+    respond(request);
+    decodes.at(-1).resolve();
+    await flush();
+    return decodes.at(-1).image;
+  };
+
+  const [first, late] = render();
+  const firstImage = await paint(first);
+  assert.equal(frames()[0].children[0], firstImage);
+  pick();
+  const picked = requests.at(-1);
+  assert.deepEqual([picked.page, picked.x, picked.y], [0, 801, 2304]);
+  assert.deepEqual(render(), [first, late], "a hit did not request page ink");
+  controls.apply.click();
+  const edit = requests.at(-1);
+  layout({ ...opened, revision: opened.id + 1 }, true, edit.id);
+  const [updated, decoding] = render();
+  const editImage = await paint(updated);
+  respond(late);
+  reply({ ...picked, focus: { paragraph: 0, offset: 99 },
+    caret: { page: 0, x: 1, top: 2, bottom: 3 } });
+  await flush();
+  assert.equal(decodes.length, 2, "late edit reply never started decoding");
+  assert.equal(frames()[0].children[0], editImage);
+  assert.equal(frames()[0].children[1].children[1].children.length, 0, "no stale caret");
+
+  respond(decoding);
+  const abandoned = decodes.at(-1);
+  controls.open.click();
+  const reopen = requests.at(-1);
+  assert.equal(reopen.type, "layout");
+  layout({ ...reopen, revision: updated.revision }, true); // Coincident revision, different opening.
+  const [, reopened] = render();
+  const currentImage = await paint(reopened);
+  abandoned.resolve();
+  respond(decoding);
+  await flush();
+  assert.equal(decodes.length, 4, "duplicate old opening never started decoding again");
+  assert.equal(frames()[1].children[0], currentImage);
+  assert.equal(frames()[1].children.filter(({ tag }) => tag === "img").length, 1);
+});
+
+test("failed SVG opening keeps installed ink and only reissues missing pages", async (t) => {
+  const { controls, requests, reply, opened, frames, decodes } =
+    await setup(t, { renderer: "svg", pageCount: 2 });
+  const [first, missing] = requests.slice(-2);
+  const respond = (request) => reply({ ...request, type: "page-svg", svg: pageSvg });
+  respond(first);
+  decodes[0].resolve();
+  await flush();
+  const installed = frames()[0].children[0];
+  controls.open.click();
+  const failed = requests.at(-1);
+  reply({ type: "error", request: "layout", id: failed.id, message: "Could not open" });
+  const retry = requests.at(-1);
+  assert.equal(requests.at(-2), failed, "only one render request was retried");
+  assert.deepEqual({ ...retry, id: missing.id }, missing);
+  assert.notEqual(retry.id, missing.id);
+  assert.equal(retry.layoutId, opened.id);
+  respond(missing);
+  respond(retry);
+  assert.equal(decodes.length, 2);
+  decodes[1].resolve();
+  await flush();
+  assert.equal(frames()[0].children[0], installed);
+  assert.equal(frames()[1].children[0], decodes[1].image);
+});
+
+test("a current SVG painter error is visible and does not install fallback ink", async (t) => {
+  const terminated = [];
+  const { requests, reply, frames, decodes } = await setup(t, {
+    renderer: "svg", onTerminate: (status) => terminated.push(status),
+  });
+  const request = requests.at(-1);
+  reply({ ...request, type: "page-svg", error: "UnsupportedLayer: unsupported Header on page 0" });
+  await flush();
+  assert.deepEqual(terminated,
+    ["Layout demo error: SVG page 1: UnsupportedLayer: unsupported Header on page 0"]);
+  assert.deepEqual(decodes, []);
+  assert.deepEqual(frames()[0].children.map(({ tag }) => tag), ["svg"]);
+});
 
 test("the same outline is painted at each glyph's resolved size", async (t) => {
   const { controls, requests, layout } = await setup(t);

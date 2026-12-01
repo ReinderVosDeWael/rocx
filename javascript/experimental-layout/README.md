@@ -30,8 +30,14 @@ tsc --noEmit --strict --module nodenext --lib esnext,dom "$scratch/types.mts"
 ```
 
 Serve `rocx.js`, `rocx_bg.wasm` and the supplied font over HTTP. The generated
-`rocx.d.ts` declares the layout classes and page buffers. For example, from a
-browser module or module worker:
+`rocx.d.ts` declares the layout classes and page buffers.
+`session.paintPageSvg(snapshot, pageIndex)` consumes an existing physical
+snapshot created by that session and returns a self-contained SVG. It throws
+an `Error` with a renderer category in `name` (e.g. `PageOutOfRange`,
+`ForeignSnapshot`, `UnsupportedLayer`). See the [body-ink profile and native
+example](../../crates/rocx-render/README.md) for the scope.
+
+For example, from a browser module or module worker:
 
 ```js
 import init, { ExperimentalLayoutSession } from "./pkg/rocx.js";
@@ -177,6 +183,10 @@ Repeated leading header rows retain the original `row` index and are
 identified by `repeated_header`.
 Each cell's `row_span` is one for an ordinary cell, the covered row count
 for a vertical restart, or zero for an empty continuation.
+Direct positive exact heights set the bounds of an atomic row without
+changing the cell positions. The opening rejects rows that would clip cell
+content or margins, and tables that combine exact heights with splitting,
+repeated headers, or vertical merges.
 
 `geometry.pageGlyphColors(index)` returns direct RGB overrides as
 `{row, start, end, rgb}`. Use the half-open glyph offsets in each

@@ -5,6 +5,8 @@ const SPAN: &[u8] = include_bytes!("fixtures/physical-horizontal-table-span.docx
 const REPEATED: &[u8] = include_bytes!("fixtures/physical-repeated-table-headers.docx");
 const VERTICAL: &[u8] = include_bytes!("fixtures/physical-vertical-table-merge.docx");
 const MINIMUM: &[u8] = include_bytes!("fixtures/physical-minimum-table-row-height.docx");
+const EXACT: &[u8] = include_bytes!("fixtures/physical-exact-table-row-height.docx");
+const CLIPPING: &[u8] = include_bytes!("fixtures/physical-exact-table-row-height-clip.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 
 #[test]
@@ -33,6 +35,53 @@ fn direct_minimum_height_moves_later_text_without_changing_earlier_pages() {
         snapshot.hit_test(after.page, after.x, after.top),
         Some((2, 2))
     );
+}
+
+#[test]
+fn direct_exact_height_preserves_cell_placement_and_rejects_one_unit_of_clipping() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let ordinary = session.open_sized_section_pages(INPUT).unwrap();
+    let exact = session.open_sized_section_pages(EXACT).unwrap();
+    let snapshot = exact.geometry();
+    assert_eq!(snapshot.layout.reuse.page_hits, 2);
+    assert_eq!(
+        snapshot.rows.iter().map(|r| r.len()).collect::<Vec<_>>(),
+        [1, 0, 0, 1]
+    );
+    let [row] = snapshot.page_table_rows(2).unwrap() else {
+        panic!("expected one exact row on its own sheet");
+    };
+    let ordinary_row = &ordinary.geometry().page_table_rows(2).unwrap()[0];
+    assert_eq!((row.row, row.fragment_start, row.fragment_end), (1, 0, 1));
+    assert_eq!((row.top, row.bottom), (640, 2880));
+    assert_eq!(row.cells, ordinary_row.cells);
+    assert_eq!(ordinary_row.bottom - ordinary_row.top, 1150);
+    let ink = &row.cells[0].rows[0];
+    assert_eq!((ink.top - row.top, ink.bottom - ink.top), (128, 894));
+    assert_eq!(snapshot.hit_test(2, ink.x, ink.top), None);
+    assert_eq!(
+        session
+            .open_sized_section_pages(CLIPPING)
+            .err()
+            .expect("359 twips rounds to 1149 units, one less than the cell needs"),
+        concat!(
+            "body block 1, table row 1, cell 0: exact row cell does not fit without clipping: ",
+            "paragraph 0, line 0: row does not fit on a page"
+        )
+    );
+    let retry = session.open_sized_section_pages(EXACT).unwrap();
+    let cold = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0)
+        .unwrap()
+        .open_sized_section_pages(EXACT)
+        .unwrap();
+    assert_eq!(retry.geometry().layout.reuse.page_hits, 4);
+    assert_eq!(retry.geometry().rows, cold.geometry().rows);
+    for page in 0..snapshot.rows.len() {
+        assert_eq!(
+            retry.geometry().page_table_rows(page),
+            cold.geometry().page_table_rows(page)
+        );
+    }
 }
 
 #[test]
