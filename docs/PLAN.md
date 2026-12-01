@@ -187,6 +187,12 @@ add decoration-only paint ([PR #139](https://github.com/ReinderVosDeWael/rocx/pu
 [Explicit left tabs (#140)](https://github.com/ReinderVosDeWael/rocx/issues/140)
 add selectable advances without glyphs
 ([PR #142](https://github.com/ReinderVosDeWael/rocx/pull/142)).
+[Authored tabs (#46)](http://forgejo.home/reinder/rocx/issues/46) extend the
+same guarded profile to direct center and right stops. The alignment-only
+fixture pair exercises scalar hits, shape reuse, and wrap/page invalidation
+across Rust, Python and Wasm. All 161 native layout tests, 45 native/Wasm
+parity cases and the TypeScript declaration check passed locally.
+Unsupported tab modes remain guarded.
 [Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
 display stored text without evaluation or preview edits in the field paragraph
 ([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).

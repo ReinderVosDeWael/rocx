@@ -76,6 +76,7 @@ def formatting_blocks() -> list:
         line_spacing=1.25, left_indent=18, right_indent=12, first_line_indent=-6, keep_together=True, keep_with_next=True, widow_control=True))
     blocks.append(d.Paragraph(text="First-line indent=18 pt; keep lines/next, page-break-before and widow control explicitly false.",
         first_line_indent=18, keep_together=False, keep_with_next=False, page_break_before=False, widow_control=False, bidi=False))
+    # Authoring gallery; the guarded layout samples are physical-aligned-tabs.
     for name in ["left", "center", "right", "decimal", "bar", "clear", "start", "end"]:
         blocks.append(d.Paragraph(children=[d.TextRun(f"Tab {name}"), d.Tab(), d.TextRun("123.45")], tab_stops=[d.TabStop(216, name)]))
     for leader in ["none", "dot", "hyphen", "underscore", "heavy", "middle_dot"]:

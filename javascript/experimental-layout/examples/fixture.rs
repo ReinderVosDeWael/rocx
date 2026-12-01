@@ -125,7 +125,30 @@ fn main() {
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let underlines = underline_fixture(font.clone(), font_size);
-    let tabs = tab_fixture(font.clone(), font_size);
+    let tabs = tab_fixture(
+        font.clone(),
+        font_size,
+        [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-direct-left-tabs.docx"
+            ),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-direct-left-tabs-alt.docx"
+            ),
+        ],
+        &[1, 5],
+    );
+    let aligned_tabs = tab_fixture(
+        font.clone(),
+        font_size,
+        [
+            include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-aligned-tabs.docx"),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-aligned-tabs-alt.docx"
+            ),
+        ],
+        &[1, 3, 8, 10],
+    );
     let fields = field_fixture(font.clone(), font_size);
     let final_text = final_text_fixture(font.clone(), font_size);
     let controls = control_fixture(font.clone(), font_size);
@@ -216,6 +239,7 @@ fn main() {
             "lineSpacing": line_spacing,
             "underlines": underlines,
             "tabs": tabs,
+            "alignedTabs": aligned_tabs,
             "fields": fields,
             "finalText": final_text,
             "controls": controls,
@@ -359,15 +383,7 @@ fn read_only_inline_fixture(font: Vec<u8>, font_size: i32, sources: [&[u8]; 2]) 
     json!(revisions)
 }
 
-fn tab_fixture(font: Vec<u8>, font_size: i32) -> Value {
-    let sources = [
-        &include_bytes!(
-            "../../../crates/rocx-layout/tests/fixtures/physical-direct-left-tabs.docx"
-        )[..],
-        &include_bytes!(
-            "../../../crates/rocx-layout/tests/fixtures/physical-direct-left-tabs-alt.docx"
-        )[..],
-    ];
+fn tab_fixture(font: Vec<u8>, font_size: i32, sources: [&[u8]; 2], offsets: &[u32]) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let revisions: Vec<_> = sources
         .into_iter()
@@ -378,10 +394,10 @@ fn tab_fixture(font: Vec<u8>, font_size: i32) -> Value {
                 paragraph: 0,
                 offset,
             };
-            let ranges = [
-                geometry.selection_rects(point(1), point(2)),
-                geometry.selection_rects(point(5), point(6)),
-            ];
+            let ranges: Vec<_> = offsets
+                .iter()
+                .map(|&offset| geometry.selection_rects(point(offset), point(offset + 1)))
+                .collect();
             let caret = geometry
                 .caret_box(
                     TextPoint {

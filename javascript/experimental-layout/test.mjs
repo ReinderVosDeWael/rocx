@@ -581,6 +581,51 @@ test("explicit left tabs preserve native source stops and invalidate only wrappi
   }
 });
 
+test("explicit center and right tabs match native geometry, scalar hits and export", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const read = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-aligned-tabs${suffix}.docx`, import.meta.url));
+  try {
+    for (const [index, suffix] of ["", "-alt"].entries()) {
+      const source = session.openSizedSectionPages(await read(suffix));
+      const geometry = source.geometry();
+      try {
+        const native = fixture.alignedTabs[index];
+        checkPhysical(geometry, native.snapshot, index + 1);
+        const point = (offset) => ({ paragraph: 0, offset });
+        for (const [i, start] of [1, 3, 8, 10].entries()) {
+          const ranges = geometry.selectionRects(point(start), point(start + 1));
+          assert.deepEqual(ranges, native.ranges[i]);
+          const [{ left, right, top }] = ranges;
+          assert.deepEqual(geometry.hitTest(0, left + 1, top), { revision: index + 1, ...point(start) });
+          assert.deepEqual(geometry.hitTest(0, right - 1, top), { revision: index + 1, ...point(start + 1) });
+        }
+        if (index === 1) assert.deepEqual(geometry.reuse, { shapedHits: 2, lineHits: 1, pageHits: 0 });
+        const tab = geometry.caretBox(point(2), "downstream");
+        assert.throws(() => source.previewInsert(tab.page, tab.x, tab.top, "!"),
+          /range requires a plain direct body paragraph/);
+        const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    const overlap = await read("-overlap");
+    assert.throws(() => session.openSizedSectionPages(overlap), /no positive selectable advance at scalar 1/);
+    const source = session.openSizedSectionPages(await read("-alt"));
+    const geometry = source.geometry();
+    try {
+      assert.deepEqual(geometry.reuse, { shapedHits: 2, lineHits: 2, pageHits: 1 });
+    } finally {
+      geometry.free();
+      source.free();
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("direct underlines match native paint and do not invalidate layout", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

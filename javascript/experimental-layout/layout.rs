@@ -197,6 +197,8 @@ impl ExperimentalLayoutSession {
     }
 
     /// Open a DOCX with resolved font sizes and NextPage sections.
+    /// Eligible body rows support direct left, center, and right tab stops
+    /// without leaders, fallback stops, or soft wrapping.
     #[wasm_bindgen(js_name = openSizedSectionPages)]
     pub fn open_sized_section_pages(
         &mut self,

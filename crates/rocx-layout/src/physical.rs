@@ -262,7 +262,7 @@ struct Layers<'a> {
     tables: Option<&'a PreparedTables>,
     images: Option<&'a PreparedImages<'a>>,
     paint: BodyPaint<'a>,
-    tab_stops: &'a [Vec<i32>],
+    tab_stops: &'a [Vec<crate::text::TabStop>],
     face_slots: &'a [u8],
 }
 
@@ -271,7 +271,7 @@ pub(crate) struct SectionAssets<'a> {
     pub(crate) tables: &'a [TableInput],
     pub(crate) images: &'a [ImageInput],
     pub(crate) paint: BodyPaint<'a>,
-    pub(crate) tab_stops: &'a [Vec<i32>],
+    pub(crate) tab_stops: &'a [Vec<crate::text::TabStop>],
 }
 
 impl<'a> FlowLines<'a> {
@@ -805,10 +805,10 @@ impl LayoutSession {
             if tab_stops
                 .get(index)
                 .and_then(|stops| stops.last())
-                .is_some_and(|&stop| stop > widths.first.min(widths.rest))
+                .is_some_and(|stop| stop.position > widths.first.min(widths.rest))
             {
                 return Err(format!(
-                    "body block {index}: explicit left tab stop exceeds the text width"
+                    "body block {index}: explicit tab stop exceeds the text width"
                 ));
             }
             Ok(widths)

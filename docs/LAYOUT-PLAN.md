@@ -398,6 +398,15 @@ the text on either side independently from the stop positions. Keep stop
 positions with the wrapping inputs. Reject fallback stops, leaders, and
 tabbed hard rows that would require soft wrapping.
 
+The first [#46](http://forgejo.home/reinder/rocx/issues/46) increment adds
+center and right stops to that profile. Select the first authored stop
+ahead of the current pen. Align the following field's shaped advance
+midpoint or end, stopping at the next tab or hard row end. Reject a
+placement that leaves no positive selectable advance; do not try later
+or implicit stops. A stop's position and alignment both belong to the
+wrap key, not the shape key. Decimal, bar, clear, logical alignment,
+inherited/default stops, leaders, and tabbed soft wrapping stay guarded.
+
 For [#141](https://github.com/ReinderVosDeWael/rocx/issues/141), show
 eligible stored results of direct simple `DATE` and `TIME` fields as
 ordinary scalar text without evaluating the instruction. Mark their

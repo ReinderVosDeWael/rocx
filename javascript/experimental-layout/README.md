@@ -144,6 +144,12 @@ A guarded final inline page-break run moves the following paragraph without
 adding text offsets. Its source paragraph is selectable but read-only;
 preview edits to the following paragraph preserve the break.
 
+Eligible left-aligned body paragraphs support explicit left, center and right
+tab stops. A tab contributes one selectable scalar and no glyph. Center and
+right stops anchor the following field's shaped midpoint and end. The
+sectioned opener rejects overlaps, fallback, leaders and tabbed soft wraps.
+See the [shared layout contract](../../crates/rocx-layout/README.md).
+
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.
 Padding has preceding-section metrics but no text, stories or hit regions.

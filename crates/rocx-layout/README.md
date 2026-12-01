@@ -234,13 +234,20 @@ uses the same default color as ordinary glyphs. Underline-only edits
 reuse geometry; other underline styles and inherited underlines are
 outside the profile.
 
-Sectioned body paragraphs can use direct left tab stops without leaders,
-with no indents, numbering, other alignment, or run decoration. Each
-tab is one selectable source scalar with no glyph and advances to the
-next explicit stop on its hard row. A tabbed row that needs soft
-wrapping or fallback stops is rejected. The three existing sectioned
-openers are `open_sized_section_pages` (Rust and Python) and
-`openSizedSectionPages` (JavaScript).
+Sectioned body paragraphs can use direct left, center, and right tab
+stops without leaders, in undecorated, unindented, unnumbered,
+left-aligned paragraphs. Up to 32 increasing positive stops must fit
+inside the text width. Each tab is one selectable source scalar with
+no glyph. The next explicit stop strictly ahead of the pen anchors
+the start, midpoint, or end of the following field's shaped advance
+through the next tab or hard row end, including spaces. An empty
+field ends at its stop. A center or right stop that cannot leave a
+positive selectable gap is rejected rather than skipped. Tabbed rows
+that need soft wrapping or fallback stops are rejected; decimal, bar,
+clear, start/end, inherited stops and leaders remain unsupported.
+Tabbed paragraphs are selectable, not preview-editable.
+The three sectioned openers are `open_sized_section_pages` (Rust and
+Python) and `openSizedSectionPages` (JavaScript).
 
 The same sectioned openers can display unformatted stored result text
 in a direct, clean simple `DATE` or `TIME` field. The layout engine never

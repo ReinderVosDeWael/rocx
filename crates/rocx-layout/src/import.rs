@@ -4,6 +4,7 @@ use crate::{
     hyperlinks::LinkSpan,
     inline_images::ImageInput,
     table_layout::{CellInput, TableInput},
+    text::{TabAlignment, TabStop},
     underlines::UnderlineSpan,
 };
 use rocx::editor::{
@@ -46,7 +47,7 @@ pub(crate) struct Projection {
     // Sectioned body slots, including an empty entry for each table or image.
     pub(crate) colors: Vec<Vec<ColorSpan>>,
     pub(crate) underlines: Vec<Vec<UnderlineSpan>>,
-    pub(crate) tab_stops: Vec<Vec<i32>>,
+    pub(crate) tab_stops: Vec<Vec<TabStop>>,
     pub(crate) field_paragraphs: Vec<usize>,
     pub(crate) control_paragraphs: Vec<usize>,
     pub(crate) revision_paragraphs: Vec<usize>,
@@ -390,7 +391,18 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             let stops = match paragraph.layout.get(&LayoutField::TabStops) {
                 Some(LayoutValue::Tabs(tabs)) => tabs
                     .iter()
-                    .map(|tab| layout_measure(tab.position, "explicit left tab stop"))
+                    .map(|tab| {
+                        let alignment = match tab.alignment.as_str() {
+                            "left" => TabAlignment::Left,
+                            "center" => TabAlignment::Center,
+                            "right" => TabAlignment::Right,
+                            _ => return Err("unsupported explicit tab alignment".into()),
+                        };
+                        Ok(TabStop {
+                            position: layout_measure(tab.position, "explicit tab stop")?,
+                            alignment,
+                        })
+                    })
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(contextualize)?,
                 _ => Vec::new(),

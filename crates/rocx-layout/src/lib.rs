@@ -192,7 +192,7 @@ struct Entry {
 
 struct Wrapped {
     widths: Widths,
-    tabs: Box<[i32]>,
+    tabs: Box<[text::TabStop]>,
     lines: Arc<Vec<Line>>,
     cost: usize,
 }
@@ -205,7 +205,7 @@ impl Entry {
             && self.sizes == sizes
     }
 
-    fn lines(&mut self, widths: Widths, tabs: &[i32]) -> Option<Arc<Vec<Line>>> {
+    fn lines(&mut self, widths: Widths, tabs: &[text::TabStop]) -> Option<Arc<Vec<Line>>> {
         let index = self.wraps.iter().position(|v| {
             v.as_ref()
                 .is_some_and(|v| v.widths == widths && &*v.tabs == tabs)
@@ -214,7 +214,13 @@ impl Entry {
         Some(Arc::clone(&self.wraps[0].as_ref()?.lines))
     }
 
-    fn remember(&mut self, widths: Widths, tabs: &[i32], lines: &Arc<Vec<Line>>, budget: usize) {
+    fn remember(
+        &mut self,
+        widths: Widths,
+        tabs: &[text::TabStop],
+        lines: &Arc<Vec<Line>>,
+        budget: usize,
+    ) {
         let cost = lines.capacity() * size_of::<Line>()
             + lines
                 .iter()
@@ -448,7 +454,7 @@ impl LayoutSession {
         paragraphs: &[String],
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
-        tab_stops: &[Vec<i32>],
+        tab_stops: &[Vec<text::TabStop>],
         face_slots: &[u8],
         skip: impl Fn(usize) -> bool,
     ) -> Result<(ParagraphGeometry, Reuse), String> {
@@ -466,7 +472,7 @@ impl LayoutSession {
             let tabs = tab_stops.get(index).map_or(&[][..], Vec::as_slice);
             if tabs.is_empty() && text.contains('\t') {
                 return Err(format!(
-                    "paragraph {index}: unsupported text character U+0009 without direct left tab stops"
+                    "paragraph {index}: unsupported text character U+0009 without direct tab stops"
                 ));
             }
             let widths = width_for(index)?;

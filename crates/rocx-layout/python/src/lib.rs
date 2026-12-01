@@ -172,6 +172,8 @@ impl Session {
             .map_err(PyValueError::new_err)
     }
     /// Open a DOCX with resolved font sizes and NextPage sections.
+    /// Eligible body rows support direct left, center, and right tab stops
+    /// without leaders, fallback stops, or soft wrapping.
     fn open_sized_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
         self.0
             .open_sized_section_pages(docx)

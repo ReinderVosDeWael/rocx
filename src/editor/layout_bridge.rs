@@ -461,21 +461,22 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
                     return Err("unreadable direct tab stops".into());
                 };
                 if typed.is_empty() || typed.len() > 32 || typed.len() != prop.elements().count() {
-                    return Err("expected one to 32 direct left tab stops".into());
+                    return Err("expected one to 32 direct tab stops".into());
                 }
                 let mut last = 0;
                 for (raw, tab) in prop.elements().zip(typed) {
                     attrs(raw, &["w:pos", "w:val", "w:leader"])?;
                     content(raw, Children::Empty)?;
                     if raw.name != "w:tab"
-                        || tab.alignment != "left"
+                        || !matches!(tab.alignment.as_str(), "left" | "center" | "right")
                         || raw.get("w:pos").and_then(|value| value.parse::<i32>().ok())
                             != Some(tab.position)
                         || tab.position <= last
                         || !matches!(tab.leader.as_deref(), None | Some("none"))
                     {
                         return Err(
-                            "expected increasing positive left tab stops without leaders".into(),
+                            "expected increasing positive left, center, or right tab stops without leaders"
+                                .into(),
                         );
                     }
                     last = tab.position;
