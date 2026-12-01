@@ -246,12 +246,14 @@ struct Layers<'a> {
     tables: Option<&'a PreparedTables>,
     images: Option<&'a PreparedImages<'a>>,
     paint: BodyPaint<'a>,
+    tab_stops: &'a [Vec<i32>],
 }
 
 pub(crate) struct SectionAssets<'a> {
     pub(crate) tables: &'a [TableInput],
     pub(crate) images: &'a [ImageInput],
     pub(crate) paint: BodyPaint<'a>,
+    pub(crate) tab_stops: &'a [Vec<i32>],
 }
 
 impl<'a> FlowLines<'a> {
@@ -515,9 +517,10 @@ impl LayoutSession {
             tables,
             images,
             paint,
+            tab_stops,
         }: SectionAssets<'_>,
     ) -> Result<PhysicalSnapshot, String> {
-        if images.is_empty() {
+        if images.is_empty() && tab_stops.iter().all(Vec::is_empty) {
             return self
                 .layout_sectioned_painted_pages(text, sections, styles, sizes, tables, paint);
         }
@@ -539,8 +542,9 @@ impl LayoutSession {
             true,
             Layers {
                 tables: tables.as_ref(),
-                images: Some(&images),
+                images: (!images.is_empty()).then_some(&images),
                 paint,
+                tab_stops,
             },
         )
     }
@@ -630,6 +634,7 @@ impl LayoutSession {
             tables,
             images,
             paint,
+            tab_stops,
         }: Layers<'_>,
     ) -> Result<PhysicalSnapshot, String> {
         if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
@@ -673,15 +678,29 @@ impl LayoutSession {
         let mut metrics = RowMetrics::new(font_metrics);
         let width_for = |index| {
             let section = &plan[plan.partition_point(|section| section.end <= index)];
-            section.page.paragraph_widths(styles.get(index), index)
+            let widths = section.page.paragraph_widths(styles.get(index), index)?;
+            if tab_stops
+                .get(index)
+                .and_then(|stops| stops.last())
+                .is_some_and(|&stop| stop > widths.first.min(widths.rest))
+            {
+                return Err(format!(
+                    "body block {index}: explicit left tab stop exceeds the text width"
+                ));
+            }
+            Ok(widths)
         };
         let (geometry, mut reuse) = match sizes {
-            Some(sizes) => {
-                self.paragraph_geometry_filtered(paragraphs, width_for, sizes, |index| {
+            Some(sizes) => self.paragraph_geometry_filtered(
+                paragraphs,
+                width_for,
+                sizes,
+                tab_stops,
+                |index| {
                     tables.is_some_and(|t| t.contains_key(&index))
                         || images.is_some_and(|i| i.contains_key(&index))
-                })?
-            }
+                },
+            )?,
             None => {
                 // Legacy validation also applies to a document with no rows.
                 metrics.get(self.size)?;

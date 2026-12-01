@@ -463,6 +463,34 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("explicit left tabs preserve native source stops and invalidate only wrapping", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [index, suffix] of ["", "-alt"].entries()) {
+      const data = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-direct-left-tabs${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(data);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.tabs[index];
+        checkPhysical(geometry, native.snapshot, index + 1);
+        const point = (offset) => ({ paragraph: 0, offset });
+        const ranges = [geometry.selectionRects(point(1), point(2)), geometry.selectionRects(point(5), point(6))];
+        assert.deepEqual(ranges, native.ranges);
+        assert.equal(ranges[0][0].right, index === 0 ? 1920 : 2240);
+        if (index === 1) assert.deepEqual(geometry.reuse, { shapedHits: 2, lineHits: 1, pageHits: 0 });
+        const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("direct underlines match native paint and do not invalidate layout", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

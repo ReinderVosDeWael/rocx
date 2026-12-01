@@ -908,6 +908,28 @@ try {
     ["0", null, true, "none"], ["0", "rgb(37,60,153)", true, "none"], ["0", "rgb(37,60,153)", true, "none"],
   ]);
   console.log("Firefox underlines: visible wrapped decoration with the run's color");
+
+  const tabSelection = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes("physical-direct-left-tabs.docx"));
+    const geometry = opened.geometry();
+    try {
+      return [1, 5].map((offset) => {
+        const [rect] = geometry.selectionRects({ paragraph: 0, offset }, { paragraph: 0, offset: offset + 1 });
+        const hit = geometry.hitPosition(rect.page, rect.right - 1, rect.top);
+        return [rect.page, rect.row, rect.right, hit.point.offset];
+      });
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  });
+  assert.deepEqual(tabSelection, [[0, 0, 1920, 2], [0, 1, 1920, 6]]);
+  console.log("Firefox explicit left tabs: selectable blank advances at the declared stop");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

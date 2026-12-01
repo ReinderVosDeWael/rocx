@@ -127,7 +127,11 @@ are the first atomic drawing layout slice
 reserves additional row space without rewrapping or enlarging text hit boxes
 ([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).
 [Single run underlines (#137)](https://github.com/ReinderVosDeWael/rocx/issues/137)
-are the next decoration-only paint layer.
+add decoration-only paint ([PR #139](https://github.com/ReinderVosDeWael/rocx/pull/139)).
+[Explicit left tabs (#140)](https://github.com/ReinderVosDeWael/rocx/issues/140)
+add selectable advances without glyphs.
+[Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
+are the next read-only inline content slice.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)
