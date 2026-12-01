@@ -921,7 +921,11 @@ def check_trailing_inline_break(session, target):
         original = Document(BytesIO(source))
         updated = Document(BytesIO(edited))
         assert updated.paragraphs[1].text == "Af!ter"
-        assert etree.tostring(original.paragraphs[0]._p) == etree.tostring(updated.paragraphs[0]._p)
+        # Compare the paragraph itself, not unused namespace declarations
+        # inherited from the reserialized document root.
+        before_xml = etree.tostring(original.paragraphs[0]._p, method="c14n", exclusive=True)
+        after_xml = etree.tostring(updated.paragraphs[0]._p, method="c14n", exclusive=True)
+        assert before_xml == after_xml
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
