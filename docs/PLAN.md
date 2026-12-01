@@ -170,6 +170,12 @@ reuse the same geometry for recolor-only revisions
 [First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
 select margin paint from the actual sheet after repagination
 ([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130), landed).
+The [rich margin story slice (#48)](http://forgejo.home/reinder/rocx/issues/48)
+adds direct left, center and right header/footer paragraph alignment. The
+physical part supplies formatting, while each effective section supplies
+the width. Story selection, body pagination and body hit testing are
+unchanged. Inherited alignment, justification and richer story content
+remain outside this slice.
 [Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
 add a blank sheet only when a later section requests it
 ([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132), landed).

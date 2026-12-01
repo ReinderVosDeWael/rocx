@@ -280,6 +280,10 @@ working drafts, stories, and other transition types are later slices.
 [#107](https://github.com/ReinderVosDeWael/rocx/issues/107) paints default
 header/footer stories, including inherited references, as read-only margin
 layers. Fit them at the owning section's width without changing body flow.
+Direct left, center and right paragraph alignment is resolved from the
+physical story part but placed per line at each effective section's width.
+The story remains read-only; do not infer inherited alignment or accept
+justification, and keep the existing band bounds and variant selection.
 
 [#109](https://github.com/ReinderVosDeWael/rocx/issues/109) supports one
 direct decimal level (`%1.`) per concrete numbering instance, with an

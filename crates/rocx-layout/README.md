@@ -26,6 +26,21 @@ line from the snapshot. It carries no editable document anchor. Glyph positions
 are local to the line; use the supplied font to paint them. Hits outside the
 line return no result. Row numbers start at zero.
 
+### Catalog admission audit
+
+Pass Rocx-generated DOCX artifacts to the native audit:
+
+```sh
+cargo run --locked -p rocx-layout --example catalog_admission -- \
+  crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf path/to/catalog.docx
+```
+
+The audit writes JSON with either a page count or the first layout
+diagnostic for each input. In inventory mode, a rejected artifact is a
+result, not a failed invocation. Add `--require-supported` before the
+font path to fail the command if any artifact was rejected. This checks
+admission only, not layout fidelity, cache behavior, or cross-host parity.
+
 ## Physical pages and edits
 
 `layout_pages(paragraphs, spec)` accepts a `PageSpec` with page dimensions,
@@ -142,10 +157,15 @@ number restarts are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
 
 Text headers and footers are separate paint layers for sectioned openings.
-They wrap at the effective section's
-section's content width, and must fit between the explicit header/footer
-distance and the body margin. They cannot reflow the body or be targeted by
-body hits or body editing. Active first-page and even-page variants are
+Paragraphs wrap at the effective section's content width, and each line
+aligns within those same margins.
+Direct left, center and right paragraph alignment is supported; without an
+explicit alignment, text starts at the left margin. Inherited paragraph
+alignment and justification are not supported. Story text must fit between
+the explicit header/footer distance and the body margin, and its glyph ink
+must stay within the band. Stories cannot reflow the body or be targeted by
+body hits or body editing.
+Active first-page and even-page variants are
 selected by title-page precedence and physical sheet number; a missing
 effective variant stays blank. Objects, fields, and other unsupported
 story formatting are rejected. The profile limits story work
@@ -241,6 +261,11 @@ next explicit stop on its hard row. A tabbed row that needs soft
 wrapping or fallback stops is rejected. The three existing sectioned
 openers are `open_sized_section_pages` (Rust and Python) and
 `openSizedSectionPages` (JavaScript).
+
+These sectioned openers treat direct `w:jc` with `w:val="start"` as physical
+left alignment only when the same body paragraph explicitly disables
+`w:bidi`. This also applies to eligible standalone trailing page-break pairs.
+Active bidirectional text and inherited logical alignment remain unsupported.
 
 The same sectioned openers can display unformatted stored result text
 in a direct, clean simple `DATE` or `TIME` field. The layout engine never

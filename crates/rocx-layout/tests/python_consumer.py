@@ -136,7 +136,9 @@ def check(args, target):
         assert pages == json.loads(native_output(target, "pages", path))
         assert [[row["paragraph"] for row, _ in page] for page in pages] == [[0, 0], [1, 1, 1]]
         check_next_page_sections(session, target)
-        check_page_stories(session, target)
+        check_page_stories(session, target, "default")
+        check_page_stories(session, target, "aligned")
+        check_rejected_story_alignment(session, target)
         check_variant_page_stories(session, target)
         check_odd_page_section(session, target)
         check_decimal_lists(session, target)
@@ -307,10 +309,11 @@ def check_next_page_sections(session, target):
         ]
 
 
-def check_page_stories(session, target):
+def check_page_stories(session, target, variant):
     from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
 
-    path = TESTS / "fixtures" / "physical-default-page-stories.docx"
+    path = TESTS / "fixtures" / f"physical-{variant}-page-stories.docx"
     source = path.read_bytes()
     opened = session.open_sized_section_pages(source)
     snapshot = opened.geometry
@@ -337,9 +340,31 @@ def check_page_stories(session, target):
     assert document.paragraphs[7].text == "!Row 8"
     assert document.sections[1].header.paragraphs[0].text == "Alpha Delta"
     assert document.sections[1].footer.paragraphs[0].text == "Footer"
+    expected_alignment = (
+        (WD_ALIGN_PARAGRAPH.CENTER, WD_ALIGN_PARAGRAPH.RIGHT)
+        if variant == "aligned" else (None, None)
+    )
+    for section in document.sections:
+        assert (
+            section.header.paragraphs[0].alignment,
+            section.footer.paragraphs[0].alignment,
+        ) == expected_alignment
     with ZipFile(BytesIO(source)) as saved, ZipFile(BytesIO(edited)) as preview:
         assert set(saved.namelist()) == set(preview.namelist())
         assert {n for n in saved.namelist() if saved.read(n) != preview.read(n)} == {"word/document.xml"}
+
+
+def check_rejected_story_alignment(session, target):
+    path = TESTS / "fixtures" / "physical-justified-page-stories.docx"
+    diagnostic = json.loads(native_output(target, "next_page_sections", path, "--diagnostic"))
+    assert "section 0 footer word/footer1.xml" in diagnostic
+    assert "expected explicit left, center, or right story alignment" in diagnostic
+    try:
+        session.open_sized_section_pages(path.read_bytes())
+    except ValueError as error:
+        assert str(error) == diagnostic
+    else:
+        raise AssertionError("expected justified footer to be rejected")
 
 
 def check_decimal_lists(session, target):
@@ -914,20 +939,22 @@ def check_roman_lists(session, target):
 
 def check_trailing_inline_break(session, target):
     from docx import Document
+    from docx.oxml.ns import qn
     from lxml import etree
 
-    for suffix in ("-flat", ""):
+    for suffix in ("-flat", "", "-start"):
         path = TESTS / "fixtures" / f"physical-trailing-page-break{suffix}.docx"
         source = path.read_bytes()
         opened = session.open_sized_section_pages(source)
         snapshot = opened.geometry
         native = json.loads(native_output(target, "next_page_sections", path))
-        assert len(native) == snapshot.page_count == (1 if suffix else 2)
+        has_break = suffix != "-flat"
+        assert len(native) == snapshot.page_count == (2 if has_break else 1)
         for page, expected in enumerate(native):
             assert json.loads(snapshot.page_json(page)) == expected["rows"]
         caret = snapshot.caret_box(1, 2, downstream=True)
-        assert caret.page == (0 if suffix else 1)
-        if not suffix:
+        assert caret.page == (1 if has_break else 0)
+        if has_break:
             before = snapshot.caret_box(0, 6, downstream=True)
             try:
                 opened.preview_insert(before.page, before.x, before.top, "!")
@@ -945,6 +972,10 @@ def check_trailing_inline_break(session, target):
         before_xml = etree.tostring(original.paragraphs[0]._p, method="c14n", exclusive=True)
         after_xml = etree.tostring(updated.paragraphs[0]._p, method="c14n", exclusive=True)
         assert before_xml == after_xml
+        if suffix == "-start":
+            for paragraph in updated.paragraphs:
+                assert paragraph._p.pPr.find(qn("w:bidi")).get(qn("w:val")) == "0"
+                assert paragraph._p.pPr.find(qn("w:jc")).get(qn("w:val")) == "start"
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
