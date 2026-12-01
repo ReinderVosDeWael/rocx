@@ -187,6 +187,8 @@ no longer blocks the single-column fixture when the grid is explicitly
 disabled. Active grid modes and columns remain guarded. The next rejection
 is `pageFormat`; the sectioned profile must handle explicit decimal
 numbering without implying support for active numbering fields or restarts.
+Native Rust, installed Python, and all 41 native/Wasm parity tests
+passed locally ([PR #162](https://github.com/ReinderVosDeWael/rocx/pull/162)).
 [Explicit decimal page numbering (#163)](https://github.com/ReinderVosDeWael/rocx/issues/163)
 is in progress in `/tmp/opencode/rocx-writer-numbering.welwd392`.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
