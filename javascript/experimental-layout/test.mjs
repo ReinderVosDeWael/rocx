@@ -655,6 +655,41 @@ test("list labels match native paint and preserve body edit coordinates", async 
   }
 });
 
+test("title and even story slots select the native paint on each physical sheet", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-variant-page-stories.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedSectionPages(docx);
+  const geometry = source.geometry();
+  try {
+    const native = fixture.variants;
+    checkPhysical(geometry, native.snapshot, 1);
+    assert.equal(geometry.pageCount, 4);
+    for (const [index, page] of native.pages.entries()) {
+      for (const kind of ["header", "footer"]) {
+        const expected = page[kind];
+        const story = geometry.pageStory(index, kind);
+        if (expected === null) {
+          assert.equal(story, undefined);
+          continue;
+        }
+        assert.equal(story.partName, expected.part_name);
+        assert.equal(story.inherited, expected.inherited);
+        assert.deepEqual(unpack(story.geometry), expected.rows.map(({ paragraph, line }) => ({
+          paragraph, line, geometry: expected.layout.paragraphs[paragraph][line],
+        })));
+      }
+    }
+    assert.equal(geometry.pageStory(0, "header").partName, geometry.pageStory(3, "header").partName);
+    const caret = geometry.caretBox({ paragraph: 7, offset: 0 }, "downstream");
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("default page stories match native buffers without becoming body hits", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx", import.meta.url));

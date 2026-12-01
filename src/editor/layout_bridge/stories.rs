@@ -1,10 +1,9 @@
-//! Raw guards for default header and footer stories in sectioned layout.
+//! Raw guards for header and footer stories in sectioned layout.
 
 use std::collections::BTreeSet;
 
 use super::{
-    Check, Children, IGNORABLE, Profile, ResolvedParagraphSizes, attrs, content, paragraph,
-    resolve_sizes,
+    Children, IGNORABLE, Profile, ResolvedParagraphSizes, attrs, content, paragraph, resolve_sizes,
 };
 use crate::{
     Diagnostic, HeaderFooterType, Result, Rule,
@@ -21,16 +20,28 @@ pub(super) fn reference_kind(prop: &Node) -> Option<SectionStoryKind> {
     }
 }
 
-pub(super) fn verify_reference_shape(reference: &Node) -> Check {
+pub(super) fn verify_reference_shape(
+    reference: &Node,
+    profile: Profile,
+) -> std::result::Result<HeaderFooterType, String> {
     attrs(reference, &["w:type", "r:id"])?;
     content(reference, Children::Empty)?;
-    if reference.get("w:type") != Some("default") {
-        return Err(format!("only default {} is supported", reference.name));
-    }
+    let variant = match reference.get("w:type") {
+        Some("default") => HeaderFooterType::Default,
+        Some("first") if profile.allows_story_variants() => HeaderFooterType::First,
+        Some("even") if profile.allows_story_variants() => HeaderFooterType::Even,
+        _ if profile.allows_story_variants() => {
+            return Err(format!(
+                "{} requires w:type default, first, or even",
+                reference.name
+            ));
+        }
+        _ => return Err(format!("only default {} is supported", reference.name)),
+    };
     if reference.get("r:id").is_none_or(str::is_empty) {
         return Err(format!("{} requires a nonempty r:id", reference.name));
     }
-    Ok(())
+    Ok(variant)
 }
 
 /// Verify relationship IDs from the already guarded direct section properties.
@@ -119,18 +130,16 @@ fn story_part(doc: &ImportedDocument, part: &str, kind: SectionStoryKind) -> Res
     Ok(root)
 }
 
-/// Verify a selected physical default header/footer part from this document's
+/// Verify a caller-selected physical header/footer part from this document's
 /// [`ImportedDocument::stories`] and resolve one paragraph/run size per direct
-/// block/run. The caller uses the typed story view for text and ownership.
+/// block/run. The caller uses the document profile guard for eligible slots and
+/// the typed story view for selection, text and ownership.
 pub fn resolve_story_font_sizes(
     doc: &ImportedDocument,
     story: &ImportedStory,
     baseline: i32,
 ) -> Result<Vec<ResolvedParagraphSizes>> {
     let part = &story.part_name;
-    if story.variant != HeaderFooterType::Default {
-        return Err(unsupported(part, "only default stories are supported").into());
-    }
     let root = story_part(doc, part, story.kind)?;
     attrs(&root, &[IGNORABLE])
         .and_then(|()| content(&root, Children::Elements))

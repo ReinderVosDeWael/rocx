@@ -109,9 +109,12 @@ keep connected row groups on one sheet ([PR #124](https://github.com/ReinderVosD
 [Direct minimum table row heights
 (#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) follow that
 slice. [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
-are the next independent paint layer and must not invalidate geometry.
+reuse the same geometry for recolor-only revisions
+([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128)).
 [First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
-will select margin paint from the actual sheet after repagination.
+select margin paint from the actual sheet after repagination.
+[Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
+will add a blank sheet only when a later section requests it.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)

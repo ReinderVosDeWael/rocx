@@ -1,21 +1,32 @@
-//! Additional settings guard for the sectioned font-size profile.
+//! Additional settings guards for the sectioned profiles.
 
-use super::{Check, Children, IGNORABLE, attrs, content};
+use super::{Check, Children, IGNORABLE, Profile, attrs, content};
 use crate::{
     Diagnostic, Result, Rule,
     editor::{ALTERNATE, ImportedDocument, resource_fields::Part},
     xml::Node,
 };
 
-pub(super) fn verify_settings(doc: &ImportedDocument, has_tables: bool) -> Result<()> {
-    if let Some((path, root)) = Part::Settings.load(&doc.package, &doc.main)? {
-        page_settings(&root, has_tables)
-            .map_err(|message| Diagnostic::new(Rule::UnsupportedProfile, message).at(path))?;
-    }
-    Ok(())
+pub(super) fn verify_settings(
+    doc: &ImportedDocument,
+    profile: Profile,
+    has_tables: bool,
+) -> Result<bool> {
+    let Some((path, root)) = Part::Settings.load(&doc.package, &doc.main)? else {
+        return Ok(false);
+    };
+    page_settings(&root, profile, has_tables).map_err(|message| {
+        Diagnostic::new(Rule::UnsupportedProfile, message)
+            .at(path)
+            .into()
+    })
 }
 
-fn page_settings(root: &Node, has_tables: bool) -> Check {
+fn page_settings(
+    root: &Node,
+    profile: Profile,
+    has_tables: bool,
+) -> std::result::Result<bool, String> {
     attrs(root, &[IGNORABLE])?;
     content(root, Children::Elements)?;
     if root.child(ALTERNATE).is_some() {
@@ -31,6 +42,7 @@ fn page_settings(root: &Node, has_tables: bool) -> Check {
     }
     // Only these direct switches are inspected. The sheet-count companion
     // to book-fold printing does not enable that layout mode on its own.
+    let mut even_page_stories = false;
     for name in [
         "w:mirrorMargins",
         "w:gutterAtTop",
@@ -46,18 +58,30 @@ fn page_settings(root: &Node, has_tables: bool) -> Check {
         if switches.next().is_some() {
             return Err(format!("duplicate {name} in w:settings"));
         }
-        inactive_switch(switch, "setting")?;
+        if name == "w:evenAndOddHeaders" && profile.allows_story_variants() {
+            even_page_stories = on_off_switch(switch, "setting")?;
+        } else {
+            inactive_switch(switch, "setting")?;
+        }
     }
-    Ok(())
+    Ok(even_page_stories)
 }
 
 pub(super) fn inactive_switch(switch: &Node, location: &str) -> Check {
+    if on_off_switch(switch, location)? {
+        Err(format!("unsupported active {location} {}", switch.name))
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn on_off_switch(switch: &Node, location: &str) -> std::result::Result<bool, String> {
     attrs(switch, &["w:val"])?;
     content(switch, Children::Empty)?;
     let name = &switch.name;
     match switch.get("w:val") {
-        Some("0" | "false" | "off") => Ok(()),
-        None | Some("1" | "true" | "on") => Err(format!("unsupported active {location} {name}")),
+        Some("0" | "false" | "off") => Ok(false),
+        None | Some("1" | "true" | "on") => Ok(true),
         _ => Err(format!("unreadable {location} {name}")),
     }
 }
@@ -65,8 +89,8 @@ pub(super) fn inactive_switch(switch: &Node, location: &str) -> Check {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        Profile, resolve_font_sizes, resolve_sectioned_font_sizes, resolve_story_font_sizes,
-        verify_direct_flow, verify_document_profile, verify_plain_flow,
+        resolve_font_sizes, resolve_sectioned_font_sizes, resolve_sectioned_table_flow,
+        resolve_story_font_sizes, verify_direct_flow, verify_document_profile, verify_plain_flow,
     };
     use super::*;
     use crate::{
@@ -140,7 +164,7 @@ mod tests {
             "<w:p><w:r><w:rPr><w:color w:val='112233'/></w:rPr><w:t>A</w:t></w:r></w:p>",
             "",
         );
-        assert!(super::super::resolve_sectioned_table_flow(&doc, 640).is_ok());
+        assert!(resolve_sectioned_table_flow(&doc, 640).is_ok());
         for styles in [
             "<w:docDefaults><w:rPrDefault><w:rPr><w:color w:val='112233'/></w:rPr>\
              </w:rPrDefault></w:docDefaults>",
@@ -151,8 +175,7 @@ mod tests {
             package
                 .put("word/styles.xml", parse("styles", styles))
                 .unwrap();
-            let error =
-                super::super::resolve_sectioned_table_flow(&reopen(package), 640).unwrap_err();
+            let error = resolve_sectioned_table_flow(&reopen(package), 640).unwrap_err();
             assert!(
                 error.to_string().contains("inherited run property w:color"),
                 "{error}"
@@ -204,8 +227,11 @@ mod tests {
             ("<w:linkStyles/>", "unsupported active setting w:linkStyles"),
         ] {
             let settings = parse("settings", markup);
-            assert!(page_settings(&settings, false).is_ok());
-            assert_eq!(page_settings(&settings, true).unwrap_err(), message);
+            assert!(page_settings(&settings, Profile::SectionedTableFlow, false).is_ok());
+            assert_eq!(
+                page_settings(&settings, Profile::SectionedTableFlow, true).unwrap_err(),
+                message
+            );
         }
     }
 
@@ -314,8 +340,10 @@ mod tests {
                 "unsupported alternate settings content",
             ),
         ] {
-            let error = page_settings(&parse("settings", markup), false).unwrap_err();
-            assert!(error.contains(expected), "{markup}: {error}");
+            for profile in [Profile::SectionedFontSizes, Profile::SectionedTableFlow] {
+                let error = page_settings(&parse("settings", markup), profile, false).unwrap_err();
+                assert!(error.contains(expected), "{markup}: {error}");
+            }
         }
     }
 
@@ -400,6 +428,136 @@ mod tests {
     }
 
     #[test]
+    fn sectioned_table_flow_accepts_all_story_slots_and_resolves_their_content() {
+        use crate::HeaderFooterType::{Default, Even, First};
+
+        let mut package = document("", "<w:evenAndOddHeaders/>").package;
+        let header = add_story(
+            &mut package,
+            "header",
+            "header",
+            parse("hdr", "<w:p><w:r><w:t>Header</w:t></w:r></w:p>"),
+        );
+        let footer = add_story(
+            &mut package,
+            "footer",
+            "footer",
+            parse("ftr", "<w:p><w:r><w:t>Footer</w:t></w:r></w:p>"),
+        );
+        let references = ["default", "first", "even"]
+            .map(|variant| {
+                format!(
+                    "<w:headerReference w:type='{variant}' r:id='{header}'/>\
+                     <w:footerReference w:type='{variant}' r:id='{footer}'/>"
+                )
+            })
+            .concat();
+        package
+            .put(
+                "word/document.xml",
+                main(&format!(
+                    "<w:p><w:pPr><w:sectPr>{references}<w:titlePg/></w:sectPr></w:pPr></w:p>\
+                     <w:p/><w:sectPr>{references}<w:titlePg w:val='on'/></w:sectPr>"
+                )),
+            )
+            .unwrap();
+        let doc = reopen(package);
+        let flow = resolve_sectioned_table_flow(&doc, 640).unwrap();
+        assert!(flow.even_page_stories);
+        assert_eq!(flow.paragraphs.len(), 2);
+        assert!(resolve_sectioned_font_sizes(&doc, 640).is_err());
+        let sections = doc.sections().unwrap();
+        assert_eq!(sections.len(), 2);
+        for section in sections {
+            assert_eq!(
+                section.layout.get(&crate::editor::LayoutField::TitlePage),
+                Some(&crate::editor::LayoutValue::Boolean(true))
+            );
+        }
+
+        let stories = doc.stories().unwrap();
+        assert_eq!(stories.len(), 12);
+        for (section_index, slots) in stories.as_chunks::<6>().0.iter().enumerate() {
+            use SectionStoryKind::{Footer, Header};
+            assert_eq!(
+                slots
+                    .iter()
+                    .map(|s| (s.kind, s.variant))
+                    .collect::<Vec<_>>(),
+                [
+                    (Header, Default),
+                    (Header, First),
+                    (Header, Even),
+                    (Footer, Default),
+                    (Footer, First),
+                    (Footer, Even),
+                ]
+            );
+            for story in slots {
+                assert_eq!(story.section_index, section_index);
+                assert_eq!(
+                    resolve_story_font_sizes(&doc, story, 640).unwrap()[0].run_sizes,
+                    [672]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn sectioned_table_flow_keeps_strict_section_story_slots() {
+        for (property, expected) in [
+            (
+                "<w:headerReference w:type='first' r:id='a'/>\
+                 <w:headerReference w:type='first' r:id='b'/>",
+                "duplicate w:headerReference of type \"first\"",
+            ),
+            (
+                "<w:footerReference w:type='even' r:id='a'/>\
+                 <w:footerReference w:type='even' r:id='a'/>",
+                "duplicate w:footerReference of type \"even\"",
+            ),
+            (
+                "<w:headerReference w:type='odd' r:id='a'/>",
+                "requires w:type default, first, or even",
+            ),
+            (
+                "<w:footerReference r:id='a'/>",
+                "requires w:type default, first, or even",
+            ),
+            (
+                "<w:footerReference w:type='even' r:id=''/>",
+                "requires a nonempty r:id",
+            ),
+            (
+                "<w:headerReference w:type='first' r:id='a'><w:p/></w:headerReference>",
+                "unsupported content in w:headerReference",
+            ),
+            (
+                "<w:headerReference w:type='even' r:id='absent'/>",
+                "expected a header relationship",
+            ),
+            ("<w:titlePg/><w:titlePg/>", "duplicate w:titlePg"),
+            (
+                "<w:titlePg><w:p/></w:titlePg>",
+                "unsupported content in w:titlePg",
+            ),
+            (
+                "<w:pgNumType w:start='2'/>",
+                "unsupported section property w:pgNumType",
+            ),
+        ] {
+            for body in [
+                format!("<w:p/><w:sectPr>{property}</w:sectPr>"),
+                format!("<w:p><w:pPr><w:sectPr>{property}</w:sectPr></w:pPr></w:p><w:p/>"),
+            ] {
+                let error = resolve_sectioned_table_flow(&document(&body, ""), 640).unwrap_err();
+                assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+                assert!(error.to_string().contains(expected), "{body}: {error}");
+            }
+        }
+    }
+
+    #[test]
     fn rejects_unsupported_or_malformed_section_story_references() {
         for (reference, expected) in [
             (
@@ -478,13 +636,18 @@ mod tests {
                 mime_kind,
                 parse(root, "<w:p/>"),
             );
-            package.put("word/document.xml", main(&format!(
-                "<w:p/><w:sectPr><w:headerReference w:type='default' r:id='{id}'/></w:sectPr>"
-            ))).unwrap();
-            let error = resolve_sectioned_font_sizes(&reopen(package), 640)
-                .err()
-                .unwrap();
-            assert!(error.to_string().contains(expected), "{error}");
+            for variant in ["default", "first", "even"] {
+                package.put("word/document.xml", main(&format!(
+                    "<w:p/><w:sectPr><w:headerReference w:type='{variant}' r:id='{id}'/></w:sectPr>"
+                ))).unwrap();
+                let doc = reopen(package.clone());
+                let error = if variant == "default" {
+                    resolve_sectioned_font_sizes(&doc, 640).unwrap_err()
+                } else {
+                    resolve_sectioned_table_flow(&doc, 640).unwrap_err()
+                };
+                assert!(error.to_string().contains(expected), "{error}");
+            }
         }
         let mut package = document("", "").package;
         let id = package
@@ -494,18 +657,18 @@ mod tests {
                 Target::External("https://example.invalid/header.xml".into()),
             )
             .unwrap();
-        package
-            .put(
-                "word/document.xml",
-                main(&format!(
-                    "<w:p/><w:sectPr><w:headerReference w:type='default' r:id='{id}'/></w:sectPr>"
-                )),
-            )
-            .unwrap();
-        let error = resolve_sectioned_font_sizes(&reopen(package), 640)
-            .err()
-            .unwrap();
-        assert!(error.to_string().contains("external relationship"));
+        for variant in ["default", "even"] {
+            package.put("word/document.xml", main(&format!(
+                "<w:p/><w:sectPr><w:headerReference w:type='{variant}' r:id='{id}'/></w:sectPr>"
+            ))).unwrap();
+            let doc = reopen(package.clone());
+            let error = if variant == "default" {
+                resolve_sectioned_font_sizes(&doc, 640).unwrap_err()
+            } else {
+                resolve_sectioned_table_flow(&doc, 640).unwrap_err()
+            };
+            assert!(error.to_string().contains("external relationship"));
+        }
     }
 
     #[test]
@@ -529,6 +692,18 @@ mod tests {
             );
             if expected == "active" {
                 assert!(resolve_font_sizes(&doc, 640).is_ok());
+                assert!(
+                    !resolve_sectioned_table_flow(&doc, 640)
+                        .unwrap()
+                        .even_page_stories
+                );
+            } else {
+                let error = resolve_sectioned_table_flow(&doc, 640).unwrap_err();
+                assert!(
+                    error
+                        .to_string()
+                        .contains("unreadable section property w:titlePg")
+                );
             }
             let doc = document(
                 "<w:p/><w:sectPr/>",
@@ -542,6 +717,21 @@ mod tests {
                     .contains(&format!("{expected} setting w:evenAndOddHeaders"))
             );
             assert!(resolve_font_sizes(&doc, 640).is_ok());
+            if expected == "active" {
+                assert!(
+                    resolve_sectioned_table_flow(&doc, 640)
+                        .unwrap()
+                        .even_page_stories
+                );
+            } else {
+                let error = resolve_sectioned_table_flow(&doc, 640).unwrap_err();
+                assert_eq!(error.path(), Some("word/layout-settings.xml"));
+                assert!(
+                    error
+                        .to_string()
+                        .contains("unreadable setting w:evenAndOddHeaders")
+                );
+            }
         }
         for value in ["0", "false", "off"] {
             let doc = document(
@@ -549,6 +739,12 @@ mod tests {
                 &format!("<w:evenAndOddHeaders w:val='{value}'/>"),
             );
             assert!(resolve_sectioned_font_sizes(&doc, 640).is_ok());
+            // The conventional orphan enables even pages, but is not selected.
+            assert!(
+                !resolve_sectioned_table_flow(&doc, 640)
+                    .unwrap()
+                    .even_page_stories
+            );
         }
         let boundary = document(
             "<w:p><w:pPr><w:sectPr><w:titlePg/></w:sectPr></w:pPr></w:p><w:p/>",
@@ -560,6 +756,44 @@ mod tests {
                 .to_string()
                 .contains("active section property w:titlePg")
         );
+    }
+
+    #[test]
+    fn sectioned_table_flow_rejects_duplicate_or_opaque_even_page_settings() {
+        for (setting, expected) in [
+            (
+                "<w:evenAndOddHeaders/><w:evenAndOddHeaders w:val='off'/>",
+                "duplicate w:evenAndOddHeaders",
+            ),
+            (
+                "<w:evenAndOddHeaders w:val='off'><w:p/></w:evenAndOddHeaders>",
+                "unsupported content in w:evenAndOddHeaders",
+            ),
+            (
+                "<w:evenAndOddHeaders w:unknown='off'/>",
+                "unsupported w:evenAndOddHeaders attribute",
+            ),
+        ] {
+            let doc = document("<w:p/>", setting);
+            let error = resolve_sectioned_table_flow(&doc, 640).unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert_eq!(error.path(), Some("word/layout-settings.xml"));
+            assert!(error.to_string().contains(expected), "{setting}: {error}");
+        }
+    }
+
+    #[test]
+    fn sectioned_table_flow_does_not_enable_even_pages_without_a_settings_relationship() {
+        let mut package = document("<w:p/>", "<w:evenAndOddHeaders/>").package;
+        let path = "word/_rels/document.xml.rels";
+        let mut rels = package.xml(path).unwrap();
+        rels.children.retain(|child| {
+            !matches!(child, crate::xml::Content::Element(element)
+                if element.get("Target") == Some("layout-settings.xml"))
+        });
+        package.put(path, rels).unwrap();
+        let flow = resolve_sectioned_table_flow(&reopen(package), 640).unwrap();
+        assert!(!flow.even_page_stories);
     }
 
     #[test]
@@ -621,15 +855,21 @@ mod tests {
         ] {
             let mut package = document("", "").package;
             let id = add_story(&mut package, "header", "header", parse("hdr", markup));
-            package.put("word/document.xml", main(&format!(
-                "<w:p/><w:sectPr><w:headerReference w:type='default' r:id='{id}'/></w:sectPr>"
-            ))).unwrap();
-            let doc = reopen(package);
-            assert!(resolve_sectioned_font_sizes(&doc, 640).is_ok());
-            let story = doc.stories().unwrap().pop().unwrap();
-            let error = resolve_story_font_sizes(&doc, &story, 640).err().unwrap();
-            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
-            assert!(error.to_string().contains(expected), "{markup}: {error}");
+            for variant in ["default", "first", "even"] {
+                package.put("word/document.xml", main(&format!(
+                    "<w:p/><w:sectPr><w:headerReference w:type='{variant}' r:id='{id}'/></w:sectPr>"
+                ))).unwrap();
+                let doc = reopen(package.clone());
+                assert!(resolve_sectioned_table_flow(&doc, 640).is_ok());
+                assert_eq!(
+                    resolve_sectioned_font_sizes(&doc, 640).is_ok(),
+                    variant == "default"
+                );
+                let story = doc.stories().unwrap().pop().unwrap();
+                let error = resolve_story_font_sizes(&doc, &story, 640).err().unwrap();
+                assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+                assert!(error.to_string().contains(expected), "{markup}: {error}");
+            }
         }
     }
 }

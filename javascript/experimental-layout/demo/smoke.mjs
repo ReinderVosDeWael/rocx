@@ -703,6 +703,20 @@ try {
   await mouse(move(colorStart), down, move(colorEnd), up);
   await waitFor(() => document.querySelector(".selection") && document.querySelector(".caret") &&
     document.querySelector("#status").textContent.includes("scalar offset"), "colored body text remains selectable");
+  await click("#storyvariants");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-variant-page-stories.docx · read-only"),
+    "opened first/even story DOCX");
+  const variants = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => ({
+    header: page.querySelector('[data-story="header"]').dataset.partName,
+    inherited: page.querySelector('[data-story="header"]').dataset.inherited,
+    footer: Boolean(page.querySelector('[data-story="footer"] use')),
+  })));
+  assert.equal(variants.length, 4);
+  assert.equal(new Set(variants.slice(0, 3).map((page) => page.header)).size, 3);
+  assert.equal(variants[0].header, variants[3].header);
+  assert.equal(variants[3].inherited, "true");
+  assert.deepEqual(variants.map((page) => page.footer), [false, false, true, false]);
+  console.log("Firefox page variants: title precedence and deliberate blank footers");
   console.log("Firefox run colors: per-glyph RGB fills, shared outlines and scalar selection");
 } finally {
   try {

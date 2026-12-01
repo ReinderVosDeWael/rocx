@@ -33,6 +33,7 @@ pub(crate) struct Projection {
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
     pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
+    pub(crate) even_page_stories: bool,
     pub(crate) tables: Vec<TableInput>,
 }
 
@@ -107,7 +108,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             }
             page_sections.push(SectionPages {
                 end: section.body_end,
-                spec: page_spec(section, index)?,
+                spec: page_spec(section, index, true)?,
             });
             let distance = |field| match section.layout.get(&field) {
                 Some(LayoutValue::Integer(twips)) => layout_measure(*twips, &field.name())
@@ -118,6 +119,10 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             story_margins.push(crate::stories::StoryMargins {
                 header: distance(LayoutField::MarginHeader)?,
                 footer: distance(LayoutField::MarginFooter)?,
+                title_page: matches!(
+                    section.layout.get(&LayoutField::TitlePage),
+                    Some(LayoutValue::Boolean(true))
+                ),
             });
             start = section.body_end;
         }
@@ -132,7 +137,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         let [section] = sections.as_slice() else {
             return Err("expected exactly one section".into());
         };
-        page_spec(section, 0)?
+        page_spec(section, 0, false)?
     };
     if !matches!(profile, Profile::Sectioned(_))
         && !doc
@@ -143,13 +148,13 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         return Err("section 0: headers and footers are unsupported".into());
     }
     let body = doc.body();
-    let (resolved, checked_tables) = match profile {
+    let (resolved, checked_tables, even_page_stories) = match profile {
         Profile::Sized(baseline) => {
             let resolved = resolve_font_sizes(doc, baseline).map_err(|e| e.to_string())?;
             if resolved.len() != body.len() {
                 return Err("sized source and body projection differ".into());
             }
-            (resolved, Vec::new())
+            (resolved, Vec::new(), false)
         }
         Profile::Sectioned(baseline) => {
             let resolved =
@@ -157,9 +162,13 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             if resolved.paragraphs.len() + resolved.tables.len() != body.len() {
                 return Err("sized source and body projection differ".into());
             }
-            (resolved.paragraphs, resolved.tables)
+            (
+                resolved.paragraphs,
+                resolved.tables,
+                resolved.even_page_stories,
+            )
         }
-        _ => (Vec::new(), Vec::new()),
+        _ => (Vec::new(), Vec::new(), false),
     };
     let mut sizes = Vec::with_capacity(resolved.len() + checked_tables.len());
     let mut draft_sizes = Vec::with_capacity(sizes.capacity());
@@ -259,6 +268,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         draft_sizes,
         sections: page_sections,
         story_margins,
+        even_page_stories,
         tables,
     })
 }
@@ -400,7 +410,11 @@ fn signed_layout_measure(twips: i32, name: &str) -> Result<i32, String> {
         .map_err(|_| format!("{name} exceeds layout range"))
 }
 
-fn page_spec(section: &ImportedSection, index: usize) -> Result<PageSpec, String> {
+fn page_spec(
+    section: &ImportedSection,
+    index: usize,
+    story_variants: bool,
+) -> Result<PageSpec, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
     if section.section_type_xml.is_some()
@@ -421,6 +435,7 @@ fn page_spec(section: &ImportedSection, index: usize) -> Result<PageSpec, String
             ) => true,
             (ColumnCount, Integer(1)) | (MarginGutter | GridCharSpace, Integer(0)) => true,
             (ColumnSeparator | TitlePage | Bidi | RtlGutter, Boolean(false)) => true,
+            (TitlePage, Boolean(true)) => story_variants,
             (VerticalAlign, Token(token)) => token == "top",
             (GridMode, Token(token)) => token == "default",
             _ => false,

@@ -137,6 +137,7 @@ def check(args, target):
         assert [[row["paragraph"] for row, _ in page] for page in pages] == [[0, 0], [1, 1, 1]]
         check_next_page_sections(session, target)
         check_page_stories(session, target)
+        check_variant_page_stories(session, target)
         check_decimal_lists(session, target)
         check_fixed_grid_tables(session, target)
         check_horizontal_table_span(session, target)
@@ -554,6 +555,37 @@ def check_direct_run_colors(session, target):
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {
                 "word/document.xml",
             }
+
+
+def check_variant_page_stories(session, target):
+    from docx import Document
+
+    path = TESTS / "fixtures" / "physical-variant-page-stories.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert snapshot.page_count == len(native) == 4
+    for page, result in enumerate(native):
+        for kind in ("header", "footer"):
+            found = snapshot.page_story_json(page, kind)
+            expected = result[kind]
+            if expected is None:
+                assert found is None
+            else:
+                actual = json.loads(found)
+                del actual["layout"]["reuse"], expected["layout"]["reuse"]
+                assert actual == expected
+    caret = snapshot.caret_box(7, 0, downstream=True)
+    assert caret.page == 3
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--story-edit")
+    doc = Document(BytesIO(edited))
+    assert doc.paragraphs[7].text == "!Row 8"
+    assert doc.sections[1].first_page_header.paragraphs[0].text == "First"
+    with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+        assert set(before.namelist()) == set(after.namelist())
+        assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
 
 
 if __name__ == "__main__":
