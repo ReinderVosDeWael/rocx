@@ -69,7 +69,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false'
-        uses: https://github.com/astral-sh/setup-uv@v6
+        run: bash tools/ci/install_uv.sh
       - if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false'
         run: uv sync --locked --no-install-project --group test
       - if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false'
@@ -140,7 +140,7 @@ jobs:
           fi
           cargo check --locked "${packages[@]}" --all-targets
       - if: needs.impact.outputs.mcp != 'false'
-        uses: https://github.com/astral-sh/setup-uv@v6
+        run: bash tools/ci/install_uv.sh
       - name: Check compiled editor inventory and MCP coverage
         if: needs.impact.outputs.mcp != 'false'
         run: |
@@ -161,7 +161,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: https://github.com/dtolnay/rust-toolchain@stable
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: bash tools/ci/install_uv.sh
       - if: needs.impact.outputs.core_python != 'false'
         run: uv sync --locked --group test
       - if: needs.impact.outputs.core_python == 'false'

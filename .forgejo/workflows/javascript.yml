@@ -68,7 +68,7 @@ jobs:
       - uses: https://github.com/actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: bash tools/ci/install_uv.sh
       - if: needs.impact.outputs.packed_js != 'false'
         run: uv sync --locked --group test
       - if: needs.impact.outputs.packed_js == 'false'

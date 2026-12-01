@@ -5,14 +5,14 @@ use rocx::{
     HeaderFooterType,
     editor::{
         ImportedDocument, ImportedStory, ImportedStoryBlock,
-        layout_bridge::resolve_story_font_sizes,
+        layout_bridge::{StoryAlignment, resolve_story_paragraphs},
     },
 };
 use serde::Serialize;
 
 use crate::{
-    FlowStyle, LayoutSession, LayoutSnapshot, PageSpec, ParagraphSize, PhysicalSnapshot, Row,
-    SectionPages,
+    FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, PageSpec, ParagraphSize, PhysicalSnapshot,
+    Row, SectionPages,
 };
 
 pub use rocx::editor::SectionStoryKind as StoryKind;
@@ -207,15 +207,16 @@ fn project_story(
         return Err("too many story blocks".into());
     }
     let resolved =
-        resolve_story_font_sizes(doc, story, baseline).map_err(|error| error.to_string())?;
+        resolve_story_paragraphs(doc, story, baseline).map_err(|error| error.to_string())?;
     if resolved.len() != story.blocks.len() {
-        return Err("story size and block projections differ".into());
+        return Err("story paragraph and block projections differ".into());
     }
     let mut text = Vec::new();
+    let mut styles = Vec::new();
     let mut sizes = Vec::new();
     let mut byte_count = 0;
     let mut run_count = 0;
-    for (index, (block, metrics)) in story.blocks.iter().zip(&resolved).enumerate() {
+    for (index, (block, paragraph)) in story.blocks.iter().zip(&resolved).enumerate() {
         if !matches!(block, ImportedStoryBlock::Paragraph(_)) {
             return Err(format!("story block {index}: expected a paragraph"));
         }
@@ -226,16 +227,23 @@ fn project_story(
         if run_count > 512 {
             return Err("too many story runs".into());
         }
-        let (projected, size) = crate::import::project_runs(inlines, Some(metrics))
+        let (projected, size) = crate::import::project_runs(inlines, Some(&paragraph.sizes))
             .map_err(|error| format!("story block {index}: {error}"))?;
         byte_count += projected.len();
         if byte_count > 16 * 1024 {
             return Err("story text exceeds 16 KiB".into());
         }
         text.push(projected);
+        styles.push(FlowStyle {
+            align: match paragraph.alignment {
+                StoryAlignment::Left => FlowAlign::Left,
+                StoryAlignment::Center => FlowAlign::Center,
+                StoryAlignment::Right => FlowAlign::Right,
+            },
+            ..FlowStyle::default()
+        });
         sizes.push(size.ok_or("missing resolved story size")?);
     }
-    let styles = vec![FlowStyle::default(); text.len()];
     Ok(StoryContent {
         text,
         styles,
