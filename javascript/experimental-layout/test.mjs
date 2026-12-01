@@ -927,6 +927,40 @@ test("list labels match native paint and preserve body edit coordinates", async 
   }
 });
 
+test("two-level lists restart per parent and repaint without repaginating", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, suffix] of ["", "-alt"].entries()) {
+      const docx = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-two-level-lists${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(docx);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.nestedLists[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        if (i) assert.equal(geometry.reuse.pageHits, geometry.pageCount);
+        const texts = native.labels.flatMap((labels, page) => {
+          const actual = geometry.pageListLabels(page);
+          assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
+            ...label,
+            glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
+          })));
+          return actual.map(({ text }) => text);
+        });
+        const child = 3 + i;
+        assert.deepEqual(texts, ["2.", `2.${child}.`, "2.", `2.${child}.`, `2.${child + 1}.`, "3.", `3.${child}.`]);
+        const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("Roman list formats repaint labels without changing body pages", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

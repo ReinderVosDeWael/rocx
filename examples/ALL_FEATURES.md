@@ -61,6 +61,8 @@ The reference moves when the larger note no longer fits on its old sheet.
 The multiple-footnote fixtures stack two note bands, reuse placement on a
 same-height text change, and move the second note with its reference on spill.
 Roman numbering fixtures preserve body positions when only label case changes.
+The two-level decimal fixtures show independent parent and child counters,
+default child restarts, and page reuse after a numbering-only edit.
 The split-row fixtures preserve the original table row identity on
 two sheets while exposing only the cell lines painted in each fragment.
 

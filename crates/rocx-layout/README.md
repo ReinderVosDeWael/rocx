@@ -149,13 +149,16 @@ story formatting are rejected. The profile limits story work
 to 256 effective slots and 32 physical parts, with at most 64 blocks,
 512 runs and 16 KiB of text per part.
 
-Sectioned openings also accept direct level-zero decimal lists with an
-explicit positive start, `%1.`, left-aligned labels, and an explicit
-numbering tab at the list text indent. The label must fit before the tab.
-Each concrete numbering instance advances independently in body order.
-Style-linked lists, overrides, other suffixes, and conflicting paragraph
-indents are outside this profile. Generated labels are paint-only, do not
-hit a text caret, and do not change the source paragraph's scalar offsets.
+Sectioned openings accept direct single-level decimal or Roman lists with
+an explicit positive start and `%1.`, and two-level decimal lists with
+`%1.` and `%1.%2.`. An item at level one must follow a parent in its own
+numbering instance. Child counting restarts at its configured start under
+each new parent. Instances advance independently in body order. Each
+left-aligned label must fit before the explicit numbering tab at its text
+indent. Style-linked lists, overrides, explicit restarts, other suffixes,
+and conflicting paragraph indents are outside this profile. Generated
+labels are paint-only, do not hit a text caret, and do not change the
+source paragraph's scalar offsets.
 
 Sectioned openings accept inline fixed-grid tables with matching explicit
 cell widths, table-wide cell margins, and direct `cantSplit` on each row.
