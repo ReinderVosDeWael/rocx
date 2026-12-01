@@ -113,6 +113,11 @@ The image view keeps layout hits and overlays separate from ink, and the
 demo explicitly selects the reference painter for other fixtures rather
 than installing SVG that omits a layer. Keep painter coverage for those
 layers, viewport scheduling, and cross-host acceptance in #65–#67.
+Local qualification on `1f10b1b`: 31 demo Node tests, native/Wasm SVG
+parity, and full Firefox 161 smoke from a clean Cargo target. Real pointer
+actions at 100% and 200% page zoom matched both soft-wrap stops and
+cross-page selection without replacing the decoded image. The smoke also
+preserved the rich reference fixtures and working-text download checks.
 
 ## Interactive working text (#98, landed)
 
