@@ -13,6 +13,8 @@ that clicking border ink does not create a body caret.
 The PNG and JPEG fixtures use Rust SVG at their declared extents.
 Firefox checks original media bytes and pixels in the presented image,
 including the sides that would be blank under aspect-ratio letterboxing.
+The shared painter emits only the header and footer selected by layout,
+including inherited variants, and emits no story ink on parity blanks.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |

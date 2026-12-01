@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rocx_layout::{LayoutSession, PageSpec, PhysicalSnapshot};
+use rocx_layout::{LayoutSession, PageSpec, PhysicalSnapshot, StoryKind};
 use rocx_render::{Layer, PagePainter, RenderError};
 use roxmltree::{Document, Node};
 
@@ -506,11 +506,67 @@ fn image_only_sheets_embed_the_original_png_or_jpeg_at_its_declared_extent() {
 }
 
 #[test]
-fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
+fn selected_margin_stories_paint_with_exact_ink_on_each_sheet() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let face = ttf_parser::Face::parse(FONT, 0).unwrap();
+    for bytes in [
+        fixture!("physical-default-page-stories").as_slice(),
+        fixture!("physical-variant-page-stories"),
+        fixture!("physical-odd-page-section"),
+    ] {
+        let opened = layout.open_sized_section_pages(bytes).unwrap();
+        let geometry = opened.geometry();
+        for page in 0..geometry.rows.len() {
+            let svg = painter.paint_page_svg(&layout, geometry, page).unwrap();
+            let doc = Document::parse(&svg).unwrap();
+            let placements = elements(&doc, "g")
+                .filter_map(|g| Some((g.attribute("data-story")?, g)))
+                .collect::<Vec<_>>();
+            let mut remaining = placements.into_iter();
+            for kind in [StoryKind::Header, StoryKind::Footer] {
+                let Some(story) = geometry.page_story(page, kind) else {
+                    continue;
+                };
+                let (name, group) = remaining.next().expect("selected story paints");
+                assert_eq!(name, kind.as_str());
+                assert_eq!(group.attribute("fill"), Some("black"));
+                let mut ink = group.children().filter(|node| node.has_tag_name("use"));
+                for row in &*story.rows {
+                    assert!(geometry.hit_test(page, row.x, row.top).is_none());
+                    let line = &story.layout.paragraphs[row.paragraph][row.line];
+                    for g in &line.glyphs {
+                        let id = g.id.try_into().unwrap();
+                        if face.glyph_bounding_box(ttf_parser::GlyphId(id)).is_none() {
+                            continue;
+                        }
+                        let placed = ink.next().expect("visible story glyph paints");
+                        let scale = f64::from(g.font_size) / f64::from(face.units_per_em());
+                        let href = format!("#f0g{id}");
+                        let transform = format!(
+                            "translate({} {}) scale({scale} -{scale})",
+                            row.x + g.x,
+                            row.baseline + g.y,
+                        );
+                        assert_eq!(placed.attribute("href"), Some(href.as_str()));
+                        assert_eq!(placed.attribute("transform"), Some(transform.as_str()));
+                    }
+                }
+                assert!(ink.next().is_none(), "unused story glyph painted");
+            }
+            assert!(remaining.next().is_none(), "unused story painted");
+            if geometry.is_parity_blank(page) == Some(true) {
+                assert_eq!(elements(&doc, "use").count(), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn rejects_unqualified_layers_instead_of_silently_exporting_partial_ink() {
     let mut layout = session();
     let mut painter = PagePainter::default();
     let fixtures: &[(Layer, &[u8])] = &[
-        (Layer::Header, fixture!("physical-default-page-stories")),
         (Layer::ListLabels, fixture!("physical-decimal-lists")),
         (Layer::Tables, fixture!("physical-fixed-grid-table")),
         (Layer::Links, fixture!("physical-direct-hyperlink")),
@@ -520,15 +576,11 @@ fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
         let opened = layout.open_sized_section_pages(bytes).unwrap();
         let geometry = opened.geometry();
         let check = |snapshot: &PhysicalSnapshot, page| match layer {
-            Layer::Header => snapshot
-                .page_story(page, rocx_layout::StoryKind::Header)
-                .is_some(),
             Layer::ListLabels => !snapshot.page_list_labels(page).unwrap().is_empty(),
             Layer::Tables => !snapshot.page_table_rows(page).unwrap().is_empty(),
             Layer::Links => !snapshot.page_links(page).unwrap().is_empty(),
-            Layer::Images => unreachable!(),
+            Layer::Header | Layer::Footer | Layer::Images => unreachable!(),
             Layer::Footnotes => !snapshot.page_footnotes(page).unwrap().is_empty(),
-            Layer::Footer => unreachable!(),
         };
         let page = (0..geometry.rows.len())
             .find(|&page| check(geometry, page))

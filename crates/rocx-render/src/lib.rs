@@ -1,4 +1,4 @@
-//! Experimental body-ink painter. Consumes physical layout; never lays out text.
+//! Experimental page-ink painter. Consumes physical layout; never lays out text.
 
 use std::{
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
@@ -8,8 +8,8 @@ use std::{
 
 use base64::{display::Base64Display, engine::general_purpose::STANDARD};
 use rocx_layout::{
-    ImagePlacement, LayoutSession, PageBorderPaint, PageBorderSide, PageBorderStyle,
-    PhysicalSnapshot, StoryKind, outline,
+    GlyphColorSpan, ImagePlacement, LayoutSession, Line, PageBorderPaint, PageBorderSide,
+    PageBorderStyle, PhysicalSnapshot, Row, StoryKind, outline,
 };
 use ttf_parser::{Face, Tag, head::IndexToLocationFormat};
 
@@ -144,38 +144,24 @@ impl PagePainter {
 
         let mut parsed_faces = [None, None];
         let mut used = BTreeSet::new();
-        let mut body = String::new();
-        let mut colors = snapshot
-            .page_glyph_colors(page)
-            .ok_or_else(|| invalid.clone())?;
-        for (row_index, (row, placement)) in rows.iter().zip(placements.iter()).enumerate() {
-            if (row.paragraph, row.line) != (placement.paragraph, placement.line) {
-                return Err(invalid);
-            }
-            let line = snapshot
-                .layout
-                .paragraphs
-                .get(row.paragraph)
-                .and_then(|lines| lines.get(row.line))
-                .ok_or_else(|| invalid.clone())?;
-            let slot = snapshot
-                .paragraph_font_slot(row.paragraph)
-                .ok_or_else(|| invalid.clone())?;
-            let (row_colors, rest) =
-                colors.split_at(colors.partition_point(|span| span.row == row_index));
-            colors = rest;
+        let mut write_line = |ink: &mut String,
+                              row: &Row,
+                              line: &Line,
+                              slot: u8,
+                              row_colors: &[GlyphColorSpan]|
+         -> Result<(), RenderError> {
             let mut previous_end = 0;
             for span in row_colors {
                 if span.start < previous_end
                     || span.end <= span.start
                     || span.end > line.glyphs.len()
                 {
-                    return Err(invalid);
+                    return Err(invalid.clone());
                 }
                 previous_end = span.end;
             }
             if line.glyphs.is_empty() {
-                continue;
+                return Ok(());
             }
             let i = usize::from(slot);
             let bytes = resources
@@ -190,7 +176,7 @@ impl PagePainter {
             let mut row_colors = row_colors.iter().peekable();
             for (glyph_index, g) in line.glyphs.iter().enumerate() {
                 if g.font_size <= 0 {
-                    return Err(invalid);
+                    return Err(invalid.clone());
                 }
                 let id = u16::try_from(g.id)
                     .ok()
@@ -222,18 +208,60 @@ impl PagePainter {
                     row_colors.next();
                 }
                 write!(
-                    body,
+                    ink,
                     r##"<use href="#f{slot}g{id}" transform="translate({x} {y}) scale({scale} -{scale})""##
                 )
                 .unwrap();
                 if let Some(span) = row_colors.peek().filter(|span| span.start <= glyph_index) {
-                    write_fill(&mut body, span.rgb);
+                    write_fill(ink, span.rgb);
                 }
-                body.push_str("/>\n");
+                ink.push_str("/>\n");
             }
+            Ok(())
+        };
+        let mut body = String::new();
+        let mut colors = snapshot
+            .page_glyph_colors(page)
+            .ok_or_else(|| invalid.clone())?;
+        for (row_index, (row, placement)) in rows.iter().zip(placements.iter()).enumerate() {
+            if (row.paragraph, row.line) != (placement.paragraph, placement.line) {
+                return Err(invalid);
+            }
+            let line = snapshot
+                .layout
+                .paragraphs
+                .get(row.paragraph)
+                .and_then(|lines| lines.get(row.line))
+                .ok_or_else(|| invalid.clone())?;
+            let slot = snapshot
+                .paragraph_font_slot(row.paragraph)
+                .ok_or_else(|| invalid.clone())?;
+            let (row_colors, rest) =
+                colors.split_at(colors.partition_point(|span| span.row == row_index));
+            colors = rest;
+            write_line(&mut body, row, line, slot, row_colors)?;
         }
         if !colors.is_empty() {
             return Err(invalid);
+        }
+        let mut margin_ink = String::new();
+        for (kind, name) in [(StoryKind::Header, "header"), (StoryKind::Footer, "footer")] {
+            let Some(story) = snapshot.page_story(page, kind) else {
+                continue;
+            };
+            writeln!(margin_ink, r#"<g data-story="{name}" fill="black">"#).unwrap();
+            for row in &*story.rows {
+                let line = story
+                    .layout
+                    .paragraphs
+                    .get(row.paragraph)
+                    .and_then(|lines| lines.get(row.line))
+                    .ok_or_else(|| invalid.clone())?;
+                // Margin stories are laid out with the primary face, independently
+                // of any body paragraph that happens to share this local index.
+                write_line(&mut margin_ink, row, line, 0, &[])?;
+            }
+            margin_ink.push_str("</g>\n");
         }
         // Match the reference painter: decoration goes over the body glyphs.
         for span in snapshot
@@ -275,6 +303,7 @@ impl PagePainter {
         svg.push_str("<g fill=\"black\">\n");
         svg.push_str(&body);
         svg.push_str("</g>\n");
+        svg.push_str(&margin_ink);
         svg.push_str(&image_ink);
         write_page_borders(&mut svg, borders, false, page)?;
         svg.push_str("</svg>\n");
@@ -394,14 +423,6 @@ fn write_page_borders(
 
 fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> {
     [
-        (
-            Layer::Header,
-            snapshot.page_story(page, StoryKind::Header).is_some(),
-        ),
-        (
-            Layer::Footer,
-            snapshot.page_story(page, StoryKind::Footer).is_some(),
-        ),
         (Layer::ListLabels, nonempty(snapshot.page_list_labels(page))),
         (Layer::Tables, nonempty(snapshot.page_table_rows(page))),
         (Layer::Links, nonempty(snapshot.page_links(page))),

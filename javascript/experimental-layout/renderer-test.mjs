@@ -4,7 +4,8 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const [glue, fontPath, fixtureDir, svgPath, firstSectionSvg, secondSectionSvg, colorsSvg,
-  underlinesSvg, firstMixedSvg, secondMixedSvg, backBorderSvg, frontBorderSvg, pngSvg, jpegSvg] = process.argv.slice(2);
+  underlinesSvg, firstMixedSvg, secondMixedSvg, backBorderSvg, frontBorderSvg, pngSvg, jpegSvg,
+  firstStorySvg, evenStorySvg, defaultStorySvg, parityBlankSvg] = process.argv.slice(2);
 const glueUrl = pathToFileURL(resolve(glue));
 const { default: init, ExperimentalLayoutSession } = await import(glueUrl);
 await init({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
@@ -22,6 +23,8 @@ const unsupported = session.openSizedSectionPages(await load("physical-fixed-gri
 const png = session.openSizedSectionPages(await load("physical-inline-png"));
 const jpeg = session.openSizedSectionPages(await load("physical-inline-jpeg"));
 const bordered = session.openSizedSectionPages(await load("physical-page-borders"));
+const variants = session.openSizedSectionPages(await load("physical-variant-page-stories"));
+const oddSection = session.openSizedSectionPages(await load("physical-odd-page-section"));
 const page = source.geometry();
 const sectionPages = sections.geometry();
 const mixedPages = mixed.geometry();
@@ -31,6 +34,8 @@ const withTable = unsupported.geometry();
 const pngPages = png.geometry();
 const jpegPages = jpeg.geometry();
 const withBorders = bordered.geometry();
+const variantPages = variants.geometry();
+const oddPages = oddSection.geometry();
 try {
   assert.match(native, /<path id="f0g\d+" d="M[\d -]+[LQ]/);
   assert.match(native, /scale\(0\.328125 -0\.328125\)/);
@@ -82,9 +87,20 @@ try {
     assert.match(svg, /stroke-dasharray="192 128"/);
     assert.equal(session.paintPageSvg(withBorders, index), svg);
   }
+  for (const [index, path] of [firstStorySvg, evenStorySvg, defaultStorySvg].entries()) {
+    const svg = await readFile(path, "utf8");
+    assert.match(svg, /<g data-story="header"[^>]*>\n<use /);
+    assert.equal(svg.includes('data-story="footer"'), index === 2);
+    assert.equal(session.paintPageSvg(variantPages, index), svg);
+  }
+  const blank = await readFile(parityBlankSvg, "utf8");
+  assert.doesNotMatch(blank, /<use |data-story=/);
+  assert.equal(session.paintPageSvg(oddPages, 3), blank);
   session.clearCaches();
   assert.equal(session.paintPageSvg(page, 0), native);
 } finally {
+  oddPages.free();
+  variantPages.free();
   withBorders.free();
   jpegPages.free();
   pngPages.free();
@@ -98,6 +114,8 @@ try {
   jpeg.free();
   png.free();
   bordered.free();
+  oddSection.free();
+  variants.free();
   underlines.free();
   colors.free();
   sections.free();
