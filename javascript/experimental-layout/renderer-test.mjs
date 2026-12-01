@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const [glue, fontPath, fixtureDir, svgPath, firstSectionSvg, secondSectionSvg, colorsSvg,
-  underlinesSvg, firstMixedSvg, secondMixedSvg, backBorderSvg, frontBorderSvg] = process.argv.slice(2);
+  underlinesSvg, firstMixedSvg, secondMixedSvg, backBorderSvg, frontBorderSvg, pngSvg, jpegSvg] = process.argv.slice(2);
 const glueUrl = pathToFileURL(resolve(glue));
 const { default: init, ExperimentalLayoutSession } = await import(glueUrl);
 await init({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
@@ -18,14 +18,18 @@ const sections = session.openSizedSectionPages(await load("physical-next-page-se
 const mixed = session.openSizedSectionPages(await load("physical-renderer-mixed-sections"));
 const colors = session.openSizedSectionPages(await load("physical-direct-run-colors"));
 const underlines = session.openSizedSectionPages(await load("physical-direct-underlines"));
-const unsupported = session.openSizedSectionPages(await load("physical-inline-png"));
+const unsupported = session.openSizedSectionPages(await load("physical-fixed-grid-table"));
+const png = session.openSizedSectionPages(await load("physical-inline-png"));
+const jpeg = session.openSizedSectionPages(await load("physical-inline-jpeg"));
 const bordered = session.openSizedSectionPages(await load("physical-page-borders"));
 const page = source.geometry();
 const sectionPages = sections.geometry();
 const mixedPages = mixed.geometry();
 const coloredPages = colors.geometry();
 const underlinedPages = underlines.geometry();
-const withImage = unsupported.geometry();
+const withTable = unsupported.geometry();
+const pngPages = png.geometry();
+const jpegPages = jpeg.geometry();
 const withBorders = bordered.geometry();
 try {
   assert.match(native, /<path id="f0g\d+" d="M[\d -]+[LQ]/);
@@ -57,10 +61,21 @@ try {
   assert.deepEqual(session.cacheStats, cacheStats);
   assert.throws(() => session.paintPageSvg(page, page.pageCount), { name: "PageOutOfRange" });
   assert.throws(() => foreignSession.paintPageSvg(page, 0), { name: "ForeignSnapshot" });
-  const imagePage = Array.from({ length: withImage.pageCount }, (_, i) => i)
-    .find(i => withImage.pageImages(i)?.length);
-  assert.notEqual(imagePage, undefined);
-  assert.throws(() => session.paintPageSvg(withImage, imagePage), { name: "UnsupportedLayer" });
+  const tablePage = Array.from({ length: withTable.pageCount }, (_, i) => i)
+    .find(i => withTable.pageTableRows(i)?.length);
+  assert.notEqual(tablePage, undefined);
+  assert.throws(() => session.paintPageSvg(withTable, tablePage), { name: "UnsupportedLayer", message: /Tables/ });
+  for (const [pages, path, mime] of [[pngPages, pngSvg, "image/png"], [jpegPages, jpegSvg, "image/jpeg"]]) {
+    const expected = await readFile(path, "utf8");
+    const svg = session.paintPageSvg(pages, 1);
+    assert.equal(svg, expected);
+    assert.match(svg, /preserveAspectRatio="none"/);
+    assert.match(svg, /translate\(640 640\) scale\(2560 2176\)/);
+    const [, embeddedMime, payload] = svg.match(/href="data:(image\/[^;]+);base64,([^"]+)"/);
+    assert.equal(embeddedMime, mime);
+    const [image] = pages.pageImages(1);
+    assert.deepEqual(Buffer.from(payload, "base64"), Buffer.from(pages.imageBytes(image.part_name)));
+  }
   assert.equal(withBorders.pageCount, 6);
   for (const [index, path] of [[0, backBorderSvg], [5, frontBorderSvg]]) {
     const svg = await readFile(path, "utf8");
@@ -71,13 +86,17 @@ try {
   assert.equal(session.paintPageSvg(page, 0), native);
 } finally {
   withBorders.free();
-  withImage.free();
+  jpegPages.free();
+  pngPages.free();
+  withTable.free();
   underlinedPages.free();
   coloredPages.free();
   sectionPages.free();
   mixedPages.free();
   page.free();
   unsupported.free();
+  jpeg.free();
+  png.free();
   bordered.free();
   underlines.free();
   colors.free();

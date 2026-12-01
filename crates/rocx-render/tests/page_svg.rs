@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rocx_layout::{LayoutSession, PageSpec, PhysicalSnapshot};
 use rocx_render::{Layer, PagePainter, RenderError};
 use roxmltree::{Document, Node};
@@ -441,6 +442,50 @@ fn section_borders_preserve_the_body_and_paint_on_the_declared_side() {
 }
 
 #[test]
+fn image_only_sheets_embed_the_original_png_or_jpeg_at_its_declared_extent() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    for (bytes, mime, name) in [
+        (
+            fixture!("physical-inline-png").as_slice(),
+            "image/png",
+            "word/media/image1.png",
+        ),
+        (
+            fixture!("physical-inline-jpeg").as_slice(),
+            "image/jpeg",
+            "word/media/image1.jpg",
+        ),
+    ] {
+        let opened = layout.open_sized_section_pages(bytes).unwrap();
+        let geometry = opened.geometry();
+        let svg = painter.paint_page_svg(&layout, geometry, 1).unwrap();
+        let doc = Document::parse(&svg).unwrap();
+        let [image] = elements(&doc, "image").collect::<Vec<_>>()[..] else {
+            panic!("expected one embedded image definition");
+        };
+        assert!(image.parent_element().unwrap().has_tag_name("defs"));
+        assert_eq!(image.attribute("preserveAspectRatio"), Some("none"));
+        let uri = image.attribute("href").unwrap();
+        let encoded = uri.strip_prefix(&format!("data:{mime};base64,")).unwrap();
+        assert_eq!(
+            STANDARD.decode(encoded).unwrap(),
+            geometry.image_bytes(name).unwrap()
+        );
+        assert_eq!(elements(&doc, "path").count(), 0);
+        let [placed] = elements(&doc, "use").collect::<Vec<_>>()[..] else {
+            panic!("expected one image placement");
+        };
+        assert_eq!(placed.attribute("href"), Some("#m0"));
+        assert_eq!(
+            placed.attribute("transform"),
+            Some("translate(640 640) scale(2560 2176)")
+        );
+        assert!(geometry.hit_test(1, 640, 640).is_none());
+    }
+}
+
+#[test]
 fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
     let mut layout = session();
     let mut painter = PagePainter::default();
@@ -449,7 +494,6 @@ fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
         (Layer::ListLabels, fixture!("physical-decimal-lists")),
         (Layer::Tables, fixture!("physical-fixed-grid-table")),
         (Layer::Links, fixture!("physical-direct-hyperlink")),
-        (Layer::Images, fixture!("physical-inline-png")),
         (Layer::Footnotes, fixture!("physical-direct-footnote")),
     ];
     for &(layer, bytes) in fixtures {
@@ -462,7 +506,7 @@ fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
             Layer::ListLabels => !snapshot.page_list_labels(page).unwrap().is_empty(),
             Layer::Tables => !snapshot.page_table_rows(page).unwrap().is_empty(),
             Layer::Links => !snapshot.page_links(page).unwrap().is_empty(),
-            Layer::Images => !snapshot.page_images(page).unwrap().is_empty(),
+            Layer::Images => unreachable!(),
             Layer::Footnotes => !snapshot.page_footnotes(page).unwrap().is_empty(),
             Layer::Footer => unreachable!(),
         };

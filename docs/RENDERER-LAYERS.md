@@ -10,6 +10,9 @@ is not yet supported.
 The guarded solid and dashed page border fixture also uses Rust SVG.
 Firefox checks decoded pixels on both decorated sheets and verifies
 that clicking border ink does not create a body caret.
+Native and Wasm can also emit sectioned PNG and JPEG at their declared
+extents. The demo still uses the reference painter for those fixtures
+pending its separate decoded-pixel qualification.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |

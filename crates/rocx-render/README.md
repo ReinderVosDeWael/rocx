@@ -21,9 +21,12 @@ This slice accepts static TrueType outline faces at index zero. Other face
 formats and any face advertising color/bitmap/SVG glyphs are unsupported.
 The painter draws supported solid and dashed section borders in their
 page-local bands, before or after the body according to layout's paint order.
-If a page has headers, footers, labels, tables, links,
-inline images, or footnotes, it returns `UnsupportedLayer`
-instead of exporting partial ink. The renderer does not open DOCX files,
+Embedded PNG and JPEG use the original validated bytes and their declared
+placement and extent. Identical package parts share one data URI per sheet;
+the renderer does not fetch media or derive geometry from the pixels.
+Missing embedded bytes report `MissingImage`.
+If a page has headers, footers, labels, tables, links, or footnotes, it returns
+`UnsupportedLayer` instead of exporting partial ink. The renderer does not open DOCX files,
 shape, wrap, edit, or calculate selection and caret overlays.
 
 From the repository root, draw page two of the independent fixture (the

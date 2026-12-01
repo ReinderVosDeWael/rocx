@@ -6,9 +6,10 @@ use std::{
     sync::Arc,
 };
 
+use base64::{display::Base64Display, engine::general_purpose::STANDARD};
 use rocx_layout::{
-    LayoutSession, PageBorderPaint, PageBorderSide, PageBorderStyle, PhysicalSnapshot, StoryKind,
-    outline,
+    ImagePlacement, LayoutSession, PageBorderPaint, PageBorderSide, PageBorderStyle,
+    PhysicalSnapshot, StoryKind, outline,
 };
 use ttf_parser::{Face, Tag, head::IndexToLocationFormat};
 
@@ -33,6 +34,7 @@ pub enum RenderError {
     MissingFace { slot: u8 },
     UnsupportedFace { slot: u8 },
     InvalidGlyph { slot: u8, glyph: u32 },
+    MissingImage { page: usize, body_index: usize },
 }
 
 impl RenderError {
@@ -46,6 +48,7 @@ impl RenderError {
             Self::MissingFace { .. } => "MissingFace",
             Self::UnsupportedFace { .. } => "UnsupportedFace",
             Self::InvalidGlyph { .. } => "InvalidGlyph",
+            Self::MissingImage { .. } => "MissingImage",
         }
     }
 }
@@ -63,6 +66,12 @@ impl fmt::Display for RenderError {
             Self::UnsupportedFace { slot } => write!(f, "unsupported font face in slot {slot}"),
             Self::InvalidGlyph { slot, glyph } => {
                 write!(f, "invalid glyph {glyph} in face slot {slot}")
+            }
+            Self::MissingImage { page, body_index } => {
+                write!(
+                    f,
+                    "missing embedded image at body block {body_index} on page {page}"
+                )
             }
         }
     }
@@ -258,16 +267,70 @@ impl PagePainter {
                 .unwrap();
             writeln!(svg, r#"<path id="f{slot}g{id}" d="{path}"/>"#).unwrap();
         }
+        let images = snapshot.page_images(page).ok_or_else(|| invalid.clone())?;
+        let image_ink = write_images(&mut svg, images, |part| snapshot.image_bytes(part), page)?;
         svg.push_str("</defs>\n<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n");
         let borders = snapshot.page_borders(page).ok_or_else(|| invalid.clone())?;
         write_page_borders(&mut svg, borders, true, page)?;
         svg.push_str("<g fill=\"black\">\n");
         svg.push_str(&body);
         svg.push_str("</g>\n");
+        svg.push_str(&image_ink);
         write_page_borders(&mut svg, borders, false, page)?;
         svg.push_str("</svg>\n");
         Ok(svg)
     }
+}
+
+fn write_images<'a>(
+    defs: &mut String,
+    images: &[ImagePlacement],
+    image_bytes: impl Fn(&str) -> Option<&'a [u8]>,
+    page: usize,
+) -> Result<String, RenderError> {
+    let invalid = RenderError::InvalidPageGeometry { page };
+    let mut parts = BTreeMap::new();
+    let mut placed = String::new();
+    for image in images {
+        let (x, y, w, h) = (image.x, image.top, image.width, image.height);
+        if w <= 0 || h <= 0 {
+            return Err(invalid);
+        }
+        let mime = match image.mime_type {
+            "image/png" => "image/png",
+            "image/jpeg" => "image/jpeg",
+            _ => {
+                return Err(RenderError::UnsupportedLayer {
+                    page,
+                    layer: Layer::Images,
+                });
+            }
+        };
+        let next_id = parts.len();
+        let id = match parts.entry(image.part_name.as_ref()) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                let bytes =
+                    image_bytes(image.part_name.as_ref()).ok_or(RenderError::MissingImage {
+                        page,
+                        body_index: image.body_index,
+                    })?;
+                let payload = Base64Display::new(bytes, &STANDARD);
+                writeln!(
+                    defs,
+                    r#"<image id="m{next_id}" width="1" height="1" preserveAspectRatio="none" href="data:{mime};base64,{payload}"/>"#
+                )
+                .unwrap();
+                *entry.insert(next_id)
+            }
+        };
+        writeln!(
+            placed,
+            r##"<use href="#m{id}" transform="translate({x} {y}) scale({w} {h})"/>"##
+        )
+        .unwrap();
+    }
+    Ok(placed)
 }
 
 fn write_fill(svg: &mut String, [r, g, b]: [u8; 3]) {
@@ -342,7 +405,6 @@ fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> 
         (Layer::ListLabels, nonempty(snapshot.page_list_labels(page))),
         (Layer::Tables, nonempty(snapshot.page_table_rows(page))),
         (Layer::Links, nonempty(snapshot.page_links(page))),
-        (Layer::Images, nonempty(snapshot.page_images(page))),
         (Layer::Footnotes, nonempty(snapshot.page_footnotes(page))),
     ]
     .into_iter()
@@ -401,5 +463,41 @@ fn is_empty_outline(face: &Face<'_>, id: u16) -> bool {
             .get(start..end)
             .is_some_and(|data| data.len() >= 10 && data.starts_with(&[0, 0])),
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_image_parts_share_one_definition() {
+        let first = ImagePlacement {
+            body_index: 1,
+            part_name: Arc::from("word/media/image1.png"),
+            mime_type: "image/png",
+            x: 1,
+            top: 2,
+            width: 3,
+            height: 4,
+        };
+        let second = ImagePlacement {
+            body_index: 2,
+            width: 5,
+            ..first.clone()
+        };
+        let mut defs = String::new();
+        let ink =
+            write_images(&mut defs, &[first.clone(), second], |_| Some(b"fixture"), 0).unwrap();
+        assert_eq!(defs.matches("<image ").count(), 1);
+        assert_eq!(ink.matches(r##"href="#m0""##).count(), 2);
+        assert!(ink.contains("scale(3 4)") && ink.contains("scale(5 4)"));
+        assert_eq!(
+            write_images(&mut defs, &[first], |_| None, 3),
+            Err(RenderError::MissingImage {
+                page: 3,
+                body_index: 1
+            }),
+        );
     }
 }
