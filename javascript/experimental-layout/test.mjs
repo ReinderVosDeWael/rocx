@@ -463,6 +463,33 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("vertical continuations preserve cell identities without painting twice", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-vertical-table-merge.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedSectionPages(docx);
+  const geometry = source.geometry();
+  try {
+    const native = fixture.verticalTable;
+    checkPhysical(geometry, native.snapshot, 1);
+    const pages = native.pages.map((_, page) => geometry.pageTableRows(page));
+    assert.deepEqual(pages, native.pages);
+    const [restart, continuation] = pages[1];
+    assert.equal(restart.cells[0].row_span, 2);
+    assert.equal(continuation.cells[0].row_span, 0);
+    assert.deepEqual(continuation.cells[0].lines, []);
+    const { x, top } = restart.cells[0].rows.at(-1);
+    assert.equal(geometry.hitTest(1, x, top), undefined);
+    const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    assert.equal(caret.page, 2);
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("repeated table headers use the original row identity on every sheet", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-repeated-table-headers.docx", import.meta.url));

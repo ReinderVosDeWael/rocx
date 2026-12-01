@@ -11,6 +11,8 @@ use crate::{
 pub struct TableCell {
     pub x: i32,
     pub width: i32,
+    /// Physical rows covered by this cell, or zero for an empty continuation.
+    pub row_span: usize,
     pub rows: Vec<Row>,
     pub lines: Arc<Vec<Line>>,
 }
@@ -39,6 +41,7 @@ pub(crate) struct CellInput {
     pub(crate) text: String,
     pub(crate) size: ParagraphSize,
     pub(crate) width: i32,
+    pub(crate) row_span: usize,
 }
 
 pub(crate) type PreparedTables = BTreeMap<usize, Arc<PreparedTable>>;
@@ -48,12 +51,13 @@ pub(crate) struct PreparedTable {
     pub rows: Vec<TableRow>,
     pub header_rows: usize,
     header_height: i64,
+    minimum: Vec<i64>,
 }
 
 impl PreparedTable {
     pub fn start_height(&self, row: usize) -> i64 {
         let body = if row == 0 { self.header_rows } else { row };
-        let height = i64::from(self.rows[body].bottom);
+        let height = self.minimum[body];
         if row == 0 {
             height + self.header_height
         } else {
@@ -87,6 +91,7 @@ impl LayoutSession {
             }
             let [top, right, bottom, left] = input.margins;
             let mut rows = Vec::with_capacity(input.rows.len());
+            let mut spans = Vec::new();
             for (row, cell_inputs) in input.rows.iter().enumerate() {
                 total_cells += cell_inputs.len();
                 if total_cells > 8192 {
@@ -101,11 +106,33 @@ impl LayoutSession {
                 let mut cells = Vec::with_capacity(cell_inputs.len());
                 let mut x = 0;
                 let mut deepest = 0;
-                for (index, CellInput { text, size, width }) in cell_inputs.iter().enumerate() {
-                    let width = *width;
+                for (index, cell) in cell_inputs.iter().enumerate() {
+                    let CellInput {
+                        text,
+                        size,
+                        width,
+                        row_span,
+                    } = cell;
+                    let (width, row_span) = (*width, *row_span);
                     total_text += text.len();
                     if total_text > 512 * 1024 {
                         return Err("table text exceeds 512 KiB for this layout profile".into());
+                    }
+                    if row_span == 0 {
+                        if !text.is_empty() {
+                            return Err(format!(
+                                "body block {block}, table row {row}, cell {index}: expected empty continuation"
+                            ));
+                        }
+                        cells.push(TableCell {
+                            x,
+                            width,
+                            row_span,
+                            rows: Vec::new(),
+                            lines: Arc::new(Vec::new()),
+                        });
+                        x += width;
+                        continue;
                     }
                     let band = PageSpec {
                         width,
@@ -128,10 +155,24 @@ impl LayoutSession {
                         .map_err(|error| {
                             format!("body block {block}, table row {row}, cell {index}: {error}")
                         })?;
-                    deepest = deepest.max(lines.last().unwrap().bottom + bottom);
+                    let cell_height = lines.last().unwrap().bottom + bottom;
+                    if row_span == 1 {
+                        deepest = deepest.max(cell_height);
+                    } else {
+                        let end = row.checked_add(row_span)
+                            .filter(|&end| end <= input.rows.len())
+                            .ok_or_else(|| format!("body block {block}, table row {row}: vertical span crosses table end"))?;
+                        if row < input.header_rows && end > input.header_rows {
+                            return Err(format!(
+                                "body block {block}, table row {row}: vertical span crosses header boundary"
+                            ));
+                        }
+                        spans.push((end, row, cell_height));
+                    }
                     cells.push(TableCell {
                         x,
                         width,
+                        row_span,
                         rows: lines
                             .iter()
                             .map(|line| Row {
@@ -156,18 +197,24 @@ impl LayoutSession {
             if rows.is_empty() || input.header_rows >= rows.len() {
                 return Err(format!("body block {block}: expected one nonempty table"));
             }
+            let minimum = resolve_spans(&mut rows, &mut spans)
+                .map_err(|error| format!("body block {block}: {error}"))?;
             let (headers, body) = rows.split_at(input.header_rows);
             let header_height = headers.iter().map(|r| i64::from(r.bottom)).sum::<i64>();
+            if let Some((row, _)) = minimum
+                .iter()
+                .enumerate()
+                .skip(input.header_rows)
+                .find(|(_, needed)| header_height + **needed > i64::from(height))
+            {
+                let message = if headers.is_empty() {
+                    "vertical row group does not fit together"
+                } else {
+                    "header and row do not fit together"
+                };
+                return Err(format!("body block {block}, table row {row}: {message}"));
+            }
             if !headers.is_empty() {
-                if let Some(row) = body
-                    .iter()
-                    .find(|row| header_height + i64::from(row.bottom) > i64::from(height))
-                {
-                    return Err(format!(
-                        "body block {block}, table row {}: header and row do not fit together",
-                        row.row
-                    ));
-                }
                 let glyph_count = headers
                     .iter()
                     .flat_map(|r| &r.cells)
@@ -185,6 +232,7 @@ impl LayoutSession {
                 rows,
                 header_rows: input.header_rows,
                 header_height,
+                minimum,
             };
             if prepared.insert(block, Arc::new(prepared_table)).is_some() {
                 return Err(format!("body block {block}: duplicate table geometry"));
@@ -192,6 +240,40 @@ impl LayoutSession {
         }
         Ok(prepared)
     }
+}
+
+/// Allocate each merged cell's remaining height at its last row, then
+/// compute connected row groups so overlapping spans cannot split.
+fn resolve_spans(
+    rows: &mut [TableRow],
+    spans: &mut [(usize, usize, i32)],
+) -> Result<Vec<i64>, String> {
+    spans.sort_unstable();
+    let mut ends: Vec<_> = (1..=rows.len()).collect();
+    for &(end, start, required) in spans.iter() {
+        let available = rows[start..end]
+            .iter()
+            .map(|row| i64::from(row.bottom))
+            .sum::<i64>();
+        let grow = (i64::from(required) - available).max(0);
+        let last = &mut rows[end - 1].bottom;
+        *last = i32::try_from(i64::from(*last) + grow)
+            .map_err(|_| "vertical row height exceeds layout range")?;
+        ends[start] = ends[start].max(end);
+    }
+    let mut minimum: Vec<_> = rows.iter().map(|r| i64::from(r.bottom)).collect();
+    let mut start = 0;
+    while start < minimum.len() {
+        let mut end = ends[start];
+        let mut cursor = start + 1;
+        while cursor < end {
+            end = end.max(ends[cursor]);
+            cursor += 1;
+        }
+        minimum[start] = minimum[start..end].iter().sum();
+        start = end;
+    }
+    Ok(minimum)
 }
 
 impl TableRow {
@@ -232,6 +314,28 @@ mod tests {
     const FONT: &[u8] = include_bytes!("../tests/fonts/DejaVuSans-subset.ttf");
 
     #[test]
+    fn vertical_height_deficits_grow_last_rows_and_overlap_forms_one_group() {
+        let mut rows = (0..4)
+            .map(|row| TableRow {
+                body_index: 0,
+                row,
+                x: 0,
+                top: 0,
+                bottom: 10,
+                repeated_header: false,
+                cells: Vec::new(),
+            })
+            .collect::<Vec<_>>();
+        let mut spans = [(3, 1, 32), (2, 0, 25)];
+        let minimum = resolve_spans(&mut rows, &mut spans).unwrap();
+        assert_eq!(
+            rows.iter().map(|r| r.bottom).collect::<Vec<_>>(),
+            [10, 15, 17, 10]
+        );
+        assert_eq!(minimum, [42, 15, 17, 10]);
+    }
+
+    #[test]
     fn repeated_header_changes_invalidate_continuations_without_reflowing_unrelated_sheets() {
         let spec = PageSpec {
             width: 7040,
@@ -262,6 +366,7 @@ mod tests {
                         text: s.into(),
                         size: size.clone(),
                         width: 2560,
+                        row_span: 1,
                     }]
                 })
                 .into(),
@@ -342,11 +447,13 @@ mod tests {
                     text: "Alpha Delta".into(),
                     size: size.clone(),
                     width: 2560,
+                    row_span: 1,
                 }],
                 vec![CellInput {
                     text: "Left".into(),
                     size,
                     width: 2560,
+                    row_span: 1,
                 }],
             ],
         }];

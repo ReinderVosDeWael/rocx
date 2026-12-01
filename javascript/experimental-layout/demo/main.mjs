@@ -8,7 +8,8 @@ const numbered = document.querySelector("#numbered");
 const tabled = document.querySelector("#tabled");
 const spanned = document.querySelector("#spanned");
 const tableheaders = document.querySelector("#tableheaders");
-const layoutButtons = [change, open, styled, sections, stories, numbered, tabled, spanned, tableheaders];
+const verticalmerge = document.querySelector("#verticalmerge");
+const layoutButtons = [change, open, styled, sections, stories, numbered, tabled, spanned, tableheaders, verticalmerge];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -69,8 +70,9 @@ function paintTableRows(tableRows, outline) {
     const attrs = { "data-table-row": row, "data-body-index": body_index };
     if (repeated_header) attrs["data-repeated-header"] = "true";
     const tableRow = svg("g", attrs);
-    for (const [index, { rows, lines }] of cells.entries()) {
+    for (const [index, { rows, lines, row_span }] of cells.entries()) {
       const cell = svg("g", { "data-table-cell": index });
+      if (row_span !== undefined && row_span !== 1) cell.setAttribute("data-table-row-span", row_span);
       // Cell row origins are already page-local, just like body row origins.
       for (const { line, x, baseline } of rows) {
         for (const glyph of lines[line].glyphs) {
@@ -181,6 +183,7 @@ function requestLayout({
   fixedGridTables = false,
   tableSpan = false,
   repeatedTableHeaders = false,
+  verticalTableMerge = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
@@ -190,7 +193,7 @@ function requestLayout({
   diagnostic.textContent = "";
   syncEditor();
   worker.postMessage({
-    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan, repeatedTableHeaders, alternate,
+    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan, repeatedTableHeaders, verticalTableMerge, alternate,
   });
 }
 
@@ -308,6 +311,7 @@ numbered.addEventListener("click", () => requestLayout({ docx: true, decimalList
 tabled.addEventListener("click", () => requestLayout({ docx: true, fixedGridTables: true }));
 spanned.addEventListener("click", () => requestLayout({ docx: true, tableSpan: true }));
 tableheaders.addEventListener("click", () => requestLayout({ docx: true, repeatedTableHeaders: true }));
+verticalmerge.addEventListener("click", () => requestLayout({ docx: true, verticalTableMerge: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

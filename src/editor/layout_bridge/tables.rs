@@ -32,6 +32,9 @@ pub struct FixedGridTable {
 pub struct ResolvedFixedGridTable {
     pub geometry: FixedGridTable,
     pub rows: Vec<Vec<ResolvedParagraphSizes>>,
+    /// In physical cell order: zero for a continuation, one for an ordinary
+    /// cell, or the full number of rows covered by a restart.
+    pub row_spans: Vec<Vec<usize>>,
 }
 
 /// Body paragraph sizes (paragraphs only), plus tables keyed by body slot.
@@ -75,6 +78,7 @@ pub fn resolve_sectioned_table_flow(
 pub(super) struct GuardedTable<'a> {
     geometry: FixedGridTable,
     paragraphs: Vec<Vec<&'a Node>>,
+    row_spans: Vec<Vec<usize>>,
 }
 
 impl<'a> GuardedTable<'a> {
@@ -100,6 +104,7 @@ impl<'a> GuardedTable<'a> {
         Ok(ResolvedFixedGridTable {
             geometry: self.geometry,
             rows,
+            row_spans: self.row_spans,
         })
     }
 }
@@ -128,6 +133,26 @@ pub fn fixed_grid_tables(doc: &ImportedDocument) -> Result<Vec<FixedGridTable>> 
 }
 
 type Check<T> = std::result::Result<T, String>;
+
+#[derive(Clone, Copy)]
+enum VerticalMerge {
+    Ordinary,
+    Restart,
+    Continue,
+}
+
+struct GuardedCell<'a> {
+    paragraph: &'a Node,
+    columns: std::ops::Range<usize>,
+    merge: VerticalMerge,
+}
+
+#[derive(Clone, Copy)]
+struct MergeOrigin {
+    end_column: usize,
+    row: usize,
+    cell: usize,
+}
 
 fn exact_elements<const N: usize>(node: &Node) -> Option<[&Node; N]> {
     let mut children = node.elements();
@@ -186,6 +211,9 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
         return Err("table width must match the sum of its explicit grid widths".into());
     }
     let mut paragraphs = Vec::new();
+    // Unresolved restart cells stay None until at least one continuation.
+    let mut row_spans: Vec<Vec<Option<usize>>> = Vec::new();
+    let mut active = vec![None::<MergeOrigin>; columns_twips.len()];
     let mut header_rows = 0;
     for (index, row) in parts.enumerate() {
         if index == 256 {
@@ -199,7 +227,45 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             }
             header_rows += 1;
         }
-        paragraphs.push(cells);
+        let mut next = vec![None; columns_twips.len()];
+        let mut spans = Vec::with_capacity(cells.len());
+        let mut row_paragraphs = Vec::with_capacity(cells.len());
+        for (cell_index, cell) in cells.into_iter().enumerate() {
+            let start = cell.columns.start;
+            let end = cell.columns.end;
+            let span = match cell.merge {
+                VerticalMerge::Ordinary => Some(1),
+                VerticalMerge::Restart => {
+                    next[start] = Some(MergeOrigin {
+                        end_column: end,
+                        row: index,
+                        cell: cell_index,
+                    });
+                    None
+                }
+                VerticalMerge::Continue => {
+                    let context = |error| format!("table row {index}: cell {cell_index}: {error}");
+                    let origin = active[start]
+                        .filter(|origin| origin.end_column == end)
+                        .ok_or_else(|| {
+                            context(
+                                "w:vMerge continuation has no matching previous-row grid interval",
+                            )
+                        })?;
+                    if !header && origin.row < header_rows {
+                        return Err(context("w:vMerge may not cross the header/data boundary"));
+                    }
+                    next[start] = Some(origin);
+                    row_spans[origin.row][origin.cell] = Some(index - origin.row + 1);
+                    Some(0)
+                }
+            };
+            spans.push(span);
+            row_paragraphs.push(cell.paragraph);
+        }
+        active = next;
+        row_spans.push(spans);
+        paragraphs.push(row_paragraphs);
     }
     if paragraphs.is_empty() {
         return Err("expected at least one fixed-grid table row".into());
@@ -207,6 +273,23 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
     if header_rows == paragraphs.len() {
         return Err("table headers require at least one following data row".into());
     }
+    let row_spans = row_spans
+        .into_iter()
+        .enumerate()
+        .map(|(row, spans)| {
+            spans
+                .into_iter()
+                .enumerate()
+                .map(|(cell, span)| {
+                    span.ok_or_else(|| {
+                        format!(
+                            "table row {row}: cell {cell}: w:vMerge restart has no continuation"
+                        )
+                    })
+                })
+                .collect::<Check<_>>()
+        })
+        .collect::<Check<_>>()?;
     Ok(GuardedTable {
         geometry: FixedGridTable {
             body_index,
@@ -216,6 +299,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             header_rows,
         },
         paragraphs,
+        row_spans,
     })
 }
 
@@ -308,7 +392,7 @@ fn cell_margins(node: &Node) -> Check<TableMarginsTwips> {
     })
 }
 
-fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<&'a Node>, bool)> {
+fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<GuardedCell<'a>>, bool)> {
     if node.name != "w:tr" {
         return Err("expected only direct table rows".into());
     }
@@ -343,21 +427,21 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<&'a Node>, bool)>
     } else {
         false
     };
-    let mut paragraphs = Vec::with_capacity(widths.len());
+    let mut cells = Vec::with_capacity(widths.len());
     let mut column = 0;
     for (index, cell) in elements.enumerate() {
-        let (paragraph, span) = table_cell(cell, &widths[column..])
-            .map_err(|error| format!("cell {index}: {error}"))?;
-        paragraphs.push(paragraph);
-        column += span;
+        let cell =
+            table_cell(cell, widths, column).map_err(|error| format!("cell {index}: {error}"))?;
+        column = cell.columns.end;
+        cells.push(cell);
     }
     if column != widths.len() {
         return Err("row does not cover its fixed grid".into());
     }
-    Ok((paragraphs, header))
+    Ok((cells, header))
 }
 
-fn table_cell<'a>(node: &'a Node, widths: &[u32]) -> Check<(&'a Node, usize)> {
+fn table_cell<'a>(node: &'a Node, widths: &[u32], column: usize) -> Check<GuardedCell<'a>> {
     if node.name != "w:tc" {
         return Err("expected a direct table cell".into());
     }
@@ -371,12 +455,9 @@ fn table_cell<'a>(node: &'a Node, widths: &[u32]) -> Check<(&'a Node, usize)> {
     if props.name != "w:tcPr" || text.name != "w:p" {
         return Err("expected w:tcPr followed by w:p".into());
     }
-    let mut properties = props.elements();
+    let mut properties = props.elements().peekable();
     let cell_width = properties.next().ok_or("missing w:tcW")?;
-    let span = if let Some(span) = properties.next() {
-        if span.name != "w:gridSpan" || properties.next().is_some() {
-            return Err("expected only w:tcW and optional w:gridSpan in w:tcPr".into());
-        }
+    let span = if let Some(span) = properties.next_if(|p| p.name == "w:gridSpan") {
         attrs(span, &["w:val"])?;
         content(span, Children::Empty)?;
         span.get("w:val")
@@ -387,15 +468,40 @@ fn table_cell<'a>(node: &'a Node, widths: &[u32]) -> Check<(&'a Node, usize)> {
     } else {
         1
     };
+    let merge = if let Some(merge) = properties.next_if(|p| p.name == "w:vMerge") {
+        attrs(merge, &["w:val"])?;
+        content(merge, Children::Empty)?;
+        match merge.get("w:val") {
+            Some("restart") => VerticalMerge::Restart,
+            None | Some("continue") => VerticalMerge::Continue,
+            _ => return Err("invalid w:vMerge value".into()),
+        }
+    } else {
+        VerticalMerge::Ordinary
+    };
+    if let Some(property) = properties.next() {
+        return Err(format!(
+            "unsupported or misplaced cell property {}",
+            property.name
+        ));
+    }
     let covered = widths
-        .get(..span)
+        .get(column..)
+        .and_then(|remaining| remaining.get(..span))
         .ok_or("cell span exceeds the remaining grid")?;
     let expected = covered.iter().map(|&width| u64::from(width)).sum::<u64>();
     if u64::from(twips(cell_width, "w:tcW")?) != expected {
         return Err("cell width differs from its covered grid columns".into());
     }
     paragraph(text, Profile::CellFontSizes)?;
-    Ok((text, span))
+    if matches!(merge, VerticalMerge::Continue) && content(text, Children::Empty).is_err() {
+        return Err("w:vMerge continuation requires a physically empty plain paragraph".into());
+    }
+    Ok(GuardedCell {
+        paragraph: text,
+        columns: column..column + span,
+        merge,
+    })
 }
 
 #[cfg(test)]
@@ -531,7 +637,7 @@ mod tests {
     }
 
     #[test]
-    fn fixed_grid_refuses_autofit_splittable_rows_and_merged_cells() {
+    fn fixed_grid_refuses_autofit_splittable_rows_and_wrong_spanned_width() {
         let doc = ImportedDocument::open(INPUT).unwrap();
         let table_node = doc
             .package
@@ -585,6 +691,141 @@ mod tests {
                 .unwrap_err()
                 .contains("covered grid columns")
         );
+    }
+
+    fn table_with_rows(rows: impl IntoIterator<Item = Node>) -> Node {
+        let doc = ImportedDocument::open(INPUT).unwrap();
+        let main = doc.package.word(&doc.main).unwrap();
+        let mut table = main
+            .child("w:body")
+            .unwrap()
+            .child("w:tbl")
+            .unwrap()
+            .clone();
+        table.remove("w:tr");
+        for row in rows {
+            table.push(row);
+        }
+        table
+    }
+
+    fn row(header: bool, cells: impl IntoIterator<Item = Node>) -> Node {
+        let mut props = Node::new("w:trPr").with(Node::new("w:cantSplit"));
+        if header {
+            props.push(Node::new("w:tblHeader"));
+        }
+        let mut row = Node::new("w:tr").with(props);
+        for cell in cells {
+            row.push(cell);
+        }
+        row
+    }
+
+    fn cell(span: usize, merge: Option<Node>) -> Node {
+        let mut props = Node::new("w:tcPr").with(
+            Node::new("w:tcW")
+                .attr("w:w", 800 * span)
+                .attr("w:type", "dxa"),
+        );
+        if span != 1 {
+            props.push(Node::new("w:gridSpan").attr("w:val", span));
+        }
+        if let Some(merge) = merge {
+            props.push(merge);
+        }
+        Node::new("w:tc").with(props).with(Node::new("w:p"))
+    }
+
+    fn restart(span: usize) -> Node {
+        cell(span, Some(Node::new("w:vMerge").attr("w:val", "restart")))
+    }
+
+    fn continuation(span: usize) -> Node {
+        cell(span, Some(Node::new("w:vMerge")))
+    }
+
+    #[test]
+    fn matches_the_whole_grid_span_on_each_consecutive_header_row() {
+        let explicit = cell(2, Some(Node::new("w:vMerge").attr("w:val", "continue")));
+        let table_node = table_with_rows([
+            row(true, [restart(2)]),
+            row(true, [continuation(2)]),
+            row(true, [explicit]),
+            row(false, [cell(1, None), cell(1, None)]),
+        ]);
+        let checked = table(&table_node, 1).unwrap();
+        assert_eq!(checked.geometry.row_count, 4);
+        assert_eq!(checked.geometry.header_rows, 3);
+        assert_eq!(checked.row_spans, [vec![3], vec![0], vec![0], vec![1, 1]]);
+    }
+
+    #[test]
+    fn rejects_dangling_gapped_misaligned_and_cross_boundary_vertical_merges() {
+        let ordinary = || row(false, [cell(1, None), cell(1, None)]);
+        let left_restart = || row(false, [restart(1), cell(1, None)]);
+        let left_continuation = || row(false, [continuation(1), cell(1, None)]);
+        let no_interval = "w:vMerge continuation has no matching previous-row grid interval";
+        for (rows, expected) in [
+            (vec![left_continuation()], no_interval),
+            (
+                vec![left_restart(), ordinary(), left_continuation()],
+                no_interval,
+            ),
+            (
+                vec![left_restart(), row(false, [cell(1, None), continuation(1)])],
+                no_interval,
+            ),
+            (
+                vec![row(false, [restart(2)]), left_continuation()],
+                no_interval,
+            ),
+            (
+                vec![row(true, [restart(1), cell(1, None)]), left_continuation()],
+                "w:vMerge may not cross the header/data boundary",
+            ),
+            (
+                vec![left_restart(), ordinary()],
+                "w:vMerge restart has no continuation",
+            ),
+        ] {
+            let error = table(&table_with_rows(rows), 1).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn rejects_nonempty_continuations_and_unsupported_merge_properties() {
+        for child in [
+            Node::new("w:r").with(Node::new("w:t").text("Hidden")),
+            Node::new("w:r"),
+            Node::new("w:pPr"),
+        ] {
+            let mut lower = continuation(1);
+            lower.child_mut("w:p").unwrap().push(child);
+            let candidate = table_with_rows([
+                row(false, [restart(1), cell(1, None)]),
+                row(false, [lower, cell(1, None)]),
+            ]);
+            let error = table(&candidate, 1).unwrap_err();
+            assert!(
+                error.contains("table row 1: cell 0: w:vMerge continuation requires a physically empty plain paragraph"),
+                "{error}"
+            );
+        }
+        for (merge, expected) in [
+            (
+                Node::new("w:hMerge"),
+                "unsupported or misplaced cell property w:hMerge",
+            ),
+            (
+                Node::new("w:vMerge").attr("w:val", "invalid"),
+                "invalid w:vMerge value",
+            ),
+        ] {
+            let candidate = table_with_rows([row(false, [cell(1, Some(merge)), cell(1, None)])]);
+            let error = table(&candidate, 1).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
     }
 
     #[test]

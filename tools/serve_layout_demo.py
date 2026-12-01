@@ -42,6 +42,7 @@ def stage(dest):
         "physical-fixed-grid-table.docx",
         "physical-horizontal-table-span.docx",
         "physical-repeated-table-headers.docx",
+        "physical-vertical-table-merge.docx",
     ):
         shutil.copyfile(FIXTURES / "fixtures" / name, dest / name)
     with (dest / "font-atlas.json").open("wb") as atlas:

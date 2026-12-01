@@ -291,6 +291,12 @@ than the available region. Place overlapping row intervals together and
 reject groups that cannot fit on a fresh sheet or cross a repeating
 header boundary. This slice does not split a cell across sheets.
 
+For [#123](https://github.com/ReinderVosDeWael/rocx/issues/123), support a
+direct positive `atLeast` row height. Apply it before resolving merged
+cell deficits and preparing repeated headers; reject exact and automatic
+height rules in this slice. Keep cell text top-aligned and use the larger
+row extent for cache validation and pagination.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

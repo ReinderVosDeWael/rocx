@@ -105,8 +105,9 @@ columns ([PR #120](https://github.com/ReinderVosDeWael/rocx/pull/120)).
 [Repeated table headers (#119)](https://github.com/ReinderVosDeWael/rocx/issues/119)
 reserve space for leading header rows on continuation sheets.
 [Vertical table merges (#121)](https://github.com/ReinderVosDeWael/rocx/issues/121)
-are next; the first profile will keep connected row groups on one sheet.
-General row fragmentation remains a separate slice.
+keep connected row groups on one sheet. [Direct minimum table row heights
+(#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) follow that
+slice. General row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)
 
