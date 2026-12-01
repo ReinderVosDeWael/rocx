@@ -15,7 +15,7 @@ uv run python examples/fields.py fields.docx
 === "Rust"
 
     ```rust
-    {{snippet:examples/fields.rs:fields}}
+    {{snippet:crates/rocx-core/examples/fields.rs:fields}}
     ```
 
 === "Python"

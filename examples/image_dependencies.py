@@ -10,7 +10,7 @@ from rocx import declarative as d
 async def main() -> None:
     """Resolve shared image properties and save without requiring interop."""
     source = d.ImageRun(
-        data=pathlib.Path(__file__).resolve().parents[1] / "tests/fixtures/images/sample.png",
+        data=pathlib.Path(__file__).resolve().parents[1] / "crates/rocx-core/tests/fixtures/images/sample.png",
         transformation=lambda: {"width": 36},
         alt_text=lambda: {"title": "Shared image options λ"},
     )

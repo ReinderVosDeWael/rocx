@@ -61,7 +61,7 @@ fn rich_paragraph(link: ResolvedInline) -> rocx::Result<ResolvedBlock> {
 
 fn rich_replacement(doc: &ImportedDocument, inline: usize, block: usize) -> rocx::Result<Vec<u8>> {
     let picture = ImageRun::new(ImageData::Bytes(
-        include_bytes!("../../../tests/fixtures/images/sample.png").to_vec(),
+        include_bytes!("../../rocx-core/tests/fixtures/images/sample.png").to_vec(),
     ))
     .with_transformation(Some(ImageTransformation::default().with_width(24.)))
     .with_alt_text(Some(AltText::default().with_description("Control logo")));

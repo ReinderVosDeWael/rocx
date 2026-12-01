@@ -72,8 +72,8 @@ fn main() -> rocx::Result<()> {
             action,
         }
     };
-    let png = include_bytes!("../../../tests/fixtures/images/sample.png").to_vec();
-    let jpeg = include_bytes!("../../../tests/fixtures/images/sample.jpg").to_vec();
+    let png = include_bytes!("../../rocx-core/tests/fixtures/images/sample.png").to_vec();
+    let jpeg = include_bytes!("../../rocx-core/tests/fixtures/images/sample.jpg").to_vec();
     let edits = match command.as_str() {
         "insert" => vec![edit(
             text,

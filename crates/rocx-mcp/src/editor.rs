@@ -758,7 +758,7 @@ mod tests {
     use super::*;
     use rocx::{Header, TextRun};
 
-    const IMAGE: &[u8] = include_bytes!("../../../tests/fixtures/images/sample.png");
+    const IMAGE: &[u8] = include_bytes!("../../rocx-core/tests/fixtures/images/sample.png");
 
     fn authored(sections: Vec<rocx::Value<Section>>) -> Vec<u8> {
         futures_executor::block_on(Document::new(sections).resolve())

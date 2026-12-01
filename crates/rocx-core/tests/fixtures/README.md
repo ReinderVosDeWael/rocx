@@ -14,7 +14,7 @@ The saved package lets tests use the original input without regenerating it.
 To regenerate it from the repository root:
 
 ```sh
-uv run --with python-docx==1.2.0 --no-project python tests/fixtures/generate_imported_editor.py
+uv run --with python-docx==1.2.0 --no-project python crates/rocx-core/tests/fixtures/generate_imported_editor.py
 ```
 
 `imported-table-cells.docx` is a separate python-docx fixture for physical
@@ -24,7 +24,7 @@ endpoints and a two-run external hyperlink; and a nested table followed by a
 direct paragraph and an empty paragraph.
 
 ```sh
-uv run --with python-docx==1.2.0 --no-project python tests/fixtures/generate_imported_table_cells.py
+uv run --with python-docx==1.2.0 --no-project python crates/rocx-core/tests/fixtures/generate_imported_table_cells.py
 ```
 `imported-entry-stories.docx` is a checked-in fixture for the MCP Rust unit
 tests. It includes relocated note parts, overlapping lexical IDs and a
@@ -32,5 +32,5 @@ comment containing an opaque table. Regenerate it from the repository root:
 
 ```sh
 PYTHONPATH=tests/mcp uv run --no-project --with-requirements tests/mcp/requirements.txt \
-  python -c 'from pathlib import Path; from test_stdio import make_entry_source; make_entry_source(Path("tests/fixtures/imported-entry-stories.docx"))'
+  python -c 'from pathlib import Path; from test_stdio import make_entry_source; make_entry_source(Path("crates/rocx-core/tests/fixtures/imported-entry-stories.docx"))'
 ```
