@@ -61,9 +61,27 @@ class ImpactTests(TestCase):
 
     def test_core_in_both_locations_reaches_downstream_renderer_without_firefox(self):
         for path in ("src/editor.rs", "assets/default.docx", "crates/rocx-core/src/lib.rs",
-                     "crates/rocx-core/Cargo.toml"):
+                     "crates/rocx-core/assets/default.docx", "crates/rocx-core/LICENSE"):
             with self.subTest(path=path):
                 self.assertEqual(impact.classify(path)[1], ALL - {"layout_ui"})
+
+    def test_core_move_preserves_catalog_docs_and_fixture_consumers(self):
+        cases = {
+            "Cargo.toml": ALL,
+            "examples/plain.rs": ALL,
+            "examples/all_features.rs": ALL,
+            "examples/showcase/coverage.json": ALL,
+            "tests/fixtures/images/sample.png": ALL,
+            "tests/javascript_parity/drawings.rs": ALL,
+            "tests/support/mod.rs": ALL,
+            "tests/authoring_builders.rs": {"core_rust", "core_python", "packed_js", "docs"},
+            "tests/run_format_builders.rs": {"core_rust", "core_python", "packed_js", "docs"},
+            "tests/imported_editor.rs": {"core_rust"},
+        }
+        for path, suites in cases.items():
+            for location in (path, f"crates/rocx-core/{path}"):
+                with self.subTest(location=location):
+                    self.assertEqual(impact.classify(location)[1], suites)
 
     def test_owned_hosts_and_docs(self):
         cases = {

@@ -14,10 +14,21 @@ SUITES = frozenset({
 LAYOUT = frozenset({"layout_rust", "layout_python", "renderer_rust", "layout_wasm"})
 WASM_UI = frozenset({"layout_wasm", "layout_ui"})
 DOCS_AND_PYTHON = frozenset({"docs", "core_python"})
+CORE_CRATE = "crates/rocx-core/"
 
 
 def classify(path):
     """Return an audit label and direct plus downstream qualification."""
+    # The core crate moved, but its Rust examples, native tests and shared
+    # fixtures keep their consumers. Also handle the old side of a move.
+    if path.startswith(CORE_CRATE):
+        relative = path.removeprefix(CORE_CRATE)
+        if relative in {"Cargo.toml", "LICENSE"} or relative.startswith(
+            ("src/", "assets/", "examples/", "tests/")
+        ):
+            path = relative
+        else:
+            return "unknown core crate path", SUITES
     if path in {
         "Cargo.toml", "Cargo.lock", "pyproject.toml", "uv.lock", ".python-version",
         ".nvmrc", ".pre-commit-config.yaml",
@@ -36,7 +47,7 @@ def classify(path):
         return "SVG renderer and experimental Wasm/UI consumers", WASM_UI | {"renderer_rust"}
     if path.startswith("javascript/experimental-layout/") or path == "tools/serve_layout_demo.py":
         return "experimental Wasm renderer and UI", WASM_UI
-    if path.startswith(("src/", "assets/", "crates/rocx-core/")) or path in {"README.md", "LICENSE"}:
+    if path.startswith(("src/", "assets/")) or path in {"README.md", "LICENSE"}:
         return "core and downstream hosts", SUITES - {"layout_ui"}
     if path.startswith(("crates/rocx-mcp/", "tests/mcp/", "tests/mcp_parity/")) or path in {
         "tools/check_mcp_parity.py", "tools/mcp_parity_surface.py",
@@ -60,6 +71,8 @@ def classify(path):
         return "packed JS editor host", frozenset({"packed_js"})
     if path.startswith(("examples/", "tests/javascript_parity/")):
         return "shared examples and oracles", SUITES
+    if path in {"tests/authoring_builders.rs", "tests/run_format_builders.rs"}:
+        return "native tests and catalog coverage assertions", DOCS_AND_PYTHON | {"core_rust", "packed_js"}
     if path.startswith("tests/python_docx/") or re.fullmatch(r"tests/[^/]+\.rs", path):
         return "native core tests", frozenset({"core_rust"})
     if path == "docs/EDITOR-RESOURCES.md":

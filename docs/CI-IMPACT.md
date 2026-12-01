@@ -17,6 +17,13 @@ all suites; the separate manual release workflow is unchanged.
 | Documentation | Site build; shared inputs also qualify their consumers |
 | Shared workspace and tooling, generated test/catalog inventories, unknown paths | All suites |
 
+After the core move, `crates/rocx-core/examples/` still feeds documentation
+snippets and the cross-language catalogs. Relocated test fixtures and catalog
+inventories retain full coverage. The catalog checker also reads
+`authoring_builders.rs` and `run_format_builders.rs`, so those Rust tests
+qualify Rust, core Python, packed JS, and docs. Other native-only tests still
+qualify core Rust. Both old and new paths count during a move.
+
 Each workflow logs the diff range(s), escaped changed paths, ownership labels,
 and resulting suite set. The selector takes the event's exact base/head commit
 IDs, verifies both exist, and diffs from their unique merge base to the PR
