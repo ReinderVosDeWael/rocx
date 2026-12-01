@@ -164,6 +164,10 @@ splits explicitly enabled fixed-grid rows at whole cell-line bands, without
 mixed vertical merges, repeated headers, or explicit minimum row heights.
 Warm/cold layout, 39 native/Wasm parity cases, installed Python, and Firefox
 passed locally ([PR #155](https://github.com/ReinderVosDeWael/rocx/pull/155)).
+[Two-level decimal lists (#156)](https://github.com/ReinderVosDeWael/rocx/issues/156)
+are in progress. Direct child items use the current parent number and restart
+under each new parent; existing single-level decimal and Roman lists remain
+unchanged. Overrides and explicit restart settings are deferred.
 
 ## Active interface milestone: local MCP server (#52)
 

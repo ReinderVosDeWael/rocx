@@ -200,12 +200,36 @@ These are dependency gates, not a requirement to wait before preparing
 independent fixtures or paint implementations. Record smaller issues as
 each contract is defined.
 
+### Completion gates
+
+- Record a tested layout or display policy for each layout-relevant feature
+  in the all-features catalog, including interactions that affect placement.
+  If a feature is deliberately excluded, document the exclusion and verify
+  that the engine rejects it rather than silently misplacing content.
+- Qualify pagination, caret movement, selection, editing, and package
+  preservation against independent fixtures and a representative Word and
+  LibreOffice document corpus. Compare cached reflow with fresh layout and
+  full export bytes across Rust, installed Python, and browser Wasm.
+- Measure cold open, edit reflow, and cache memory on large documents, and
+  publish the supported profile and measured limits before stabilizing
+  the layout APIs. Land all required fixes and qualification changes on
+  the default branch. PDF export is outside this assignment.
+
+### Guarded feature slices
+
 For [#154](https://github.com/ReinderVosDeWael/rocx/issues/154), an
 explicitly splittable fixed-grid row may flow across pages in whole
 visual cell-line bands. Preserve logical row and cell identity while
 exposing each fragment's half-open band range. Keep body hit testing
 separate. Mixed repeated headers, vertical merges, and explicit minimum
 row heights are outside the first splitting profile.
+
+For [#156](https://github.com/ReinderVosDeWael/rocx/issues/156), direct
+two-level decimal definitions supply `%1.` and `%1.%2.` with fixed
+gutters. Per-instance counters advance in body order; a new parent resets
+the child, and an orphan child is rejected. Numbering-only changes repaint
+labels without invalidating cached body placement. Deeper levels, explicit
+restart rules, overrides, and style-linked lists are deferred.
 
 For #99, start with an explicit size-aware profile so the legacy uniform
 projection keeps its caller-supplied-size behavior. Resolve physical style

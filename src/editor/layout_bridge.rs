@@ -304,9 +304,7 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
         let props = children.next().unwrap();
         if profile.allows_sections() && props.child("w:numPr").is_some() {
-            numbering::level_zero_reference(
-                super::numbering::paragraph_reference(node).map_err(|e| e.to_string())?,
-            )?;
+            numbering::direct_reference(node)?;
         }
         paragraph_properties(props, profile)?;
     }

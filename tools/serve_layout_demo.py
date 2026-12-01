@@ -58,6 +58,7 @@ def stage(dest):
         "physical-direct-footnote-long.docx",
         "physical-multiple-footnotes.docx",
         "physical-roman-lists.docx",
+        "physical-two-level-lists.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
     ):

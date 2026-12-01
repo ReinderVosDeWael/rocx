@@ -1,5 +1,5 @@
 //! Guarded direct list labels for the sectioned profile, not effective numbering.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     Children, IGNORABLE, ImportedDocument, Node, Profile, attrs, content, missing_body,
@@ -14,7 +14,7 @@ use crate::{
     ooxml::WordParts,
 };
 
-/// Value format for a guarded single-level numbering definition.
+/// Value format for a guarded numbering level. Roman formats are single-level only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListLabelFormat {
     Decimal,
@@ -27,6 +27,9 @@ pub enum ListLabelFormat {
 pub struct DirectListSpec {
     pub format: ListLabelFormat,
     pub num_id: u32,
+    /// Explicit zero-based level (0 or 1).
+    pub level: u32,
+    /// Starting value of this item's level.
     pub start: u32,
     pub left_twips: i32,
     pub hanging_twips: i32,
@@ -34,23 +37,30 @@ pub struct DirectListSpec {
 
 type Check<T> = std::result::Result<T, String>;
 
-pub(super) fn level_zero_reference(reference: Option<NumberingReference>) -> Check<u32> {
+fn supported_reference(reference: Option<NumberingReference>) -> Check<NumberingReference> {
     match reference {
-        Some(NumberingReference { id, level: 0, .. }) if id > 0 => Ok(id),
-        _ => Err("direct numbering requires explicit level zero and a positive numId".into()),
+        Some(reference) if reference.id > 0 && reference.level <= 1 => Ok(reference),
+        _ => Err("direct numbering requires explicit level 0 or 1 and a positive numId".into()),
     }
+}
+
+pub(super) fn direct_reference(paragraph: &Node) -> Check<NumberingReference> {
+    supported_reference(
+        super::super::numbering::paragraph_reference(paragraph).map_err(|e| e.to_string())?,
+    )
 }
 
 /// Read one slot per original direct body block (excluding terminal section
 /// properties). Non-paragraph blocks and unnumbered paragraphs yield `None`;
-/// nested paragraphs and other stories are not inspected. Pair with
+/// nested paragraphs and other stories are not inspected. This validates
+/// definitions and selects levels without assigning counter values. Pair with
 /// [`super::resolve_sectioned_font_sizes`] for the complete raw body and style guard.
 pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectListSpec>>> {
     let mut references = Vec::with_capacity(doc.body().len());
     for (index, block) in doc.body().iter().enumerate() {
         let reference = if let BodyBlock::Paragraph(paragraph) = block {
             doc.paragraph_numbering(&paragraph.anchor)?
-                .map(|r| level_zero_reference(Some(r)))
+                .map(|r| supported_reference(Some(r)))
                 .transpose()
                 .map_err(|message| body_error(index, message))?
         } else {
@@ -88,10 +98,23 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
         if abstract_num.style_link.is_some() || abstract_num.num_style_link.is_some() {
             return Err("numbering style links are unsupported".into());
         }
-        let [level] = abstract_num.levels.as_slice() else {
-            return Err("expected exactly one numbering level".into());
-        };
-        read_spec(num_id, level, raw.level(instance.abstract_id)?)
+        // A paragraph selects one validated level, not a partially checked list.
+        let raw_levels = raw.levels(instance.abstract_id)?;
+        let multilevel = raw_levels[1].is_some();
+        if abstract_num.levels.len() != if multilevel { 2 } else { 1 } {
+            return Err("raw and typed numbering levels disagree".into());
+        }
+        let mut specs = [None; 2];
+        for level in &abstract_num.levels {
+            let index = usize::from(level.level);
+            let raw_level = raw_levels
+                .get(index)
+                .copied()
+                .flatten()
+                .ok_or("raw and typed numbering levels disagree")?;
+            specs[index] = Some(read_spec(num_id, level, raw_level, multilevel)?);
+        }
+        Ok(specs)
     };
 
     let root = doc.package.word(&doc.main)?;
@@ -102,17 +125,20 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
         .zip(body.elements().filter(|n| n.name != "w:sectPr"))
         .enumerate()
         .map(|(index, (reference, paragraph))| {
-            let Some(num_id) = reference else {
+            let Some(reference) = reference else {
                 return Ok(None);
             };
             let error = |message| body_error(index, message);
-            let spec = match specs.entry(num_id) {
-                std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
+            let levels = match specs.entry(reference.id) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    *entry.insert(resolve(num_id).map_err(error)?)
+                    entry.insert(resolve(reference.id).map_err(error)?)
                 }
             };
-            verify_body_properties(paragraph, spec).map_err(error)?;
+            let spec = levels[usize::from(reference.level)].ok_or_else(|| {
+                error("level 1 requires an explicit multilevel definition".into())
+            })?;
+            verify_body_properties(paragraph, reference, spec).map_err(error)?;
             Ok(Some(spec))
         })
         .collect()
@@ -164,58 +190,87 @@ impl<'a> RawCatalog<'a> {
         Ok(())
     }
 
-    fn level(&self, abstract_id: u32) -> Check<&'a Node> {
+    fn levels(&self, abstract_id: u32) -> Check<[Option<&'a Node>; 2]> {
         let node = self
             .abstracts
             .get(&abstract_id)
             .ok_or("missing raw w:abstractNum")?;
         attrs(node, &["w:abstractNumId"])?;
         content(node, Children::Elements)?;
-        unique_properties(node)?;
+        let mut metadata = BTreeSet::new();
+        let mut levels = [None; 2];
+        let mut multilevel = false;
         for child in node.elements() {
+            if child.name != "w:lvl" && !metadata.insert(child.name.as_str()) {
+                return Err(format!("duplicate {} in w:abstractNum", child.name));
+            }
             match child.name.as_str() {
-                "w:lvl" => (),
+                "w:lvl" => {
+                    let index = id(child, "w:ilvl").map_err(|e| e.to_string())?;
+                    let slot = levels
+                        .get_mut(index as usize)
+                        .ok_or("only numbering levels 0 and 1 are supported")?;
+                    if slot.replace(child).is_some() {
+                        return Err("duplicate abstract numbering level".into());
+                    }
+                }
                 // These properties only identify a numbering template or
                 // control its presentation in a producer's list UI.
-                "w:nsid" | "w:tmpl" | "w:name" | "w:multiLevelType" => {
+                "w:nsid" | "w:tmpl" | "w:name" => {
                     attrs(child, &["w:val"])?;
                     content(child, Children::Empty)?;
-                    if child.get("w:val").is_none()
-                        || child.name == "w:multiLevelType"
-                            && child.get("w:val") != Some("singleLevel")
-                    {
+                    if child.get("w:val").is_none() {
                         return Err(format!("unsupported {} value", child.name));
                     }
+                }
+                "w:multiLevelType" => {
+                    attrs(child, &["w:val"])?;
+                    content(child, Children::Empty)?;
+                    multilevel = match child.get("w:val") {
+                        Some("singleLevel") => false,
+                        Some("multilevel") => true,
+                        _ => return Err("unsupported w:multiLevelType value".into()),
+                    };
                 }
                 _ => return Err(format!("unsupported {} in w:abstractNum", child.name)),
             }
         }
-        node.child("w:lvl").ok_or("missing raw w:lvl".into())
+        if levels[0].is_none() || levels[1].is_some() != multilevel {
+            return Err("w:multiLevelType must match exactly level 0 or levels 0 and 1".into());
+        }
+        Ok(levels)
     }
 }
 
-fn read_spec(num_id: u32, level: &ImportedNumberingLevel, raw: &Node) -> Check<DirectListSpec> {
+fn read_spec(
+    num_id: u32,
+    level: &ImportedNumberingLevel,
+    raw: &Node,
+    multilevel: bool,
+) -> Check<DirectListSpec> {
     let start = level
         .start
         .filter(|&v| v > 0)
         .ok_or("expected positive w:start")?;
     let format = match level.format.as_deref() {
         Some("decimal") => ListLabelFormat::Decimal,
-        Some("upperRoman") => ListLabelFormat::UpperRoman,
-        Some("lowerRoman") => ListLabelFormat::LowerRoman,
+        Some("upperRoman") if !multilevel => ListLabelFormat::UpperRoman,
+        Some("lowerRoman") if !multilevel => ListLabelFormat::LowerRoman,
+        _ if multilevel => return Err("expected explicit decimal format at both levels".into()),
         _ => return Err("expected an explicit decimal or Roman format".into()),
     };
     if format != ListLabelFormat::Decimal && start > 3999 {
         return Err("Roman list counters must be in 1–3999".into());
     }
-    if level.level != 0
-        || level.text.as_deref() != Some("%1.")
+    let template = if level.level == 0 { "%1." } else { "%1.%2." };
+    if level.text.as_deref() != Some(template)
         || level.alignment != Some(NumberingAlignment::Left)
         || level.suffix != Some(NumberingSuffix::Tab)
     {
-        return Err(
-            "expected level zero with label template %1., left alignment, and tab suffix".into(),
-        );
+        return Err(format!(
+            "expected level {} with label template {template}, left alignment, and tab suffix",
+            level.level
+        ));
     }
     // The typed level omits the numbering-only "num" tab and can omit active
     // attributes on paragraph properties. Check the full selected level shape.
@@ -283,13 +338,18 @@ fn read_spec(num_id: u32, level: &ImportedNumberingLevel, raw: &Node) -> Check<D
     Ok(DirectListSpec {
         format,
         num_id,
+        level: u32::from(level.level),
         start,
         left_twips,
         hanging_twips,
     })
 }
 
-fn verify_body_properties(paragraph: &Node, spec: DirectListSpec) -> Check<()> {
+fn verify_body_properties(
+    paragraph: &Node,
+    reference: NumberingReference,
+    spec: DirectListSpec,
+) -> Check<()> {
     let props = paragraph.child("w:pPr").ok_or("missing numbering w:pPr")?;
     if paragraph
         .elements()
@@ -299,6 +359,9 @@ fn verify_body_properties(paragraph: &Node, spec: DirectListSpec) -> Check<()> {
         return Err("misplaced w:pPr".into());
     }
     paragraph_properties(props, Profile::SectionedFontSizes)?;
+    if direct_reference(paragraph)? != reference {
+        return Err("raw and typed paragraph numbering references disagree".into());
+    }
     if props
         .child("w:jc")
         .is_some_and(|jc| jc.get("w:val") != Some("left"))
@@ -326,14 +389,20 @@ mod tests {
     use crate::{opc::PackagePlan, xml::W};
 
     const NUM_PR: &str = "<w:numPr><w:ilvl w:val='0'/><w:numId w:val='7'/></w:numPr>";
+    const CHILD_PR: &str = "<w:numPr><w:ilvl w:val='1'/><w:numId w:val='7'/></w:numPr>";
     const LEVEL: &str = "<w:lvl w:ilvl='0'><w:start w:val='3'/><w:numFmt w:val='decimal'/>\
          <w:suff w:val='tab'/><w:lvlText w:val='%1.'/><w:lvlJc w:val='left'/>\
          <w:pPr><w:tabs><w:tab w:val='num' w:pos='600'/></w:tabs>\
          <w:ind w:left='600' w:hanging='300'/></w:pPr></w:lvl>";
+    const CHILD_LEVEL: &str = "<w:lvl w:ilvl='1'><w:start w:val='5'/><w:numFmt w:val='decimal'/>\
+         <w:suff w:val='tab'/><w:lvlText w:val='%1.%2.'/><w:lvlJc w:val='left'/>\
+         <w:pPr><w:tabs><w:tab w:val='num' w:pos='960'/></w:tabs>\
+         <w:ind w:left='960' w:hanging='420'/></w:pPr></w:lvl>";
     const INSTANCE: &str = "<w:num w:numId='7'><w:abstractNumId w:val='2'/></w:num>";
     const SPEC: DirectListSpec = DirectListSpec {
         format: ListLabelFormat::Decimal,
         num_id: 7,
+        level: 0,
         start: 3,
         left_twips: 600,
         hanging_twips: 300,
@@ -351,11 +420,15 @@ mod tests {
         format!("<w:p><w:pPr>{props}</w:pPr><w:r><w:t>body</w:t></w:r></w:p>")
     }
 
-    fn catalog(level: &str, instance: &str) -> String {
+    fn catalog_with_type(kind: &str, levels: &str, instance: &str) -> String {
         format!(
-            "<w:abstractNum w:abstractNumId='2'><w:multiLevelType w:val='singleLevel'/>\
-             {level}</w:abstractNum>{instance}"
+            "<w:abstractNum w:abstractNumId='2'><w:multiLevelType w:val='{kind}'/>\
+             {levels}</w:abstractNum>{instance}"
         )
+    }
+
+    fn catalog(level: &str, instance: &str) -> String {
+        catalog_with_type("singleLevel", level, instance)
     }
 
     fn document(body: &str, numbering: Option<&str>) -> ImportedDocument {
@@ -435,11 +508,16 @@ mod tests {
     }
 
     #[test]
-    fn only_sectioned_body_accepts_exact_level_zero_reference() {
+    fn only_sectioned_body_accepts_explicit_level_zero_or_one_reference() {
         use super::super::verify_document_profile;
 
         let root = main(&paragraph_with(NUM_PR));
         verify_document_profile(&root, Profile::SectionedFontSizes).unwrap();
+        verify_document_profile(
+            &main(&paragraph_with(CHILD_PR)),
+            Profile::SectionedFontSizes,
+        )
+        .unwrap();
         for profile in [
             Profile::Plain,
             Profile::Direct,
@@ -452,7 +530,8 @@ mod tests {
             assert!(error.contains("w:numPr"), "{error}");
         }
         for invalid in [
-            NUM_PR.replace("val='0'", "val='1'"),
+            NUM_PR.replace("val='0'", "val='2'"),
+            NUM_PR.replace("val='0'", "val='bogus'"),
             NUM_PR.replace("val='7'", "val='0'"),
             NUM_PR.replace("val='7'", "val='bogus'"),
             NUM_PR.replace(" w:val='7'", " w:val='7' w:extra='1'"),
@@ -471,6 +550,125 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[test]
+    fn projects_selected_multilevel_start_and_geometry_by_index() {
+        let numbering = catalog_with_type("multilevel", &format!("{CHILD_LEVEL}{LEVEL}"), INSTANCE);
+        let child = DirectListSpec {
+            level: 1,
+            start: 5,
+            left_twips: 960,
+            hanging_twips: 420,
+            ..SPEC
+        };
+        let child_props = format!("{CHILD_PR}<w:ind w:left='960' w:hanging='420'/>");
+        let body = format!(
+            "{}{}{}",
+            paragraph_with(NUM_PR),
+            paragraph_with(&child_props),
+            paragraph_with(NUM_PR)
+        );
+        assert_eq!(
+            direct_list_specs(&document(&body, Some(&numbering))).unwrap(),
+            [Some(SPEC), Some(child), Some(SPEC)]
+        );
+        assert_eq!(
+            direct_list_specs(&document(&paragraph_with(CHILD_PR), Some(&numbering))).unwrap(),
+            [Some(child)]
+        );
+        let props = format!("{CHILD_PR}<w:ind w:left='600' w:hanging='300'/>");
+        let error = direct_list_specs(&document(&paragraph_with(&props), Some(&numbering)))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("indents conflict"), "{error}");
+    }
+
+    #[test]
+    fn preserves_single_level_decimal_and_roman_without_a_type() {
+        let body = paragraph_with(NUM_PR);
+        for (xml, format) in [
+            ("decimal", ListLabelFormat::Decimal),
+            ("upperRoman", ListLabelFormat::UpperRoman),
+            ("lowerRoman", ListLabelFormat::LowerRoman),
+        ] {
+            let level = LEVEL.replace("val='decimal'", &format!("val='{xml}'"));
+            let numbering =
+                catalog(&level, INSTANCE).replace("<w:multiLevelType w:val='singleLevel'/>", "");
+            assert_eq!(
+                direct_list_specs(&document(&body, Some(&numbering))).unwrap(),
+                [Some(DirectListSpec { format, ..SPEC })]
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_multilevel_shapes_and_validates_unused_levels() {
+        let root = paragraph_with(NUM_PR);
+        let child = paragraph_with(CHILD_PR);
+        let both = format!("{LEVEL}{CHILD_LEVEL}");
+        let multi = |levels: &str| catalog_with_type("multilevel", levels, INSTANCE);
+        let check = |body, markup: String, expected| {
+            let error = direct_list_specs(&document(body, Some(&markup)))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(expected), "{markup}: {error}");
+        };
+        for invalid in [
+            catalog(&both, INSTANCE),
+            multi(&both).replace("<w:multiLevelType w:val='multilevel'/>", ""),
+            catalog_with_type("hybridMultilevel", &both, INSTANCE),
+            multi(LEVEL),
+            multi(CHILD_LEVEL),
+            multi(&both).replace("w:val='multilevel'", "w:val='multilevel' w:extra='1'"),
+            multi(&both).replace(
+                "<w:multiLevelType w:val='multilevel'/>",
+                "<w:multiLevelType/>",
+            ),
+        ] {
+            check(&root, invalid, "w:multiLevelType");
+        }
+        check(&child, catalog(LEVEL, INSTANCE), "level 1 requires");
+        check(
+            &root,
+            multi(&format!(
+                "{both}{}",
+                CHILD_LEVEL.replace("ilvl='1'", "ilvl='2'")
+            )),
+            "only numbering levels 0 and 1",
+        );
+        check(
+            &root,
+            multi(&format!("{both}{CHILD_LEVEL}")),
+            "duplicate abstract numbering level",
+        );
+        for (from, to, expected) in [
+            ("val='decimal'", "val='lowerRoman'", "decimal format"),
+            ("val='%1.%2.'", "val='%2.'", "label template %1.%2."),
+            ("<w:start w:val='5'/>", "", "positive w:start"),
+            ("w:pos='960'", "w:pos='961'", "at w:left"),
+            (
+                "</w:lvl>",
+                "<w:lvlRestart w:val='1'/></w:lvl>",
+                "w:lvlRestart",
+            ),
+        ] {
+            check(
+                &root,
+                multi(&format!("{LEVEL}{}", CHILD_LEVEL.replace(from, to))),
+                expected,
+            );
+        }
+        check(
+            &child,
+            multi(&both.replace("val='%1.'", "val='%1)'")),
+            "label template %1.",
+        );
+        check(
+            &root,
+            multi(&both).replace("</w:num>", "<w:lvlOverride w:ilvl='1'/></w:num>"),
+            "no overrides",
+        );
     }
 
     #[test]
