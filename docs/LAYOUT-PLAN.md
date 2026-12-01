@@ -231,6 +231,17 @@ the child, and an orphan child is rejected. Numbering-only changes repaint
 labels without invalidating cached body placement. Deeper levels, explicit
 restart rules, overrides, and style-linked lists are deferred.
 
+For [#159](https://github.com/ReinderVosDeWael/rocx/issues/159), select
+one face per paragraph in an opt-in sized, single-section Latin profile.
+Match an exact caller-supplied face name against equal direct `ascii` and
+`hAnsi` declarations. Unqualified text uses the primary face. Reject
+unknown names, absent glyphs, mixed effective faces in a paragraph, and
+inherited or theme face selection. Existing single-face openings retain
+their current behavior. Bind font bytes to each session and key shaping,
+metrics, and outline lookup by face identity. Qualify with fonts of
+different units per em and colliding numeric glyph IDs, checking both
+face-only reflow and package-preserving edits.
+
 For #99, start with an explicit size-aware profile so the legacy uniform
 projection keeps its caller-supplied-size behavior. Resolve physical style
 parts on the `rocx` side; feed scalar ranges and sizes into shaping rather
