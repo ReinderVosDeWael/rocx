@@ -1,5 +1,30 @@
 # Active plan — editing existing DOCX files
 
+## Forgejo migration
+
+Move Git history and active remote branches to
+`ssh://git@forgejo.home/reinder/rocx.git`, without deleting or rewriting the
+GitHub source. Pause the layout merge queue for cutover. Preserve local
+layout work and historical GitHub issue and PR links.
+
+Run verification, packed JavaScript, installed MCP, documentation builds,
+and release qualification in Forgejo Actions. Import historical tags
+without publication triggers. Verify the new main branch and runner on the
+target before switching the local default remote. Report any remaining
+release credential, platform runner, or static-hosting prerequisites.
+
+Forgejo picked up the first `main` workflow on its Debian Docker runner.
+The initial Rust 1.88 run reached the layout tests but picked system Python
+3.11 for PyO3. Use the managed Python 3.12 executable and library search path.
+All 22 non-main Git refs were verified and Forgejo is the SSH `origin`.
+Imported legacy jobs were canceled before dispatch.
+
+All 20 open issues and 19 open PRs were [copied to Forgejo](FORGEJO-CUTOVER.md).
+Continue layout on Forgejo. The first layout PR to qualify is
+[#22](http://forgejo.home/reinder/rocx/pulls/22). The next implementation is
+inherited Latin face selection
+([#20](http://forgejo.home/reinder/rocx/issues/20)).
+
 Documentation pass: publish user guides and API references only. Keep build, architecture, release and verification procedures such as the [viewer observation record](VIEWER-COMPATIBILITY-RECORD.md) in the repository.
 
 Local build hygiene ([#82](https://github.com/ReinderVosDeWael/rocx/issues/82)):

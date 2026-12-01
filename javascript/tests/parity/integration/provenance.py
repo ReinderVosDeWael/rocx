@@ -28,7 +28,7 @@ PACK_INPUTS = (".gitignore", ".npmignore", "javascript/.gitignore", "javascript/
 TEST_INPUTS = (
     "javascript/tests", "examples", "tests/fixtures", "tests/support", "tests/javascript_parity",
     "tests/authoring_builders.rs", "tests/run_format_builders.rs", "tools", "python/rocx",
-    "pyproject.toml", "uv.lock", ".python-version", ".github/workflows/javascript.yml",
+    "pyproject.toml", "uv.lock", ".python-version", ".forgejo/workflows/javascript.yml",
 )
 PRODUCTS = ("pkg/rocx_bg.wasm", "pkg/rocx.js", "target/wasm32-unknown-unknown/release/rocx_js.wasm")
 
