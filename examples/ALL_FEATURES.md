@@ -208,7 +208,7 @@ or copy `author.mjs`, `catalog-node.mjs`, `catalog.mjs`, and the `catalog/` dire
 installed Node consumer. From the repository root with the package installed:
 
 ```sh
-node examples/javascript/catalog-node.mjs tests/fixtures/images /path/to/js-output
+node examples/javascript/catalog-node.mjs crates/rocx-core/tests/fixtures/images /path/to/js-output
 UV_PROJECT_ENVIRONMENT=.venv-opencode uv run --no-sync python tools/check_examples.py --javascript-dir /path/to/js-output
 ```
 

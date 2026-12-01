@@ -18,7 +18,7 @@ from rocx.editor import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-FIXTURES = ROOT / "tests/fixtures"
+FIXTURES = ROOT / "crates/rocx-core/tests/fixtures"
 
 
 @pytest.fixture(scope="module")

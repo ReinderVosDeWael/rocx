@@ -14,7 +14,7 @@ from test_stdio import anyio_backend, call, executable, failure, launch, parts, 
 
 pytestmark = pytest.mark.anyio
 MAIN = "word/document.xml"
-IMAGES = Path(__file__).resolve().parents[1] / "fixtures" / "images"
+IMAGES = Path(__file__).resolve().parents[2] / "crates/rocx-core/tests/fixtures/images"
 TOGGLES = ("bold", "italic", "strike", "hidden")
 
 
