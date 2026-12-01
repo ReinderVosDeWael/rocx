@@ -421,6 +421,16 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&colors)
     }
 
+    /// True if a sheet exists only to satisfy section-start parity, or undefined if missing.
+    #[wasm_bindgen(js_name = isParityBlank)]
+    pub fn is_parity_blank(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<Option<bool>, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        Ok(self.snapshot.is_parity_blank(index))
+    }
+
     /// Return the section index and dimensions of one zero-based page, or undefined.
     #[wasm_bindgen(js_name = pageMetrics, unchecked_return_type = "ExperimentalLayoutPageMetrics | undefined")]
     pub fn page_metrics(

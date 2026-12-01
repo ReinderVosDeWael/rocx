@@ -130,6 +130,10 @@ returns a source-bound handle without a document-wide `spec`. Query
 The handle has the same native one-shot preview methods as `openPages`;
 working drafts remain restricted to one section.
 
+`geometry.isParityBlank(index)` distinguishes a generated odd/even section
+padding sheet from an authored sheet, including a table-only sheet.
+Padding has preceding-section metrics but no text, stories or hit regions.
+
 `geometry.pageStory(index, "header" | "footer")` returns an optional
 read-only layer with physical part identity, inheritance, and packed
 geometry. Story rows have page-local coordinates but separate story-local

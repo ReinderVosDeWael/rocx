@@ -53,6 +53,9 @@ fn story_slot(kind: StoryKind, variant: HeaderFooterType) -> usize {
 impl PhysicalSnapshot {
     /// Return a read-only story from the page's effective section.
     pub fn page_story(&self, page: usize, kind: StoryKind) -> Option<&StoryGeometry> {
+        if self.is_parity_blank(page)? {
+            return None;
+        }
         let section = self.page_metrics(page)?.section;
         let stories = self.stories.get(section)?;
         let first = page

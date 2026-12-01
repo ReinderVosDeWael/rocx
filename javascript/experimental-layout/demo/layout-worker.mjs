@@ -8,6 +8,7 @@ const styled = "physical-font-sizes.docx";
 const sections = "physical-next-page-sections.docx";
 const stories = "physical-default-page-stories.docx";
 const storyvariants = "physical-variant-page-stories.docx";
+const oddsection = "physical-odd-page-section.docx";
 const numbered = "physical-decimal-lists.docx";
 const tabled = "physical-fixed-grid-table.docx";
 const spanned = "physical-horizontal-table-span.docx";
@@ -44,6 +45,7 @@ function layoutSource({
   if (fixedGridTables) return tabled;
   if (decimalLists) return numbered;
   if (pageStories === "variants") return storyvariants;
+  if (pageStories === "odd-section") return oddsection;
   if (pageStories) return stories;
   if (sectioned) return sections;
   if (docx) return sized ? styled : sample;
@@ -92,6 +94,7 @@ async function start() {
         index: body.index, spec: metrics.spec, ...pack(body), listLabels: snapshot.pageListLabels(i),
         tableRows: snapshot.pageTableRows(i) ?? [],
         glyphColors: snapshot.pageGlyphColors(i),
+        parityBlank: snapshot.isParityBlank(i),
       };
       if (opened) {
         for (const kind of ["header", "footer"]) {
@@ -127,7 +130,7 @@ async function start() {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
     const next = { layoutId, source };
     try {
-      if ([sections, stories, storyvariants, numbered, tabled, spanned, tableheaders, verticalmerge, colored].includes(source)) {
+      if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored].includes(source)) {
         next.opened = docxSession.openSizedSectionPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {

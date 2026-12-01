@@ -95,6 +95,7 @@ unchanged draft exports the original bytes exactly.
 | Open with resolved Latin sizes | `open_sized_pages`, `open_sized_working_pages` | same spellings | `openSizedPages`, `openSizedWorkingPages` |
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
+| Identify section-parity padding | `is_parity_blank` | same spelling | `isParityBlank` |
 | Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
 | Read decimal list label paint geometry | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
@@ -114,13 +115,15 @@ document's layout. For example, insertion at a run boundary can create a
 grapheme that spans two sizes. Use a working draft when an edit must reflow
 before it is accepted.
 
-The sectioned opening accepts single-column `NextPage` sections with an
-explicit page size and margins in each section. It resolves Latin sizes
+The sectioned opening accepts single-column sections with explicit page
+size and margins. Later `oddPage` or `evenPage` starts insert a blank
+sheet when required; it has the preceding section's dimensions and no
+body, margin stories, or text positions. The profile resolves Latin sizes
 under the same guarded policy. For each sheet, `page_metrics` returns
 its zero-based section ordinal and page specification. Body paragraph
 indices stay global across sheets; a boundary paragraph belongs to the
-section it ends. Actual empty section ranges and non-NextPage transitions
-are rejected. Sectioned openings offer the existing
+section it ends. Actual empty ranges, other transitions, and page
+number restarts are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
 
 Text headers and footers are separate paint layers for sectioned openings.

@@ -73,6 +73,10 @@ physical.pageListLabels("0");
 // @ts-expect-error Only physical snapshots have list labels.
 snapshot.pageListLabels(0);
 const tableRows: readonly ExperimentalLayoutTableRow[] | undefined = physical.pageTableRows(0);
+const blank: boolean | undefined = physical.isParityBlank(0);
+void blank;
+// @ts-expect-error The page index is numeric.
+physical.isParityBlank("0");
 const tableRow = tableRows?.[0];
 const cell = tableRow?.cells[0];
 const placement = cell?.rows[0];

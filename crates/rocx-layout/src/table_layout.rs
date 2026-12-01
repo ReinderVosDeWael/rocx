@@ -357,7 +357,7 @@ mod tests {
             space_before: 0,
             space_after: 0,
         };
-        let sections = [SectionPages { end: 3, spec }];
+        let sections = [SectionPages::next(3, spec)];
         let size = ParagraphSize {
             default: 768,
             spans: Vec::new(),
@@ -450,7 +450,7 @@ mod tests {
             space_before: 0,
             space_after: 0,
         };
-        let sections = [SectionPages { end: 3, spec: page }];
+        let sections = [SectionPages::next(3, page)];
         let size = ParagraphSize {
             default: 768,
             spans: Vec::new(),

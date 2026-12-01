@@ -250,6 +250,24 @@ pub(crate) struct ParagraphSize {
 pub(crate) struct SectionPages {
     pub end: usize,
     pub spec: PageSpec,
+    pub start: SectionStart,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SectionStart {
+    Next,
+    Odd,
+    Even,
+}
+
+impl SectionPages {
+    fn next(end: usize, spec: PageSpec) -> Self {
+        Self {
+            end,
+            spec,
+            start: SectionStart::Next,
+        }
+    }
 }
 
 /// A font and size are immutable session inputs. A different font needs a new

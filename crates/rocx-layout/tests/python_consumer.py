@@ -138,6 +138,7 @@ def check(args, target):
         check_next_page_sections(session, target)
         check_page_stories(session, target)
         check_variant_page_stories(session, target)
+        check_odd_page_section(session, target)
         check_decimal_lists(session, target)
         check_fixed_grid_tables(session, target)
         check_horizontal_table_span(session, target)
@@ -586,6 +587,31 @@ def check_variant_page_stories(session, target):
     with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
         assert set(before.namelist()) == set(after.namelist())
         assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_odd_page_section(session, target):
+    from docx import Document
+    from docx.enum.section import WD_SECTION_START
+
+    path = TESTS / "fixtures" / "physical-odd-page-section.docx"
+    opened = session.open_sized_section_pages(path.read_bytes())
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert snapshot.page_count == len(native) == 5
+    assert [snapshot.is_parity_blank(i) for i in range(5)] == [False, False, False, True, False]
+    assert snapshot.is_parity_blank(5) is None
+    for page, result in enumerate(native):
+        assert snapshot.is_parity_blank(page) == result["parityBlank"]
+        assert json.loads(snapshot.page_json(page)) == result["rows"]
+    assert snapshot.page_story_json(3, "header") is None
+    assert snapshot.hit_test(3, 640, 3200) is None
+    caret = snapshot.caret_box(7, 0, downstream=True)
+    assert caret.page == 4
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--story-edit")
+    doc = Document(BytesIO(edited))
+    assert doc.sections[1].start_type == WD_SECTION_START.ODD_PAGE
+    assert doc.paragraphs[7].text == "!Row 8"
 
 
 if __name__ == "__main__":

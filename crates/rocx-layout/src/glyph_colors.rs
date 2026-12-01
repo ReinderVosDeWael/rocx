@@ -128,9 +128,9 @@ mod tests {
     #[test]
     fn recoloring_reuses_placement_and_cluster_cuts_do_not_reset_it() {
         let input = ["office".to_string()];
-        let sections = [SectionPages {
-            end: 1,
-            spec: PageSpec {
+        let sections = [SectionPages::next(
+            1,
+            PageSpec {
                 width: 4096,
                 height: 2048,
                 left: 0,
@@ -140,7 +140,7 @@ mod tests {
                 space_before: 0,
                 space_after: 0,
             },
-        }];
+        )];
         let styles = [FlowStyle::default()];
         let sizes = [ParagraphSize {
             default: 768,

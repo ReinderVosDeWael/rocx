@@ -5,13 +5,14 @@ const styled = document.querySelector("#styled");
 const sections = document.querySelector("#sections");
 const stories = document.querySelector("#stories");
 const storyvariants = document.querySelector("#storyvariants");
+const oddsection = document.querySelector("#oddsection");
 const numbered = document.querySelector("#numbered");
 const tabled = document.querySelector("#tabled");
 const spanned = document.querySelector("#spanned");
 const tableheaders = document.querySelector("#tableheaders");
 const verticalmerge = document.querySelector("#verticalmerge");
 const colored = document.querySelector("#colored");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, numbered, tabled, spanned, tableheaders, verticalmerge, colored];
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -102,6 +103,7 @@ function renderPage(page, source) {
     class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
     role: "img", "aria-label": `Layout page ${index + 1}`,
   });
+  if (page.parityBlank) root.setAttribute("data-parity-blank", "true");
   const defs = svg("defs");
   const highlight = svg("g");
   const ink = svg("g");
@@ -320,6 +322,7 @@ styled.addEventListener("click", () => requestLayout({ docx: true, sized: true }
 sections.addEventListener("click", () => requestLayout({ docx: true, sectioned: true }));
 stories.addEventListener("click", () => requestLayout({ docx: true, pageStories: true }));
 storyvariants.addEventListener("click", () => requestLayout({ docx: true, pageStories: "variants" }));
+oddsection.addEventListener("click", () => requestLayout({ docx: true, pageStories: "odd-section" }));
 numbered.addEventListener("click", () => requestLayout({ docx: true, decimalLists: true }));
 tabled.addEventListener("click", () => requestLayout({ docx: true, fixedGridTables: true }));
 spanned.addEventListener("click", () => requestLayout({ docx: true, tableSpan: true }));

@@ -318,6 +318,13 @@ caret stops. Insert it when publishing the physical page sequence, not
 into the section's reusable row checkpoints. First/even stories use
 the final physical sheet numbers.
 
+[#131](https://github.com/ReinderVosDeWael/rocx/issues/131) starts with
+direct relationship-selected HTTP(S) hyperlinks in body text. Preserve
+their source scalars in the normal row stream and expose read-only
+page regions separately. Reject unsupported link structures and
+cluster-cutting boundaries; never follow or fetch a target as part of
+layout. Link target changes should not invalidate positioning.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

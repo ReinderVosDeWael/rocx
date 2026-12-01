@@ -74,6 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "labels": geometry.page_list_labels(page),
                     "tables": geometry.page_table_rows(page),
                     "colors": geometry.page_glyph_colors(page),
+                    "parityBlank": geometry.is_parity_blank(page),
                 })
             })
             .collect();

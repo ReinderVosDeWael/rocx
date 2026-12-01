@@ -717,6 +717,24 @@ try {
   assert.equal(variants[3].inherited, "true");
   assert.deepEqual(variants.map((page) => page.footer), [false, false, true, false]);
   console.log("Firefox page variants: title precedence and deliberate blank footers");
+  await click("#oddsection");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-odd-page-section.docx · read-only"),
+    "opened odd-start section DOCX");
+  const paritySheets = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => ({
+    blank: page.hasAttribute("data-parity-blank"),
+    hasInk: Boolean(page.querySelector("use")),
+    spec: page.getAttribute("viewBox"),
+    header: page.querySelector('[data-story="header"]')?.dataset.partName ?? null,
+  })));
+  assert.equal(paritySheets.length, 5);
+  assert.deepEqual(paritySheets.map((s) => s.blank), [false, false, false, true, false]);
+  assert.deepEqual(paritySheets[3], { blank: true, hasInk: false, spec: paritySheets[2].spec, header: null });
+  assert.equal(paritySheets[4].header, paritySheets[0].header);
+  await evaluate(() => document.querySelector("svg[data-parity-blank]").scrollIntoView({ block: "center" }));
+  const blankPoint = await evaluate(pagePoint, 3, 12, 55);
+  await mouse(move(blankPoint), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "parity blank does not admit a caret");
+  console.log("Firefox odd section start: a fully blank fourth sheet precedes the authored fifth sheet");
   console.log("Firefox run colors: per-glyph RGB fills, shared outlines and scalar selection");
 } finally {
   try {

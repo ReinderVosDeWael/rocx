@@ -655,6 +655,32 @@ test("list labels match native paint and preserve body edit coordinates", async 
   }
 });
 
+test("odd section start adds a real blank sheet without authoring positions", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-odd-page-section.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedSectionPages(docx);
+  const geometry = source.geometry();
+  try {
+    const native = fixture.oddSection;
+    checkPhysical(geometry, native.snapshot, 1);
+    assert.deepEqual(native.pages.map((_, index) => geometry.isParityBlank(index)),
+      [false, false, false, true, false]);
+    assert.equal(geometry.isParityBlank(5), undefined);
+    assert.deepEqual(geometry.pageMetrics(3), geometry.pageMetrics(2));
+    assert.equal(geometry.pageStory(3, "header"), undefined);
+    assert.equal(geometry.pageStory(3, "footer"), undefined);
+    assert.equal(geometry.hitTest(3, 640, 3200), undefined);
+    const caret = geometry.caretBox({ paragraph: 7, offset: 0 }, "downstream");
+    assert.equal(caret.page, 4);
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("title and even story slots select the native paint on each physical sheet", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-variant-page-stories.docx", import.meta.url));

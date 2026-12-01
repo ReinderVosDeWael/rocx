@@ -66,6 +66,11 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-variant-page-stories.docx"
         ),
     );
+    let odd_section = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-odd-page-section.docx"),
+    );
     let lists = decimal_list_fixture(font.clone(), font_size);
     let tables = table_fixture(
         font.clone(),
@@ -154,6 +159,7 @@ fn main() {
             "sections": sections,
             "stories": stories,
             "variants": variants,
+            "oddSection": odd_section,
             "lists": lists,
             "tables": tables,
             "tableSpan": table_span,
