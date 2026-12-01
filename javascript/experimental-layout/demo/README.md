@@ -125,7 +125,7 @@ the [pinned fonts' provenance](../../../crates/rocx-layout/tests/fonts/README.md
 Run the deterministic main-thread protocol regressions with Node 22 or newer:
 
 ```sh
-node --test javascript/experimental-layout/demo/protocol.test.mjs
+node --test javascript/experimental-layout/demo/*.test.mjs
 ```
 
 They exercise failed switches, stale replies, draft-edit rollback and no-op
@@ -136,6 +136,24 @@ link rectangles do not replace body selection. The image regression checks
 PNG-only URLs and hit handling on an image-only sheet. The face regression
 uses a colliding glyph ID to check both outline deduplication and face-specific
 scaling. No browser or server is needed.
+
+The staged [page presentation helper](page-presentation.mjs) is not wired
+into the live demo yet. It uses the existing `layoutId` as the opening key
+and `revision` as the snapshot key. Each `render-page` request has its own
+`id` and zero-based `page`; a `page-svg` reply echoes all four fields and
+carries either an `svg` string or an `error` string. A worker must check
+that it isn't opening another layout and that the request matches its retained
+snapshot before painting. On the main thread, suspend the helper when starting
+an open, edit, or cancel; install keys from the accepted layout or restore
+the retained layout on failure/no-op. `prepare` may decode an image off-DOM;
+only the synchronous `present` callback may install it. Scope any UI error
+handling to the corresponding request as well.
+
+The image view can map `clientX`/`clientY` using the current ink rectangle
+(excluding borders or letterboxing) and the exact page dimensions. The
+Node tests exercise that math and delayed stub SVG replies, including
+decodes finishing after an edit or reopen. They do not exercise the Rust
+painter, a browser image, or real pointer/drag and selection behavior.
 
 From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
 test Python environment installed, run the whole check (including build,

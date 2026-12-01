@@ -104,6 +104,14 @@ revision-exact downloads during edits. The numbering inspection cache is
 private to the imported document; the compiled editor inventory is unchanged.
 The installed MCP acceptance suite passed locally (298 tests on Rust 1.88).
 
+## Shared native and browser renderer
+
+The first [#62](http://forgejo.home/reinder/rocx/issues/62) slice adds a
+demo-only gate for SVG image responses, including replacement while image
+decode is pending, and viewport-to-page coordinate mapping. Its Node tests
+use stub SVG. Worker/painter wiring, separate overlays in the SVG image
+view, and real pointer/drag qualification remain.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
