@@ -23,7 +23,7 @@ function element() {
 async function setup(t) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
-    "tablefragments", "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection", "directfonts",
+    "tablefragments", "colored", "linked", "pictured", "underlined", "footnoted", "bordered", "storyvariants", "oddsection", "directfonts",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -310,6 +310,33 @@ test("the underline sample paints copied segments without taking pointer input",
   assert.deepEqual(ink.children[0].attributes, {
     "data-underline": "", "pointer-events": "none", x: "100", y: "450", width: "200", height: "24",
     fill: "rgb(37,60,153)",
+  });
+});
+
+test("page borders paint below and above body ink without taking pointer input", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.bordered.click();
+  const request = requests.at(-1);
+  assert.equal(request.pageBorders, true);
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-page-borders.docx", editable: false,
+    pages: [{ ...emptyPage, borders: [
+      { side: "left", style: "dashed", behind: true, rgb: [96, 96, 96], left: 256, right: 320, top: 384, bottom: 6016 },
+      { side: "top", style: "single", behind: false, rgb: [32, 48, 96], left: 256, right: 11264, top: 384, bottom: 480 },
+    ] }],
+  });
+  const [, back, , , front, cursor] = controls.pages.children[0].children;
+  assert.ok(cursor);
+  assert.equal(back.attributes["data-page-borders"], "back");
+  assert.equal(front.attributes["data-page-borders"], "front");
+  assert.equal(back.attributes["pointer-events"], "none");
+  assert.equal(front.attributes["pointer-events"], "none");
+  assert.deepEqual(back.children[0].attributes, {
+    "data-page-border": "left", x1: "288", x2: "288", y1: "384", y2: "6016",
+    stroke: "rgb(96,96,96)", "stroke-width": "64", "stroke-linecap": "butt", "stroke-dasharray": "192 128",
+  });
+  assert.deepEqual(front.children[0].attributes, {
+    "data-page-border": "top", x: "256", y: "384", width: "11008", height: "96", fill: "rgb(32,48,96)",
   });
 });
 

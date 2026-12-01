@@ -198,6 +198,11 @@ note. Neither the band nor the marker introduces editable body scalars.
 `geometry.pageFootnotesJson(index)` returns all note bands in body
 reference order (`"[]"` on a sheet with no notes).
 
+`geometry.pageBorders(index)` returns physical single/dashed RGB border
+bands in 1/64 point, with `behind` selecting the background or foreground
+paint layer. Borders do not add hit regions or change body pagination.
+An unpainted sheet returns `[]`; a missing index returns `undefined`.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies

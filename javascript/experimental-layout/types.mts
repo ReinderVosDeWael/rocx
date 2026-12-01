@@ -5,6 +5,7 @@ import init, {
   type ExperimentalLayoutGlyphColorSpan,
   type ExperimentalLayoutImagePlacement,
   type ExperimentalLayoutLinkRegion,
+  type ExperimentalLayoutPageBorderPaint,
   type ExperimentalLayoutUnderlineSegment,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
@@ -141,6 +142,12 @@ const links: readonly ExperimentalLayoutLinkRegion[] | undefined = physical.page
 const underlines: readonly ExperimentalLayoutUnderlineSegment[] | undefined = physical.pageUnderlines(0);
 const footnote: string | undefined = physical.pageFootnoteJson(0);
 const footnotes: string | undefined = physical.pageFootnotesJson(0);
+const borders: readonly ExperimentalLayoutPageBorderPaint[] | undefined = physical.pageBorders(0);
+void borders;
+// @ts-expect-error page indices are numbers
+physical.pageBorders("0");
+// @ts-expect-error Border paint is read-only.
+borders?.pop();
 void footnotes;
 void footnote;
 // @ts-expect-error page indices are numbers

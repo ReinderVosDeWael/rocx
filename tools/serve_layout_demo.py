@@ -75,6 +75,7 @@ def stage(dest):
         "physical-two-level-lists.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
+        "physical-page-borders.docx",
     ):
         shutil.copyfile(FIXTURES / "fixtures" / name, dest / name)
     subprocess.run(

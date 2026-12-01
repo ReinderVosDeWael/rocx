@@ -1114,6 +1114,16 @@ try {
     [region.closest("svg").getAttribute("data-page"), region.getAttribute("data-footnote"), getComputedStyle(region).pointerEvents]));
   assert.deepEqual(stacked, [["0", "9", "none"], ["0", "2", "none"]]);
   console.log("Firefox stacked footnotes: both note bands paint on the first sheet in reference order");
+  await click("#bordered");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-page-borders.docx · read-only"),
+    "page-border sample");
+  const borders = await evaluate(() => Array.from(document.querySelectorAll("[data-page-borders]"), (layer) => {
+    const edge = layer.querySelector("[data-page-border='left']");
+    return [layer.closest("svg").dataset.page, layer.dataset.pageBorders, layer.children.length,
+      getComputedStyle(layer).pointerEvents, edge.getAttribute("stroke-dasharray")];
+  }));
+  assert.deepEqual(borders, [["0", "back", 4, "none", "192 128"], ["5", "front", 2, "none", "192 128"]]);
+  console.log("Firefox page borders: section-local visibility and solid/dashed paint");
   const [romans, nested] = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();

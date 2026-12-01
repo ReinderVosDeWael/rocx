@@ -49,15 +49,7 @@ pub(super) fn verify_references(doc: &ImportedDocument, body: &Node) -> Result<(
     let mut checked = BTreeSet::new();
     let mut header_ids = None;
     let mut footer_ids = None;
-    for (index, props) in body
-        .elements()
-        .filter_map(|block| match block.name.as_str() {
-            "w:sectPr" => Some(block),
-            "w:p" => block.child("w:pPr")?.child("w:sectPr"),
-            _ => None,
-        })
-        .enumerate()
-    {
+    for (index, props) in super::direct_section_properties(body).enumerate() {
         for reference in props.elements() {
             let Some(kind) = reference_kind(reference) else {
                 continue;

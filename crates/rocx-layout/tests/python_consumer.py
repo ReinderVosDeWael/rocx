@@ -156,6 +156,7 @@ def check(args, target):
         check_inline_plain_text_controls(session, target)
         check_direct_footnotes(session, target)
         check_multiple_footnotes(session, target)
+        check_page_borders(session, target)
         check_table_row_fragments(session, target)
         check_roman_lists(session, target)
         check_two_level_lists(session, target)
@@ -1060,6 +1061,45 @@ def check_multiple_footnotes(session, target):
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_page_borders(session, target):
+    from docx import Document
+    from xml.etree import ElementTree as ET
+
+    path = TESTS / "fixtures" / "physical-page-borders.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert len(native) == snapshot.page_count == 6
+    assert [json.loads(snapshot.page_borders_json(page)) for page in range(6)] == [
+        page["borders"] for page in native
+    ]
+    assert snapshot.page_borders_json(6) is None
+    assert snapshot.hit_test(0, 270, 400) is None
+    caret = snapshot.caret_box(4, 2, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--border-edit")
+    assert Document(BytesIO(edited)).paragraphs[4].text == "Ne!w section"
+
+    def groups(data):
+        return [ET.tostring(group) for group in ET.fromstring(data).findall(".//{*}pgBorders")]
+
+    with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+        main = "word/document.xml"
+        assert before.namelist() == after.namelist()
+        assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {main}
+        assert groups(before.read(main)) == groups(after.read(main))
+    for suffix in ("-art", "-header"):
+        bad_path = path.with_name(f"{path.stem}{suffix}.docx")
+        error = json.loads(native_output(target, "next_page_sections", bad_path, "--diagnostic"))
+        try:
+            session.open_sized_section_pages(bad_path.read_bytes())
+        except ValueError as actual:
+            assert str(actual) == error
+        else:
+            raise AssertionError(f"expected the {suffix} fixture to be rejected")
 
 
 def check_table_row_fragments(session, target):

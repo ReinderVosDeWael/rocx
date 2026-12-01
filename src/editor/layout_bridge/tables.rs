@@ -52,6 +52,8 @@ pub struct ResolvedSectionedFlow {
     pub tables: Vec<ResolvedFixedGridTable>,
     pub images: Vec<inline_images::ResolvedBodyImage>,
     pub footnotes: Vec<super::ResolvedFootnote>,
+    /// Direct, paintable borders in section order, including an implicit final section.
+    pub page_borders: Vec<Option<crate::PageBorders>>,
     /// Guarded standalone page-break runs in body order: original body block
     /// and final raw inline index (excluding pPr). Their run sizes are retained.
     pub trailing_page_breaks: Vec<(usize, usize)>,
@@ -81,6 +83,7 @@ pub fn resolve_sectioned_table_flow(
         Some(&mut images),
     )?;
     let trailing_page_breaks = inline_page_breaks::collect(body)?;
+    let page_borders = super::page_borders::resolve(body)?;
     let even_page_stories = sectioned::verify_settings(
         doc,
         Profile::SectionedTableFlow,
@@ -116,6 +119,7 @@ pub fn resolve_sectioned_table_flow(
         tables,
         images,
         footnotes,
+        page_borders,
         trailing_page_breaks,
         even_page_stories,
     })

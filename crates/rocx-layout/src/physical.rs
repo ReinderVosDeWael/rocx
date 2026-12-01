@@ -78,6 +78,8 @@ pub struct PhysicalSnapshot {
     pub(crate) underlines: Vec<Vec<UnderlineSegment>>,
     #[serde(skip)]
     pub(crate) footnotes: Vec<Vec<crate::FootnoteGeometry>>,
+    #[serde(skip)]
+    pub(crate) page_borders: Vec<Option<Arc<[crate::PageBorderPaint]>>>,
 }
 
 impl PhysicalSnapshot {
@@ -965,6 +967,7 @@ impl LayoutSession {
             links: PageLinks::default(),
             images: page_images,
             underlines: Vec::new(),
+            page_borders: Vec::new(),
         };
         snapshot.links = hyperlinks::paint(&snapshot, paint.links);
         if let Some(metrics) = underline_metrics {

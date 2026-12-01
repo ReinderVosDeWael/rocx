@@ -17,8 +17,9 @@ const linked = document.querySelector("#linked");
 const pictured = document.querySelector("#pictured");
 const underlined = document.querySelector("#underlined");
 const footnoted = document.querySelector("#footnoted");
+const bordered = document.querySelector("#bordered");
 const directfonts = document.querySelector("#directfonts");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, directfonts];
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, bordered, directfonts];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -105,6 +106,35 @@ function pngDataUrl(bytes) {
   return href;
 }
 
+function paintPageBorders(root, borders, behind) {
+  const edges = borders?.filter((edge) => edge.behind === behind);
+  if (!edges?.length) return;
+  const layer = svg("g", {
+    "data-page-borders": behind ? "back" : "front", "pointer-events": "none", "aria-hidden": "true",
+  });
+  for (const { side, style, left, right, top, bottom, rgb } of edges) {
+    const color = `rgb(${rgb.join(",")})`;
+    const attrs = { "data-page-border": side };
+    if (style === "single") {
+      layer.append(svg("rect", {
+        ...attrs, x: left, y: top, width: right - left, height: bottom - top, fill: color,
+      }));
+    } else {
+      const vertical = side === "left" || side === "right";
+      const thickness = vertical ? right - left : bottom - top;
+      const center = vertical ? left + thickness / 2 : top + thickness / 2;
+      layer.append(svg("line", {
+        ...attrs,
+        x1: vertical ? center : left, y1: vertical ? top : center,
+        x2: vertical ? center : right, y2: vertical ? bottom : center,
+        stroke: color, "stroke-width": thickness, "stroke-linecap": "butt",
+        "stroke-dasharray": `${3 * thickness} ${2 * thickness}`,
+      }));
+    }
+  }
+  root.append(layer);
+}
+
 function renderPage(page, source, imageUrls, alternateAtlas) {
   const { index, spec: { width, height } } = page;
   const root = svg("svg", {
@@ -117,6 +147,7 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
   const ink = svg("g");
   const cursor = svg("g");
   root.append(defs);
+  paintPageBorders(root, page.borders, true);
   if (page.linkRects.length) {
     const links = svg("g", { "data-link-regions": "", "pointer-events": "none", "aria-hidden": "true" });
     for (const { left, right, top, bottom } of page.linkRects) {
@@ -203,6 +234,7 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
       x, y: top, width, height, href, preserveAspectRatio: "none",
     }));
   }
+  paintPageBorders(root, page.borders, false);
   root.append(cursor);
   return { root, highlight, cursor };
 }
@@ -258,6 +290,7 @@ function requestLayout({
   inlinePng = false,
   runUnderlines = false,
   footnotes = false,
+  pageBorders = false,
   directFonts = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
@@ -270,7 +303,7 @@ function requestLayout({
   worker.postMessage({
     ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
     repeatedTableHeaders, verticalTableMerge, tableRowFragments,
-    runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts, alternate,
+    runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts, pageBorders, alternate,
   });
 }
 
@@ -399,6 +432,7 @@ linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: t
 pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
 underlined.addEventListener("click", () => requestLayout({ docx: true, runUnderlines: true }));
 directfonts.addEventListener("click", () => requestLayout({ docx: true, directFonts: true }));
+bordered.addEventListener("click", () => requestLayout({ docx: true, pageBorders: true }));
 let footnoteSample = true;
 footnoted.addEventListener("click", () => {
   requestLayout({ docx: true, footnotes: footnoteSample });

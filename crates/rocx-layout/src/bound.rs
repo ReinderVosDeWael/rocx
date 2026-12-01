@@ -176,6 +176,7 @@ impl LayoutSession {
         let Projection {
             text,
             sections,
+            page_borders,
             mut styles,
             sizes,
             story_margins,
@@ -196,6 +197,7 @@ impl LayoutSession {
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
         let stories =
             self.prepare_page_stories(&source, &sections, &story_margins, even_page_stories)?;
+        let borders = crate::page_borders::prepare(&sections, page_borders, &stories)?;
         let mut geometry = self.layout_sectioned_asset_pages(
             &text,
             &sections,
@@ -214,6 +216,7 @@ impl LayoutSession {
             },
         )?;
         geometry.stories = stories;
+        geometry.place_page_borders(&borders);
         geometry.place_list_labels(&list_labels);
         Ok(SectionedPages(BoundPages {
             source,
@@ -238,6 +241,7 @@ impl LayoutSession {
                 face_slots: Vec::new(),
                 draft_sizes: Vec::new(),
                 sections: Vec::new(),
+                page_borders: Vec::new(),
                 story_margins: Vec::new(),
                 even_page_stories: false,
                 tables: Vec::new(),
