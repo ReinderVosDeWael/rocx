@@ -47,7 +47,8 @@ async function waitFor(check, label, ...args) {
     if (status?.includes("error:")) throw new Error(status);
     await delay(50);
   }
-  assert.fail(`Timed out: ${label}`);
+  const status = await evaluate(() => document.querySelector("#status")?.textContent);
+  assert.fail(`Timed out: ${label} (${status})`);
 }
 
 const waitForInk = () => waitFor(() => {
@@ -280,9 +281,9 @@ try {
     }, zoom);
     assert.equal(width, baseWidth * zoom, `actual page size at ${zoom * 100}%`);
     for (const stop of [upstream, downstream]) {
-      // A tiny offset outside the text cluster avoids rounding to the
-      // adjacent scalar stop. The layout hit still chooses this row.
-      const x = stop.x / 64 + (stop === upstream ? 1 : -1);
+      // Stay just inside the row: a viewport pixel rounded outward at the
+      // exact caret edge would fall outside the layout hit region.
+      const x = stop.x / 64 + (stop === upstream ? -0.75 : 0.75);
       await mouse(move(await evaluate(pagePoint, 0, x, stop.y / 64)), down, up);
       await waitFor((top, paragraph, offset) => (
         document.querySelector(".caret")?.getAttribute("y1") === String(top) &&
