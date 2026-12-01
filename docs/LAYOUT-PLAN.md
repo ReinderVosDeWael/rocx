@@ -280,6 +280,10 @@ working drafts, stories, and other transition types are later slices.
 [#107](https://github.com/ReinderVosDeWael/rocx/issues/107) paints default
 header/footer stories, including inherited references, as read-only margin
 layers. Fit them at the owning section's width without changing body flow.
+Direct left, center and right paragraph alignment is resolved from the
+physical story part but placed per line at each effective section's width.
+The story remains read-only; do not infer inherited alignment or accept
+justification, and keep the existing band bounds and variant selection.
 
 [#109](https://github.com/ReinderVosDeWael/rocx/issues/109) supports one
 direct decimal level (`%1.`) per concrete numbering instance, with an
@@ -344,6 +348,16 @@ direct positive `atLeast` row height. Apply it before resolving merged
 cell deficits and preparing repeated headers; reject exact and automatic
 height rules in this slice. Keep cell text top-aligned and use the larger
 row extent for cache validation and pagination.
+
+For [#50](http://forgejo.home/reinder/rocx/issues/50), admit direct positive
+`exact` heights in otherwise eligible fixed-grid tables without split rows,
+repeated headers, or vertical merges. Measure each cell at its actual grid
+width with its margins; reject when the natural line boxes, ink, and margins
+exceed the requested height. Use the declared height for page fit and row
+placement, without clipping, scaling or vertically shifting text. Prove
+the one-layout-unit pagination and clipping boundaries independently,
+compare warm and cold snapshots, and use the same fixtures to compare
+geometry, diagnostics and a following-paragraph preview across hosts.
 
 For [#125](https://github.com/ReinderVosDeWael/rocx/issues/125), project
 direct body run RGB colors without putting them in shaping or page keys.
@@ -431,6 +445,13 @@ For [#145](https://github.com/ReinderVosDeWael/rocx/issues/145), start
 with unbound direct inline plain-text controls. Render stored text and
 refuse preview edits in their paragraphs. Do not resolve custom XML
 bindings or placeholders; leave control metadata out of layout keys.
+
+For [#54](http://forgejo.home/reinder/rocx/issues/54), admit direct inline
+drop-downs only when an explicit `w:lastValue` selects a unique nonempty
+value with a single-line label exactly matching the one unformatted
+cached text run. Reject inconsistent caches and richer forms; do not
+resolve or change the selection. Keep the same read-only paragraph policy
+and exclude unused labels from layout keys.
 
 For [#147](https://github.com/ReinderVosDeWael/rocx/issues/147), start
 with a measured plain footnote block on the sheet containing its

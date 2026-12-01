@@ -3,29 +3,55 @@ name: Documentation
 on:
   push:
     branches: [main]
+  # Keep PR invocation unconditional so the aggregate reports even for skips.
+  # The impact selector handles root and relocated core example inputs.
   pull_request:
-    paths:
-      - '.forgejo/workflows/docs.yml'
-      - '.python-version'
-      - 'docs/**'
-      - 'examples/**'
-      - '**/*.md'
-      - 'javascript/types/**'
-      - 'javascript/*.d.ts'
-      - 'mkdocs.yml'
-      - 'python/**'
-      - 'pyproject.toml'
-      - 'tools/**'
-      - 'tests/python_bindings/test_docs.py'
-      - 'uv.lock'
-      - '!docs/PLAN.md'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  impact:
+    name: documentation-impact
+    runs-on: docker
+    outputs:
+      docs: ${{ steps.select.outputs.docs }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        id: history
+        continue-on-error: true
+        uses: https://github.com/actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        shell: bash
+        env:
+          HISTORY: ${{ steps.history.outcome }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
+            echo "Full verification: $GITHUB_EVENT_NAME."
+          elif [[ $HISTORY != success || ! $PR_BASE =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Full verification: checkout history or event base unavailable."
+          elif ! scratch=$(mktemp -d); then
+            echo "Full verification: cannot stage base selector."
+          else
+            trap 'rm -rf "$scratch"' EXIT
+            if git show "$PR_BASE:tools/ci/impact.py" > "$scratch/impact.py" &&
+               GITHUB_OUTPUT="$scratch/output" python3 "$scratch/impact.py" &&
+               [[ -s "$scratch/output" ]]; then
+              cat "$scratch/output" >> "$GITHUB_OUTPUT"
+            else
+              echo "Full verification: base selector unavailable or failed."
+            fi
+          fi
+
   build:
+    needs: impact
+    if: needs.impact.outputs.docs != 'false'
     runs-on: docker
     env:
       PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
@@ -34,7 +60,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: https://github.com/dtolnay/rust-toolchain@stable
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: bash tools/ci/install_uv.sh
       - run: uv sync --locked --group test --group docs
       - run: uv run --no-sync python tools/build_docs.py
       - uses: https://data.forgejo.org/forgejo/upload-artifact@v4
@@ -42,3 +68,18 @@ jobs:
           name: documentation-preview
           path: target/docs-website
           if-no-files-found: error
+
+  documentation-qualified:
+    needs: [impact, build]
+    if: always()
+    runs-on: docker
+    env:
+      IMPACT: ${{ needs.impact.result }}
+      BUILD: ${{ needs.build.result }}
+      EXPECT_BUILD: ${{ (needs.impact.outputs.docs != 'false') && 'success' || 'skipped' }}
+    steps:
+      - shell: bash
+        run: |
+          echo "impact=$IMPACT; build=$BUILD (expected $EXPECT_BUILD)"
+          test "$IMPACT" = success
+          test "$BUILD" = "$EXPECT_BUILD"

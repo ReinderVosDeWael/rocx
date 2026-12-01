@@ -166,10 +166,15 @@ number restarts are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
 
 Text headers and footers are separate paint layers for sectioned openings.
-They wrap at the effective section's
-section's content width, and must fit between the explicit header/footer
-distance and the body margin. They cannot reflow the body or be targeted by
-body hits or body editing. Active first-page and even-page variants are
+Paragraphs wrap at the effective section's content width, and each line
+aligns within those same margins.
+Direct left, center and right paragraph alignment is supported; without an
+explicit alignment, text starts at the left margin. Inherited paragraph
+alignment and justification are not supported. Story text must fit between
+the explicit header/footer distance and the body margin, and its glyph ink
+must stay within the band. Stories cannot reflow the body or be targeted by
+body hits or body editing.
+Active first-page and even-page variants are
 selected by title-page precedence and physical sheet number; a missing
 effective variant stays blank. Objects, fields, and other unsupported
 story formatting are rejected. The profile limits story work
@@ -214,8 +219,8 @@ a fresh sheet if it cannot fit in the remaining space. A direct
 Fragments have the same source `row` and expose a half-open
 `fragment_start`/`fragment_end` band range. Atomic rows report `[0, 1)`.
 Split tables cannot contain repeating headers, vertical merges, or an
-explicit row minimum. Unsupported table styles, auto-fit, nested tables,
-and indivisible geometry too tall for a fresh sheet are rejected.
+explicit minimum or exact row height. Unsupported table styles, auto-fit,
+nested tables, and indivisible geometry too tall for a fresh sheet are rejected.
 Direct horizontal spans are accepted when the row covers
 its grid exactly and each cell declares the width of the columns it covers.
 An explicitly marked leading header group stays with the first data row
@@ -227,8 +232,17 @@ reports its `row_span`; an empty continuation reports zero and adds no
 glyphs. An unfit row group or a merge that crosses a repeating header
 boundary is rejected.
 An explicit positive `atLeast` row height acts as a minimum, including
-for repeated or vertically merged rows. Exact and implicit height rules
-are not supported.
+for repeated or vertically merged rows. A direct positive `exact` height
+sets the full row extent without moving the top-aligned cell text. The
+opening rejects a height that does not contain all wrapped cell line boxes,
+glyph ink, and top and bottom margins, or that exceeds a fresh page body.
+Exact heights cannot be combined with splittable rows, repeated headers,
+or vertical merges in the same table. Automatic and implicit height rules
+on `trHeight` remain unsupported (omit `trHeight` for content-sized rows).
+The sectioned entry points are Rust `open_sized_section_pages`, Python
+`open_sized_section_pages`, and JavaScript `openSizedSectionPages`;
+the row bounds are returned by Rust `page_table_rows`, Python
+`page_table_rows_json`, and JavaScript `pageTableRows`.
 Table paint is separate from body caret hits and editing.
 An existing page with no table rows returns an empty collection from the
 table query; missing pages return no result.
@@ -266,6 +280,11 @@ wrapping or fallback stops is rejected. The three existing sectioned
 openers are `open_sized_section_pages` (Rust and Python) and
 `openSizedSectionPages` (JavaScript).
 
+These sectioned openers treat direct `w:jc` with `w:val="start"` as physical
+left alignment only when the same body paragraph explicitly disables
+`w:bidi`. This also applies to eligible standalone trailing page-break pairs.
+Active bidirectional text and inherited logical alignment remain unsupported.
+
 The same sectioned openers can display unformatted stored result text
 in a direct, clean simple `DATE` or `TIME` field. The layout engine never
 evaluates the instruction. These paragraphs are selectable but not
@@ -277,10 +296,13 @@ Offsets count displayed scalars and the entire revision paragraph is
 read-only in layout previews. Opening does not accept or reject
 revisions in the package.
 
-Unbound direct inline plain-text controls also display only their
-stored text. Their paragraphs are selectable but read-only. Bound,
-nested, multiline, or placeholder content controls are not supported
-by this profile.
+Unbound direct inline plain-text and drop-down controls display only their
+stored text. A drop-down requires explicit single-line labels, unique
+nonempty choice values, and a stored selection (`w:lastValue`) whose label
+matches the single unformatted cached text run exactly. Layout does not
+select an item or repair stale text. The entire paragraph is selectable
+but read-only in layout previews. Block, rich, bound, nested, multiline,
+or placeholder controls are not supported by this profile.
 
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it
@@ -344,12 +366,8 @@ process memory measurements; native and Wasm allocation sizes can differ.
    -- FONT.ttf INPUT.docx` to time opening, source-preserving preview, and
    reopening separately on an actual DOCX. Append `--working PARAGRAPH`
    (zero-based) to time in-memory reflow and explicit draft export separately.
-  To draw page two of the independent fixture from positioned font outlines:
-  ```sh
-  cargo run -q -p rocx-layout --example paint_page -- \
-    crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf \
-    crates/rocx-layout/tests/fixtures/physical-plain.docx 1 > page-two.svg
-  ```
+  The [separate renderer example](../rocx-render/README.md) draws a physical
+  page from these positioned font outlines.
 - **Python:** locally install this directory in a CPython 3.15 environment
   with `pip install ./crates/rocx-layout`, then run
   `python crates/rocx-layout/tests/python_consumer.py`. The checkout-only

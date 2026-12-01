@@ -1,4 +1,5 @@
 import init, { ExperimentalLayoutSession } from "./pkg/rocx.js";
+import { matchesPageSnapshot } from "./page-presentation.mjs";
 
 const pt = 64;
 const fontSize = 13 * pt;
@@ -23,6 +24,9 @@ const footnoted = "physical-direct-footnote-long.docx";
 const stackedNotes = "physical-multiple-footnotes.docx";
 const bordered = "physical-page-borders.docx";
 const directFaces = "physical-direct-faces-alt.docx";
+// Opt in only known body-only fixtures. The reference view remains responsible
+// for the rich-layer fixtures; a painter failure must not imply complete ink.
+const svgSources = new Set([undefined, sample, styled, sections]);
 const lineStride = 9;
 const spec = {
   width: 350 * pt, height: 190 * pt,
@@ -105,6 +109,7 @@ async function start() {
   function postLayout({ snapshot, layoutId, source, edition, draft, opened }, requestId, geometry) {
     const transfer = [];
     const imageParts = new Map();
+    const renderer = svgSources.has(source) ? "svg" : "reference";
     function pack({ lines, glyphs, glyphSizes, rows }) {
       transfer.push(lines.buffer, glyphs.buffer, glyphSizes.buffer, rows.buffer);
       return { lines, glyphs, glyphSizes, rows };
@@ -114,6 +119,13 @@ async function start() {
       const body = snapshot.page(i);
       const metrics = snapshot.pageMetrics(i);
       if (!metrics) throw new Error(`missing metrics for page ${i + 1}`);
+      if (renderer === "svg") {
+        // The demo's geometry smoke uses line/row positions as its hit oracle.
+        // The image path does not need glyph buffers or copied paint layers.
+        const { index, lines, rows } = body;
+        transfer.push(lines.buffer, rows.buffer);
+        return { index, spec: metrics.spec, lines, rows };
+      }
       // Image placements are copied metadata; PNG buffers are transferred once per part.
       const images = snapshot.pageImages(i) ?? [];
       for (const { part_name } of images) {
@@ -160,7 +172,7 @@ async function start() {
     });
     self.postMessage({
       type: "layout", id: layoutId, requestId, revision: snapshot.revision, pages, source,
-      editable: !!draft, edition, geometry, imageParts,
+      editable: !!draft, edition, geometry, imageParts, renderer,
       ...(source === directFaces && { alternateAtlas }),
     }, transfer);
   }
@@ -182,10 +194,12 @@ async function start() {
     const next = { layoutId, source };
     try {
       if (source === directFaces) {
+        next.session = directFontSession;
         next.opened = directFontSession.openDirectFontPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {
         docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
+        next.session = docxSession;
         if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, stackedNotes, bordered].includes(source)) {
           next.opened = docxSession.openSizedSectionPages(sourceBytes);
           next.snapshot = next.opened.geometry();
@@ -246,6 +260,16 @@ async function start() {
     publishDraft(id, current.edition + 1, caret);
   }
 
+  function renderPage({ id, page }, snapshot, layoutId) {
+    const reply = { type: "page-svg", id, page, layoutId, revision: snapshot.revision };
+    try {
+      const svg = current.session.paintPageSvg(snapshot, page);
+      self.postMessage({ ...reply, svg });
+    } catch (error) {
+      self.postMessage({ ...reply, error: `${error.name}: ${error.message}` });
+    }
+  }
+
   self.onmessage = async ({ data }) => {
     try {
       if (data.type === "layout") {
@@ -269,7 +293,7 @@ async function start() {
         } else {
           const text = paragraphs.slice();
           if (data.alternate) text[0] += " — second edition";
-          publish({ snapshot: session.layoutPages(text, spec), layoutId: data.id });
+          publish({ snapshot: session.layoutPages(text, spec), layoutId: data.id, session });
         }
         return;
       }
@@ -277,6 +301,12 @@ async function start() {
       const { snapshot, layoutId } = current ?? {};
       if (opening || !snapshot || data.layoutId !== layoutId ||
           data.revision !== snapshot.revision) return;
+      if (data.type === "render-page") {
+        if (svgSources.has(current.source) && matchesPageSnapshot({
+          layoutId, revision: snapshot.revision, pageCount: snapshot.pageCount,
+        }, data)) renderPage(data, snapshot, layoutId);
+        return;
+      }
       if (data.type === "edit") {
         edit(data);
         return;

@@ -9,6 +9,8 @@ mod import;
 mod inline_images;
 mod list_labels;
 mod navigation;
+#[doc(hidden)]
+pub mod outline;
 mod page_borders;
 mod pages;
 mod physical;
@@ -291,14 +293,14 @@ impl SectionPages {
 struct DirectFonts {
     primary_name: String,
     alternate_name: String,
-    alternate_font: Vec<u8>,
+    alternate_font: Arc<[u8]>,
 }
 
 /// Font faces and default size are immutable session inputs. Paragraph text,
 /// resolved sizes and face slot identify shapes within the session cache.
 pub struct LayoutSession {
     owner: Arc<()>,
-    font: Vec<u8>,
+    font: Arc<[u8]>,
     direct_fonts: Option<DirectFonts>,
     size: i32,
     entries: LruCache<u64, Entry>,
@@ -333,7 +335,7 @@ impl LayoutSession {
         session.direct_fonts = Some(DirectFonts {
             primary_name,
             alternate_name,
-            alternate_font,
+            alternate_font: alternate_font.into(),
         });
         Ok(session)
     }
@@ -349,6 +351,23 @@ impl LayoutSession {
             1 => Some(&self.direct_fonts.as_ref()?.alternate_font),
             _ => None,
         }
+    }
+
+    /// Immutable face bytes at index zero, in paragraph face-slot order.
+    /// Returns `None` if `snapshot` was produced by a different session.
+    /// The `Arc` allocation identifies each face for the lifetime of a cache.
+    pub fn physical_font_resources(
+        &self,
+        snapshot: &PhysicalSnapshot,
+    ) -> Option<[Option<Arc<[u8]>>; 2]> {
+        Arc::ptr_eq(&self.owner, &snapshot.session_owner).then(|| {
+            [
+                Some(Arc::clone(&self.font)),
+                self.direct_fonts
+                    .as_ref()
+                    .map(|direct| Arc::clone(&direct.alternate_font)),
+            ]
+        })
     }
 
     /// Inspect cache occupancy on demand, without changing recency.
@@ -382,7 +401,7 @@ impl LayoutSession {
         }
         Ok(Self {
             owner: Arc::new(()),
-            font,
+            font: font.into(),
             direct_fonts: None,
             size,
             // Grow on demand. Enforce both limits at insertion, without

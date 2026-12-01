@@ -3,14 +3,19 @@
 The experimental [layout consumer samples](../crates/rocx-layout/README.md)
 use the standalone, unpublished layout crate. Their output is page geometry;
 the bound editing samples also compare inserted, replaced or deleted text
-and package bytes. The Rust `paint_page` example draws one imported page
-from glyph outlines and baselines. Python and JavaScript consume the same
+and package bytes. The unpublished [renderer example](../crates/rocx-render/README.md)
+draws one body-only page from glyph outlines and baselines. The checkout-only
+Wasm adapter exposes the same SVG painter; it is not a packaged editor
+feature or part of the installed Python API. The layout consumers still share
 physical rows, scalar hits, wrap affinities and selection rectangles.
 The working-text fixture covers an eligible paragraph edited in memory across
 several revisions, then exported from the original source. This sample does
 not claim working-draft support for every catalog feature.
 The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
+The trailing page-break fixture also has an explicitly left-to-right `start`
+alignment variant. It uses the same sectioned openers and checks equivalent
+geometry, read-only break text, and exact preview bytes.
 The paragraph-break fixture verifies direct `pageBreakBefore` against
 physical geometry and preserves it when exporting a text edit.
 The NextPage fixture renders two differently sized sheets, keeps global
@@ -18,6 +23,9 @@ body paragraph coordinates, and previews an edit in the later section.
 The default-story fixture repeats shared header and footer text across
 sheets, wrapping the inherited header at each section's width. These
 margin layers are read-only and separate from body editing.
+The aligned-story fixture centers the same shared header and right-aligns
+the same shared footer at each section's width. Rust `page_story`, Python
+`page_story_json`, and JavaScript `pageStory` report the adjusted row origins.
 The first/even story fixture exercises title-page precedence and leaves
 missing inherited variants blank instead of falling back to defaults.
 The odd-section fixture adds a physical blank page without edit positions
@@ -200,7 +208,7 @@ or copy `author.mjs`, `catalog-node.mjs`, `catalog.mjs`, and the `catalog/` dire
 installed Node consumer. From the repository root with the package installed:
 
 ```sh
-node examples/javascript/catalog-node.mjs tests/fixtures/images /path/to/js-output
+node examples/javascript/catalog-node.mjs crates/rocx-core/tests/fixtures/images /path/to/js-output
 UV_PROJECT_ENVIRONMENT=.venv-opencode uv run --no-sync python tools/check_examples.py --javascript-dir /path/to/js-output
 ```
 

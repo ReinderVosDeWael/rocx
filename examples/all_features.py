@@ -21,7 +21,7 @@ from rocx.editor import (
 from javascript_workflow import blocks as javascript_blocks
 
 STAMP = "2026-11-19T00:00:00Z"
-IMAGES = pathlib.Path(__file__).resolve().parents[1] / "tests/fixtures/images"
+IMAGES = pathlib.Path(__file__).resolve().parents[1] / "crates/rocx-core/tests/fixtures/images"
 EDIT_LABEL = "Imported editor: this paragraph changes from left to center in the edited catalog."
 INLINE_LABEL = "Imported editor inline structure: "
 INLINE_LINK_RUNS = ("jump to ", "CatalogBookmark")

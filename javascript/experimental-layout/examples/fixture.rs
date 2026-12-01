@@ -61,6 +61,20 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx"
         ),
     );
+    let aligned_stories = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-aligned-page-stories.docx"
+        ),
+    );
+    let rejected_story_alignment = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-justified-page-stories.docx"
+        ))
+        .err()
+        .expect("justified footer must be rejected");
     let variants = story_fixture(
         font.clone(),
         font_size,
@@ -107,6 +121,19 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
         ),
     );
+    let exact_table_row = {
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        let fit = table_revision(
+            &mut session,
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-exact-table-row-height.docx"
+            ),
+        );
+        let clipping = session.open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-exact-table-row-height-clip.docx"
+        )).err().expect("exact row must not clip");
+        json!({"fit": fit, "clipping": clipping})
+    };
     let fragmented_table = {
         let original = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-table-row-fragments.docx"
@@ -128,7 +155,7 @@ fn main() {
     let tabs = tab_fixture(font.clone(), font_size);
     let fields = field_fixture(font.clone(), font_size);
     let final_text = final_text_fixture(font.clone(), font_size);
-    let controls = control_fixture(font.clone(), font_size);
+    let (controls, dropdowns) = control_fixtures(font.clone(), font_size);
     let notes = footnote_fixture(font.clone(), font_size);
     let stacked_notes = stacked_notes_fixture(font.clone(), font_size);
     let romans = roman_list_fixture(font.clone(), font_size);
@@ -248,6 +275,8 @@ fn main() {
             "sized": sized,
             "sections": sections,
             "stories": stories,
+            "alignedStories": aligned_stories,
+            "rejectedStoryAlignment": rejected_story_alignment,
             "variants": variants,
             "oddSection": odd_section,
             "borders": borders,
@@ -257,6 +286,7 @@ fn main() {
             "tableHeaders": table_headers,
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
+            "exactTableRow": exact_table_row,
             "fragmentedTable": fragmented_table,
             "colors": colors,
             "hyperlinks": hyperlinks,
@@ -267,6 +297,7 @@ fn main() {
             "fields": fields,
             "finalText": final_text,
             "controls": controls,
+            "dropdowns": dropdowns,
             "notes": notes,
             "stackedNotes": stacked_notes,
             "romans": romans,
@@ -365,8 +396,8 @@ fn final_text_fixture(font: Vec<u8>, font_size: i32) -> Value {
     read_only_inline_fixture(font, font_size, sources)
 }
 
-fn control_fixture(font: Vec<u8>, font_size: i32) -> Value {
-    let sources = [
+fn control_fixtures(font: Vec<u8>, font_size: i32) -> (Value, Value) {
+    let plain = [
         &include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-inline-plain-text-control.docx"
         )[..],
@@ -374,7 +405,18 @@ fn control_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "../../../crates/rocx-layout/tests/fixtures/physical-inline-plain-text-control-alt.docx"
         )[..],
     ];
-    read_only_inline_fixture(font, font_size, sources)
+    let dropdown = [
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-dropdown-control.docx"
+        )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-dropdown-control-alt.docx"
+        )[..],
+    ];
+    (
+        read_only_inline_fixture(font.clone(), font_size, plain),
+        read_only_inline_fixture(font, font_size, dropdown),
+    )
 }
 
 fn read_only_inline_fixture(font: Vec<u8>, font_size: i32, sources: [&[u8]; 2]) -> Value {
@@ -731,8 +773,19 @@ fn trailing_page_break_fixture(font: Vec<u8>, font_size: i32) -> Value {
     const SPLIT: &[u8] = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break.docx"
     );
+    const START: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break-start.docx"
+    );
+    plain_section_revisions(font, font_size, [FLAT, SPLIT, FLAT, START])
+}
+
+fn plain_section_revisions<const N: usize>(
+    font: Vec<u8>,
+    font_size: i32,
+    inputs: [&[u8]; N],
+) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
-    json!([FLAT, SPLIT, FLAT].map(|docx| {
+    let revisions = inputs.map(|docx| {
         let opened = session.open_sized_section_pages(docx).unwrap();
         let geometry = opened.geometry();
         let caret = geometry
@@ -748,7 +801,8 @@ fn trailing_page_break_fixture(font: Vec<u8>, font_size: i32) -> Value {
             .preview_insert(caret.page, caret.x, caret.top, "!")
             .unwrap();
         json!({ "snapshot": physical_result(geometry), "export": export })
-    }))
+    });
+    json!(revisions.as_slice())
 }
 
 fn roman_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
