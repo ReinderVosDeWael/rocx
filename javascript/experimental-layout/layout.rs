@@ -549,6 +549,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// Copy page border paint: [] if unpainted, undefined if the sheet is missing.
+    #[wasm_bindgen(js_name = pageBorders, unchecked_return_type = "readonly ExperimentalLayoutPageBorderPaint[] | undefined")]
+    pub fn page_borders(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(borders) = self.snapshot.page_borders(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&borders)
+    }
+
     /// Copy body image placements for a zero-based sheet: [] if empty, undefined if missing.
     #[wasm_bindgen(js_name = pageImages, unchecked_return_type = "readonly ExperimentalLayoutImagePlacement[] | undefined")]
     pub fn page_images(

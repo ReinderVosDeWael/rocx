@@ -19,6 +19,47 @@ fn at(snapshot: &PhysicalSnapshot, paragraph: usize, offset: u32) -> VisualPosit
 }
 
 #[test]
+fn draft_reuses_live_wraps_when_the_paragraph_cache_cannot_hold_them() {
+    let mut probe = session();
+    probe.open_working_pages(INPUT, 0).unwrap();
+    let budget = probe.cache_stats().estimated_bytes / 2;
+    let mut engine = LayoutSession::with_cache_budget(FONT.to_vec(), 768, budget).unwrap();
+    let mut draft = engine.open_working_pages(INPUT, 0).unwrap();
+    let old = Arc::clone(draft.geometry());
+    let count = old.layout.paragraphs.len();
+    assert!((1..count).contains(&engine.cache_stats().paragraphs));
+    assert_eq!(engine.cache_stats().budget_bytes, budget);
+
+    let pos = at(&old, 0, 5);
+    draft.apply(&mut engine, &pos, &pos, " more text").unwrap();
+    let edited = Arc::clone(draft.geometry());
+    assert_eq!(edited.layout.reuse.shaped_hits, 0);
+    assert_eq!(edited.layout.reuse.line_hits, count - 1);
+    assert!(engine.cache_stats().estimated_bytes <= budget);
+    for (before, after) in old.layout.paragraphs[1..]
+        .iter()
+        .zip(&edited.layout.paragraphs[1..])
+    {
+        assert!(Arc::ptr_eq(before, after));
+    }
+    let export = draft.export_docx(&edited).unwrap();
+    let cold = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0)
+        .unwrap()
+        .open_pages(&export)
+        .unwrap();
+    assert_eq!(edited.rows, cold.geometry().rows);
+    assert_eq!(edited.layout.paragraphs, cold.geometry().layout.paragraphs);
+
+    engine.clear_caches();
+    draft.cancel(&mut engine, &edited).unwrap();
+    assert_eq!(draft.geometry().layout.reuse.line_hits, count - 1);
+    assert_eq!(draft.geometry().layout.reuse.page_hits, 0);
+    assert_eq!(draft.geometry().rows, old.rows);
+    assert_eq!(draft.geometry().layout.paragraphs, old.layout.paragraphs);
+    assert_eq!(draft.export_docx(draft.geometry()).unwrap(), INPUT);
+}
+
+#[test]
 fn repeated_scalar_edits_match_cold_geometry_and_export_from_original() {
     let original = ImportedDocument::open(INPUT).unwrap();
     let (mut expected_text, spec) = plain_section(&original).unwrap();

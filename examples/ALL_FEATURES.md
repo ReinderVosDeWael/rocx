@@ -10,7 +10,9 @@ feature or part of the installed Python API. The layout consumers still share
 physical rows, scalar hits, wrap affinities and selection rectangles.
 The working-text fixture covers an eligible paragraph edited in memory across
 several revisions, then exported from the original source. This sample does
-not claim working-draft support for every catalog feature.
+not claim working-draft support for every catalog feature. The parity trace
+disables the paragraph cache and checks that `apply` and `cancel` still
+reuse unchanged wraps from the live draft in Rust, installed Python and Wasm.
 The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
 The trailing page-break fixture also has an explicitly left-to-right `start`
@@ -303,6 +305,13 @@ supported fields, not every Cartesian combination in every story/input form.
 | 09 Sections | All five break kinds; portrait/landscape; page dimensions/margins; two columns/spacing/separator; page-number start/format; all four vertical alignments; title-page true/false; section bidi/gutter-side true/false independent of text. Samples label all three line-number restart modes, preservation/removal of prior settings, paragraph suppression enabled/disabled, independent header/footer edge distances, mirrored margins, disabled top gutter, page-border edges/offset/display and all four grid modes with line/character pitch. Paragraph snapping is enabled, run snapping disabled; contextual spacing is on and mirrored paragraph indents are off. |
 | Header/footer stories | Default/first/even headers and footers, title-page selection, header image/link and PAGE/NUMPAGES footer caches, all visibly labeled. |
 | Generation/check scripts (nonvisual) | Explicit Transitional profile/read budgets; template loading; bytes/path save; fixed metadata; OPC relationships/validation; asset deduplication; untouched opaque theme-byte retention. Rust and JavaScript additionally demonstrate caller-owned-byte compilation and package plan inspection/validation. Python's optional `to_docx` convenience uses the same bytes; verification independently opens them with python-docx without resaving. |
+
+The `09 Sections` page-border declaration is exercised in isolation by the
+[experimental page-border fixture](../crates/rocx-layout/tests/fixtures/page-borders.md).
+The sectioned layout queries are `page_borders` (Rust), `page_borders_json`
+(Python), and `pageBorders` (JavaScript). The full `09 Sections` authoring
+catalog still contains unsupported layout features; the fixture does not
+claim that it opens.
 
 Use `ImportedDocument::preview_transaction` in Rust, `ImportedDocument.preview`
 with `table_insertions=` and `header_images=` in Python, or `imported.preview`

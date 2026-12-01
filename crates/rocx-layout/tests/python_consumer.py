@@ -115,7 +115,7 @@ def check(args, target):
             pages = [json.loads(formatted.page_json(i)) for i in range(formatted.page_count)]
             assert pages == json.loads(native_output(target, "pages", path))
             assert len({row["x"] for page in pages for row, _ in page}) > 1
-        check_working_text(session, target)
+        check_working_text(target)
         check_sized_text(session, target)
         path = TESTS / "fixtures" / "physical-page-breaks.docx"
         forced = session.open_pages(path.read_bytes()).geometry
@@ -160,6 +160,7 @@ def check(args, target):
         check_inline_controls(session, target)
         check_direct_footnotes(session, target)
         check_multiple_footnotes(session, target)
+        check_page_borders(session, target)
         check_table_row_fragments(session, target)
         check_roman_lists(session, target)
         check_two_level_lists(session, target)
@@ -227,11 +228,13 @@ def check_direct_bookmarks(session, target):
     assert session.open_sized_section_pages(export).geometry.bookmarks_json() == geometry.bookmarks_json()
 
 
-def check_working_text(session, target):
+def check_working_text(target):
     from fixtures.generate_working_text import EDITS, FIXTURE, LAYOUT_UNITS, SOURCE, verify_export
     from rocx_layout import WorkingPages
 
     source = FIXTURE.read_bytes()
+    font = FONT.read_bytes()
+    session = LayoutSession(font, 12 * 64, cache_budget=0)
     draft = session.open_working_pages(source, 0)
     assert isinstance(draft, WorkingPages) and draft.paragraph == 0
     spec = draft.spec
@@ -245,7 +248,6 @@ def check_working_text(session, target):
     foreign = session.open_working_pages(source, 0).geometry
     start = original.visual_position(0, 1)
     end = original.visual_position(0, 3)
-    font = FONT.read_bytes()
     other_session = LayoutSession(font, 12 * 64)
     expect_value_error(draft.apply, other_session, start, end, "x")
     expect_value_error(draft.cancel, other_session, original)
@@ -267,6 +269,7 @@ def check_working_text(session, target):
         focus = previous.visual_position(0, left)
         caret = draft.apply(session, anchor, focus, replacement)
         current = draft.geometry
+        assert current.reuse[:2] == (0, len(SOURCE) - 1)
         assert (caret.paragraph, caret.offset) == (0, left + len(replacement))
         assert current.move_caret(caret, "line_start") is not None
         assert previous.move_caret(caret, "line_start") is None
@@ -292,6 +295,7 @@ def check_working_text(session, target):
     draft.apply(session, restored, restored, "!")
     edited = draft.geometry
     assert draft.cancel(session, edited) is None
+    assert draft.geometry.reuse[:2] == (0, len(SOURCE) - 1)
     assert pages(draft.geometry) == original_pages
     assert draft.export_docx(draft.geometry) == source
     expect_value_error(draft.export_docx, edited)
@@ -1205,6 +1209,45 @@ def check_multiple_footnotes(session, target):
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_page_borders(session, target):
+    from docx import Document
+    from xml.etree import ElementTree as ET
+
+    path = TESTS / "fixtures" / "physical-page-borders.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert len(native) == snapshot.page_count == 6
+    assert [json.loads(snapshot.page_borders_json(page)) for page in range(6)] == [
+        page["borders"] for page in native
+    ]
+    assert snapshot.page_borders_json(6) is None
+    assert snapshot.hit_test(0, 270, 400) is None
+    caret = snapshot.caret_box(4, 2, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--border-edit")
+    assert Document(BytesIO(edited)).paragraphs[4].text == "Ne!w section"
+
+    def groups(data):
+        return [ET.tostring(group) for group in ET.fromstring(data).findall(".//{*}pgBorders")]
+
+    with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+        main = "word/document.xml"
+        assert before.namelist() == after.namelist()
+        assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {main}
+        assert groups(before.read(main)) == groups(after.read(main))
+    for suffix in ("-art", "-header"):
+        bad_path = path.with_name(f"{path.stem}{suffix}.docx")
+        error = json.loads(native_output(target, "next_page_sections", bad_path, "--diagnostic"))
+        try:
+            session.open_sized_section_pages(bad_path.read_bytes())
+        except ValueError as actual:
+            assert str(actual) == error
+        else:
+            raise AssertionError(f"expected the {suffix} fixture to be rejected")
 
 
 def check_table_row_fragments(session, target):

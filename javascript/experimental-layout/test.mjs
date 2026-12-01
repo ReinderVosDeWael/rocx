@@ -11,6 +11,35 @@ const font = await readFile(fontPath);
 const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 await wasm.default({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
 
+test("native parity for physical page border paint, guards and bound preview bytes", async () => {
+  const input = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-page-borders${suffix}.docx`, import.meta.url));
+  const bytes = await input("");
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const native = fixture.borders;
+  try {
+    for (const [suffix, message] of native.rejected) {
+      const rejected = await input(suffix);
+      assert.throws(() => session.openSizedSectionPages(rejected), { message });
+    }
+    const opened = session.openSizedSectionPages(bytes);
+    const geometry = opened.geometry();
+    try {
+      checkPhysical(geometry, native.snapshot, 1);
+      assert.deepEqual(native.paint.map((_, page) => geometry.pageBorders(page)), native.paint);
+      assert.equal(geometry.pageBorders(geometry.pageCount), undefined);
+      assert.equal(geometry.hitTest(0, 270, 400), undefined);
+      const caret = geometry.caretBox({ paragraph: 4, offset: 2 }, "downstream");
+      assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+    } finally {
+      geometry.free();
+      opened.free();
+    }
+  } finally {
+    session.free();
+  }
+});
+
 function unpack(page) {
   assert.ok(page.lines instanceof Uint32Array);
   assert.ok(page.glyphs instanceof Uint32Array);
@@ -277,7 +306,7 @@ test("working DOCX edits match native snapshots and export without rebasing", as
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/working-text.docx", import.meta.url));
   const native = fixture.working;
-  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const session = wasm.ExperimentalLayoutSession.withCacheBudget(font, fixture.fontSize, 0);
   const other = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const handles = [session, other];
   const keep = (handle) => {
@@ -334,6 +363,8 @@ test("working DOCX edits match native snapshots and export without rebasing", as
       const previous = current;
       current = keep(draft.geometry());
       checkPhysical(current, step.snapshot, i + 2);
+      assert.equal(current.reuse.shapedHits, 0);
+      assert.equal(current.reuse.lineHits, 4); // Unchanged wraps from the live draft.
       assert.notEqual(caret.snapshotId, anchor.snapshotId);
       assert.deepEqual(caret, {
         ...step.caret, revision: current.revision,
@@ -351,6 +382,8 @@ test("working DOCX edits match native snapshots and export without rebasing", as
     draft.cancel(session, keep(draft.geometry())); // A different handle for the same geometry works.
     const cancelled = keep(draft.geometry());
     checkPhysical(cancelled, native.cancelled, native.steps.length + 2);
+    assert.equal(cancelled.reuse.shapedHits, 0);
+    assert.equal(cancelled.reuse.lineHits, 4);
     assert.notEqual(position(cancelled, at).snapshotId, start.snapshotId);
     assert.throws(() => draft.exportDocx(current), /stale or foreign draft geometry/);
     assert.deepEqual(draft.exportDocx(cancelled), Uint8Array.from(docx));

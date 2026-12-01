@@ -23,6 +23,7 @@ mod inline_controls;
 mod inline_images;
 mod inline_page_breaks;
 mod numbering;
+mod page_borders;
 mod sectioned;
 mod stored_fields;
 mod stories;
@@ -720,6 +721,10 @@ fn section(props: &Node, profile: Profile) -> Check {
                 }
                 continue;
             }
+            if prop.name == "w:pgBorders" && matches!(profile, Profile::SectionedTableFlow) {
+                page_borders::parse(prop)?;
+                continue;
+            }
             if prop.name == "w:pgNumType" {
                 // Explicit default numbering is metadata only; no page fields are evaluated.
                 if prop.get("w:fmt") != Some("decimal") {
@@ -806,6 +811,15 @@ fn section(props: &Node, profile: Profile) -> Check {
         }
     }
     Ok(())
+}
+
+fn direct_section_properties(body: &Node) -> impl Iterator<Item = &Node> {
+    body.elements()
+        .filter_map(|block| match block.name.as_str() {
+            "w:sectPr" => Some(block),
+            "w:p" => block.child("w:pPr")?.child("w:sectPr"),
+            _ => None,
+        })
 }
 
 #[cfg(test)]

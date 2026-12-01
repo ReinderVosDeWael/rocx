@@ -6,7 +6,7 @@ use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--edit|--story-edit|--list-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--bookmark-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit|--control-edit|--inline-break-edit|--keep-oversized]";
+    let usage = "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--bookmark-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit|--control-edit|--inline-break-edit|--keep-oversized]";
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
     let edit = match args.next() {
@@ -35,6 +35,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(mode) if mode == "--list-edit" && args.next().is_none() => Some(TextPoint {
             paragraph: 3,
             offset: 5,
+        }),
+        Some(mode) if mode == "--border-edit" && args.next().is_none() => Some(TextPoint {
+            paragraph: 4,
+            offset: 2,
         }),
         Some(mode)
             if (mode == "--table-edit"
@@ -114,6 +118,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "underlines": geometry.page_underlines(page),
                     "footnote": geometry.page_footnote(page),
                     "footnotes": geometry.page_footnotes(page),
+                    "borders": geometry.page_borders(page),
                 })
             })
             .collect();

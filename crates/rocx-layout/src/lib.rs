@@ -12,6 +12,7 @@ mod list_labels;
 mod navigation;
 #[doc(hidden)]
 pub mod outline;
+mod page_borders;
 mod pages;
 mod physical;
 mod selection;
@@ -27,6 +28,7 @@ pub use import::plain_section;
 pub use inline_images::ImagePlacement;
 pub use list_labels::ListLabel;
 pub use navigation::{CaretMove, VisualPosition};
+pub use page_borders::{PageBorderPaint, PageBorderSide, PageBorderStyle};
 pub use physical::{PageMetrics, PageSpec, PhysicalSnapshot, Row};
 pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
 pub(crate) use stories::PageStories;
@@ -127,7 +129,9 @@ pub struct Page {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Reuse {
+    /// Shaping-cache hits; reusing a draft's existing lines needs no lookup.
     pub shaped_hits: usize,
+    /// Paragraph wraps reused from the cache or the active draft snapshot.
     pub line_hits: usize,
     pub page_hits: usize,
 }
@@ -148,6 +152,12 @@ pub struct LayoutSnapshot {
     pub paragraphs: Vec<Arc<Vec<Line>>>,
     pub pages: Vec<Page>,
     pub reuse: Reuse,
+}
+
+enum ParagraphInput<'a> {
+    Text,
+    NonText,
+    PriorWrap(&'a Arc<Vec<Line>>),
 }
 
 impl LayoutSnapshot {
@@ -461,17 +471,19 @@ impl LayoutSession {
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
     ) -> Result<(ParagraphGeometry, Reuse), String> {
-        self.paragraph_geometry_filtered(paragraphs, width_for, sizes, &[], &[], |_| false)
+        self.paragraph_geometry_filtered(paragraphs, width_for, sizes, &[], &[], |_| {
+            ParagraphInput::Text
+        })
     }
 
-    fn paragraph_geometry_filtered(
+    fn paragraph_geometry_filtered<'a>(
         &mut self,
         paragraphs: &[String],
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
         tab_stops: &[Vec<i32>],
         face_slots: &[u8],
-        skip: impl Fn(usize) -> bool,
+        input: impl Fn(usize) -> ParagraphInput<'a>,
     ) -> Result<(ParagraphGeometry, Reuse), String> {
         if !sizes.is_empty() && sizes.len() != paragraphs.len() {
             return Err("expected one size profile per paragraph".into());
@@ -479,9 +491,17 @@ impl LayoutSession {
         let mut reuse = Reuse::default();
         let mut geometry = Vec::with_capacity(paragraphs.len());
         for (index, paragraph) in paragraphs.iter().enumerate() {
-            if skip(index) {
-                geometry.push(Arc::new(Vec::new()));
-                continue;
+            match input(index) {
+                ParagraphInput::NonText => {
+                    geometry.push(Arc::new(Vec::new()));
+                    continue;
+                }
+                ParagraphInput::PriorWrap(lines) => {
+                    reuse.line_hits += 1;
+                    geometry.push(Arc::clone(lines));
+                    continue;
+                }
+                ParagraphInput::Text => {}
             }
             let text = paragraph.as_str();
             let tabs = tab_stops.get(index).map_or(&[][..], Vec::as_slice);

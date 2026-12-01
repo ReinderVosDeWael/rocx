@@ -22,6 +22,7 @@ const pictured = "physical-inline-png.docx";
 const underlined = "physical-direct-underlines.docx";
 const footnoted = "physical-direct-footnote-long.docx";
 const stackedNotes = "physical-multiple-footnotes.docx";
+const bordered = "physical-page-borders.docx";
 const directFaces = "physical-direct-faces-alt.docx";
 // Opt in only known body-only fixtures. The reference view remains responsible
 // for the rich-layer fixtures; a painter failure must not imply complete ink.
@@ -49,8 +50,9 @@ async function loadAsset(name, method) {
 function layoutSource({
   docx, sized, sectioned, pageStories, decimalLists, fixedGridTables,
   tableSpan, repeatedTableHeaders, verticalTableMerge, tableRowFragments,
-  runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts,
+  runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts, pageBorders,
 }) {
+  if (pageBorders) return bordered;
   if (directFonts) return directFaces;
   if (footnotes === "stacked") return stackedNotes;
   if (footnotes) return footnoted;
@@ -140,6 +142,7 @@ async function start() {
         glyphColors: snapshot.pageGlyphColors(i),
         underlines: snapshot.pageUnderlines(i),
         footnotes: JSON.parse(snapshot.pageFootnotesJson(i) ?? "[]"),
+        borders: snapshot.pageBorders(i) ?? [],
         // Targets are metadata; the renderer only needs rectangles.
         linkRects: snapshot.pageLinks(i)?.map(({ rect }) => rect) ?? [],
         images,
@@ -197,7 +200,7 @@ async function start() {
       } else {
         docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
         next.session = docxSession;
-        if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, stackedNotes].includes(source)) {
+        if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, stackedNotes, bordered].includes(source)) {
           next.opened = docxSession.openSizedSectionPages(sourceBytes);
           next.snapshot = next.opened.geometry();
         } else {

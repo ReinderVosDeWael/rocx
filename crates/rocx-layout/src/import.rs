@@ -58,6 +58,7 @@ pub(crate) struct Projection {
     pub(crate) bookmarks: Vec<BookmarkRange>,
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
+    pub(crate) page_borders: Vec<Option<rocx::PageBorders>>,
     pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
     pub(crate) even_page_stories: bool,
     pub(crate) tables: Vec<TableInput>,
@@ -202,6 +203,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         footnotes,
         trailing_page_breaks,
         even_page_stories,
+        page_borders,
     ) = match profile {
         Profile::Sized(baseline) | Profile::DirectFaces(baseline, ..) => {
             let resolved = if let Profile::DirectFaces(_, primary, alternate) = profile {
@@ -239,6 +241,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Vec::new(),
                 Vec::new(),
                 false,
+                Vec::new(),
             )
         }
         Profile::Sectioned(baseline) => {
@@ -260,6 +263,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 resolved.footnotes,
                 resolved.trailing_page_breaks,
                 resolved.even_page_stories,
+                resolved.page_borders,
             )
         }
         _ => (
@@ -272,6 +276,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             Vec::new(),
             Vec::new(),
             false,
+            Vec::new(),
         ),
     };
     let mut sizes = Vec::with_capacity(resolved.len() + checked_tables.len());
@@ -559,6 +564,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         bookmarks,
         draft_sizes,
         sections: page_sections,
+        page_borders,
         story_margins,
         even_page_stories,
         tables,
@@ -755,6 +761,12 @@ fn page_spec(section: &ImportedSection, index: usize, sectioned: bool) -> Result
             (TitlePage, Boolean(true)) => sectioned,
             // The raw gate requires the exact element shape. No page fields are evaluated.
             (PageFormat, Token(token)) => sectioned && token == "decimal",
+            // The sectioned raw bridge checks every edge and carries paint separately.
+            (
+                BorderOffset | BorderDisplay | BorderZOrder | BorderTop | BorderLeft | BorderBottom
+                | BorderRight,
+                _,
+            ) => sectioned,
             (VerticalAlign, Token(token)) => token == "top",
             (GridMode, Token(token)) => token == "default",
             _ => false,
