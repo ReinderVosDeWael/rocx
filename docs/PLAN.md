@@ -47,6 +47,12 @@ propagate updates from base to dependent head, preserving each PR's scope
 and not reviving `.github/workflows`. Retain the topic worktree until
 hosted verification and any follow-up are done.
 
+PR #22's reviewed tip `cffd198` and its squash `12222e2` have identical
+trees. Record that ancestry on a queue-updated topic, not on `main`;
+a dry-run with that parent removed all content conflicts across the
+remaining imported PR heads except older `AGENTS.md` wording in #32–#39.
+Keep Forgejo canonical when resolving those conflicts.
+
 Documentation pass: publish user guides and API references only. Keep build, architecture, release and verification procedures such as the [viewer observation record](VIEWER-COMPATIBILITY-RECORD.md) in the repository.
 
 Local build hygiene ([#82](https://github.com/ReinderVosDeWael/rocx/issues/82)):
