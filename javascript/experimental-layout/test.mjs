@@ -956,6 +956,34 @@ test("trailing inline page breaks move the successor without adding scalar stops
   }
 });
 
+test("style-only face changes reflow inherited paragraphs and empty rows", async () => {
+  const secondFont = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url));
+  const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", font, "Layout Alternate", secondFont, fixture.fontSize);
+  try {
+    for (const [i, suffix] of ["", "-alt"].entries()) {
+      const bytes = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-inherited-faces${suffix}.docx`, import.meta.url));
+      const source = session.openDirectFontPages(bytes);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.inheritedFonts[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        assert.deepEqual([0, 1, 2, 3].map((p) => geometry.paragraphFontSlot(p)), native.slots);
+        assert.deepEqual(native.slots, i ? [0, 0, 1, 0] : [0, 1, 1, 1]);
+        const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("direct DOCX faces share a page without sharing shape or font identity", async () => {
   const secondFont = await readFile(new URL(
     "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url));

@@ -4,6 +4,8 @@ const PRIMARY: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const ALTERNATE: &[u8] = include_bytes!("fonts/NotoSans-subset.ttf");
 const ORIGINAL: &[u8] = include_bytes!("fixtures/physical-direct-faces.docx");
 const UPDATED: &[u8] = include_bytes!("fixtures/physical-direct-faces-alt.docx");
+const INHERITED: &[u8] = include_bytes!("fixtures/physical-inherited-faces.docx");
+const INHERITED_UPDATED: &[u8] = include_bytes!("fixtures/physical-inherited-faces-alt.docx");
 
 fn catalog() -> LayoutSession {
     LayoutSession::with_direct_fonts(
@@ -14,6 +16,53 @@ fn catalog() -> LayoutSession {
         768,
     )
     .unwrap()
+}
+
+#[test]
+fn a_paragraph_style_only_change_reflows_inherited_text_and_empty_rows() {
+    let mut session = catalog();
+    let original = session.open_direct_font_pages(INHERITED).unwrap();
+    let changed = session.open_direct_font_pages(INHERITED_UPDATED).unwrap();
+    let cold = catalog().open_direct_font_pages(INHERITED_UPDATED).unwrap();
+    let before = original.geometry();
+    let after = changed.geometry();
+    for (geometry, slots) in [(before, [0, 1, 1, 1]), (after, [0, 0, 1, 0])] {
+        assert_eq!(
+            (0..4)
+                .map(|p| geometry.paragraph_font_slot(p))
+                .collect::<Vec<_>>(),
+            slots.map(Some)
+        );
+    }
+    assert_eq!(before.layout.paragraphs[0], after.layout.paragraphs[0]);
+    assert_ne!(before.layout.paragraphs[1], after.layout.paragraphs[1]);
+    assert_eq!(before.layout.paragraphs[2], after.layout.paragraphs[2]);
+    let empty_height = |rows: &rocx_layout::PhysicalSnapshot| {
+        let empty = rows
+            .rows
+            .iter()
+            .flat_map(|page| page.iter())
+            .find(|row| row.paragraph == 3)
+            .unwrap();
+        empty.bottom - empty.top
+    };
+    assert_ne!(empty_height(before), empty_height(after));
+    assert_eq!(after.rows, cold.geometry().rows);
+    assert_eq!(after.layout.paragraphs, cold.geometry().layout.paragraphs);
+    let caret = after
+        .caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let edit = changed
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let reopened = session.open_direct_font_pages(&edit).unwrap();
+    assert_eq!(reopened.geometry().paragraph_font_slot(1), Some(0));
 }
 
 #[test]

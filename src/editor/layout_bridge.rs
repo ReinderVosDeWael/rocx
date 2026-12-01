@@ -25,7 +25,7 @@ mod stored_fields;
 mod stories;
 mod tables;
 
-pub use direct_faces::resolve_direct_font_faces;
+pub use direct_faces::{ResolvedDirectFontParagraph, resolve_direct_font_faces};
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
@@ -520,7 +520,7 @@ fn run(node: &Node, profile: Profile) -> Check {
                                 content(prop, Children::Empty)?;
                             }
                             "w:rFonts" if matches!(profile, Profile::DirectFontFaces) => {
-                                direct_faces::verify_declaration(prop)?;
+                                direct_faces::declaration(prop)?;
                             }
                             "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
                                 direct_rgb(prop)?;

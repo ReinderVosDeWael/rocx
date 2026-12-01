@@ -1057,8 +1057,17 @@ try {
         }
         return visible;
       });
+      const inherited = session.openDirectFontPages(await bytes("physical-inherited-faces.docx"));
+      const inheritedGeometry = inherited.geometry();
+      let inheritedSlots;
+      try {
+        inheritedSlots = [0, 1, 2, 3].map((p) => inheritedGeometry.paragraphFontSlot(p));
+      } finally {
+        inheritedGeometry.free();
+        inherited.free();
+      }
       return {
-        slots, drag, expected,
+        slots, drag, expected, inheritedSlots,
         upem: atlases.map((atlas) => atlas.unitsPerEm),
         collision: [...seen[0]].some(([id, path]) => seen[1].has(id) && seen[1].get(id) !== path),
         readOnly: document.querySelector("#editor").hidden &&
@@ -1076,6 +1085,7 @@ try {
     }
   }, faceFixture);
   assert.deepEqual(faces.slots, [0, 1, 1]);
+  assert.deepEqual(faces.inheritedSlots, [0, 1, 1, 1]);
   assert.deepEqual(faces.upem, [2048, 1000]);
   assert.ok(faces.collision, "the sample contains conflicting outlines at the same numeric glyph ID");
   assert.deepEqual(faces.actual, faces.expected, "Firefox resolves each painted outline and scale against its selected face");
