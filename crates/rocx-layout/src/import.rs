@@ -662,11 +662,7 @@ fn section_start(
     }
 }
 
-fn page_spec(
-    section: &ImportedSection,
-    index: usize,
-    story_variants: bool,
-) -> Result<PageSpec, String> {
+fn page_spec(section: &ImportedSection, index: usize, sectioned: bool) -> Result<PageSpec, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
     let no_grid = matches!(section.layout.get(&GridMode), Some(Token(mode)) if mode == "default");
@@ -685,7 +681,9 @@ fn page_spec(
             // Character spacing has no effect with an explicitly disabled grid.
             (GridCharSpace, Integer(_)) => no_grid,
             (ColumnSeparator | TitlePage | Bidi | RtlGutter, Boolean(false)) => true,
-            (TitlePage, Boolean(true)) => story_variants,
+            (TitlePage, Boolean(true)) => sectioned,
+            // The raw gate requires the exact element shape. No page fields are evaluated.
+            (PageFormat, Token(token)) => sectioned && token == "decimal",
             (VerticalAlign, Token(token)) => token == "top",
             (GridMode, Token(token)) => token == "default",
             _ => false,
@@ -1075,7 +1073,7 @@ fn project_body_runs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rocx::editor::{EditBatch, InlineAction, InlineEdit};
+    use rocx::editor::{EditBatch, InlineAction, InlineEdit, LayoutEdit};
     use rocx::{HyperlinkProperties, HyperlinkTarget, ResolvedHyperlink, ResolvedInline};
 
     #[test]
@@ -1119,6 +1117,73 @@ mod tests {
                     Err("section 0: unsupported gridMode".into())
                 );
             }
+        }
+    }
+
+    #[test]
+    fn explicit_decimal_page_numbering_leaves_sectioned_projection_unchanged() {
+        use LayoutField::PageFormat;
+        use LayoutValue::Token;
+
+        let doc =
+            ImportedDocument::open(include_bytes!("../tests/fixtures/physical-font-sizes.docx"))
+                .unwrap();
+        let baseline = sectioned_flow(&doc, 640).unwrap();
+        let section = doc.sections().unwrap().remove(0);
+        let decimal = Token("decimal".into());
+        let bytes = doc
+            .preview_layout(&[LayoutEdit::Section(
+                section.anchor,
+                PageFormat,
+                Some(decimal.clone()),
+            )])
+            .unwrap()
+            .to_docx()
+            .unwrap();
+        let doc = ImportedDocument::open(&bytes).unwrap();
+        assert_eq!(
+            doc.sections().unwrap()[0].layout.get(&PageFormat),
+            Some(&decimal)
+        );
+        let flow = sectioned_flow(&doc, 640).unwrap();
+        assert_eq!(flow.page, baseline.page);
+        assert_eq!(flow.text, baseline.text);
+        assert_eq!(flow.styles, baseline.styles);
+        assert_eq!(flow.sizes, baseline.sizes);
+        let expected = Some("section 0: unsupported pageFormat");
+        assert_eq!(plain_section(&doc).err().as_deref(), expected);
+        assert_eq!(section_flow(&doc).err().as_deref(), expected);
+        assert_eq!(section_sized_flow(&doc, 640).err().as_deref(), expected);
+    }
+
+    #[test]
+    fn typed_page_spec_rejects_other_formats_and_all_explicit_starts() {
+        use LayoutField::{PageFormat, PageStart};
+        use LayoutValue::{Integer, Token};
+
+        let doc =
+            ImportedDocument::open(include_bytes!("../tests/fixtures/physical-font-sizes.docx"))
+                .unwrap();
+        let mut section = doc.sections().unwrap().remove(0);
+        for format in [
+            Token("lowerRoman".into()),
+            Token("decimalZero".into()),
+            Token("Decimal".into()),
+            Integer(1),
+        ] {
+            section.layout.insert(PageFormat, format);
+            assert_eq!(
+                page_spec(&section, 0, true),
+                Err("section 0: unsupported pageFormat".into())
+            );
+        }
+        section.layout.insert(PageFormat, Token("decimal".into()));
+        for start in [0, 1, 2] {
+            section.layout.insert(PageStart, Integer(start));
+            assert_eq!(
+                page_spec(&section, 0, true),
+                Err("section 0: unsupported pageStart".into())
+            );
         }
     }
 

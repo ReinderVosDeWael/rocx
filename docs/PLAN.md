@@ -187,12 +187,22 @@ no longer blocks the single-column fixture when the grid is explicitly
 disabled. Active grid modes and columns remain guarded. The next rejection
 is `pageFormat`; the sectioned profile must handle explicit decimal
 numbering without implying support for active numbering fields or restarts.
+Native Rust, installed Python, and all 41 native/Wasm parity tests
+passed locally ([PR #162](https://github.com/ReinderVosDeWael/rocx/pull/162)).
+[Explicit decimal page numbering (#163)](https://github.com/ReinderVosDeWael/rocx/issues/163)
+allows only the explicit default format in the sectioned profile. The
+single-column Writer fixture now reaches `w:formProt`; two columns are
+still rejected. Rust, installed Python, and 41 native/Wasm parity tests
+passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
+[Writer section defaults (#165)](https://github.com/ReinderVosDeWael/rocx/issues/165)
+are in progress in `/tmp/opencode/rocx-writer-section-defaults.8z6xI5Lk`.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
-is in progress: an opt-in caller-supplied catalog, one
-effective face per paragraph, no system font discovery, and face-aware
-cache and outline identity. Pinned DejaVu and Noto fixture faces have
-different units per em and at least one colliding numeric glyph ID. Mixed
-faces, fallback and bidi are later gates.
+implements an opt-in caller-supplied catalog with one effective face per
+paragraph and face-aware caching and outline lookup. Pinned DejaVu and Noto
+fixtures differ in units per em and have colliding numeric glyph IDs.
+Mixed faces, fallback and bidi are later gates. Retain both worktrees
+until their changes are verified and committed, then remove them when no
+session is using them.
 
 ## Active interface milestone: local MCP server (#52)
 

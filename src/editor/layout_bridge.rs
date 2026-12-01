@@ -647,6 +647,20 @@ fn section(props: &Node, profile: Profile) -> Check {
                 }
                 continue;
             }
+            if prop.name == "w:pgNumType" {
+                // Explicit default numbering is metadata only; no page fields are evaluated.
+                if prop.get("w:fmt") != Some("decimal") {
+                    return Err(
+                        "unsupported section property w:pgNumType: requires w:fmt=\"decimal\""
+                            .into(),
+                    );
+                }
+                attrs(prop, &["w:fmt"])?;
+                if !prop.children.is_empty() {
+                    return Err("unsupported content in w:pgNumType".into());
+                }
+                continue;
+            }
         }
         let fields: &[(&str, LayoutField)] = match prop.name.as_str() {
             "w:pgSz" => &[
@@ -724,6 +738,90 @@ mod tests {
             crate::xml::W,
         );
         verify_document(&Node::parse(source.as_bytes())?, allow_direct)
+    }
+
+    #[test]
+    fn only_sectioned_profiles_accept_explicit_decimal_page_numbering() {
+        let root = |body| {
+            Node::parse(
+                format!(
+                    "<w:document xmlns:w='{}'><w:body>{body}</w:body></w:document>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let decimal = "<w:pgNumType w:fmt='decimal'/>";
+        for profile in [Profile::SectionedFontSizes, Profile::SectionedTableFlow] {
+            for (property, expected) in [
+                (decimal, None),
+                ("<w:pgNumType/>", Some("requires w:fmt")),
+                ("<w:pgNumType fmt='decimal'/>", Some("requires w:fmt")),
+                ("<w:pgNumType w:fmt='lowerRoman'/>", Some("requires w:fmt")),
+                ("<w:pgNumType w:fmt='Decimal'/>", Some("requires w:fmt")),
+                (
+                    "<w:pgNumType w:fmt='decimal' w:start='1'/>",
+                    Some("attribute w:start"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal' w:start='0'/>",
+                    Some("attribute w:start"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal' w:chapStyle='1'/>",
+                    Some("attribute w:chapStyle"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal' w:chapSep='hyphen'/>",
+                    Some("attribute w:chapSep"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal' fmt='decimal'/>",
+                    Some("attribute fmt"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal'><w:p/></w:pgNumType>",
+                    Some("unsupported content"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal'>text</w:pgNumType>",
+                    Some("unsupported content"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal'> <!-- comment --></w:pgNumType>",
+                    Some("unsupported content"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal'/><w:pgNumType w:fmt='decimal'/>",
+                    Some("duplicate w:pgNumType"),
+                ),
+            ] {
+                for body in [
+                    format!("<w:p/><w:sectPr>{property}</w:sectPr>"),
+                    format!("<w:p><w:pPr><w:sectPr>{property}</w:sectPr></w:pPr></w:p><w:p/>"),
+                ] {
+                    let root = root(body);
+                    let result = verify_document_profile(&root, profile);
+                    if let Some(expected) = expected {
+                        let error = result.unwrap_err();
+                        assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+                        assert!(error.to_string().contains(expected), "{property}: {error}");
+                    } else {
+                        result.unwrap();
+                    }
+                }
+            }
+        }
+        let terminal = root(format!("<w:p/><w:sectPr>{decimal}</w:sectPr>"));
+        for profile in [Profile::Plain, Profile::Direct, Profile::FontSizes] {
+            let error = verify_document_profile(&terminal, profile).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("unsupported section property w:pgNumType")
+            );
+        }
     }
 
     #[test]
