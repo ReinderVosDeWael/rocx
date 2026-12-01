@@ -61,6 +61,20 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx"
         ),
     );
+    let aligned_stories = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-aligned-page-stories.docx"
+        ),
+    );
+    let rejected_story_alignment = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-justified-page-stories.docx"
+        ))
+        .err()
+        .expect("justified footer must be rejected");
     let variants = story_fixture(
         font.clone(),
         font_size,
@@ -201,6 +215,8 @@ fn main() {
             "sized": sized,
             "sections": sections,
             "stories": stories,
+            "alignedStories": aligned_stories,
+            "rejectedStoryAlignment": rejected_story_alignment,
             "variants": variants,
             "oddSection": odd_section,
             "lists": lists,

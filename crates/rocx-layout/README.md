@@ -142,10 +142,15 @@ number restarts are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
 
 Text headers and footers are separate paint layers for sectioned openings.
-They wrap at the effective section's
-section's content width, and must fit between the explicit header/footer
-distance and the body margin. They cannot reflow the body or be targeted by
-body hits or body editing. Active first-page and even-page variants are
+Paragraphs wrap at the effective section's content width, and each line
+aligns within those same margins.
+Direct left, center and right paragraph alignment is supported; without an
+explicit alignment, text starts at the left margin. Inherited paragraph
+alignment and justification are not supported. Story text must fit between
+the explicit header/footer distance and the body margin, and its glyph ink
+must stay within the band. Stories cannot reflow the body or be targeted by
+body hits or body editing.
+Active first-page and even-page variants are
 selected by title-page precedence and physical sheet number; a missing
 effective variant stays blank. Objects, fields, and other unsupported
 story formatting are rejected. The profile limits story work

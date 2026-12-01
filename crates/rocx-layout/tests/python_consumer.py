@@ -136,7 +136,9 @@ def check(args, target):
         assert pages == json.loads(native_output(target, "pages", path))
         assert [[row["paragraph"] for row, _ in page] for page in pages] == [[0, 0], [1, 1, 1]]
         check_next_page_sections(session, target)
-        check_page_stories(session, target)
+        check_page_stories(session, target, "default")
+        check_page_stories(session, target, "aligned")
+        check_rejected_story_alignment(session, target)
         check_variant_page_stories(session, target)
         check_odd_page_section(session, target)
         check_decimal_lists(session, target)
@@ -307,10 +309,11 @@ def check_next_page_sections(session, target):
         ]
 
 
-def check_page_stories(session, target):
+def check_page_stories(session, target, variant):
     from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
 
-    path = TESTS / "fixtures" / "physical-default-page-stories.docx"
+    path = TESTS / "fixtures" / f"physical-{variant}-page-stories.docx"
     source = path.read_bytes()
     opened = session.open_sized_section_pages(source)
     snapshot = opened.geometry
@@ -337,9 +340,31 @@ def check_page_stories(session, target):
     assert document.paragraphs[7].text == "!Row 8"
     assert document.sections[1].header.paragraphs[0].text == "Alpha Delta"
     assert document.sections[1].footer.paragraphs[0].text == "Footer"
+    expected_alignment = (
+        (WD_ALIGN_PARAGRAPH.CENTER, WD_ALIGN_PARAGRAPH.RIGHT)
+        if variant == "aligned" else (None, None)
+    )
+    for section in document.sections:
+        assert (
+            section.header.paragraphs[0].alignment,
+            section.footer.paragraphs[0].alignment,
+        ) == expected_alignment
     with ZipFile(BytesIO(source)) as saved, ZipFile(BytesIO(edited)) as preview:
         assert set(saved.namelist()) == set(preview.namelist())
         assert {n for n in saved.namelist() if saved.read(n) != preview.read(n)} == {"word/document.xml"}
+
+
+def check_rejected_story_alignment(session, target):
+    path = TESTS / "fixtures" / "physical-justified-page-stories.docx"
+    diagnostic = json.loads(native_output(target, "next_page_sections", path, "--diagnostic"))
+    assert "section 0 footer word/footer1.xml" in diagnostic
+    assert "expected explicit left, center, or right story alignment" in diagnostic
+    try:
+        session.open_sized_section_pages(path.read_bytes())
+    except ValueError as error:
+        assert str(error) == diagnostic
+    else:
+        raise AssertionError("expected justified footer to be rejected")
 
 
 def check_decimal_lists(session, target):

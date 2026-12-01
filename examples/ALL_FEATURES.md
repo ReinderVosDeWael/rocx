@@ -18,6 +18,9 @@ body paragraph coordinates, and previews an edit in the later section.
 The default-story fixture repeats shared header and footer text across
 sheets, wrapping the inherited header at each section's width. These
 margin layers are read-only and separate from body editing.
+The aligned-story fixture centers the same shared header and right-aligns
+the same shared footer at each section's width. Rust `page_story`, Python
+`page_story_json`, and JavaScript `pageStory` report the adjusted row origins.
 The first/even story fixture exercises title-page precedence and leaves
 missing inherited variants blank instead of falling back to defaults.
 The odd-section fixture adds a physical blank page without edit positions

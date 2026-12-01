@@ -151,7 +151,9 @@ Padding has preceding-section metrics but no text, stories or hit regions.
 `geometry.pageStory(index, "header" | "footer")` returns an optional
 read-only layer with physical part identity, inheritance, and packed
 geometry. Story rows have page-local coordinates but separate story-local
-paragraph and line indices. Paint them separately from `geometry.page`;
+paragraph and line indices. Their x origins include direct left, center or
+right paragraph alignment within the effective section's margins.
+Paint them separately from `geometry.page`;
 body hit testing and edits do not target them.
 
 `geometry.pageListLabels(index)` returns generated decimal list labels
