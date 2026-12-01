@@ -283,7 +283,12 @@ fn note_numbering_fixture(font: Vec<u8>, font_size: i32) -> Value {
         source!("wide-marker"),
         source!("restart"),
     ]
-    .map(|input| session.open_sized_section_pages(input).unwrap_err());
+    .map(|input| {
+        session
+            .open_sized_section_pages(input)
+            .err()
+            .expect("invalid numbering should be rejected")
+    });
     let revisions = footnote_revisions(
         font,
         font_size,

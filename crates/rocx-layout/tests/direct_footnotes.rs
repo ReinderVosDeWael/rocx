@@ -148,7 +148,8 @@ fn rejected_numbering_preserves_displayed_geometry_and_does_not_poison_retry() {
         assert!(
             session
                 .open_sized_section_pages(bytes)
-                .unwrap_err()
+                .err()
+                .expect("invalid numbering should be rejected")
                 .contains(message)
         );
     }
