@@ -21,7 +21,7 @@ jobs:
       - uses: https://github.com/dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: bash tools/ci/install_uv.sh
       - run: uv sync --locked --no-install-project --group test
       - run: bash tools/ci/configure_libpython.sh
       - run: cargo fmt --all --check
@@ -46,7 +46,7 @@ jobs:
       # Keep the minimum Rust version and the feature-free build checked.
       - run: cargo check --locked -p rocx --no-default-features --all-targets
       - run: cargo check --locked -p rocx-layout -p rocx-mcp -p rocx-render --all-targets
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: bash tools/ci/install_uv.sh
       - name: Check compiled editor inventory and MCP coverage
         run: |
           python_version=$(cat .python-version)
@@ -64,7 +64,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: https://github.com/dtolnay/rust-toolchain@stable
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: bash tools/ci/install_uv.sh
       - run: uv sync --locked --group test
       - run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
       - run: uv run --no-sync pytest
