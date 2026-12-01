@@ -21,7 +21,7 @@ from rocx.editor import (
 from javascript_workflow import blocks as javascript_blocks
 
 STAMP = "2026-11-19T00:00:00Z"
-IMAGES = pathlib.Path(__file__).resolve().parents[1] / "tests/fixtures/images"
+IMAGES = pathlib.Path(__file__).resolve().parents[1] / "crates/rocx-core/tests/fixtures/images"
 EDIT_LABEL = "Imported editor: this paragraph changes from left to center in the edited catalog."
 INLINE_LABEL = "Imported editor inline structure: "
 INLINE_LINK_RUNS = ("jump to ", "CatalogBookmark")
@@ -76,6 +76,7 @@ def formatting_blocks() -> list:
         line_spacing=1.25, left_indent=18, right_indent=12, first_line_indent=-6, keep_together=True, keep_with_next=True, widow_control=True))
     blocks.append(d.Paragraph(text="First-line indent=18 pt; keep lines/next, page-break-before and widow control explicitly false.",
         first_line_indent=18, keep_together=False, keep_with_next=False, page_break_before=False, widow_control=False, bidi=False))
+    # Authoring gallery; the guarded layout samples are physical-aligned-tabs.
     for name in ["left", "center", "right", "decimal", "bar", "clear", "start", "end"]:
         blocks.append(d.Paragraph(children=[d.TextRun(f"Tab {name}"), d.Tab(), d.TextRun("123.45")], tab_stops=[d.TabStop(216, name)]))
     for leader in ["none", "dot", "hyphen", "underscore", "heavy", "middle_dot"]:
@@ -389,6 +390,7 @@ async def generate(output: pathlib.Path) -> bytes:
                for name in ["default", "first", "even"]}
     footers = {name: d.Footer([d.Paragraph(children=[d.TextRun(f"Footer {name}: PAGE "), d.Field(d.FieldInstruction.page(), [d.TextRun("1")]),
         d.TextRun(" / NUMPAGES "), d.Field(d.FieldInstruction.num_pages(), [d.TextRun("1")])])]) for name in ["default", "first", "even"]}
+    # The experimental layout fixture isolates these borders from other section features.
     blocks.append(p("Page borders: navy single top/bottom and gray dashed left/right; first page, offset from page, behind text."))
     horizontal = d.PageBorder("single", 12, 6, (32, 48, 96))
     vertical = d.PageBorder("dashed", 8, 4, (96, 96, 96))

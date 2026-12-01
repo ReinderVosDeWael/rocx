@@ -9,7 +9,7 @@ import pytest
 from rocx import declarative as d
 from rocx.editor import HeaderImageEdit, ImportedDocument, InlineEdit
 
-IMAGES = Path(__file__).parents[1] / "fixtures/images"
+IMAGES = Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images"
 
 
 def package():

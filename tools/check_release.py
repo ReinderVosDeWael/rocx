@@ -44,7 +44,7 @@ def release_versions(root: Path, tag: str) -> dict[str, str]:
         raise ValueError("release tag has no version")
     versions = {
         "tag": expected,
-        "Cargo.toml": _manifest_version(root, "Cargo.toml", "package"),
+        "crates/rocx-core/Cargo.toml": _manifest_version(root, "crates/rocx-core/Cargo.toml", "package"),
         "pyproject.toml": _manifest_version(root, "pyproject.toml", "project"),
         "Cargo.lock": _lock_version(root, "Cargo.lock"),
         "uv.lock": _lock_version(root, "uv.lock"),
