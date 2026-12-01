@@ -157,7 +157,9 @@ working drafts remain restricted to one section.
 The guarded equal-width two-column profile returns ordinary sheet geometry
 from this same opener. Rows remain in source order, so hit and selection
 methods work across columns without adding source offsets. A gutter click
-returns no text hit. See the
+returns no text hit, including on a generated rule. Use
+`geometry.pageColumnSeparator(index)` to read that rule in 1/64 pt.
+See the
 [Rust and Python spellings and supported limits](../../crates/rocx-layout/README.md).
 
 A guarded final inline page-break run moves the following paragraph without

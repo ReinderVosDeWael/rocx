@@ -127,6 +127,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "footnote": geometry.page_footnote(page),
                     "footnotes": geometry.page_footnotes(page),
                     "borders": geometry.page_borders(page),
+                    "columnSeparator": geometry.page_column_separator(page),
                 })
             })
             .collect();

@@ -1,4 +1,4 @@
-use rocx_layout::{Affinity, LayoutSession, TextPoint};
+use rocx_layout::{Affinity, ColumnSeparator, LayoutSession, TextPoint};
 
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const COLUMNS: &[u8] = include_bytes!("fixtures/physical-equal-columns.docx");
@@ -66,11 +66,45 @@ fn guarded_columns_keep_source_order_carets_and_editable_geometry() {
 }
 
 #[test]
-fn legacy_opening_and_separator_still_fail_closed() {
+fn column_separator_does_not_change_text_geometry_or_admit_gutter_hits() {
     let mut layout = LayoutSession::new(FONT.to_vec(), 768).unwrap();
     assert!(layout.open_sized_pages(COLUMNS).is_err());
+    assert!(layout.open_sized_pages(SEPARATOR).is_err());
+    let plain = layout.open_sized_section_pages(COLUMNS).unwrap();
+    let ruled = layout.open_sized_section_pages(SEPARATOR).unwrap();
+    let with_rule = ruled.geometry();
+    assert_eq!(plain.geometry().rows, with_rule.rows);
+    assert_eq!(plain.geometry().layout.pages, with_rule.layout.pages);
+    // A continued sheet fills the available body; the final one uses the
+    // occupied height, even though only its left column is occupied.
+    for (page, bottom) in [(0, 2560), (1, 1374)] {
+        assert_eq!(plain.geometry().page_column_separator(page), None);
+        assert_eq!(
+            with_rule.page_column_separator(page),
+            Some(ColumnSeparator {
+                x: 2560,
+                top: 480,
+                bottom,
+                thickness: 13,
+            }),
+        );
+        assert_eq!(with_rule.hit_test(page, 2560, 700), None);
+    }
+    assert_eq!(with_rule.page_column_separator(2), None);
+    let export = ruled.preview_insert(0, 1100, 480, " A A").unwrap();
+    let warm = layout.open_sized_section_pages(&export).unwrap();
+    let cold = LayoutSession::new(FONT.to_vec(), 768)
+        .unwrap()
+        .open_sized_section_pages(&export)
+        .unwrap();
+    for page in 0..2 {
+        assert_eq!(
+            warm.geometry().page_column_separator(page),
+            cold.geometry().page_column_separator(page)
+        );
+    }
     assert_eq!(
-        layout.open_sized_section_pages(SEPARATOR).err().as_deref(),
-        Some("section 0: unsupported columnSeparator"),
+        warm.geometry().page_column_separator(1).unwrap().bottom,
+        2268
     );
 }

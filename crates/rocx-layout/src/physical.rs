@@ -55,7 +55,7 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     page_metrics: Vec<PageMetrics>,
     #[serde(skip)]
-    pub(crate) column_hits: Vec<Option<[ColumnHitBand; 2]>>,
+    pub(crate) column_sheets: Vec<Option<ColumnSheet>>,
     #[serde(skip)]
     paragraph_font_slots: Option<Arc<[Option<u8>]>>,
     #[serde(skip)]
@@ -89,6 +89,11 @@ pub struct PhysicalSnapshot {
 }
 
 impl PhysicalSnapshot {
+    /// Generated rule in the gutter, if present. It has no source position.
+    pub fn page_column_separator(&self, page: usize) -> Option<ColumnSeparator> {
+        self.column_sheets.get(page)?.as_ref()?.separator
+    }
+
     /// Return the face slot for a zero-based body paragraph. Tables and
     /// out-of-range indices have no slot; legacy paragraphs use slot 0.
     pub fn paragraph_font_slot(&self, paragraph: usize) -> Option<u8> {
@@ -183,6 +188,7 @@ struct SectionGeometry {
     spec: PageSpec,
     page: PageGeometry,
     right_column: Option<PageGeometry>,
+    separator_x: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,6 +228,23 @@ pub(crate) struct ColumnHitBand {
     pub(crate) right: i32,
     pub(crate) rows: std::ops::Range<usize>,
 }
+
+#[derive(Clone, Debug)]
+pub(crate) struct ColumnSheet {
+    pub(crate) hits: [ColumnHitBand; 2],
+    separator: Option<ColumnSeparator>,
+}
+
+/// Paint-only vertical column rule in physical units (1/64 point).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ColumnSeparator {
+    pub x: i32,
+    pub top: i32,
+    pub bottom: i32,
+    pub thickness: i32,
+}
+
+const COLUMN_SEPARATOR_THICKNESS: i32 = 13;
 
 struct LineBox {
     left: i64,
@@ -940,7 +963,7 @@ impl LayoutSession {
                     e
                 }
             })?;
-            let bands = SheetBands::new(page, section.two_column_gap)
+            let bands = SheetBands::new(page, section.columns.map(|columns| columns.gap))
                 .map_err(|error| format!("section {index}: {error}"))?;
             if bands.second.is_some()
                 && (section.start != SectionStart::Next
@@ -959,12 +982,31 @@ impl LayoutSession {
                     "section {index}: unsupported two-column flow interaction"
                 ));
             }
+            let separator_x = if let Some(columns) = section.columns.filter(|c| c.separator) {
+                if columns.gap < COLUMN_SEPARATOR_THICKNESS || columns.gap % 2 != 0 {
+                    return Err(format!(
+                        "section {index}: column separator needs an exactly centered rule inside the gutter"
+                    ));
+                }
+                if (start..section.end).any(|i| {
+                    let style = styles.get(i);
+                    style.before != 0 || style.after != 0
+                }) {
+                    return Err(format!(
+                        "section {index}: column separator with paragraph spacing is unsupported"
+                    ));
+                }
+                Some(bands.first.left + bands.first.width + columns.gap / 2)
+            } else {
+                None
+            };
             plan.push(SectionGeometry {
                 start,
                 end: section.end,
                 spec: section.spec,
                 page: bands.first,
                 right_column: bands.second,
+                separator_x,
             });
             start = section.end;
         }
@@ -1070,7 +1112,7 @@ impl LayoutSession {
         let mut page_metrics = Vec::with_capacity(count);
         let mut table_rows = Vec::new();
         let mut parity_blanks = Vec::new();
-        let mut column_hits = plan
+        let mut column_sheets = plan
             .iter()
             .any(|section| section.right_column.is_some())
             .then(|| Vec::with_capacity(count));
@@ -1083,8 +1125,8 @@ impl LayoutSession {
                 SectionStart::Even => next_is_odd,
             };
             if needs_blank {
-                if let Some(hits) = &mut column_hits {
-                    hits.push(None);
+                if let Some(columns) = &mut column_sheets {
+                    columns.push(None);
                 }
                 parity_blanks.push(rows.len());
                 rows.push(Arc::new(Vec::new()));
@@ -1112,18 +1154,44 @@ impl LayoutSession {
                     });
                 pages.push(layout.clone());
                 rows.push(Arc::clone(placed));
-                if let Some(hits) = &mut column_hits {
-                    hits.push(geometry.right_column.map(|right| {
+                if let Some(columns) = &mut column_sheets {
+                    columns.push(geometry.right_column.map(|right| {
                         let band = |page: PageGeometry, rows| ColumnHitBand {
                             left: page.left,
                             right: page.left + page.width,
                             rows,
                         };
                         let split = page.rows.len();
-                        [
-                            band(geometry.page, 0..split),
-                            band(right, split..placed.len()),
-                        ]
+                        let separator = geometry.separator_x.map(|x| ColumnSeparator {
+                            x,
+                            top: geometry.spec.top,
+                            bottom: if sheet.next().is_some() {
+                                geometry.spec.height - geometry.spec.bottom
+                            } else {
+                                // A final sheet uses the deepest occupied column,
+                                // even when its second band has no rows.
+                                page.rows
+                                    .last()
+                                    .into_iter()
+                                    .chain(
+                                        sheet
+                                            .right
+                                            .iter()
+                                            .filter_map(|right| right.band.rows.last()),
+                                    )
+                                    .map(|row| row.bottom)
+                                    .max()
+                                    .unwrap_or(geometry.spec.top)
+                            },
+                            thickness: COLUMN_SEPARATOR_THICKNESS,
+                        });
+                        ColumnSheet {
+                            hits: [
+                                band(geometry.page, 0..split),
+                                band(right, split..placed.len()),
+                            ],
+                            separator,
+                        }
                     }));
                 }
                 if tables.is_some() {
@@ -1166,7 +1234,7 @@ impl LayoutSession {
             rows,
             footnotes,
             page_metrics,
-            column_hits: column_hits.unwrap_or_default(),
+            column_sheets: column_sheets.unwrap_or_default(),
             paragraph_font_slots,
             stories: Vec::new(),
             list_labels: Vec::new(),
@@ -1943,7 +2011,10 @@ mod tests {
         let mut text = input(&["A", "B", "C", "D", "E"]);
         let page = spec(2 * ROW_HEIGHT);
         let sections = [crate::SectionPages {
-            two_column_gap: Some(101),
+            columns: Some(crate::EqualColumns {
+                gap: 101,
+                separator: false,
+            }),
             ..crate::SectionPages::next(text.len(), page)
         }];
         let styles = [FlowStyle::default(); 5];

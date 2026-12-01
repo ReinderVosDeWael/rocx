@@ -260,10 +260,26 @@ def check_equal_columns(target):
     cold = LayoutSession(font, 12 * 64, cache_budget=0).open_sized_section_pages(exported).geometry
     assert pages(warm) == pages(cold)
     assert "unsupported columnCount" in expect_value_error(session.open_sized_pages, source)
+    assert geometry.page_column_separator_json(0) is None
     separator = path.with_name("physical-equal-columns-separator.docx")
-    assert expect_value_error(session.open_sized_section_pages, separator.read_bytes()) == (
-        "section 0: unsupported columnSeparator"
-    )
+    ruled = session.open_sized_section_pages(separator.read_bytes())
+    native_ruled = json.loads(native_output(target, "next_page_sections", separator))
+
+    def rules(snapshot):
+        return [
+            json.loads(snapshot.page_column_separator_json(page))
+            for page in range(snapshot.page_count)
+        ]
+
+    assert rules(ruled.geometry) == [page["columnSeparator"] for page in native_ruled]
+    assert ruled.geometry.page_column_separator_json(2) is None
+    assert ruled.geometry.hit_test(0, 2560, 480) is None
+    ruled_edit = ruled.preview_insert(caret.page, caret.x, caret.top, " A A")
+    assert ruled_edit == native_output(target, "next_page_sections", separator, "--column-edit")
+    warm_ruled = session.open_sized_section_pages(ruled_edit).geometry
+    cold_ruled = LayoutSession(font, 12 * 64, cache_budget=0).open_sized_section_pages(ruled_edit).geometry
+    assert rules(warm_ruled) == rules(cold_ruled)
+    assert rules(warm_ruled)[1]["bottom"] == 2268
 
 
 def check_working_text(target):

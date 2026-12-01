@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 
 const [glue, fontPath, fixtureDir, svgPath, firstSectionSvg, secondSectionSvg, colorsSvg,
   underlinesSvg, firstMixedSvg, secondMixedSvg, backBorderSvg, frontBorderSvg, pngSvg, jpegSvg,
-  firstStorySvg, evenStorySvg, defaultStorySvg, parityBlankSvg] = process.argv.slice(2);
+  firstStorySvg, evenStorySvg, defaultStorySvg, parityBlankSvg,
+  firstColumnRuleSvg, lastColumnRuleSvg] = process.argv.slice(2);
 const glueUrl = pathToFileURL(resolve(glue));
 const { default: init, ExperimentalLayoutSession } = await import(glueUrl);
 await init({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
@@ -25,6 +26,7 @@ const jpeg = session.openSizedSectionPages(await load("physical-inline-jpeg"));
 const bordered = session.openSizedSectionPages(await load("physical-page-borders"));
 const variants = session.openSizedSectionPages(await load("physical-variant-page-stories"));
 const oddSection = session.openSizedSectionPages(await load("physical-odd-page-section"));
+const ruled = session.openSizedSectionPages(await load("physical-equal-columns-separator"));
 const page = source.geometry();
 const sectionPages = sections.geometry();
 const mixedPages = mixed.geometry();
@@ -36,6 +38,7 @@ const jpegPages = jpeg.geometry();
 const withBorders = bordered.geometry();
 const variantPages = variants.geometry();
 const oddPages = oddSection.geometry();
+const ruledPages = ruled.geometry();
 try {
   assert.match(native, /<path id="f0g\d+" d="M[\d -]+[LQ]/);
   assert.match(native, /scale\(0\.328125 -0\.328125\)/);
@@ -96,9 +99,16 @@ try {
   const blank = await readFile(parityBlankSvg, "utf8");
   assert.doesNotMatch(blank, /<use |data-story=/);
   assert.equal(session.paintPageSvg(oddPages, 3), blank);
+  for (const [index, path] of [firstColumnRuleSvg, lastColumnRuleSvg].entries()) {
+    const svg = await readFile(path, "utf8");
+    assert.match(svg, /<line data-column-separator="" x1="2560" x2="2560"/);
+    assert.equal(session.paintPageSvg(ruledPages, index), svg);
+  }
   session.clearCaches();
   assert.equal(session.paintPageSvg(page, 0), native);
 } finally {
+  ruledPages.free();
+  ruled.free();
   oddPages.free();
   variantPages.free();
   withBorders.free();

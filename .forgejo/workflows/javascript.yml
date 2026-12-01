@@ -114,11 +114,15 @@ jobs:
               cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-variant-page-stories.docx" "$page" > "$scratch/story-$page.svg"
             done
             cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-odd-page-section.docx" 3 > "$scratch/parity-blank.svg"
+            for page in 0 1; do
+              cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-equal-columns-separator.docx" "$page" > "$scratch/column-rule-$page.svg"
+            done
             node javascript/experimental-layout/renderer-test.mjs "$scratch/pkg/rocx.js" "$font" "$scenes" \
               "$scratch/page.svg" "$scratch/section-0.svg" "$scratch/section-1.svg" \
               "$scratch/colors.svg" "$scratch/underlines.svg" "$scratch/mixed-section-0.svg" "$scratch/mixed-section-1.svg" \
               "$scratch/borders-0.svg" "$scratch/borders-5.svg" "$scratch/png.svg" "$scratch/jpeg.svg" \
-              "$scratch/story-0.svg" "$scratch/story-1.svg" "$scratch/story-2.svg" "$scratch/parity-blank.svg"
+              "$scratch/story-0.svg" "$scratch/story-1.svg" "$scratch/story-2.svg" "$scratch/parity-blank.svg" \
+              "$scratch/column-rule-0.svg" "$scratch/column-rule-1.svg"
           fi
           node --test javascript/experimental-layout/demo/*.test.mjs
           cp javascript/experimental-layout/types.mts "$scratch/"

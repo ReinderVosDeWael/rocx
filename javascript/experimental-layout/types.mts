@@ -7,6 +7,7 @@ import init, {
   type ExperimentalLayoutLinkRegion,
   type ExperimentalLayoutBookmarkRange,
   type ExperimentalLayoutPageBorderPaint,
+  type ExperimentalLayoutColumnSeparator,
   type ExperimentalLayoutUnderlineSegment,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
@@ -152,6 +153,9 @@ const underlines: readonly ExperimentalLayoutUnderlineSegment[] | undefined = ph
 const footnote: string | undefined = physical.pageFootnoteJson(0);
 const footnotes: string | undefined = physical.pageFootnotesJson(0);
 const borders: readonly ExperimentalLayoutPageBorderPaint[] | undefined = physical.pageBorders(0);
+const separator: ExperimentalLayoutColumnSeparator | undefined = physical.pageColumnSeparator(0);
+const separatorBottom: number | undefined = separator?.bottom;
+void separatorBottom;
 void borders;
 // @ts-expect-error page indices are numbers
 physical.pageBorders("0");

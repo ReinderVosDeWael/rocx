@@ -300,6 +300,17 @@ impl PagePainter {
         svg.push_str("</defs>\n<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n");
         let borders = snapshot.page_borders(page).ok_or_else(|| invalid.clone())?;
         write_page_borders(&mut svg, borders, true, page)?;
+        if let Some(rule) = snapshot.page_column_separator(page) {
+            let (x, top, bottom, width) = (rule.x, rule.top, rule.bottom, rule.thickness);
+            if top >= bottom || width <= 0 || top < 0 || bottom > h || x <= 0 || x >= w {
+                return Err(invalid);
+            }
+            writeln!(
+                svg,
+                r#"<line data-column-separator="" x1="{x}" x2="{x}" y1="{top}" y2="{bottom}" stroke="black" stroke-width="{width}"/>"#
+            )
+            .unwrap();
+        }
         svg.push_str("<g fill=\"black\">\n");
         svg.push_str(&body);
         svg.push_str("</g>\n");

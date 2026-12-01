@@ -93,8 +93,9 @@ impl PhysicalSnapshot {
     /// Like `hit_test`, retaining which side of a soft wrap the user hit.
     pub fn hit_position(&self, page: usize, x: i32, y: i32) -> Option<VisualPosition> {
         let rows = self.rows.get(page)?;
-        let indices = if let Some(Some(bands)) = self.column_hits.get(page) {
-            bands
+        let indices = if let Some(Some(columns)) = self.column_sheets.get(page) {
+            columns
+                .hits
                 .iter()
                 .find(|band| band.left <= x && x < band.right)?
                 .rows

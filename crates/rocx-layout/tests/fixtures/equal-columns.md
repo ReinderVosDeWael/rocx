@@ -8,6 +8,8 @@ paragraph wrap and moves both rollovers. The gutter and the empty
 right column of the last sheet do not yield a body hit.
 
 `physical-equal-columns-separator.docx` sets only `w:cols/@w:sep` to `1`.
-The first profile rejects it without returning geometry. Verify both
+It adds a non-interactive rule centered in the gutter. The first sheet's
+rule reaches the body bottom; the final sheet's rule stops at the bottom
+of its only row. Verify both
 packages with `python -B generate_equal_columns.py`; pass `--generate`
 to regenerate them with python-docx.

@@ -485,9 +485,21 @@ try {
     "switch from read-only section pages back to working draft");
   console.log("Firefox multi-section DOCX: different visible page sizes, later-page scalar hit and selection");
   await click("#columns");
-  await waitFor(() => document.querySelector("#status").textContent.includes("physical-equal-columns.docx · read-only"),
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-equal-columns-separator.docx · read-only"),
     "opened equal columns");
   await waitForInk();
+  const rulePixels = await evaluate(() => [...document.querySelectorAll("img.page-ink")].map((image) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 380;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return [900, 2200].map((y) => {
+      const pixel = (x) => context.getImageData(x, Math.floor(y / 8), 1, 1).data[0];
+      return Math.min(pixel(319), pixel(320)) < 248 && pixel(308) === 255 && pixel(332) === 255;
+    });
+  }));
+  assert.deepEqual(rulePixels, [[true, true], [true, false]], "decoded gutter rule ends at the final occupied row");
   await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
   const columnInk = () => document.querySelector('svg[data-page="0"]').previousElementSibling.src;
   const originalColumnInk = await evaluate(columnInk);
@@ -498,14 +510,14 @@ try {
   const gutter = await evaluate(pagePoint, 0, 2560 / 64, 680 / 64);
   await mouse(move(gutter), down, up);
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
-    !document.querySelector(".caret, .selection"), "column gutter produces no text hit");
+    !document.querySelector(".caret, .selection"), "clicking the visible gutter rule produces no text hit");
   const columnDragStart = await evaluate(pagePoint, 0, 800 / 64, 1574 / 64);
   const columnDragEnd = await evaluate(pagePoint, 0, 3200 / 64, 680 / 64);
   await mouse(move(columnDragStart), down, move(columnDragEnd), up);
   await waitFor(() => document.querySelectorAll('svg[data-page="0"] .selection').length === 2 &&
     document.querySelector(".caret"), "selection crosses columns in source order");
   assert.equal(await evaluate(columnInk), originalColumnInk, "column selection leaves page ink unchanged");
-  console.log("Firefox equal columns: right-column hit, empty gutter, and source-order drag");
+  console.log("Firefox equal columns: decoded rule, right-column hit, no rule hit, and source-order drag");
 
   await click("#stories");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-default-page-stories.docx · read-only"),

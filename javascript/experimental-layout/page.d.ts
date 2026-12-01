@@ -256,7 +256,14 @@ export interface ExperimentalLayoutImagePlacement {
   readonly height: number;
 }
 
-/** Solid underline paint in page-local 1/64 pt, with a half-open scalar range. */
+/** A generated vertical gutter rule, in 1/64 point. */
+export interface ExperimentalLayoutColumnSeparator {
+  readonly x: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly thickness: number;
+}
+
 /** Page-local border stroke band in 1/64 pt, outside the hit layer. */
 export interface ExperimentalLayoutPageBorderPaint {
   readonly side: "left" | "right" | "top" | "bottom";
@@ -269,6 +276,7 @@ export interface ExperimentalLayoutPageBorderPaint {
   readonly bottom: number;
 }
 
+/** Solid underline paint in page-local 1/64 pt, with a half-open scalar range. */
 export interface ExperimentalLayoutUnderlineSegment {
   readonly paragraph: number;
   readonly start: number;

@@ -54,7 +54,18 @@ fn main() {
     let working = working_fixture(font.clone(), font_size);
     let sized = sized_fixture(font.clone(), font_size);
     let sections = next_page_fixture(font.clone(), font_size);
-    let equal_columns = equal_columns_fixture(font.clone(), font_size);
+    let equal_columns = equal_columns_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-equal-columns.docx"),
+    );
+    let column_separator = equal_columns_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-equal-columns-separator.docx"
+        ),
+    );
     let stories = story_fixture(
         font.clone(),
         font_size,
@@ -322,6 +333,7 @@ fn main() {
             "sized": sized,
             "sections": sections,
             "equalColumns": equal_columns,
+            "columnSeparator": column_separator,
             "stories": stories,
             "alignedStories": aligned_stories,
             "rejectedStoryAlignment": rejected_story_alignment,
@@ -1077,9 +1089,7 @@ fn next_page_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!({"snapshot": physical_result(geometry), "metrics": metrics, "export": export})
 }
 
-fn equal_columns_fixture(font: Vec<u8>, font_size: i32) -> Value {
-    let input =
-        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-equal-columns.docx");
+fn equal_columns_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
     let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
     let opened = session.open_sized_section_pages(input).unwrap();
     let geometry = opened.geometry();
@@ -1101,7 +1111,19 @@ fn equal_columns_fixture(font: Vec<u8>, font_size: i32) -> Value {
         .open_sized_section_pages(&export)
         .unwrap();
     assert_eq!(warm.geometry().rows, fresh.geometry().rows);
-    json!({"snapshot": physical_result(geometry), "edited": physical_result(warm.geometry()), "export": export})
+    let rules = |snapshot: &PhysicalSnapshot| {
+        (0..snapshot.rows.len())
+            .map(|page| snapshot.page_column_separator(page))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rules(warm.geometry()), rules(fresh.geometry()));
+    json!({
+        "snapshot": physical_result(geometry),
+        "edited": physical_result(warm.geometry()),
+        "initialRules": rules(geometry),
+        "editedRules": rules(warm.geometry()),
+        "export": export,
+    })
 }
 
 fn sized_fixture(font: Vec<u8>, font_size: i32) -> Value {

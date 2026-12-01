@@ -37,7 +37,7 @@ with different page sizes and margins. Click or drag to inspect scalar carets
 and selections. This sample is read-only; it has no draft or download controls.
 
 Choose **Open equal-column DOCX sample** to see guarded two-column rollover.
-The gutter has no text hit. Click the right column or drag across both columns
+The visible separator in the gutter has no text hit. Click the right column or drag across both columns
 to inspect source-order carets and selection over the same displayed SVG.
 
 Choose **Open header and footer DOCX sample** to see both margin stories repeat

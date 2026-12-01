@@ -29,7 +29,7 @@ pub use inline_images::ImagePlacement;
 pub use list_labels::ListLabel;
 pub use navigation::{CaretMove, VisualPosition};
 pub use page_borders::{PageBorderPaint, PageBorderSide, PageBorderStyle};
-pub use physical::{PageMetrics, PageSpec, PhysicalSnapshot, Row};
+pub use physical::{ColumnSeparator, PageMetrics, PageSpec, PhysicalSnapshot, Row};
 pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
 pub(crate) use stories::PageStories;
 pub use stories::{StoryGeometry, StoryKind};
@@ -287,7 +287,13 @@ pub(crate) struct SectionPages {
     pub end: usize,
     pub spec: PageSpec,
     pub start: SectionStart,
-    pub two_column_gap: Option<i32>,
+    pub columns: Option<EqualColumns>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EqualColumns {
+    pub gap: i32,
+    pub separator: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,7 +309,7 @@ impl SectionPages {
             end,
             spec,
             start: SectionStart::Next,
-            two_column_gap: None,
+            columns: None,
         }
     }
 }

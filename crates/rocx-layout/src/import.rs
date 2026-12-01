@@ -169,16 +169,16 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     "section {index}: empty section range is unsupported"
                 ));
             }
-            let two_column_gap = if layered {
-                two_column_gap(section, index)?
+            let columns = if layered {
+                equal_columns(section, index)?
             } else {
                 None
             };
             page_sections.push(SectionPages {
                 end: section.body_end,
-                spec: page_spec_with_columns(section, index, true, two_column_gap.is_some())?,
+                spec: page_spec_with_columns(section, index, true, columns.is_some())?,
                 start: section_start(section, index, layered)?,
-                two_column_gap,
+                columns,
             });
             let distance = |field| match section.layout.get(&field) {
                 Some(LayoutValue::Integer(twips)) => layout_measure(*twips, &field.name())
@@ -212,7 +212,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     };
     let column_section = page_sections
         .iter()
-        .position(|section| section.two_column_gap.is_some());
+        .position(|section| section.columns.is_some());
     if (!sectioned || column_section.is_some())
         && !doc
             .stories()
@@ -840,9 +840,12 @@ fn page_spec(section: &ImportedSection, index: usize, sectioned: bool) -> Result
     page_spec_with_columns(section, index, sectioned, false)
 }
 
-fn two_column_gap(section: &ImportedSection, index: usize) -> Result<Option<i32>, String> {
-    use LayoutField::{ColumnCount, ColumnSpace};
-    use LayoutValue::Integer;
+fn equal_columns(
+    section: &ImportedSection,
+    index: usize,
+) -> Result<Option<crate::EqualColumns>, String> {
+    use LayoutField::{ColumnCount, ColumnSeparator, ColumnSpace};
+    use LayoutValue::{Boolean, Integer};
     if section.layout.get(&ColumnCount) != Some(&Integer(2)) {
         return Ok(None);
     }
@@ -851,9 +854,12 @@ fn two_column_gap(section: &ImportedSection, index: usize) -> Result<Option<i32>
             "section {index}: two-column flow requires explicit columnSpace"
         ));
     };
-    layout_measure(*space, "columnSpace")
-        .map(Some)
-        .map_err(|err| format!("section {index}: {err}"))
+    let gap =
+        layout_measure(*space, "columnSpace").map_err(|err| format!("section {index}: {err}"))?;
+    Ok(Some(crate::EqualColumns {
+        gap,
+        separator: section.layout.get(&ColumnSeparator) == Some(&Boolean(true)),
+    }))
 }
 
 fn page_spec_with_columns(
@@ -881,6 +887,7 @@ fn page_spec_with_columns(
             // Character spacing has no effect with an explicitly disabled grid.
             (GridCharSpace, Integer(_)) => no_grid,
             (ColumnSeparator | TitlePage | Bidi | RtlGutter, Boolean(false)) => true,
+            (ColumnSeparator, Boolean(true)) => two_columns,
             (TitlePage, Boolean(true)) => sectioned,
             // The raw gate requires the exact element shape. No page fields are evaluated.
             (PageFormat, Token(token)) => sectioned && token == "decimal",

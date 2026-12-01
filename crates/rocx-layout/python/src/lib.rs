@@ -511,6 +511,15 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize the generated gutter rule, or return None if absent.
+    fn page_column_separator_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_column_separator(index)
+            .map(|rule| serde_json::to_string(&rule))
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// Serialize border paint; `"[]"` on an unpainted sheet, None on a missing sheet.
     fn page_borders_json(&self, index: usize) -> PyResult<Option<String>> {
         self.0

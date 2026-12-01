@@ -25,9 +25,12 @@ Embedded PNG and JPEG use the original validated bytes and their declared
 placement and extent. Identical package parts share one data URI per sheet;
 the renderer does not fetch media or derive geometry from the pixels.
 Missing embedded bytes report `MissingImage`.
-If a page has headers, footers, labels, tables, links, or footnotes, it returns
-`UnsupportedLayer` instead of exporting partial ink. The renderer does not open DOCX files,
-shape, wrap, edit, or calculate selection and caret overlays.
+The painter uses layout's selected header and footer, including inherited
+variants, and draws generated column separators at their supplied extent.
+If a page has labels, tables, links, or footnotes, it returns
+`UnsupportedLayer` instead of exporting partial ink. The renderer does
+not open DOCX files, shape, wrap, edit, or calculate selection and caret
+overlays.
 
 From the repository root, draw page two of the independent fixture (the
 example opens the file before invoking the painter):

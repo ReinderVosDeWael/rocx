@@ -126,6 +126,7 @@ unchanged draft exports the original bytes exactly.
 | Read footnote and reference marker paint | `page_footnote` | `page_footnote_json` | `pageFootnoteJson` |
 | Read all footnotes on a sheet | `page_footnotes` | `page_footnotes_json` | `pageFootnotesJson` |
 | Read physical page border paint | `page_borders` | `page_borders_json` | `pageBorders` |
+| Read the generated column separator | `page_column_separator` | `page_column_separator_json` | `pageColumnSeparator` |
 
 The sectioned profile exposes direct single and dashed RGB page borders as
 page-local stroke bands in 1/64 point, separate from text flow and hits.
@@ -180,12 +181,16 @@ number restarts are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
 
 The same opening admits two equal-width left-to-right columns in ordinary
-`NextPage` sections with an explicit gap and no separator. Text rolls from
+`NextPage` sections with an explicit gap. Text rolls from
 left to right and then to a new physical sheet. The gutter and empty
 column bands have no text hit. The initial profile rejects mixed
 pagination rules, rich paint, tables, stories, continuous transitions,
 and any column width that cannot be represented exactly in layout units.
 Column layout does not rebalance the final sheet.
+An optional separator in an exactly centered, sufficiently wide gutter
+adds no hit or source offsets. With zero paragraph spacing it runs from
+the body top to the body bottom on continuing sheets and to the deepest
+laid-out row on the final sheet. Rule coordinates use 1/64 pt.
 
 The separate direct-font sectioned opening requires the two-face catalog. It
 uses the same document-default, paragraph-style and direct-run face cascade as

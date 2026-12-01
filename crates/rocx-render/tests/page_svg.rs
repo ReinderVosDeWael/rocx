@@ -506,6 +506,47 @@ fn image_only_sheets_embed_the_original_png_or_jpeg_at_its_declared_extent() {
 }
 
 #[test]
+fn column_separator_adds_one_vertical_rule_without_moving_text() {
+    let mut layout = session();
+    let plain = layout
+        .open_sized_section_pages(fixture!("physical-equal-columns"))
+        .unwrap();
+    let ruled = layout
+        .open_sized_section_pages(fixture!("physical-equal-columns-separator"))
+        .unwrap();
+    let mut painter = PagePainter::default();
+    for (page, bottom) in [(0, 2560), (1, 1374)] {
+        let base = painter
+            .paint_page_svg(&layout, plain.geometry(), page)
+            .unwrap();
+        let paint = painter
+            .paint_page_svg(&layout, ruled.geometry(), page)
+            .unwrap();
+        let doc = Document::parse(&paint).unwrap();
+        let [line] = elements(&doc, "line").collect::<Vec<_>>()[..] else {
+            panic!("expected one visible gutter rule");
+        };
+        let bottom = bottom.to_string();
+        for (key, value) in [
+            ("data-column-separator", ""),
+            ("x1", "2560"),
+            ("x2", "2560"),
+            ("y1", "480"),
+            ("y2", bottom.as_str()),
+            ("stroke", "black"),
+            ("stroke-width", "13"),
+        ] {
+            assert_eq!(line.attribute(key), Some(value));
+        }
+        let range = line.range();
+        assert_eq!(
+            [&paint[..range.start], &paint[range.end + 1..]].concat(),
+            base
+        );
+    }
+}
+
+#[test]
 fn selected_margin_stories_paint_with_exact_ink_on_each_sheet() {
     let mut layout = session();
     let mut painter = PagePainter::default();

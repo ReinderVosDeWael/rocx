@@ -565,6 +565,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// Copy the generated gutter rule, or return undefined if absent.
+    #[wasm_bindgen(js_name = pageColumnSeparator, unchecked_return_type = "ExperimentalLayoutColumnSeparator | undefined")]
+    pub fn page_column_separator(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        match self.snapshot.page_column_separator(index) {
+            Some(rule) => to_js(&rule),
+            None => Ok(JsValue::UNDEFINED),
+        }
+    }
+
     /// Copy page border paint: [] if unpainted, undefined if the sheet is missing.
     #[wasm_bindgen(js_name = pageBorders, unchecked_return_type = "readonly ExperimentalLayoutPageBorderPaint[] | undefined")]
     pub fn page_borders(
