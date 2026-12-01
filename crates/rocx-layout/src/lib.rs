@@ -1,6 +1,7 @@
 //! Experimental, font-pinned layout for fixed grids and physical pages.
 //! Coordinates are 1/64 point; source offsets count Unicode scalar values.
 
+mod bookmarks;
 mod bound;
 mod footnotes;
 mod glyph_colors;
@@ -9,12 +10,16 @@ mod import;
 mod inline_images;
 mod list_labels;
 mod navigation;
+#[doc(hidden)]
+pub mod outline;
+mod page_borders;
 mod pages;
 mod physical;
 mod selection;
 mod stories;
 mod table_layout;
 mod underlines;
+pub use bookmarks::BookmarkRange;
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
 pub use footnotes::FootnoteGeometry;
 pub use glyph_colors::GlyphColorSpan;
@@ -23,6 +28,7 @@ pub use import::plain_section;
 pub use inline_images::ImagePlacement;
 pub use list_labels::ListLabel;
 pub use navigation::{CaretMove, VisualPosition};
+pub use page_borders::{PageBorderPaint, PageBorderSide, PageBorderStyle};
 pub use physical::{PageMetrics, PageSpec, PhysicalSnapshot, Row};
 pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
 pub(crate) use stories::PageStories;
@@ -123,7 +129,9 @@ pub struct Page {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Reuse {
+    /// Shaping-cache hits; reusing a draft's existing lines needs no lookup.
     pub shaped_hits: usize,
+    /// Paragraph wraps reused from the cache or the active draft snapshot.
     pub line_hits: usize,
     pub page_hits: usize,
 }
@@ -144,6 +152,12 @@ pub struct LayoutSnapshot {
     pub paragraphs: Vec<Arc<Vec<Line>>>,
     pub pages: Vec<Page>,
     pub reuse: Reuse,
+}
+
+enum ParagraphInput<'a> {
+    Text,
+    NonText,
+    PriorWrap(&'a Arc<Vec<Line>>),
 }
 
 impl LayoutSnapshot {
@@ -192,7 +206,7 @@ struct Entry {
 
 struct Wrapped {
     widths: Widths,
-    tabs: Box<[i32]>,
+    tabs: Box<[text::TabStop]>,
     lines: Arc<Vec<Line>>,
     cost: usize,
 }
@@ -205,7 +219,7 @@ impl Entry {
             && self.sizes == sizes
     }
 
-    fn lines(&mut self, widths: Widths, tabs: &[i32]) -> Option<Arc<Vec<Line>>> {
+    fn lines(&mut self, widths: Widths, tabs: &[text::TabStop]) -> Option<Arc<Vec<Line>>> {
         let index = self.wraps.iter().position(|v| {
             v.as_ref()
                 .is_some_and(|v| v.widths == widths && &*v.tabs == tabs)
@@ -214,7 +228,13 @@ impl Entry {
         Some(Arc::clone(&self.wraps[0].as_ref()?.lines))
     }
 
-    fn remember(&mut self, widths: Widths, tabs: &[i32], lines: &Arc<Vec<Line>>, budget: usize) {
+    fn remember(
+        &mut self,
+        widths: Widths,
+        tabs: &[text::TabStop],
+        lines: &Arc<Vec<Line>>,
+        budget: usize,
+    ) {
         let cost = lines.capacity() * size_of::<Line>()
             + lines
                 .iter()
@@ -289,14 +309,14 @@ impl SectionPages {
 struct DirectFonts {
     primary_name: String,
     alternate_name: String,
-    alternate_font: Vec<u8>,
+    alternate_font: Arc<[u8]>,
 }
 
 /// Font faces and default size are immutable session inputs. Paragraph text,
 /// resolved sizes and face slot identify shapes within the session cache.
 pub struct LayoutSession {
     owner: Arc<()>,
-    font: Vec<u8>,
+    font: Arc<[u8]>,
     direct_fonts: Option<DirectFonts>,
     size: i32,
     entries: LruCache<u64, Entry>,
@@ -331,7 +351,7 @@ impl LayoutSession {
         session.direct_fonts = Some(DirectFonts {
             primary_name,
             alternate_name,
-            alternate_font,
+            alternate_font: alternate_font.into(),
         });
         Ok(session)
     }
@@ -347,6 +367,23 @@ impl LayoutSession {
             1 => Some(&self.direct_fonts.as_ref()?.alternate_font),
             _ => None,
         }
+    }
+
+    /// Immutable face bytes at index zero, in paragraph face-slot order.
+    /// Returns `None` if `snapshot` was produced by a different session.
+    /// The `Arc` allocation identifies each face for the lifetime of a cache.
+    pub fn physical_font_resources(
+        &self,
+        snapshot: &PhysicalSnapshot,
+    ) -> Option<[Option<Arc<[u8]>>; 2]> {
+        Arc::ptr_eq(&self.owner, &snapshot.session_owner).then(|| {
+            [
+                Some(Arc::clone(&self.font)),
+                self.direct_fonts
+                    .as_ref()
+                    .map(|direct| Arc::clone(&direct.alternate_font)),
+            ]
+        })
     }
 
     /// Inspect cache occupancy on demand, without changing recency.
@@ -380,7 +417,7 @@ impl LayoutSession {
         }
         Ok(Self {
             owner: Arc::new(()),
-            font,
+            font: font.into(),
             direct_fonts: None,
             size,
             // Grow on demand. Enforce both limits at insertion, without
@@ -440,17 +477,19 @@ impl LayoutSession {
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
     ) -> Result<(ParagraphGeometry, Reuse), String> {
-        self.paragraph_geometry_filtered(paragraphs, width_for, sizes, &[], &[], |_| false)
+        self.paragraph_geometry_filtered(paragraphs, width_for, sizes, &[], &[], |_| {
+            ParagraphInput::Text
+        })
     }
 
-    fn paragraph_geometry_filtered(
+    fn paragraph_geometry_filtered<'a>(
         &mut self,
         paragraphs: &[String],
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
-        tab_stops: &[Vec<i32>],
+        tab_stops: &[Vec<text::TabStop>],
         face_slots: &[u8],
-        skip: impl Fn(usize) -> bool,
+        input: impl Fn(usize) -> ParagraphInput<'a>,
     ) -> Result<(ParagraphGeometry, Reuse), String> {
         if !sizes.is_empty() && sizes.len() != paragraphs.len() {
             return Err("expected one size profile per paragraph".into());
@@ -458,15 +497,23 @@ impl LayoutSession {
         let mut reuse = Reuse::default();
         let mut geometry = Vec::with_capacity(paragraphs.len());
         for (index, paragraph) in paragraphs.iter().enumerate() {
-            if skip(index) {
-                geometry.push(Arc::new(Vec::new()));
-                continue;
+            match input(index) {
+                ParagraphInput::NonText => {
+                    geometry.push(Arc::new(Vec::new()));
+                    continue;
+                }
+                ParagraphInput::PriorWrap(lines) => {
+                    reuse.line_hits += 1;
+                    geometry.push(Arc::clone(lines));
+                    continue;
+                }
+                ParagraphInput::Text => {}
             }
             let text = paragraph.as_str();
             let tabs = tab_stops.get(index).map_or(&[][..], Vec::as_slice);
             if tabs.is_empty() && text.contains('\t') {
                 return Err(format!(
-                    "paragraph {index}: unsupported text character U+0009 without direct left tab stops"
+                    "paragraph {index}: unsupported text character U+0009 without direct tab stops"
                 ));
             }
             let widths = width_for(index)?;

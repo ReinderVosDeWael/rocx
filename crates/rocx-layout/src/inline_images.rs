@@ -1,6 +1,7 @@
 //! Atomic image-only paragraphs. Media bytes are not part of placement keys.
 use std::{collections::BTreeMap, sync::Arc};
 
+use rocx::editor::layout_bridge::ImageFormat;
 use serde::Serialize;
 
 use crate::{PhysicalSnapshot, SectionPages};
@@ -10,7 +11,8 @@ pub(crate) struct ImageInput {
     pub(crate) width: i32,
     pub(crate) height: i32,
     pub(crate) part_name: Arc<str>,
-    pub(crate) png: Arc<[u8]>,
+    pub(crate) format: ImageFormat,
+    pub(crate) bytes: Arc<[u8]>,
 }
 
 pub(crate) type PreparedImages<'a> = BTreeMap<usize, &'a ImageInput>;
@@ -20,7 +22,7 @@ pub(crate) fn prepare<'a>(
     sections: &[SectionPages],
 ) -> Result<PreparedImages<'a>, String> {
     let mut images = BTreeMap::new();
-    let mut assets = BTreeMap::<&str, &[u8]>::new();
+    let mut assets = BTreeMap::new();
     let mut bytes = 0;
     if input.len() > 256 {
         return Err("too many inline images for this layout profile".into());
@@ -48,15 +50,17 @@ pub(crate) fn prepare<'a>(
         }
         match assets.entry(&image.part_name) {
             std::collections::btree_map::Entry::Vacant(entry) => {
-                bytes += image.png.len();
+                bytes += image.bytes.len();
                 if bytes > 16 * 1024 * 1024 {
-                    return Err("inline PNG media exceeds 16 MiB for this layout profile".into());
+                    return Err("inline image media exceeds 16 MiB for this layout profile".into());
                 }
-                entry.insert(&image.png);
+                entry.insert((image.format, image.bytes.as_ref()));
             }
-            std::collections::btree_map::Entry::Occupied(entry) if *entry.get() != &*image.png => {
+            std::collections::btree_map::Entry::Occupied(entry)
+                if *entry.get() != (image.format, image.bytes.as_ref()) =>
+            {
                 return Err(format!(
-                    "body block {block}: conflicting embedded PNG identity"
+                    "body block {block}: conflicting embedded image identity"
                 ));
             }
             _ => {}
@@ -65,11 +69,13 @@ pub(crate) fn prepare<'a>(
     Ok(images)
 }
 
-/// An atomic embedded PNG placed at its declared page-local extent, in 1/64 pt.
+/// An atomic embedded image placed at its declared page-local extent, in 1/64 pt.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ImagePlacement {
     pub body_index: usize,
     pub part_name: Arc<str>,
+    /// Canonical package media type after validation.
+    pub mime_type: &'static str,
     pub x: i32,
     pub top: i32,
     pub width: i32,
@@ -86,7 +92,7 @@ pub(crate) struct PlacedImage {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PageImages {
     pages: Vec<Vec<ImagePlacement>>,
-    assets: BTreeMap<Arc<str>, Arc<[u8]>>,
+    assets: BTreeMap<Arc<str>, (ImageFormat, Arc<[u8]>)>,
 }
 
 impl PageImages {
@@ -97,12 +103,15 @@ impl PageImages {
                 .map(|position| {
                     let image = images[&position.body_index];
                     if !self.assets.contains_key(&image.part_name) {
-                        self.assets
-                            .insert(Arc::clone(&image.part_name), Arc::clone(&image.png));
+                        self.assets.insert(
+                            Arc::clone(&image.part_name),
+                            (image.format, Arc::clone(&image.bytes)),
+                        );
                     }
                     ImagePlacement {
                         body_index: image.body_index,
                         part_name: Arc::clone(&image.part_name),
+                        mime_type: image.format.mime_type(),
                         x: position.x,
                         top: position.top,
                         width: image.width,
@@ -121,12 +130,20 @@ impl PhysicalSnapshot {
         Some(self.images.pages.get(index).map_or(&[], Vec::as_slice))
     }
 
-    /// Copy or borrow the internal package PNG behind a reported part name.
+    /// Borrow the original bytes of a supported image behind a reported part name.
+    pub fn image_bytes(&self, part_name: &str) -> Option<&[u8]> {
+        self.images
+            .assets
+            .get(part_name)
+            .map(|(_, bytes)| bytes.as_ref())
+    }
+
+    /// Borrow the original bytes only if the reported part is a PNG.
     pub fn image_png(&self, part_name: &str) -> Option<&[u8]> {
         self.images
             .assets
             .get(part_name)
-            .map(|bytes| bytes.as_ref())
+            .and_then(|(format, bytes)| (*format == ImageFormat::Png).then_some(bytes.as_ref()))
     }
 }
 
@@ -166,7 +183,8 @@ mod tests {
             width: 2560,
             height: 2176,
             part_name: Arc::from("word/media/image.png"),
-            png: Arc::from([1]),
+            format: ImageFormat::Png,
+            bytes: Arc::from([1]),
         }];
         let layout = |engine: &mut LayoutSession, images: &[ImageInput]| {
             engine.layout_sectioned_asset_pages(

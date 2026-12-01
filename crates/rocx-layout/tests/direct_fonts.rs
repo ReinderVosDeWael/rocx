@@ -6,6 +6,8 @@ const ORIGINAL: &[u8] = include_bytes!("fixtures/physical-direct-faces.docx");
 const UPDATED: &[u8] = include_bytes!("fixtures/physical-direct-faces-alt.docx");
 const INHERITED: &[u8] = include_bytes!("fixtures/physical-inherited-faces.docx");
 const INHERITED_UPDATED: &[u8] = include_bytes!("fixtures/physical-inherited-faces-alt.docx");
+const SECTIONED: &[u8] = include_bytes!("fixtures/physical-sectioned-faces.docx");
+const SECTIONED_UPDATED: &[u8] = include_bytes!("fixtures/physical-sectioned-faces-alt.docx");
 
 fn catalog() -> LayoutSession {
     LayoutSession::with_direct_fonts(
@@ -124,4 +126,185 @@ fn explicit_font_declarations_are_opt_in_and_unknown_faces_fail() {
         error.contains("body block 2: unknown direct font"),
         "{error}"
     );
+}
+
+#[test]
+fn sectioned_face_changes_preserve_source_coordinates_and_reuse_the_other_section() {
+    let mut session = catalog();
+    let before = session.open_direct_font_section_pages(SECTIONED).unwrap();
+    let warm = session
+        .open_direct_font_section_pages(SECTIONED_UPDATED)
+        .unwrap();
+    let cold = catalog()
+        .open_direct_font_section_pages(SECTIONED_UPDATED)
+        .unwrap();
+    for (opened, expected) in [(&before, [0, 0, 1, 1, 1]), (&warm, [0, 0, 0, 1, 0])] {
+        let geometry = opened.geometry();
+        assert_eq!(
+            (0..5)
+                .map(|p| geometry.paragraph_font_slot(p))
+                .collect::<Vec<_>>(),
+            expected.map(Some),
+        );
+        assert_eq!(geometry.paragraph_font_slot(5), None);
+        for (index, rows) in geometry.rows.iter().enumerate() {
+            let metrics = geometry.page_metrics(index).unwrap();
+            assert_eq!(metrics.spec.width, [5120, 6912][metrics.section]);
+            assert_eq!(metrics.spec.height, [4000, 5120][metrics.section]);
+            assert!(
+                rows.iter()
+                    .all(|row| (row.paragraph >= 2) == (metrics.section == 1))
+            );
+        }
+        let boundary = geometry
+            .caret_box(
+                TextPoint {
+                    paragraph: 1,
+                    offset: 0,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        assert_eq!(geometry.page_metrics(boundary.page).unwrap().section, 0);
+        assert_eq!(
+            geometry.hit_test(boundary.page, boundary.x, boundary.top),
+            Some((1, 0))
+        );
+    }
+    let after = warm.geometry();
+    assert_eq!(before.geometry().rows[0], after.rows[0]);
+    assert!(after.layout.reuse.page_hits >= 1);
+    assert_ne!(
+        before.geometry().layout.paragraphs[2],
+        after.layout.paragraphs[2]
+    );
+    assert_eq!(
+        before.geometry().layout.paragraphs[3],
+        after.layout.paragraphs[3]
+    );
+    assert_eq!(after.rows, cold.geometry().rows);
+    assert_eq!(after.layout.paragraphs, cold.geometry().layout.paragraphs);
+    let empty_height = |snapshot: &rocx_layout::PhysicalSnapshot| {
+        let row = snapshot
+            .rows
+            .iter()
+            .flat_map(|page| page.iter())
+            .find(|row| row.paragraph == 4)
+            .unwrap();
+        row.bottom - row.top
+    };
+    assert_ne!(empty_height(before.geometry()), empty_height(after));
+    let caret = before
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    assert_eq!(
+        before.geometry().page_metrics(caret.page).unwrap().section,
+        1
+    );
+    assert_eq!(
+        before.geometry().hit_test(caret.page, caret.x, caret.top),
+        Some((2, 2))
+    );
+    let edit = before
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let reopened = session.open_direct_font_section_pages(&edit).unwrap();
+    assert_eq!(reopened.geometry().paragraph_font_slot(2), Some(1));
+    assert_eq!(before.geometry().rows[0], reopened.geometry().rows[0]);
+}
+
+#[test]
+fn sectioned_faces_fail_closed_without_substituting_a_face_or_admitting_other_layers() {
+    let mut legacy = LayoutSession::new(PRIMARY.to_vec(), 768).unwrap();
+    let error = legacy
+        .open_direct_font_section_pages(SECTIONED)
+        .err()
+        .unwrap();
+    assert!(error.contains("two-face catalog"), "{error}");
+
+    let mut session = catalog();
+    assert!(
+        session
+            .open_sized_section_pages(SECTIONED)
+            .err()
+            .unwrap()
+            .contains("w:rFonts")
+    );
+    assert!(
+        session
+            .open_direct_font_pages(SECTIONED)
+            .err()
+            .unwrap()
+            .contains("exactly one section")
+    );
+    for (bytes, expected) in [
+        (
+            include_bytes!("fixtures/physical-fixed-grid-table.docx").as_slice(),
+            "unsupported w:tbl",
+        ),
+        (
+            include_bytes!("fixtures/physical-default-page-stories.docx").as_slice(),
+            "unsupported section property w:headerReference",
+        ),
+        (
+            include_bytes!("fixtures/physical-decimal-lists.docx").as_slice(),
+            "w:numPr",
+        ),
+        (
+            include_bytes!("fixtures/physical-odd-page-section.docx").as_slice(),
+            "unsupported section type",
+        ),
+        (
+            include_bytes!("fixtures/physical-trailing-page-break.docx").as_slice(),
+            "unsupported inline",
+        ),
+    ] {
+        let error = session.open_direct_font_section_pages(bytes).err().unwrap();
+        assert!(error.contains(expected), "{error}");
+    }
+
+    let mut wrong_names = LayoutSession::with_direct_fonts(
+        "Layout Primary".into(),
+        PRIMARY.to_vec(),
+        "Wrong Alternate".into(),
+        ALTERNATE.to_vec(),
+        768,
+    )
+    .unwrap();
+    let error = wrong_names
+        .open_direct_font_section_pages(SECTIONED)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error,
+        "body block 2: unknown direct font \"Layout Alternate\""
+    );
+
+    let opened = session.open_direct_font_section_pages(SECTIONED).unwrap();
+    let caret = opened
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    // The pinned primary covers the emoji but the selected alternate does not.
+    let edited = opened
+        .preview_insert(caret.page, caret.x, caret.top, "😀")
+        .unwrap();
+    let error = session
+        .open_direct_font_section_pages(&edited)
+        .err()
+        .unwrap();
+    assert_eq!(error, "paragraph 2: missing font glyph at scalar offset 2");
 }

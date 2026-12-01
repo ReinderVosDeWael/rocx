@@ -1,0 +1,15 @@
+[package]
+name = "rocx-render"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "LGPL-2.1-or-later"
+description = "Experimental SVG page painter for rocx layout geometry"
+
+[dependencies]
+rocx-layout = { path = "../rocx-layout" }
+ttf-parser = "0.25"
+
+[dev-dependencies]
+roxmltree = "0.21"
