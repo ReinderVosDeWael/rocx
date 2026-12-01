@@ -26,6 +26,7 @@ struct BoundPages {
     field_paragraphs: Vec<usize>,
     control_paragraphs: Vec<usize>,
     revision_paragraphs: Vec<usize>,
+    page_break_paragraphs: Vec<usize>,
     source: ImportedDocument,
     geometry: Arc<PhysicalSnapshot>,
 }
@@ -114,6 +115,36 @@ impl LayoutSession {
         self.open_profile(bytes, true)
     }
 
+    /// Open a guarded single-section DOCX whose paragraphs each use one
+    /// effective face from the session's direct font catalog.
+    pub fn open_direct_font_pages(&mut self, bytes: &[u8]) -> Result<OpenedPages, String> {
+        let (primary, alternate) = self
+            .direct_font_names()
+            .ok_or("direct font opening requires a two-face catalog")?;
+        let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
+        let Projection {
+            text,
+            page: spec,
+            styles,
+            sizes,
+            face_slots,
+            ..
+        } = crate::import::section_direct_font_flow(&source, self.size, primary, alternate)?;
+        let geometry =
+            Arc::new(self.layout_direct_font_pages(&text, spec, &styles, &sizes, &face_slots)?);
+        Ok(OpenedPages {
+            spec,
+            bound: BoundPages {
+                source,
+                geometry,
+                field_paragraphs: Vec::new(),
+                control_paragraphs: Vec::new(),
+                revision_paragraphs: Vec::new(),
+                page_break_paragraphs: Vec::new(),
+            },
+        })
+    }
+
     fn open_profile(&mut self, bytes: &[u8], sized: bool) -> Result<OpenedPages, String> {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
         let Projection {
@@ -132,6 +163,7 @@ impl LayoutSession {
                 field_paragraphs: Vec::new(),
                 control_paragraphs: Vec::new(),
                 revision_paragraphs: Vec::new(),
+                page_break_paragraphs: Vec::new(),
             },
         })
     }
@@ -155,6 +187,7 @@ impl LayoutSession {
             field_paragraphs,
             control_paragraphs,
             revision_paragraphs,
+            page_break_paragraphs,
             links,
             images,
             footnotes,
@@ -188,6 +221,7 @@ impl LayoutSession {
             field_paragraphs,
             control_paragraphs,
             revision_paragraphs,
+            page_break_paragraphs,
         }))
     }
 
@@ -201,6 +235,7 @@ impl LayoutSession {
                 page,
                 styles,
                 sizes: Vec::new(),
+                face_slots: Vec::new(),
                 draft_sizes: Vec::new(),
                 sections: Vec::new(),
                 story_margins: Vec::new(),
@@ -212,6 +247,7 @@ impl LayoutSession {
                 field_paragraphs: Vec::new(),
                 control_paragraphs: Vec::new(),
                 revision_paragraphs: Vec::new(),
+                page_break_paragraphs: Vec::new(),
                 links: Vec::new(),
                 images: Vec::new(),
                 footnotes: Vec::new(),
@@ -461,6 +497,9 @@ impl SectionedPages {
 
 impl BoundPages {
     fn ensure_editable_paragraph(&self, paragraph: usize) -> Result<(), String> {
+        if self.page_break_paragraphs.binary_search(&paragraph).is_ok() {
+            return Err("inline page-break paragraphs are read-only in this layout profile".into());
+        }
         if self.geometry.has_footnote_reference(paragraph) {
             return Err(
                 "footnote reference paragraphs are read-only in this layout profile".into(),

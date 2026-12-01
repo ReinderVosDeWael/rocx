@@ -124,11 +124,25 @@ geometry handles separately when done; old geometry remains readable.
 and direct Latin-size profile. The session still supplies one pinned face.
 The sized draft keeps the original single run's effective size across edits.
 
+For direct face selection, create a session with
+`ExperimentalLayoutSession.withDirectFonts(primaryName, primaryBytes,
+alternateName, alternateBytes, fontSize)` and call `openDirectFontPages(bytes)`.
+Each paragraph uses one of the supplied faces. `geometry.paragraphFontSlot`
+returns its slot (`0` for primary, `1` for alternate). Glyph IDs are face
+local: index outlines by `(slot, glyph ID)` and scale using that face's
+units per em. Existing page buffers are unchanged. This single-section
+profile resolves validated document defaults, paragraph style ancestors,
+and direct run overrides. It does not do fallback, theme resolution, or
+mixed-face lines.
+
 For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
 returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageMetrics(index)` for each sheet's section ordinal and `spec`.
 The handle has the same native one-shot preview methods as `openPages`;
 working drafts remain restricted to one section.
+A guarded final inline page-break run moves the following paragraph without
+adding text offsets. Its source paragraph is selectable but read-only;
+preview edits to the following paragraph preserve the break.
 
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.

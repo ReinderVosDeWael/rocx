@@ -177,6 +177,9 @@ fn main() {
         ))
         .unwrap();
     let writer_corpus = writer_corpus(font.clone(), font_size);
+    let direct_fonts = direct_font_fixture(font.clone(), font_size, false);
+    let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
+    let inline_break = trailing_page_break_fixture(font.clone(), font_size);
     let breaks = LayoutSession::new(font, font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -221,6 +224,9 @@ fn main() {
             "romans": romans,
             "nestedLists": nested_lists,
             "writerCorpus": writer_corpus,
+            "directFonts": direct_fonts,
+            "inheritedFonts": inherited_fonts,
+            "inlineBreak": inline_break,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -620,6 +626,80 @@ fn writer_corpus(font: Vec<u8>, font_size: i32) -> Value {
             .open_sized_section_pages(input)
             .err()
             .expect("expected an unsupported Writer input")
+    }))
+}
+
+fn direct_font_fixture(primary: Vec<u8>, font_size: i32, inherited: bool) -> Value {
+    const ALTERNATE: &[u8] =
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf");
+    const FIRST: &[u8] =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-direct-faces.docx");
+    const SECOND: &[u8] =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-direct-faces-alt.docx");
+    const INHERITED: &[u8] =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-inherited-faces.docx");
+    const INHERITED_UPDATED: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inherited-faces-alt.docx"
+    );
+    let (docs, paragraphs, edit) = if inherited {
+        ([INHERITED, INHERITED_UPDATED], 4, 1)
+    } else {
+        ([FIRST, SECOND], 3, 2)
+    };
+    let mut session = LayoutSession::with_direct_fonts(
+        "Layout Primary".into(),
+        primary,
+        "Layout Alternate".into(),
+        ALTERNATE.to_vec(),
+        font_size,
+    )
+    .unwrap();
+    json!(docs.map(|input| {
+        let opened = session.open_direct_font_pages(input).unwrap();
+        let geometry = opened.geometry();
+        let face_slots: Vec<_> = (0..paragraphs)
+            .map(|paragraph| geometry.paragraph_font_slot(paragraph))
+            .collect();
+        let caret = geometry
+            .caret_box(
+                TextPoint {
+                    paragraph: edit,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        let export = opened
+            .preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap();
+        json!({ "snapshot": physical_result(geometry), "slots": face_slots, "export": export })
+    }))
+}
+
+fn trailing_page_break_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    const FLAT: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break-flat.docx"
+    );
+    const SPLIT: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    json!([FLAT, SPLIT, FLAT].map(|docx| {
+        let opened = session.open_sized_section_pages(docx).unwrap();
+        let geometry = opened.geometry();
+        let caret = geometry
+            .caret_box(
+                TextPoint {
+                    paragraph: 1,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        let export = opened
+            .preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap();
+        json!({ "snapshot": physical_result(geometry), "export": export })
     }))
 }
 

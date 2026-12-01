@@ -55,6 +55,8 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     page_metrics: Vec<PageMetrics>,
     #[serde(skip)]
+    paragraph_font_slots: Option<Arc<[Option<u8>]>>,
+    #[serde(skip)]
     pub(crate) owner: Arc<()>,
     #[serde(skip)]
     pub(crate) stories: Vec<crate::PageStories>,
@@ -79,6 +81,15 @@ pub struct PhysicalSnapshot {
 }
 
 impl PhysicalSnapshot {
+    /// Return the face slot for a zero-based body paragraph. Tables and
+    /// out-of-range indices have no slot; legacy paragraphs use slot 0.
+    pub fn paragraph_font_slot(&self, paragraph: usize) -> Option<u8> {
+        self.layout.paragraphs.get(paragraph)?;
+        self.paragraph_font_slots
+            .as_ref()
+            .map_or(Some(0), |slots| slots.get(paragraph).copied().flatten())
+    }
+
     /// Return the geometry of the zero-based physical page, if it exists.
     pub fn page_metrics(&self, index: usize) -> Option<PageMetrics> {
         self.page_metrics.get(index).copied()
@@ -99,7 +110,7 @@ impl PhysicalSnapshot {
 
 #[derive(Debug, Default)]
 pub(crate) struct PhysicalCache {
-    font_metrics: OnceLock<Result<FontMetrics, String>>,
+    font_metrics: [OnceLock<Result<FontMetrics, String>>; 2],
     paragraphs: Vec<CachedParagraph>,
     sections: Vec<CachedSection>,
 }
@@ -252,6 +263,7 @@ struct Layers<'a> {
     images: Option<&'a PreparedImages<'a>>,
     paint: BodyPaint<'a>,
     tab_stops: &'a [Vec<i32>],
+    face_slots: &'a [u8],
 }
 
 pub(crate) struct SectionAssets<'a> {
@@ -394,7 +406,30 @@ impl RowMetrics {
     }
 }
 
+struct BodyMetrics<'a> {
+    primary: RowMetrics,
+    alternate: Option<RowMetrics>,
+    face_slots: &'a [u8],
+}
+
+impl BodyMetrics<'_> {
+    fn for_paragraph(&mut self, paragraph: usize) -> &mut RowMetrics {
+        if self.face_slots.get(paragraph) == Some(&1) {
+            self.alternate.as_mut().expect("validated alternate face")
+        } else {
+            &mut self.primary
+        }
+    }
+}
+
 impl LayoutSession {
+    fn physical_font_metrics(&self, slot: u8) -> Result<FontMetrics, String> {
+        let font = self.font_for_slot(slot).ok_or("unavailable font slot")?;
+        self.physical.font_metrics[usize::from(slot)]
+            .get_or_init(|| FontMetrics::from_font(font))
+            .clone()
+    }
+
     /// Lay out a single section with fixed page and paragraph geometry.
     ///
     /// Paragraph before-spacing stays with its first row, even at page top.
@@ -442,6 +477,37 @@ impl LayoutSession {
         sizes: &[ParagraphSize],
     ) -> Result<PhysicalSnapshot, String> {
         self.layout_styled_pages(text, spec, Styles::Explicit(styles), Some(sizes))
+    }
+
+    /// Lay out sized body paragraphs in one section, one face slot per paragraph.
+    pub(crate) fn layout_direct_font_pages(
+        &mut self,
+        text: &[String],
+        spec: PageSpec,
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        face_slots: &[u8],
+    ) -> Result<PhysicalSnapshot, String> {
+        if self.direct_font_names().is_none() {
+            return Err("direct font layout requires a two-face catalog".into());
+        }
+        if face_slots.len() != text.len() {
+            return Err("expected one font slot per paragraph".into());
+        }
+        if let Some((index, slot)) = face_slots.iter().enumerate().find(|&(_, &slot)| slot > 1) {
+            return Err(format!("paragraph {index}: unavailable font slot {slot}"));
+        }
+        self.layout_page_plan(
+            text,
+            &[crate::SectionPages::next(text.len(), spec)],
+            Styles::Explicit(styles),
+            Some(sizes),
+            false,
+            Layers {
+                face_slots,
+                ..Layers::default()
+            },
+        )
     }
 
     /// Lay out nonempty consecutive NextPage sections using global body indices.
@@ -559,6 +625,7 @@ impl LayoutSession {
                 images: (!images.is_empty()).then_some(&images),
                 paint,
                 tab_stops,
+                ..Layers::default()
             },
         )
     }
@@ -621,12 +688,12 @@ impl LayoutSession {
             images: None,
         };
         let start = flow.next((0, 0)).ok_or("story band has no rows")?;
-        let font = self
-            .physical
-            .font_metrics
-            .get_or_init(|| FontMetrics::from_font(&self.font))
-            .clone()?;
-        let mut page = compose_page(flow, styles, band, &mut RowMetrics::new(font), start, 0)?;
+        let mut metrics = BodyMetrics {
+            primary: RowMetrics::new(self.physical_font_metrics(0)?),
+            alternate: None,
+            face_slots: &[],
+        };
+        let mut page = compose_page(flow, styles, band, &mut metrics, start, 0)?;
         if page.next.is_some() {
             return Err("story rows do not fit on one page within the band".into());
         }
@@ -688,6 +755,7 @@ impl LayoutSession {
             images,
             paint,
             tab_stops,
+            face_slots,
         }: Layers<'_>,
     ) -> Result<PhysicalSnapshot, String> {
         if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
@@ -723,12 +791,14 @@ impl LayoutSession {
             start = section.end;
         }
         styles.validate()?;
-        let font_metrics = self
-            .physical
-            .font_metrics
-            .get_or_init(|| FontMetrics::from_font(&self.font))
-            .clone()?;
-        let mut metrics = RowMetrics::new(font_metrics);
+        let mut metrics = BodyMetrics {
+            primary: RowMetrics::new(self.physical_font_metrics(0)?),
+            alternate: face_slots
+                .contains(&1)
+                .then(|| self.physical_font_metrics(1).map(RowMetrics::new))
+                .transpose()?,
+            face_slots,
+        };
         let width_for = |index| {
             let section = &plan[plan.partition_point(|section| section.end <= index)];
             let widths = section.page.paragraph_widths(styles.get(index), index)?;
@@ -749,6 +819,7 @@ impl LayoutSession {
                 width_for,
                 sizes,
                 tab_stops,
+                face_slots,
                 |index| {
                     tables.is_some_and(|t| t.contains_key(&index))
                         || images.is_some_and(|i| i.contains_key(&index))
@@ -756,7 +827,7 @@ impl LayoutSession {
             )?,
             None => {
                 // Legacy validation also applies to a document with no rows.
-                metrics.get(self.size)?;
+                metrics.primary.get(self.size)?;
                 self.paragraph_geometry_for(paragraphs, width_for)?
             }
         };
@@ -866,6 +937,14 @@ impl LayoutSession {
         });
         let glyph_colors = glyph_colors::paint(&rows, &geometry, paint.colors);
         let footnotes = crate::footnotes::place(prepared_notes, &rows, &geometry);
+        let paragraph_font_slots = (!face_slots.is_empty() || tables.is_some()).then(|| {
+            (0..paragraphs.len())
+                .map(|index| {
+                    (!tables.is_some_and(|tables| tables.contains_key(&index)))
+                        .then(|| face_slots.get(index).copied().unwrap_or(0))
+                })
+                .collect()
+        });
         let mut snapshot = PhysicalSnapshot {
             owner: Arc::new(()),
             layout: LayoutSnapshot {
@@ -876,6 +955,7 @@ impl LayoutSession {
             rows,
             footnotes,
             page_metrics,
+            paragraph_font_slots,
             stories: Vec::new(),
             list_labels: Vec::new(),
             table_rows,
@@ -901,7 +981,7 @@ fn resolve_keep_next(
     paragraphs: &[Arc<Vec<Line>>],
     styles: &mut [FlowStyle],
     plan: &[SectionGeometry],
-    metrics: &mut RowMetrics,
+    metrics: &mut BodyMetrics<'_>,
 ) -> Result<(), String> {
     for section in plan {
         let room = i64::from(section.page.limit) - i64::from(section.page.top);
@@ -921,6 +1001,7 @@ fn resolve_keep_next(
                 next = None;
                 continue;
             };
+            let metrics = metrics.for_paragraph(i);
             let first = metrics.row(style, 0, first)?;
             let mut height = first.height();
             let mut last_gap = first.gap;
@@ -955,7 +1036,7 @@ impl PhysicalCache {
         styles: Styles<'_>,
         plan: &[SectionGeometry],
         sectioned: bool,
-        metrics: &mut RowMetrics,
+        metrics: &mut BodyMetrics<'_>,
     ) -> Result<usize, String> {
         let mut sections = Vec::with_capacity(plan.len());
         let mut hits = 0;
@@ -1035,7 +1116,7 @@ impl ComposedPage {
         styles: Styles<'_>,
         old: &[CachedParagraph],
         mut page: PageGeometry,
-        metrics: &mut RowMetrics,
+        metrics: &mut BodyMetrics<'_>,
     ) -> Result<bool, String> {
         let last = self.tail;
         let (last_block, last_line) = last.cursor;
@@ -1082,6 +1163,7 @@ impl ComposedPage {
                 // Only a paragraph starting inside these rows can change
                 // their placement via a break-before flag. Conservatively
                 // invalidate all pages consuming a changed keep-lines flag.
+                // Wrapped identity includes the face even for empty rows.
                 old.table.is_some()
                     || old.image_extent.is_some()
                     || Arc::as_ptr(lines) != old.lines.as_ptr()
@@ -1115,6 +1197,7 @@ impl ComposedPage {
         if line == 0 && style.page_break_before {
             return Ok(true);
         }
+        let metrics = metrics.for_paragraph(paragraph);
         let next_metrics = metrics.row(style, line, &current[paragraph][line])?;
         let top = following_top(
             last,
@@ -1256,7 +1339,7 @@ fn compose_page(
     flow: FlowLines<'_>,
     styles: Styles<'_>,
     mut page: PageGeometry,
-    metrics: &mut RowMetrics,
+    metrics: &mut BodyMetrics<'_>,
     start: Cursor,
     first_before: i32,
 ) -> Result<ComposedPage, String> {
@@ -1343,6 +1426,7 @@ fn compose_page(
             break;
         }
         let wrapped = &paragraphs[paragraph][line];
+        let metrics = metrics.for_paragraph(paragraph);
         let row_metrics = metrics.row(style, line, wrapped)?;
         let top = if let Some(previous) = tail {
             following_top(
@@ -1531,6 +1615,7 @@ mod tests {
     use crate::SizeSpan;
 
     const FONT: &[u8] = include_bytes!("../tests/fonts/DejaVuSans-subset.ttf");
+    const ALTERNATE_FONT: &[u8] = include_bytes!("../tests/fonts/NotoSans-subset.ttf");
     const SIZE: i32 = 12 * 64;
     // The fixture's hhea ascent/descent (1901/-483 design units, 2048 UPEM).
     const ASCENT: i32 = 713;
@@ -1545,6 +1630,17 @@ mod tests {
 
     fn session() -> LayoutSession {
         LayoutSession::new(FONT.to_vec(), SIZE).unwrap()
+    }
+
+    fn direct_session() -> LayoutSession {
+        LayoutSession::with_direct_fonts(
+            "Primary".into(),
+            FONT.to_vec(),
+            "Alternate".into(),
+            ALTERNATE_FONT.to_vec(),
+            SIZE,
+        )
+        .unwrap()
     }
 
     fn session_with_leading() -> LayoutSession {
@@ -1589,6 +1685,148 @@ mod tests {
 
     fn input(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).into()).collect()
+    }
+
+    #[test]
+    fn direct_font_faces_wrap_and_measure_independently_and_reuse_warm_geometry() {
+        let mut engine = direct_session();
+        let text = input(&["WWWW\n", "WWWW\n"]);
+        let standalone = |font: &[u8], sheet| {
+            LayoutSession::new(font.to_vec(), SIZE)
+                .unwrap()
+                .layout_pages(&text[..1], sheet)
+                .unwrap()
+        };
+        let mut sheet = spec(4000);
+        let full_widths = [FONT, ALTERNATE_FONT]
+            .map(|font| standalone(font, sheet).layout.paragraphs[0][0].width);
+        assert_ne!(full_widths[0], full_widths[1]);
+        sheet.width = full_widths.into_iter().min().unwrap() + sheet.left + sheet.right;
+        let expected = [FONT, ALTERNATE_FONT].map(|font| standalone(font, sheet));
+        assert_ne!(expected[0].rows[0].len(), expected[1].rows[0].len());
+        assert_ne!(
+            expected[0].rows[0][0].baseline - sheet.top,
+            expected[1].rows[0][0].baseline - sheet.top
+        );
+
+        let mut styles = [FlowStyle::default(); 2];
+        styles[1].page_break_before = true;
+        let sizes = [SIZE; 2].map(uniform_size);
+        let layout = |engine: &mut LayoutSession| {
+            engine
+                .layout_direct_font_pages(&text, sheet, &styles, &sizes, &[0, 1])
+                .unwrap()
+        };
+        let cold = layout(&mut engine);
+        assert_eq!(cold.layout.reuse.shaped_hits, 0);
+        assert_eq!(cold.rows.len(), 2);
+        for (slot, standalone) in expected.iter().enumerate() {
+            assert_eq!(cold.paragraph_font_slot(slot), Some(slot as u8));
+            assert_eq!(
+                cold.layout.paragraphs[slot],
+                standalone.layout.paragraphs[0]
+            );
+            assert!(
+                cold.layout.paragraphs[slot]
+                    .last()
+                    .unwrap()
+                    .glyphs
+                    .is_empty()
+            );
+            assert_eq!(cold.rows[slot].len(), standalone.rows[0].len());
+            for (row, expected) in cold.rows[slot].iter().zip(standalone.rows[0].iter()) {
+                assert_eq!(
+                    *row,
+                    Row {
+                        paragraph: slot,
+                        ..expected.clone()
+                    }
+                );
+            }
+        }
+        assert_eq!(cold.paragraph_font_slot(2), None);
+
+        let warm = layout(&mut engine);
+        assert_eq!(
+            (warm.layout.reuse.shaped_hits, warm.layout.reuse.line_hits),
+            (2, 2)
+        );
+        assert_eq!(warm.layout.reuse.page_hits, 2);
+        assert_eq!(warm.rows, cold.rows);
+        assert_eq!(warm.layout.pages, cold.layout.pages);
+
+        let legacy = engine.layout_pages(&text[..1], sheet).unwrap();
+        assert_eq!(legacy.layout.reuse.line_hits, 1);
+        assert_eq!(legacy.paragraph_font_slot(0), Some(0));
+        assert_eq!(legacy.rows, expected[0].rows);
+    }
+
+    #[test]
+    fn deferred_empty_paragraph_revalidates_fit_after_face_change() {
+        let mut engine = direct_session();
+        let text = input(&["A", ""]);
+        let sheet = spec(2 * ROW_HEIGHT);
+        let styles = [FlowStyle::default(); 2];
+        let sizes = [SIZE; 2].map(uniform_size);
+        let layout = |engine: &mut LayoutSession, slot| {
+            engine
+                .layout_direct_font_pages(&text, sheet, &styles, &sizes, &[0, slot])
+                .unwrap()
+        };
+
+        let deferred = layout(&mut engine, 1);
+        assert_eq!(deferred.rows.len(), 2);
+        assert_eq!(deferred.paragraph_font_slot(1), Some(1));
+        assert_eq!(layout(&mut engine, 1).layout.reuse.page_hits, 2);
+
+        let joined = layout(&mut engine, 0);
+        let cold = layout(&mut direct_session(), 0);
+        assert_eq!(joined.rows, cold.rows);
+        assert_eq!(joined.layout.pages, cold.layout.pages);
+        assert_eq!(joined.layout.paragraphs, cold.layout.paragraphs);
+        assert_eq!(joined.rows.len(), 1);
+        assert_eq!(joined.rows[0][1].bottom, sheet.height - sheet.bottom);
+        assert_eq!(joined.layout.reuse.page_hits, 0);
+        assert_eq!(joined.layout.reuse.line_hits, 1);
+        assert_eq!(joined.paragraph_font_slot(1), Some(0));
+        assert_eq!(deferred.paragraph_font_slot(1), Some(1));
+
+        let split_again = layout(&mut engine, 1);
+        assert_eq!(split_again.rows, deferred.rows);
+        assert_eq!(split_again.layout.reuse.line_hits, 2);
+        assert_eq!(split_again.layout.reuse.page_hits, 0);
+    }
+
+    #[test]
+    fn direct_font_layout_rejects_invalid_slots_and_does_not_fallback() {
+        let mut engine = direct_session();
+        let text = input(&["😀"]);
+        let styles = [FlowStyle::default()];
+        let sizes = [uniform_size(SIZE)];
+        let layout = |engine: &mut LayoutSession, slots| {
+            engine.layout_direct_font_pages(&text, spec(2000), &styles, &sizes, slots)
+        };
+        assert!(
+            layout(&mut session(), &[0])
+                .unwrap_err()
+                .contains("catalog")
+        );
+        assert!(
+            layout(&mut engine, &[])
+                .unwrap_err()
+                .contains("one font slot")
+        );
+        assert!(
+            layout(&mut engine, &[2])
+                .unwrap_err()
+                .contains("font slot 2")
+        );
+        assert!(layout(&mut engine, &[0]).is_ok());
+        assert!(
+            layout(&mut engine, &[1])
+                .unwrap_err()
+                .contains("paragraph 0: missing font glyph at scalar offset 0")
+        );
     }
 
     #[test]
@@ -1697,6 +1935,8 @@ mod tests {
         };
         let cold = layout(&mut session);
         assert_eq!(cold.rows.len(), 2);
+        assert_eq!(cold.paragraph_font_slot(0), Some(0));
+        assert_eq!(cold.paragraph_font_slot(1), None);
         let head = &cold.table_rows[0][0];
         assert_eq!((head.fragment_start, head.fragment_end), (0, 2));
         assert_eq!(

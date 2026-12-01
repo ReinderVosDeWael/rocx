@@ -23,7 +23,7 @@ function element() {
 async function setup(t) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
-    "tablefragments", "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection",
+    "tablefragments", "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection", "directfonts",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -111,6 +111,50 @@ test("the same outline is painted at each glyph's resolved size", async (t) => {
     { href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)" },
     { href: "#page-0-glyph-0", transform: "translate(300 780) scale(0.5 -0.5)" },
   ]);
+});
+
+test("two face slots keep colliding glyph IDs and units per em separate", async (t) => {
+  const { controls, requests, reply, emptyPage, layout } = await setup(t);
+  controls.directfonts.click();
+  const request = requests.at(-1);
+  assert.equal(request.directFonts, true);
+  const page = {
+    ...emptyPage,
+    lines: Uint32Array.of(
+      0, 0, 0, 1, 600, 0, 1, 0, 0,
+      1, 0, 0, 1, 600, 1, 1, 0, 0,
+      1, 1, 1, 2, 600, 2, 1, 0, 0,
+    ),
+    rows: Int32Array.of(0, 0, 100, 500, 800, 900, 1, 0, 100, 1300, 1600, 1700, 1, 1, 100, 2100, 2400, 2500),
+    glyphs: Uint32Array.of(0, 0, 0, 600, 0, 0, 0, -20, 600, 0, 0, 0, 0, 600, 1),
+    glyphSizes: Int32Array.of(768, 768, 768),
+  };
+  reply({
+    type: "layout", id: request.id, revision: 1, source: "physical-direct-faces-alt.docx",
+    editable: false, alternateAtlas: { unitsPerEm: 1000, paths: ["M0 0L7 8Z"] },
+    pages: [{ ...page, fontSlots: Uint8Array.of(0, 1, 1) }],
+  });
+  const [defs, , body] = controls.pages.children[0].children;
+  assert.deepEqual(defs.children.map(({ attributes }) => attributes), [
+    { id: "page-0-face-0-glyph-0", d: "M0 0L1 1Z" },
+    { id: "page-0-face-1-glyph-0", d: "M0 0L7 8Z" },
+  ]);
+  assert.deepEqual(body.children.map(({ attributes }) => attributes), [
+    { href: "#page-0-face-0-glyph-0", transform: "translate(100 800) scale(0.375 -0.375)", "data-font-slot": "0" },
+    { href: "#page-0-face-1-glyph-0", transform: "translate(100 1580) scale(0.768 -0.768)", "data-font-slot": "1" },
+    { href: "#page-0-face-1-glyph-0", transform: "translate(100 2400) scale(0.768 -0.768)", "data-font-slot": "1" },
+  ]);
+  assert.equal(controls.editor.hidden, true);
+
+  controls.open.click();
+  const legacyRequest = requests.at(-1);
+  assert.equal(legacyRequest.directFonts, false);
+  layout(legacyRequest, true, undefined, undefined, page);
+  const [legacyDefs, , legacyBody] = controls.pages.children[0].children;
+  assert.equal(legacyDefs.children.length, 1);
+  assert.equal(legacyDefs.children[0].attributes.id, "page-0-glyph-0");
+  assert.equal(legacyBody.children[1].attributes.transform, "translate(100 1580) scale(0.375 -0.375)");
+  assert.equal(controls.editor.hidden, false);
 });
 
 test("row-local glyph colors affect only body uses, not shared paths or selection", async (t) => {

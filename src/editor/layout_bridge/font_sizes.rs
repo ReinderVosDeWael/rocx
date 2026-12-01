@@ -1,8 +1,8 @@
-//! Size-only cascade for the opt-in layout profile, not a Word style engine.
+//! Guarded size and opt-in Latin face cascade, not a Word style engine.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Profile, ResolvedParagraphSizes};
+use super::{Profile, ResolvedParagraphSizes, direct_faces};
 use crate::{
     Diagnostic, Result, Rule,
     xml::{Content, Node},
@@ -10,7 +10,7 @@ use crate::{
 
 pub(super) struct SizeResolver<'a> {
     catalog: Catalog<'a>,
-    document_size: i32,
+    document_defaults: RunDefaults<'a>,
     pub(super) suppresses_auto_hyphens: bool,
 }
 
@@ -19,14 +19,18 @@ impl<'a> SizeResolver<'a> {
         if baseline <= 0 {
             return Err(unsupported("font size baseline", "expected a positive size").into());
         }
-        let (catalog, document_size, suppresses_auto_hyphens) =
+        let (catalog, document_defaults, suppresses_auto_hyphens) =
             Catalog::read(styles, baseline, profile)
                 .map_err(|message| unsupported("styles", message))?;
         Ok(Self {
             catalog,
-            document_size,
+            document_defaults,
             suppresses_auto_hyphens,
         })
+    }
+
+    pub(super) fn new_with_faces(styles: Option<&'a Node>, baseline: i32) -> Result<Self> {
+        Self::new(styles, baseline, Profile::DirectFontFaces)
     }
 
     pub(super) fn body(&mut self, body: &'a Node) -> Result<Vec<ResolvedParagraphSizes>> {
@@ -43,6 +47,7 @@ impl<'a> SizeResolver<'a> {
             .filter(|(_, node)| node.name == "w:p")
             .map(|(index, paragraph)| {
                 self.paragraph_with_links(paragraph, &format!("body block {index}"), allow_links)
+                    .map(|(sizes, _)| sizes)
             })
             .collect()
     }
@@ -85,47 +90,56 @@ impl<'a> SizeResolver<'a> {
                     return Err("image paragraphs do not support a base style for Normal".into());
                 }
             }
-            let mut active = false;
-            for style in styles
-                .into_iter()
-                .flat_map(Node::elements)
-                .filter(|style| style.name == "w:style" && style.get("w:type") == Some("character"))
-            {
-                if !style_default(style)? {
-                    continue;
-                }
-                if active {
-                    return Err("duplicate default character styles".into());
-                }
-                active = true;
-                let id = required_id(style, "w:styleId")?;
-                if !matches!(self.catalog.by_id.get(id), Some(Some(_))) {
-                    return Err(format!("duplicate active style ID {id:?}"));
-                }
-                shape(
-                    style,
-                    &["w:type", "w:styleId", "w:default", "w:customStyle"],
-                    true,
-                )?;
-                super::unique_properties(style)?;
-                for child in style.elements() {
-                    match child.name.as_str() {
-                        "w:name" | "w:aliases" | "w:uiPriority" | "w:semiHidden"
-                        | "w:unhideWhenUsed" | "w:qFormat" | "w:rsid" => {
-                            shape(child, &["w:val"], false)?
-                        }
-                        "w:rPr" => shape(child, &[], false)?,
-                        _ => {
-                            return Err(format!(
-                                "unsupported {} in default character style",
-                                child.name
-                            ));
+            Ok(())
+        })();
+        check.map_err(|message| unsupported("styles", message))?;
+        self.verify_default_character_style(styles)
+    }
+
+    /// A default character style must not supply formatting (including a face)
+    /// outside the supported paragraph-style and document-default cascade.
+    pub(super) fn verify_default_character_style(&self, styles: Option<&Node>) -> Result<()> {
+        let check: Check<()> =
+            (|| {
+                let mut active = false;
+                for style in styles.into_iter().flat_map(Node::elements).filter(|style| {
+                    style.name == "w:style" && style.get("w:type") == Some("character")
+                }) {
+                    if !style_default(style)? {
+                        continue;
+                    }
+                    if active {
+                        return Err("duplicate default character styles".into());
+                    }
+                    active = true;
+                    let id = required_id(style, "w:styleId")?;
+                    if !matches!(self.catalog.by_id.get(id), Some(Some(_))) {
+                        return Err(format!("duplicate active style ID {id:?}"));
+                    }
+                    shape(
+                        style,
+                        &["w:type", "w:styleId", "w:default", "w:customStyle"],
+                        true,
+                    )?;
+                    super::unique_properties(style)?;
+                    for child in style.elements() {
+                        match child.name.as_str() {
+                            "w:name" | "w:aliases" | "w:uiPriority" | "w:semiHidden"
+                            | "w:unhideWhenUsed" | "w:qFormat" | "w:rsid" => {
+                                shape(child, &["w:val"], false)?
+                            }
+                            "w:rPr" => shape(child, &[], false)?,
+                            _ => {
+                                return Err(format!(
+                                    "unsupported {} in default character style",
+                                    child.name
+                                ));
+                            }
                         }
                     }
                 }
-            }
-            Ok(())
-        })();
+                Ok(())
+            })();
         check.map_err(|message| unsupported("styles", message).into())
     }
 
@@ -134,6 +148,15 @@ impl<'a> SizeResolver<'a> {
         paragraph: &'a Node,
         location: &str,
     ) -> Result<ResolvedParagraphSizes> {
+        self.paragraph_with_inherited_face(paragraph, location)
+            .map(|(sizes, _)| sizes)
+    }
+
+    pub(super) fn paragraph_with_inherited_face(
+        &mut self,
+        paragraph: &'a Node,
+        location: &str,
+    ) -> Result<(ResolvedParagraphSizes, Option<&'a str>)> {
         self.paragraph_with_links(paragraph, location, false)
     }
 
@@ -142,7 +165,7 @@ impl<'a> SizeResolver<'a> {
         paragraph: &'a Node,
         location: &str,
         allow_links: bool,
-    ) -> Result<ResolvedParagraphSizes> {
+    ) -> Result<(ResolvedParagraphSizes, Option<&'a str>)> {
         let explicit =
             paragraph_style(paragraph).map_err(|message| unsupported(location, message))?;
         let style = match explicit {
@@ -152,12 +175,12 @@ impl<'a> SizeResolver<'a> {
                 .default_paragraph()
                 .map_err(|message| unsupported("styles", message))?,
         };
-        let default_size = match style {
+        let defaults = match style {
             Some(id) => self
                 .catalog
-                .resolve(id, self.document_size)
+                .resolve(id, self.document_defaults)
                 .map_err(|message| unsupported(location, message))?,
-            None => self.document_size,
+            None => self.document_defaults,
         };
         let mut run_sizes = Vec::new();
         let runs = paragraph.elements().flat_map(|node| {
@@ -174,12 +197,15 @@ impl<'a> SizeResolver<'a> {
                 .map_err(|message| {
                     unsupported(&format!("{location} run {}", run_sizes.len()), message)
                 })?;
-            run_sizes.push(size.unwrap_or(default_size));
+            run_sizes.push(size.unwrap_or(defaults.size));
         }
-        Ok(ResolvedParagraphSizes {
-            default_size,
-            run_sizes,
-        })
+        Ok((
+            ResolvedParagraphSizes {
+                default_size: defaults.size,
+                run_sizes,
+            },
+            defaults.face,
+        ))
     }
 }
 
@@ -190,6 +216,27 @@ fn unsupported(location: &str, message: impl Into<String>) -> Diagnostic {
     Diagnostic::new(Rule::UnsupportedProfile, message).at(location)
 }
 
+#[derive(Clone, Copy)]
+struct RunDefaults<'a> {
+    size: i32,
+    face: Option<&'a str>,
+}
+
+#[derive(Default)]
+struct RunOverrides<'a> {
+    size: Option<i32>,
+    face: Option<&'a str>,
+}
+
+impl<'a> RunOverrides<'a> {
+    fn apply(self, base: RunDefaults<'a>) -> RunDefaults<'a> {
+        RunDefaults {
+            size: self.size.unwrap_or(base.size),
+            face: self.face.or(base.face),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Catalog<'a> {
     // None marks a duplicate ID. A collision matters only if the ID is selected.
@@ -197,12 +244,25 @@ struct Catalog<'a> {
     default_candidates: Vec<&'a Node>,
     default_table_candidates: Vec<&'a Node>,
     default_id: Option<Option<&'a str>>,
-    resolved: BTreeMap<&'a str, i32>,
+    resolved: BTreeMap<&'a str, RunDefaults<'a>>,
+    allow_faces: bool,
 }
 
 impl<'a> Catalog<'a> {
-    fn read(root: Option<&'a Node>, baseline: i32, profile: Profile) -> Check<(Self, i32, bool)> {
-        let mut catalog = Self::default();
+    fn read(
+        root: Option<&'a Node>,
+        baseline: i32,
+        profile: Profile,
+    ) -> Check<(Self, RunDefaults<'a>, bool)> {
+        let allow_faces = matches!(profile, Profile::DirectFontFaces);
+        let mut catalog = Self {
+            allow_faces,
+            ..Self::default()
+        };
+        let baseline = RunDefaults {
+            size: baseline,
+            face: None,
+        };
         let Some(root) = root else {
             return Ok((catalog, baseline, false));
         };
@@ -235,9 +295,11 @@ impl<'a> Catalog<'a> {
                 _ => return Err(format!("unsupported {} in w:styles", child.name)),
             }
         }
-        let (size, suppresses_auto_hyphens) =
-            defaults.map_or(Ok((None, false)), |node| document_defaults(node, profile))?;
-        Ok((catalog, size.unwrap_or(baseline), suppresses_auto_hyphens))
+        let (run, suppresses_auto_hyphens) = defaults
+            .map(|node| document_default_properties(node, allow_faces, profile.allows_sections()))
+            .transpose()?
+            .unwrap_or_default();
+        Ok((catalog, run.apply(baseline), suppresses_auto_hyphens))
     }
 
     fn default_paragraph(&mut self) -> Check<Option<&'a str>> {
@@ -257,16 +319,16 @@ impl<'a> Catalog<'a> {
         Ok(id)
     }
 
-    fn resolve(&mut self, id: &'a str, document_size: i32) -> Check<i32> {
+    fn resolve(&mut self, id: &'a str, document: RunDefaults<'a>) -> Check<RunDefaults<'a>> {
         // Walk towards the base iteratively (no input-dependent call stack).
-        // Even a base whose size is overridden must have supported markup.
+        // Even a base whose size or face is overridden must have supported markup.
         let mut pending = Vec::new();
         let mut visited = BTreeSet::new();
         let mut current = Some(id);
-        let mut size = document_size;
+        let mut defaults = document;
         while let Some(id) = current {
             if let Some(&cached) = self.resolved.get(id) {
-                size = cached;
+                defaults = cached;
                 break;
             }
             if !visited.insert(id) {
@@ -277,16 +339,16 @@ impl<'a> Catalog<'a> {
                 Some(None) => return Err(format!("duplicate active style ID {id:?}")),
                 None => return Err(format!("missing paragraph style {id:?}")),
             };
-            let (base, own_size) = paragraph_style_data(style)
+            let (base, own) = paragraph_style_data(style, self.allow_faces)
                 .map_err(|message| format!("paragraph style {id:?}: {message}"))?;
-            pending.push((id, own_size));
+            pending.push((id, own));
             current = base;
         }
-        for (id, own_size) in pending.into_iter().rev() {
-            size = own_size.unwrap_or(size);
-            self.resolved.insert(id, size);
+        for (id, own) in pending.into_iter().rev() {
+            defaults = own.apply(defaults);
+            self.resolved.insert(id, defaults);
         }
-        Ok(size)
+        Ok(defaults)
     }
 }
 
@@ -306,7 +368,10 @@ fn style_default(style: &Node) -> Check<bool> {
     }
 }
 
-fn paragraph_style_data(style: &Node) -> Check<(Option<&str>, Option<i32>)> {
+fn paragraph_style_data(
+    style: &Node,
+    allow_faces: bool,
+) -> Check<(Option<&str>, RunOverrides<'_>)> {
     if !paragraph_kind(style) {
         return Err("expected a paragraph style".into());
     }
@@ -317,7 +382,7 @@ fn paragraph_style_data(style: &Node) -> Check<(Option<&str>, Option<i32>)> {
     )?;
     style_default(style)?;
     let base = one(style, "w:basedOn")?.map(reference).transpose()?;
-    let size = one(style, "w:rPr")?.map_or(Ok(None), inherited_run_size)?;
+    let run = inherited_run_properties(one(style, "w:rPr")?, allow_faces)?;
     for child in style.elements() {
         match child.name.as_str() {
             "w:basedOn" | "w:rPr" => (),
@@ -333,10 +398,14 @@ fn paragraph_style_data(style: &Node) -> Check<(Option<&str>, Option<i32>)> {
         }
     }
     one(style, "w:pPr")?;
-    Ok((base, size))
+    Ok((base, run))
 }
 
-fn document_defaults(defaults: &Node, profile: Profile) -> Check<(Option<i32>, bool)> {
+fn document_default_properties(
+    defaults: &Node,
+    allow_faces: bool,
+    allow_hyphenation_suppression: bool,
+) -> Check<(RunOverrides<'_>, bool)> {
     shape(defaults, &[], true)?;
     let run = one(defaults, "w:rPrDefault")?;
     let paragraph = one(defaults, "w:pPrDefault")?;
@@ -355,7 +424,7 @@ fn document_defaults(defaults: &Node, profile: Profile) -> Check<(Option<i32>, b
     }
     let mut suppresses_auto_hyphens = false;
     if let Some(props) = paragraph.map(|p| one(p, "w:pPr")).transpose()?.flatten() {
-        shape(props, &[], profile.allows_sections())?;
+        shape(props, &[], allow_hyphenation_suppression)?;
         for prop in props.elements() {
             if prop.name != "w:suppressAutoHyphens" {
                 return Err(format!("unsupported {} in w:pPr", prop.name));
@@ -373,23 +442,35 @@ fn document_defaults(defaults: &Node, profile: Profile) -> Check<(Option<i32>, b
             suppresses_auto_hyphens = true;
         }
     }
-    let size = match run {
-        Some(run) => one(run, "w:rPr")?.map_or(Ok(None), inherited_run_size),
-        None => Ok(None),
-    }?;
-    Ok((size, suppresses_auto_hyphens))
+    let run = inherited_run_properties(
+        run.map(|r| one(r, "w:rPr")).transpose()?.flatten(),
+        allow_faces,
+    )?;
+    Ok((run, suppresses_auto_hyphens))
 }
 
-fn inherited_run_size(props: &Node) -> Check<Option<i32>> {
+fn inherited_run_properties(props: Option<&Node>, allow_faces: bool) -> Check<RunOverrides<'_>> {
+    let Some(props) = props else {
+        return Ok(RunOverrides::default());
+    };
     shape(props, &[], true)?;
-    // No inherited geometry other than w:sz. In particular, a fixed face is
-    // not permission to silently approximate language, script or font markup.
+    // No inherited geometry beyond w:sz and the opt-in exact Latin face.
     for child in props.elements() {
-        if child.name != "w:sz" {
-            return Err(format!("unsupported inherited run property {}", child.name));
+        match child.name.as_str() {
+            "w:sz" => (),
+            "w:rFonts" if allow_faces => (),
+            _ => return Err(format!("unsupported inherited run property {}", child.name)),
         }
     }
-    run_size(props)
+    let size = run_size(props)?;
+    let face = if allow_faces {
+        one(props, "w:rFonts")?
+            .map(direct_faces::declaration)
+            .transpose()?
+    } else {
+        None
+    };
+    Ok(RunOverrides { size, face })
 }
 
 fn run_size(props: &Node) -> Check<Option<i32>> {

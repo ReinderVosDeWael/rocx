@@ -1004,6 +1004,100 @@ try {
   console.log("Firefox final tracked text: inserted scalars select; revision paragraphs are read-only");
   assert.deepEqual(await readOnlyInline("physical-inline-plain-text-control.docx", "content control paragraphs are read-only"), [2, 4, true]);
   console.log("Firefox inline controls: stored scalars select; control paragraphs are read-only");
+  const faceFixture = "physical-direct-faces-alt.docx";
+  for (const [served, source] of [
+    [faceFixture, `fixtures/${faceFixture}`],
+    ["font.ttf", "fonts/DejaVuSans-subset.ttf"],
+    ["alternate-font.ttf", "fonts/NotoSans-subset.ttf"],
+  ]) {
+    const response = await fetch(new URL(served, url));
+    assert.equal(response.ok, true, `GET ${served}: ${response.status}`);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(new URL(
+      `../../../crates/rocx-layout/tests/${source}`, import.meta.url,
+    )), `${served} matches the pinned checkout asset`);
+  }
+  await click("#directfonts");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-faces-alt.docx · read-only"),
+    "opened direct font DOCX");
+  const faces = await evaluate(async (fixture) => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const load = (name) => fetch(new URL(name, location.href));
+    const bytes = async (name) => new Uint8Array(await (await load(name)).arrayBuffer());
+    const atlases = await Promise.all(["font-atlas.json", "alternate-font-atlas.json"]
+      .map(async (name) => (await load(name)).json()));
+    const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+      "Layout Primary", await bytes("font.ttf"), "Layout Alternate", await bytes("alternate-font.ttf"), 768,
+    );
+    const opened = session.openDirectFontPages(await bytes(fixture));
+    const geometry = opened.geometry();
+    try {
+      const slots = [0, 1, 2].map((paragraph) => geometry.paragraphFontSlot(paragraph));
+      const seen = [new Map(), new Map()];
+      let drag;
+      const expected = Array.from({ length: geometry.pageCount }, (_, index) => {
+        const { lines, glyphs, glyphSizes, rows } = geometry.page(index);
+        const visible = [];
+        for (let row = 0; row < lines.length / 9; row++) {
+          const paragraph = lines[row * 9];
+          const slot = slots[paragraph];
+          const { paths, unitsPerEm } = atlases[slot];
+          const [width, first, count] = lines.subarray(row * 9 + 4, row * 9 + 7);
+          const [x, top, baseline, bottom] = rows.subarray(row * 6 + 2, row * 6 + 6);
+          if (paragraph === 1 && !drag) {
+            drag = [0.2, 0.8].map((fraction) => [index, (x + width * fraction) / 64, (top + bottom) / 128]);
+          }
+          for (let glyph = first; glyph < first + count; glyph++) {
+            const [id, dx, dy] = glyphs.subarray(glyph * 5, glyph * 5 + 3);
+            if (!paths[id]) continue;
+            seen[slot].set(id, paths[id]);
+            const scale = glyphSizes[glyph] / unitsPerEm;
+            visible.push([slot, paths[id], `translate(${x + (dx | 0)} ${baseline + (dy | 0)}) scale(${scale} ${-scale})`]);
+          }
+        }
+        return visible;
+      });
+      const inherited = session.openDirectFontPages(await bytes("physical-inherited-faces.docx"));
+      const inheritedGeometry = inherited.geometry();
+      let inheritedSlots;
+      try {
+        inheritedSlots = [0, 1, 2, 3].map((p) => inheritedGeometry.paragraphFontSlot(p));
+      } finally {
+        inheritedGeometry.free();
+        inherited.free();
+      }
+      return {
+        slots, drag, expected, inheritedSlots,
+        upem: atlases.map((atlas) => atlas.unitsPerEm),
+        collision: [...seen[0]].some(([id, path]) => seen[1].has(id) && seen[1].get(id) !== path),
+        readOnly: document.querySelector("#editor").hidden &&
+          ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled),
+        actual: [...document.querySelectorAll("svg.docx")].map((page) =>
+          [...page.querySelectorAll(":scope > g > use")].map((use) => {
+            const path = document.getElementById(use.getAttribute("href").slice(1));
+            return [Number(use.getAttribute("data-font-slot")), path?.getAttribute("d"), use.getAttribute("transform")];
+          })),
+      };
+    } finally {
+      geometry.free();
+      opened.free();
+      session.free();
+    }
+  }, faceFixture);
+  assert.deepEqual(faces.slots, [0, 1, 1]);
+  assert.deepEqual(faces.inheritedSlots, [0, 1, 1, 1]);
+  assert.deepEqual(faces.upem, [2048, 1000]);
+  assert.ok(faces.collision, "the sample contains conflicting outlines at the same numeric glyph ID");
+  assert.deepEqual(faces.actual, faces.expected, "Firefox resolves each painted outline and scale against its selected face");
+  assert.ok(faces.readOnly && faces.drag, "alternate text is visible without draft controls");
+  await evaluate((index) => document.querySelector(`svg[data-page="${index}"]`).scrollIntoView({ block: "center" }), faces.drag[0][0]);
+  const faceStart = await evaluate(pagePoint, ...faces.drag[0]);
+  const faceEnd = await evaluate(pagePoint, ...faces.drag[1]);
+  await mouse(move(faceStart), down, move(faceEnd), up);
+  await waitFor(() => document.querySelector(".selection") && document.querySelector(".caret") &&
+    document.querySelector("#status").textContent.includes("paragraph 2 · scalar offset"), "alternate-face body text remains selectable");
+  console.log("Firefox direct fonts: pinned faces paint distinct outlines and scales, with scalar selection");
+
   await click("#footnoted");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-footnote-long.docx · read-only"),
     "footnote sample");
