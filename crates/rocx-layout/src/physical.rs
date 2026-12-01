@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::{
     FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, ParagraphSize, PlacedLine,
-    SectionStart, Widths,
+    SectionStart, Widths, Wrap,
 };
 use crate::{
     glyph_colors::{self, GlyphColorSpan},
@@ -676,10 +676,19 @@ impl LayoutSession {
         let styles = Styles::Explicit(styles);
         styles.validate()?;
         let band = PageGeometry::try_from(spec)?;
-        let (paragraphs, reuse) = self.paragraph_geometry_sized(
+        let (paragraphs, reuse) = self.paragraph_geometry_filtered(
             text,
-            |index| band.paragraph_widths(styles.get(index), index),
+            |index| {
+                let style = styles.get(index);
+                Ok(Wrap {
+                    widths: band.paragraph_widths(style, index)?,
+                    justify: style.align == FlowAlign::Justify,
+                })
+            },
             sizes,
+            &[],
+            &[],
+            |_| false,
         )?;
         let flow = FlowLines {
             footnotes: &[],
@@ -799,9 +808,10 @@ impl LayoutSession {
                 .transpose()?,
             face_slots,
         };
-        let width_for = |index| {
+        let wrap_for = |index| {
             let section = &plan[plan.partition_point(|section| section.end <= index)];
-            let widths = section.page.paragraph_widths(styles.get(index), index)?;
+            let style = styles.get(index);
+            let widths = section.page.paragraph_widths(style, index)?;
             if tab_stops
                 .get(index)
                 .and_then(|stops| stops.last())
@@ -811,26 +821,26 @@ impl LayoutSession {
                     "body block {index}: explicit left tab stop exceeds the text width"
                 ));
             }
-            Ok(widths)
+            Ok(Wrap {
+                widths,
+                justify: style.align == FlowAlign::Justify,
+            })
         };
-        let (geometry, mut reuse) = match sizes {
-            Some(sizes) => self.paragraph_geometry_filtered(
-                paragraphs,
-                width_for,
-                sizes,
-                tab_stops,
-                face_slots,
-                |index| {
-                    tables.is_some_and(|t| t.contains_key(&index))
-                        || images.is_some_and(|i| i.contains_key(&index))
-                },
-            )?,
-            None => {
-                // Legacy validation also applies to a document with no rows.
-                metrics.primary.get(self.size)?;
-                self.paragraph_geometry_for(paragraphs, width_for)?
-            }
-        };
+        if sizes.is_none() {
+            // Legacy validation also applies to a document with no rows.
+            metrics.primary.get(self.size)?;
+        }
+        let (geometry, mut reuse) = self.paragraph_geometry_filtered(
+            paragraphs,
+            wrap_for,
+            sizes.unwrap_or_default(),
+            tab_stops,
+            face_slots,
+            |index| {
+                tables.is_some_and(|t| t.contains_key(&index))
+                    || images.is_some_and(|i| i.contains_key(&index))
+            },
+        )?;
         glyph_colors::validate(&geometry, paint.colors)?;
         hyperlinks::validate(&geometry, paint.links)?;
         let underline_metrics = underlines::validate(&self.font, &geometry, paint.underlines)?;
@@ -1499,7 +1509,7 @@ fn compose_page(
         let line_box = page.line_box(style, line == 0);
         let spare = (line_box.width() - width).max(0);
         let offset = match style.align {
-            FlowAlign::Left => 0,
+            FlowAlign::Left | FlowAlign::Justify => 0,
             FlowAlign::Center => spare / 2,
             FlowAlign::Right => spare,
         };
@@ -2778,6 +2788,60 @@ mod tests {
         let cold = session().layout_flow_pages(&text, page, &[style]).unwrap();
         assert_eq!(hanging.rows, cold.rows);
         assert_eq!(hanging.layout.paragraphs, cold.layout.paragraphs);
+    }
+
+    #[test]
+    fn justification_reuses_shapes_but_keeps_wraps_and_placement_distinct() {
+        let mut engine = session();
+        let text = input(&["A A A A A A A A A"]);
+        let mut page = spec(2 * ROW_HEIGHT);
+        let mut style = FlowStyle {
+            left: 20,
+            right: 40,
+            first_line: 10,
+            ..FlowStyle::default()
+        };
+        page.width = page.left + style.left + 2330 + style.right + page.right;
+        let plain = engine.layout_flow_pages(&text, page, &[style]).unwrap();
+        let plain_lines = &plain.layout.paragraphs[0];
+        let plain_first = plain_lines[0].clone();
+        assert_eq!(plain.layout.pages.len(), 2);
+        assert_eq!(plain_lines.len(), 3);
+
+        style.align = FlowAlign::Justify;
+        let justified = engine.layout_flow_pages(&text, page, &[style]).unwrap();
+        let lines = &justified.layout.paragraphs[0];
+        assert_eq!(justified.layout.reuse.shaped_hits, 1);
+        assert_eq!(justified.layout.reuse.line_hits, 0);
+        assert_eq!(justified.layout.reuse.page_hits, 0);
+        assert_eq!(engine.cache_stats().wrap_variants, 2);
+        assert_eq!(justified.layout.pages, plain.layout.pages);
+        assert_eq!(lines[0].width, 2320);
+        assert_eq!(lines[1].width, 2330);
+        assert_eq!(lines[2], plain_lines[2]);
+        assert_eq!(justified.rows, plain.rows);
+        assert_eq!(justified.rows[0][0].x, page.left + style.left + 10);
+        assert_eq!(justified.rows[0][1].x, page.left + style.left);
+        let first = &justified.rows[0][0];
+        for caret in &lines[0].carets {
+            assert_eq!(
+                justified.hit_test(0, first.x + caret.x, first.top),
+                Some((0, caret.offset))
+            );
+        }
+        assert_eq!(plain_lines[0], plain_first);
+
+        let cold = session().layout_flow_pages(&text, page, &[style]).unwrap();
+        assert_eq!(cold.layout.paragraphs, justified.layout.paragraphs);
+        assert_eq!(cold.rows, justified.rows);
+        let warm = engine.layout_flow_pages(&text, page, &[style]).unwrap();
+        assert_eq!(warm.layout.reuse.line_hits, 1);
+        assert_eq!(warm.layout.reuse.page_hits, 2);
+        assert!(Arc::ptr_eq(&warm.layout.paragraphs[0], lines));
+        style.align = FlowAlign::Left;
+        let back = engine.layout_flow_pages(&text, page, &[style]).unwrap();
+        assert_eq!(back.layout.reuse.line_hits, 1);
+        assert!(Arc::ptr_eq(&back.layout.paragraphs[0], plain_lines));
     }
 
     #[test]

@@ -144,6 +144,10 @@ A guarded final inline page-break run moves the following paragraph without
 adding text offsets. Its source paragraph is selectable but read-only;
 preview edits to the following paragraph preserve the break.
 
+Direct justified Latin body text uses the same page buffers and hit APIs.
+Paint the reported glyph origins; the kernel has already expanded eligible
+spaces on soft wraps. Hard-ended and final lines retain their natural widths.
+
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.
 Padding has preceding-section metrics but no text, stories or hit regions.

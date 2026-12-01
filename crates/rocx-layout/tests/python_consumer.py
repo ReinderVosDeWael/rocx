@@ -162,6 +162,7 @@ def check(args, target):
         check_application_corpus(session, target)
         check_direct_fonts(target)
         check_inherited_fonts(target)
+        check_justification(session, target)
         check_trailing_inline_break(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
@@ -892,6 +893,40 @@ def check_roman_lists(session, target):
         assert edited == native_output(target, "next_page_sections", path, "--list-edit")
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.read("word/numbering.xml") == after.read("word/numbering.xml")
+
+
+def check_justification(session, target):
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+
+    for suffix, width, alignment in (
+        ("-left", 4629, WD_ALIGN_PARAGRAPH.LEFT),
+        ("", 5440, WD_ALIGN_PARAGRAPH.JUSTIFY),
+    ):
+        path = TESTS / "fixtures" / f"physical-justification{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count
+        for page, expected in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == expected["rows"]
+        assert json.loads(snapshot.page_json(0))[0][1]["width"] == width
+        start = snapshot.caret_box(0, 3, downstream=True)
+        end = snapshot.caret_box(0, 4, downstream=True)
+        assert snapshot.hit_test(0, start.x + 1, start.top) == (0, 3)
+        assert snapshot.hit_test(0, end.x - 1, start.top) == (0, 4)
+        rect, = snapshot.selection_rects((0, 3), (0, 4))
+        assert (rect.left, rect.right) == (start.x, end.x)
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--justify-edit")
+        authored = Document(BytesIO(edited))
+        assert authored.paragraphs[0].alignment == alignment
+        assert authored.paragraphs[1].text == "Af!ter"
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
 
 
 def check_trailing_inline_break(session, target):

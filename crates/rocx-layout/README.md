@@ -242,6 +242,13 @@ wrapping or fallback stops is rejected. The three existing sectioned
 openers are `open_sized_section_pages` (Rust and Python) and
 `openSizedSectionPages` (JavaScript).
 
+These openers also support direct `w:jc` with `w:val="both"` on ordinary Latin body text
+with supported sizes and line breaks. Inter-word U+0020 spaces expand only
+on soft-wrapped rows, without changing scalar offsets, row breaks, or page
+placement. Hard-ended and final rows stay left-aligned. This slice does not
+admit inherited justification, justified headers, footers, or table cells,
+or combine justification with numbering, tabs, or rich inline content.
+
 The same sectioned openers can display unformatted stored result text
 in a direct, clean simple `DATE` or `TIME` field. The layout engine never
 evaluates the instruction. These paragraphs are selectable but not

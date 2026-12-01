@@ -21,9 +21,13 @@ Imported legacy jobs were canceled before dispatch.
 
 All 20 open issues and 19 open PRs were [copied to Forgejo](FORGEJO-CUTOVER.md).
 Continue layout on Forgejo. The first layout PR to qualify is
-[#22](http://forgejo.home/reinder/rocx/pulls/22). The next implementation is
-inherited Latin face selection
-([#20](http://forgejo.home/reinder/rocx/issues/20)).
+[#22](http://forgejo.home/reinder/rocx/pulls/22), at `cffd198`. SSH confirms
+that head and `main` at `2809139`; authenticated Forgejo API or UI access
+is needed to verify hosted checks and advance the queue. Do not treat the
+imported GitHub results as Forgejo checks. A dry merge of font PR #40 and
+Writer PR #38 found conflicts in the layout bridge, `font_sizes.rs`,
+`tables.rs`, and this plan. At convergence, preserve the font cascade,
+explicit hyphenation suppression, and inline-break compatibility checks.
 
 Documentation pass: publish user guides and API references only. Keep build, architecture, release and verification procedures such as the [viewer observation record](VIEWER-COMPATIBILITY-RECORD.md) in the repository.
 
@@ -244,8 +248,19 @@ Native tests, Clippy, and 43 native/Wasm parity tests passed. Installed
 Python is being rerun with a namespace-independent paragraph comparison.
 [Inherited Latin faces (#20)](http://forgejo.home/reinder/rocx/issues/20)
 now resolve validated document defaults and paragraph-style ancestors,
-including empty-row metrics. Native integration passed. This slice does
+including empty-row metrics. Rust, 44 native/Wasm parity cases, strict
+TypeScript, installed Python and Firefox passed locally
+([PR #40](http://forgejo.home/reinder/rocx/pulls/40)). This slice does
 not add script routing or independently admit the original Writer file.
+
+[Paragraph justification (#41)](http://forgejo.home/reinder/rocx/issues/41)
+expands eligible inter-word spaces only on soft-wrapped nonfinal Latin
+rows. Rust, 45 native/Wasm parity cases, strict TypeScript, installed
+Python preview byte parity, fixture schema/OPC checks, and Firefox
+paint/selection passed locally. The topic is stacked on #40; opening its
+Forgejo PR requires authenticated access. Keep the worktree at
+`/tmp/opencode/rocx-justify.37Bjc5H1` until PR publication and any follow-up
+are done, then remove it once no session is using it.
 
 ## Active interface milestone: local MCP server (#52)
 

@@ -180,6 +180,14 @@ fn main() {
     let direct_fonts = direct_font_fixture(font.clone(), font_size, false);
     let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
     let inline_break = trailing_page_break_fixture(font.clone(), font_size);
+    let justification = plain_section_revision_pair(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-justification-left.docx"
+        ),
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-justification.docx"),
+    );
     let breaks = LayoutSession::new(font, font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -227,6 +235,7 @@ fn main() {
             "directFonts": direct_fonts,
             "inheritedFonts": inherited_fonts,
             "inlineBreak": inline_break,
+            "justification": justification,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -683,8 +692,17 @@ fn trailing_page_break_fixture(font: Vec<u8>, font_size: i32) -> Value {
     const SPLIT: &[u8] = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break.docx"
     );
+    plain_section_revision_pair(font, font_size, FLAT, SPLIT)
+}
+
+fn plain_section_revision_pair(
+    font: Vec<u8>,
+    font_size: i32,
+    baseline: &[u8],
+    changed: &[u8],
+) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
-    json!([FLAT, SPLIT, FLAT].map(|docx| {
+    json!([baseline, changed, baseline].map(|docx| {
         let opened = session.open_sized_section_pages(docx).unwrap();
         let geometry = opened.geometry();
         let caret = geometry

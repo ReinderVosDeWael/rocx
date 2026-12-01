@@ -11,6 +11,11 @@ several revisions, then exported from the original source. This sample does
 not claim working-draft support for every catalog feature.
 The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
+The [justification fixture pair](../crates/rocx-layout/tests/fixtures/justification.md)
+uses `open_sized_section_pages` in Rust and installed Python, and
+`openSizedSectionPages` in Wasm. It compares natural and justified soft
+wraps, scalar geometry, and exact preview bytes from an edit to the next
+paragraph.
 The paragraph-break fixture verifies direct `pageBreakBefore` against
 physical geometry and preserves it when exporting a text edit.
 The NextPage fixture renders two differently sized sheets, keeps global

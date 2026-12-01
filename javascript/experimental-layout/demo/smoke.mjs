@@ -352,6 +352,83 @@ try {
   )].sort((a, b) => a - b)), [672 / 2048, 1248 / 2048]);
   console.log("Firefox styled DOCX: inherited and direct font sizes painted from Wasm glyphs");
 
+  await click("#justified");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-justification.docx · read-only"),
+    "opened justified DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+  const justification = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(name)).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const point = (offset) => ({ paragraph: 0, offset });
+    async function firstLine(name) {
+      const opened = layout.openSizedSectionPages(await bytes(name));
+      const geometry = opened.geometry();
+      try {
+        const { lines, glyphs, rows } = geometry.page(0);
+        const [end, width, first, count] = lines.subarray(3, 7);
+        const { width: pageWidth, right } = geometry.pageMetrics(0).spec;
+        // Scalar 4 is the visible "t" in "one two", just after the first space.
+        let glyph;
+        for (let i = first; i < first + count; i++) {
+          const [id, x, , , cluster] = glyphs.subarray(i * 5, i * 5 + 5);
+          if (cluster === 4) {
+            glyph = { id, x: rows[2] + (x | 0) };
+            break;
+          }
+        }
+        const [space] = geometry.selectionRects(point(3), point(4));
+        return {
+          width, rightEdge: pageWidth - right, lineRight: rows[2] + width, glyph, space, end,
+          caret: geometry.caretBox(point(end), "upstream"),
+        };
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    try {
+      const left = await firstLine("physical-justification-left.docx");
+      const both = await firstLine("physical-justification.docx");
+      const painted = document.querySelector(`svg[data-page="0"] use[href="#page-0-glyph-${both.glyph.id}"]`);
+      return { left, both, paintedX: painted?.transform.baseVal.getItem(0).matrix.e };
+    } finally {
+      layout.free();
+    }
+  });
+  const { left: natural, both: justified, paintedX } = justification;
+  assert.deepEqual([natural.width, justified.width], [4629, 5440]);
+  assert.equal(justified.lineRight, justified.rightEdge);
+  assert.equal(justified.end, 12, "first row keeps its original scalar endpoint");
+  assert.equal(justified.glyph.id, natural.glyph.id);
+  assert.equal(justified.glyph.x - natural.glyph.x, 406, "the first expanded space shifts the following glyph");
+  assert.equal(paintedX, justified.glyph.x, "the SVG uses the shifted Wasm x position");
+  const { page: spacePage, left: spaceLeft, right: spaceRight, top: spaceTop, bottom: spaceBottom } = justified.space;
+  assert.equal((spaceRight - spaceLeft) - (natural.space.right - natural.space.left), 406);
+  const spaceY = (spaceTop + spaceBottom) / 128;
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  const rowEnd = await evaluate(pagePoint, 0, (justified.rightEdge - 40) / 64, spaceY);
+  await mouse(move(rowEnd), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("paragraph 1 · scalar offset 12") &&
+    document.querySelector('svg[data-page="0"] .caret'), "click places a caret at the first row's soft-wrap end");
+  assert.equal(await evaluate(() => Number(document.querySelector(".caret").getAttribute("x1"))), justified.rightEdge);
+  assert.equal(justified.caret.x, justified.rightEdge);
+
+  const spaceStart = await evaluate(pagePoint, spacePage, (3 * spaceLeft + spaceRight) / 256, spaceY);
+  const spaceEnd = await evaluate(pagePoint, spacePage, (spaceLeft + 3 * spaceRight) / 256, spaceY);
+  await mouse(move(spaceStart), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("paragraph 1 · scalar offset 3"),
+    "click in the left half of the expanded space hits its starting scalar offset");
+  await mouse(move(spaceStart), down, move(spaceEnd), up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("paragraph 1 · scalar offset 4") &&
+    document.querySelector('svg[data-page="0"] .selection'), "drag selects exactly the expanded space");
+  assert.deepEqual(await evaluate(() => [...document.querySelectorAll(".selection")].map((rect) =>
+    ["x", "y", "width", "height"].map((attr) => Number(rect.getAttribute(attr))))),
+  [[spaceLeft, spaceTop, spaceRight - spaceLeft, spaceBottom - spaceTop]]);
+  console.log("Firefox justification: first row reaches right margin (5440 vs 4629), shifted glyph and scalar space verified");
+
   await click("#sections");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-next-page-sections.docx · read-only"),
     "opened multi-section DOCX");

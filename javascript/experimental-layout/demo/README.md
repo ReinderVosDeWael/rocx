@@ -18,6 +18,11 @@ Choose **Open styled DOCX sample** to see inherited 10.5 pt and direct
 split runs are rendered but not editable. The painter uses the size attached
 to each shaped glyph rather than estimating it from browser text.
 
+Choose **Open justified DOCX sample** to see inter-word spaces stretch to the
+right margin on soft-wrapped rows. Hard-ended and final rows keep their natural
+spacing. This sample is read-only; drag across a stretched space to select its
+single source scalar.
+
 Choose **Open direct font DOCX sample** to compare the same phrase, “Shared
 word,” in all three body paragraphs. The first uses Layout Primary (pinned
 DejaVu Sans); the next two use Layout Alternate (pinned Noto Sans derivative).
@@ -88,6 +93,7 @@ cp "$font" "$scratch/font.ttf"
 cp "$alternate_font" "$scratch/alternate-font.ttf"
 cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
 cp crates/rocx-layout/tests/fixtures/physical-font-sizes.docx "$scratch/physical-font-sizes.docx"
+cp crates/rocx-layout/tests/fixtures/physical-justification{,-left}.docx "$scratch/"
 cp crates/rocx-layout/tests/fixtures/physical-direct-faces-alt.docx "$scratch/physical-direct-faces-alt.docx"
 cp crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx "$scratch/physical-next-page-sections.docx"
 cp crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx "$scratch/physical-default-page-stories.docx"
@@ -193,6 +199,10 @@ it checks separate wrapped paint, run RGB, and pointer-inert decoration.
 For the [direct face fixture](../../../crates/rocx-layout/tests/fixtures/direct-faces.md),
 it checks the pinned assets, the outlines and scales for colliding glyph IDs,
 and a pointer selection in an alternate-face paragraph.
+For the [justification fixture pair](../../../crates/rocx-layout/tests/fixtures/justification.md),
+it checks the first-row width against the left-aligned control, matches a
+shifted SVG glyph to its Wasm position, and uses the pointer to place a caret
+at the right margin and select a stretched space.
 
 The smoke also traces calls from the real worker to the Wasm API. It checks
 that stale requests do not mutate or export, edits call `apply` rather than

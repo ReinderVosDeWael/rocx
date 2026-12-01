@@ -50,6 +50,7 @@ def stage(dest):
             )
     for name in (
         "working-text.docx", "physical-font-sizes.docx", "physical-next-page-sections.docx",
+        "physical-justification.docx", "physical-justification-left.docx",
         "physical-direct-faces-alt.docx",
         "physical-inherited-faces.docx",
         "physical-default-page-stories.docx", "physical-decimal-lists.docx",

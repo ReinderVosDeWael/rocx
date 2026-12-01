@@ -5,6 +5,7 @@ const fontSize = 13 * pt;
 const docxFontSize = 12 * pt;
 const sample = "working-text.docx";
 const styled = "physical-font-sizes.docx";
+const justified = "physical-justification.docx";
 const sections = "physical-next-page-sections.docx";
 const stories = "physical-default-page-stories.docx";
 const storyvariants = "physical-variant-page-stories.docx";
@@ -43,7 +44,7 @@ async function loadAsset(name, method) {
 }
 
 function layoutSource({
-  docx, sized, sectioned, pageStories, decimalLists, fixedGridTables,
+  docx, sized, sectioned, pageStories, decimalLists, justification, fixedGridTables,
   tableSpan, repeatedTableHeaders, verticalTableMerge, tableRowFragments,
   runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts,
 }) {
@@ -63,6 +64,7 @@ function layoutSource({
   if (pageStories === "variants") return storyvariants;
   if (pageStories === "odd-section") return oddsection;
   if (pageStories) return stories;
+  if (justification) return justified;
   if (sectioned) return sections;
   if (docx) return sized ? styled : sample;
 }
@@ -183,7 +185,7 @@ async function start() {
         next.snapshot = next.opened.geometry();
       } else {
         docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
-        if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, stackedNotes].includes(source)) {
+        if ([sections, justified, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, stackedNotes].includes(source)) {
           next.opened = docxSession.openSizedSectionPages(sourceBytes);
           next.snapshot = next.opened.geometry();
         } else {

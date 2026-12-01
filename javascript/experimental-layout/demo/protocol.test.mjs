@@ -22,7 +22,7 @@ function element() {
 
 async function setup(t) {
   const controls = Object.fromEntries([
-    "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
+    "pages", "change", "open", "styled", "justified", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
     "tablefragments", "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection", "directfonts",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));

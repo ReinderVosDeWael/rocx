@@ -2,6 +2,7 @@ const pages = document.querySelector("#pages");
 const change = document.querySelector("#change");
 const open = document.querySelector("#open");
 const styled = document.querySelector("#styled");
+const justified = document.querySelector("#justified");
 const sections = document.querySelector("#sections");
 const stories = document.querySelector("#stories");
 const storyvariants = document.querySelector("#storyvariants");
@@ -18,7 +19,7 @@ const pictured = document.querySelector("#pictured");
 const underlined = document.querySelector("#underlined");
 const footnoted = document.querySelector("#footnoted");
 const directfonts = document.querySelector("#directfonts");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, directfonts];
+const layoutButtons = [change, open, styled, justified, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, directfonts];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -248,6 +249,7 @@ function showGeometry({ caret, focus, selection }) {
 
 function requestLayout({
   docx = false, sized = false, sectioned = false, pageStories = false, decimalLists = false,
+  justification = false,
   fixedGridTables = false,
   tableSpan = false,
   repeatedTableHeaders = false,
@@ -268,7 +270,7 @@ function requestLayout({
   diagnostic.textContent = "";
   syncEditor();
   worker.postMessage({
-    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
+    ...pending, docx, sized, sectioned, pageStories, decimalLists, justification, fixedGridTables, tableSpan,
     repeatedTableHeaders, verticalTableMerge, tableRowFragments,
     runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts, alternate,
   });
@@ -384,6 +386,7 @@ change.addEventListener("click", () => {
 });
 open.addEventListener("click", () => requestLayout({ docx: true }));
 styled.addEventListener("click", () => requestLayout({ docx: true, sized: true }));
+justified.addEventListener("click", () => requestLayout({ docx: true, justification: true }));
 sections.addEventListener("click", () => requestLayout({ docx: true, sectioned: true }));
 stories.addEventListener("click", () => requestLayout({ docx: true, pageStories: true }));
 storyvariants.addEventListener("click", () => requestLayout({ docx: true, pageStories: "variants" }));

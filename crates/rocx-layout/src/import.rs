@@ -401,6 +401,24 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             let fields = checked_fields.next().ok_or_else(|| {
                 contextualize("raw and typed simple field projections differ".into())
             })?;
+            if style.align == FlowAlign::Justify
+                && (!stops.is_empty()
+                    || !guarded.is_empty()
+                    || !fields.is_empty()
+                    || !paragraph.inline_structure.iter().all(|node| {
+                        matches!(node, ImportedInlineNode::Run(run)
+                            if run.format == (RunFormat {
+                                size: run.format.size,
+                                ..RunFormat::default()
+                            }) && run.items.iter().all(|item| matches!(item,
+                                ImportedInline::Text(_)
+                                | ImportedInline::Break(BreakType::Line | BreakType::TextWrapping))))
+                    }))
+            {
+                return Err(contextualize(
+                    "justification requires ordinary sized text and line breaks".into(),
+                ));
+            }
             if fields.iter().any(|field| !field.control) {
                 field_paragraphs.push(index);
             }
@@ -771,6 +789,7 @@ fn paragraph_style(
         (_, None | Some("left")) => FlowAlign::Left,
         (_, Some("center")) if profile != Profile::Plain => FlowAlign::Center,
         (_, Some("right")) if profile != Profile::Plain => FlowAlign::Right,
+        (Profile::Sectioned(_), Some("both")) => FlowAlign::Justify,
         (Profile::Plain, _) => return Err("unsupported paragraph alignment (expected left)".into()),
         (_, _) => {
             return Err("unsupported paragraph alignment (expected left, center, or right)".into());

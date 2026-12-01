@@ -310,8 +310,18 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     attrs(node, PARAGRAPH_IDS)?;
     content(node, Children::Elements)?;
     let mut children = node.elements().peekable();
+    let mut justified = false;
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
         let props = children.next().unwrap();
+        justified = matches!(profile, Profile::SectionedTableFlow)
+            && props.child("w:jc").and_then(|jc| jc.get("w:val")) == Some("both");
+        if justified {
+            for name in ["w:numPr", "w:tabs"] {
+                if props.child(name).is_some() {
+                    return Err(format!("unsupported {name} in justified paragraph"));
+                }
+            }
+        }
         if profile.allows_sections() && props.child("w:numPr").is_some() {
             numbering::direct_reference(node)?;
         }
@@ -320,6 +330,12 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     for (index, child) in children.enumerate() {
         match child.name.as_str() {
             "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
+            "w:r" if justified => {
+                run_markup(child, profile, true).map_err(|e| format!("run {index}: {e}"))?;
+            }
+            _ if justified => {
+                return Err(format!("unsupported {} in justified paragraph", child.name));
+            }
             "w:r"
                 if matches!(profile, Profile::SectionedTableFlow)
                     && child.child("w:footnoteReference").is_some() =>
@@ -467,6 +483,12 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
         };
         attrs(prop, &["w:val"])?;
         content(prop, Children::Empty)?;
+        if matches!(field, Alignment)
+            && prop.get("w:val") == Some("both")
+            && !matches!(profile, Profile::SectionedTableFlow)
+        {
+            return Err("w:jc=\"both\" requires sectioned body text".into());
+        }
         if !values.contains_key(&field) {
             return Err(format!("unreadable paragraph property {}", prop.name));
         }
@@ -504,6 +526,10 @@ fn indents(node: &Node) -> Check {
 }
 
 fn run(node: &Node, profile: Profile) -> Check {
+    run_markup(node, profile, false)
+}
+
+fn run_markup(node: &Node, profile: Profile, justified: bool) -> Check {
     attrs(node, RUN_IDS)?;
     content(node, Children::Elements)?;
     for (index, child) in node.elements().enumerate() {
@@ -522,10 +548,14 @@ fn run(node: &Node, profile: Profile) -> Check {
                             "w:rFonts" if matches!(profile, Profile::DirectFontFaces) => {
                                 direct_faces::declaration(prop)?;
                             }
-                            "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
+                            "w:color"
+                                if !justified && matches!(profile, Profile::SectionedTableFlow) =>
+                            {
                                 direct_rgb(prop)?;
                             }
-                            "w:u" if matches!(profile, Profile::SectionedTableFlow) => {
+                            "w:u"
+                                if !justified && matches!(profile, Profile::SectionedTableFlow) =>
+                            {
                                 attrs(prop, &["w:val"])?;
                                 if prop.get("w:val") != Some("single") || !prop.children.is_empty()
                                 {
@@ -543,7 +573,7 @@ fn run(node: &Node, profile: Profile) -> Check {
             "w:t" => {
                 attrs(child, &["xml:space"])?;
                 content(child, Children::Text)?;
-                if matches!(profile, Profile::StoryFontSizes)
+                if (justified || matches!(profile, Profile::StoryFontSizes))
                     && child.children.iter().any(
                         |item| matches!(item, Content::Text(s) if s.chars().any(char::is_control)),
                     )
@@ -572,6 +602,9 @@ fn run(node: &Node, profile: Profile) -> Check {
                 if !matches!(child.get("w:clear"), None | Some("none")) {
                     return Err("unsupported w:br w:clear value".into());
                 }
+                if justified && !matches!(child.get("w:type"), None | Some("textWrapping")) {
+                    return Err("only ordinary line breaks are supported in justified text".into());
+                }
                 if matches!(profile, Profile::StoryFontSizes)
                     && !matches!(child.get("w:type"), None | Some("textWrapping"))
                 {
@@ -582,7 +615,7 @@ fn run(node: &Node, profile: Profile) -> Check {
                 attrs(child, &[])?;
                 content(child, Children::Empty)?;
             }
-            "w:tab" if matches!(profile, Profile::SectionedTableFlow) => {
+            "w:tab" if !justified && matches!(profile, Profile::SectionedTableFlow) => {
                 attrs(child, &[])?;
                 content(child, Children::Empty)?;
             }
@@ -731,14 +764,234 @@ mod tests {
     }
 
     fn check_body_for(body: &str, allow_direct: bool) -> Result<()> {
-        let source = format!(
-            "<w:document xmlns:w='{}' \
+        verify_document(&raw_document(body), allow_direct)
+    }
+
+    fn raw_document(body: &str) -> Node {
+        Node::parse(
+            format!(
+                "<w:document xmlns:w='{}' \
                 xmlns:w14='http://schemas.microsoft.com/office/word/2010/wordml' \
                 xmlns:mc='http://schemas.openxmlformats.org/markup-compatibility/2006' \
                 mc:Ignorable='w14'><w:body>{body}</w:body></w:document>",
-            crate::xml::W,
+                crate::xml::W,
+            )
+            .as_bytes(),
+        )
+        .unwrap()
+    }
+
+    fn raw_sectioned_document(body: &str) -> ImportedDocument {
+        let mut doc = ImportedDocument::open(include_bytes!(
+            "../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx"
+        ))
+        .unwrap();
+        doc.package.put(&doc.main, raw_document(body)).unwrap();
+        doc
+    }
+
+    fn insert_justification(paragraph: &mut Node) {
+        assert!(paragraph.child("w:pPr").is_none());
+        let props = Node::new("w:pPr").with(Node::new("w:jc").attr("w:val", "both"));
+        paragraph.children.insert(0, Content::Element(props));
+    }
+
+    #[test]
+    fn justification_is_direct_sectioned_body_text_with_plain_sized_runs_and_line_breaks() {
+        let text = "<w:p><w:pPr><w:jc w:val='both'/></w:pPr>\
+                    <w:r><w:rPr><w:sz w:val='30'/></w:rPr><w:t>Some text</w:t>\
+                    <w:br/><w:t>More text</w:t><w:br w:type='textWrapping' w:clear='none'/></w:r>\
+                    <w:r><w:cr/><w:t>Last line</w:t></w:r></w:p>";
+        // Explicit tabs are still supported in a different paragraph.
+        let other = "<w:p><w:pPr><w:tabs><w:tab w:pos='720' w:val='left'/></w:tabs></w:pPr>\
+                     <w:r><w:t>Left</w:t><w:tab/><w:t>Right</w:t></w:r></w:p>";
+        let doc = raw_sectioned_document(&format!("{text}{other}<w:sectPr/>"));
+        let flow = resolve_sectioned_table_flow(&doc, 640).unwrap();
+        assert_eq!(flow.paragraphs[0].run_sizes, [960, 768]);
+        assert_eq!(flow.paragraphs[1].run_sizes, [768]);
+
+        let root = raw_document(&format!("{text}<w:sectPr/>"));
+        for profile in [
+            Profile::Plain,
+            Profile::Direct,
+            Profile::FontSizes,
+            Profile::DirectFontFaces,
+            Profile::SectionedFontSizes,
+        ] {
+            let error = verify_document_profile(&root, profile).unwrap_err();
+            assert!(error.to_string().contains("w:jc=\"both\""), "{error}");
+        }
+        let node = root.child("w:body").unwrap().child("w:p").unwrap();
+        for profile in [Profile::StoryFontSizes, Profile::CellFontSizes] {
+            let error = paragraph(node, profile).unwrap_err();
+            assert!(error.contains("only explicit left"), "{error}");
+        }
+    }
+
+    #[test]
+    fn justification_requires_one_exact_raw_alignment_leaf() {
+        let with_alignment = |alignment| {
+            raw_sectioned_document(&format!(
+                "<w:p><w:pPr>{alignment}</w:pPr><w:r><w:t>Text</w:t></w:r></w:p><w:sectPr/>"
+            ))
+        };
+        for leaf in [
+            "<w:jc w:val='left'/>",
+            "<w:jc w:val='center'/>",
+            "<w:jc w:val='right'/>",
+            "<w:jc w:val='both'/>",
+        ] {
+            resolve_sectioned_table_flow(&with_alignment(leaf), 640).unwrap();
+        }
+        for (leaf, message) in [
+            ("<w:jc/>", "unreadable paragraph property w:jc"),
+            ("<w:jc w:val='Both'/>", "unreadable paragraph property w:jc"),
+            (
+                "<w:jc w:val='both '/>",
+                "unreadable paragraph property w:jc",
+            ),
+            ("<w:jc val='both'/>", "unsupported w:jc attribute val"),
+            (
+                "<w:jc w:val='both' w14:extra='1'/>",
+                "unsupported w:jc attribute",
+            ),
+            (
+                "<w:jc w:val='both'><w:t>hidden</w:t></w:jc>",
+                "unsupported content in w:jc",
+            ),
+            (
+                "<w:jc w:val='both'>hidden</w:jc>",
+                "unsupported content in w:jc",
+            ),
+            (
+                "<w:jc w:val='left'/><w:jc w:val='both'/>",
+                "duplicate w:jc in w:pPr",
+            ),
+        ] {
+            let error = resolve_sectioned_table_flow(&with_alignment(leaf), 640).unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(message), "{leaf}: {error}");
+        }
+    }
+
+    #[test]
+    fn justification_rejects_rich_inline_shapes_in_the_selected_paragraph() {
+        for (properties, inline, message) in [
+            (
+                "<w:numPr><w:ilvl w:val='0'/><w:numId w:val='1'/></w:numPr>",
+                "",
+                "w:numPr",
+            ),
+            (
+                "<w:tabs><w:tab w:pos='720' w:val='left'/></w:tabs>",
+                "",
+                "w:tabs",
+            ),
+            ("", "<w:r><w:tab/></w:r>", "w:tab"),
+            ("", "<w:r><w:t>A&#9;B</w:t></w:r>", "control character"),
+            (
+                "",
+                "<w:r><w:br w:type='page'/></w:r>",
+                "ordinary line breaks",
+            ),
+            (
+                "",
+                "<w:r><w:br w:type='column'/></w:r>",
+                "ordinary line breaks",
+            ),
+            ("", "<w:r><w:br w:clear='all'/></w:r>", "w:br w:clear"),
+            (
+                "",
+                "<w:r><w:footnoteReference w:id='1'/></w:r>",
+                "w:footnoteReference",
+            ),
+            ("", "<w:hyperlink/>", "w:hyperlink"),
+            ("", "<w:fldSimple/>", "w:fldSimple"),
+            (
+                "",
+                "<w:r><w:fldChar w:fldCharType='begin'/></w:r>",
+                "w:fldChar",
+            ),
+            ("", "<w:ins/>", "w:ins"),
+            ("", "<w:del/>", "w:del"),
+            ("", "<w:sdt/>", "w:sdt"),
+            ("", "<w14:unknown/>", "unknown"),
+            (
+                "",
+                "<w:r><w:rPr><w:color w:val='AABBCC'/></w:rPr><w:t>Color</w:t></w:r>",
+                "w:color",
+            ),
+            (
+                "",
+                "<w:r><w:rPr><w:u w:val='single'/></w:rPr><w:t>Underline</w:t></w:r>",
+                "w:u",
+            ),
+        ] {
+            let doc = raw_sectioned_document(&format!(
+                "<w:p><w:pPr>{properties}<w:jc w:val='both'/></w:pPr>\
+                 <w:r><w:t>Text</w:t></w:r>{inline}</w:p>\
+                 <w:p><w:r><w:t>Successor</w:t></w:r></w:p><w:sectPr/>"
+            ));
+            let error = resolve_sectioned_table_flow(&doc, 640).unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(message), "{inline}: {error}");
+        }
+    }
+
+    #[test]
+    fn justification_does_not_enter_the_image_profile_or_style_cascade() {
+        let mut image_doc = ImportedDocument::open(include_bytes!(
+            "../../crates/rocx-layout/tests/fixtures/physical-inline-png.docx"
+        ))
+        .unwrap();
+        let mut root = image_doc.package.word(&image_doc.main).unwrap();
+        let body = root.child_mut("w:body").unwrap();
+        insert_justification(body.child_mut("w:p").unwrap());
+        image_doc
+            .package
+            .put(&image_doc.main, root.clone())
+            .unwrap();
+        assert_eq!(
+            resolve_sectioned_table_flow(&image_doc, 640)
+                .unwrap()
+                .images
+                .len(),
+            1
         );
-        verify_document(&Node::parse(source.as_bytes())?, allow_direct)
+
+        let body = root.child_mut("w:body").unwrap();
+        let image = body
+            .elements_mut()
+            .find(|block| inline_images::has_direct_drawing(block))
+            .unwrap();
+        insert_justification(image);
+        image_doc.package.put(&image_doc.main, root).unwrap();
+        let error = resolve_sectioned_table_flow(&image_doc, 640).unwrap_err();
+        assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+        assert!(
+            error.to_string().contains("unsupported content in w:pPr"),
+            "{error}"
+        );
+
+        let mut doc = raw_sectioned_document("<w:p><w:r><w:t>Text</w:t></w:r></w:p><w:sectPr/>");
+        let (path, _) = doc.style_part().unwrap().unwrap();
+        for styles in [
+            "<w:docDefaults><w:pPrDefault><w:pPr><w:jc w:val='both'/></w:pPr>\
+             </w:pPrDefault></w:docDefaults>",
+            "<w:style w:type='paragraph' w:styleId='Normal' w:default='1'>\
+             <w:basedOn w:val='Base'/></w:style>\
+             <w:style w:type='paragraph' w:styleId='Base'>\
+             <w:pPr><w:jc w:val='both'/></w:pPr></w:style>",
+        ] {
+            let root = Node::parse(
+                format!("<w:styles xmlns:w='{}'>{styles}</w:styles>", crate::xml::W).as_bytes(),
+            )
+            .unwrap();
+            doc.package.put(&path, root).unwrap();
+            let error = resolve_sectioned_table_flow(&doc, 640).unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains("w:pPr"), "{styles}: {error}");
+        }
     }
 
     #[test]
