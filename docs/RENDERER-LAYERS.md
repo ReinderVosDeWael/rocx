@@ -15,6 +15,9 @@ Firefox checks original media bytes and pixels in the presented image,
 including the sides that would be blank under aspect-ratio letterboxing.
 The shared painter emits only the header and footer selected by layout,
 including inherited variants, and emits no story ink on parity blanks.
+The demo presents those sheets through shared SVG. Firefox checks the
+decoded margins and parity blank, and clicks visible margin ink to
+confirm it cannot create a body caret.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |

@@ -488,42 +488,60 @@ try {
   await click("#stories");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-default-page-stories.docx · read-only"),
     "opened default header and footer DOCX");
-  assert.ok(await evaluate(() => !document.querySelector(".page-ink") &&
-    [...document.querySelectorAll("svg.docx")].every((page) => page.dataset.pageRenderer === "reference")));
+  await waitForInk();
   assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
     ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
-  const marginStories = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page, index) => {
-    const bodyTop = [3200, 3200, 3328][index];
-    const bodyBottom = [7552, 7552, 8320][index];
-    const height = page.viewBox.baseVal.height;
-    return Array.from(page.querySelectorAll("g[data-story]"), (group) => {
-      const { y, width, height: inkHeight } = group.getBBox();
-      const { story, partName, inherited } = group.dataset;
-      return {
-        story, partName, inherited,
-        insideMargin: width > 0 && inkHeight > 0 &&
-          (story === "header" ? y >= 0 && y + inkHeight <= bodyTop : y >= bodyBottom && y + inkHeight <= height),
-        transforms: Array.from(group.querySelectorAll("use"), (glyph) => glyph.getAttribute("transform")),
+  const readStoryInk = (margins = []) => evaluate(async (margins) => {
+    return await Promise.all([...document.querySelectorAll("img.page-ink")].map(async (image) => {
+      const source = await (await fetch(image.src)).text();
+      const doc = new DOMParser().parseFromString(source, "image/svg+xml");
+      const page = doc.documentElement;
+      const [,, width, height] = page.getAttribute("viewBox").split(" ").map(Number);
+      const groups = [...page.querySelectorAll("g[data-story]")].map((group) => ({
+        kind: group.getAttribute("data-story"),
+        glyphs: [...group.querySelectorAll("use")].map((glyph) => {
+          const href = glyph.getAttribute("href");
+          if (!doc.getElementById(href.slice(1))?.parentElement?.matches("defs")) {
+            throw Error("missing page-local story outline");
+          }
+          return [href, glyph.getAttribute("transform")];
+        }),
+      }));
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth * 2;
+      canvas.height = image.naturalHeight * 2;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      const dark = (top, bottom) => {
+        for (let y = Math.ceil(top * canvas.height / height); y < bottom * canvas.height / height; y++) {
+          for (let x = 0; x < canvas.width; x++) {
+            const index = 4 * (y * canvas.width + x);
+            if (data[index] < 100 && data[index + 1] < 100 && data[index + 2] < 100 && data[index + 3] === 255) {
+              return [(x + 0.5) * width / canvas.width / 64, (y + 0.5) * height / canvas.height / 64];
+            }
+          }
+        }
+        return null;
       };
-    });
-  }));
-  const identity = (groups) => groups.map(({ transforms, ...story }) => story);
-  const local = [
-    { story: "header", partName: "word/header1.xml", inherited: "false", insideMargin: true },
-    { story: "footer", partName: "word/footer1.xml", inherited: "false", insideMargin: true },
-  ];
-  assert.deepEqual(marginStories.map(identity), [
-    local, local, local.map((story) => ({ ...story, inherited: "true" })),
-  ]);
+      const number = Number(image.nextElementSibling.dataset.page);
+      const [bodyTop, bodyBottom] = margins[number] ?? [0, height];
+      return {
+        groups, header: dark(0, bodyTop), footer: dark(bodyBottom, height),
+        hasInk: Boolean(dark(0, height)), spec: page.getAttribute("viewBox"),
+      };
+    }));
+  }, margins);
+  const marginStories = await readStoryInk([[3200, 7552], [3200, 7552], [3328, 8320]]);
+  const groupKinds = ({ groups }) => groups.map(({ kind }) => kind);
+  assert.deepEqual(marginStories.map(groupKinds), Array.from({ length: 3 }, () => ["header", "footer"]));
+  assert.ok(marginStories.every(({ header, footer }) => header && footer), "decoded ink appears in both margins");
   assert.deepEqual(marginStories[0], marginStories[1], "stories repeat on the first section's continuation page");
-  assert.notDeepEqual(marginStories[0][0].transforms, marginStories[2][0].transforms,
+  assert.notDeepEqual(marginStories[0].groups[0].glyphs, marginStories[2].groups[0].glyphs,
     "inherited header uses the later page's geometry");
-  assert.ok(await evaluate(() => {
-    const ids = Array.from(document.querySelectorAll("svg.docx defs path"), (outline) => outline.id);
-    return new Set(ids).size === ids.length && Array.from(document.querySelectorAll("svg.docx use"), (glyph) =>
-      document.getElementById(glyph.getAttribute("href").slice(1))?.ownerSVGElement === glyph.ownerSVGElement,
-    ).every(Boolean);
-  }), "every layer references unique, page-local outline definitions");
+  const glyphIds = (group) => group.glyphs.map(([href]) => href).join(" ");
+  assert.deepEqual(marginStories[0].groups.map(glyphIds), marginStories[2].groups.map(glyphIds),
+    "inherited margins retain their glyph identities");
 
   await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
   const bodyStart = await evaluate(pagePoint, 0, 12, 55);
@@ -533,11 +551,7 @@ try {
     await waitFor(() => document.querySelector('svg[data-page="0"] .selection') &&
       document.querySelector("#status").textContent.includes("paragraph 1 · scalar offset"),
     "body selection with visible margin stories");
-    const marginGlyph = await evaluate((kind) => {
-      const { x, y, width, height } = document.querySelector(`svg[data-page="0"] [data-story="${kind}"] use`)
-        .getBoundingClientRect();
-      return { x: Math.round(x + width / 2), y: Math.round(y + height / 2), duration: 50 };
-    }, kind);
+    const marginGlyph = await evaluate(pagePoint, 0, ...marginStories[0][kind]);
     await mouse(move(marginGlyph), down, up);
     await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
       !document.querySelector(".caret, .selection"), `click on ${kind} ink clears body selection without a hit`);
@@ -1089,31 +1103,23 @@ try {
   await click("#storyvariants");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-variant-page-stories.docx · read-only"),
     "opened first/even story DOCX");
-  const variants = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => ({
-    header: page.querySelector('[data-story="header"]').dataset.partName,
-    inherited: page.querySelector('[data-story="header"]').dataset.inherited,
-    footer: Boolean(page.querySelector('[data-story="footer"] use')),
-  })));
-  assert.equal(variants.length, 4);
-  assert.equal(new Set(variants.slice(0, 3).map((page) => page.header)).size, 3);
-  assert.equal(variants[0].header, variants[3].header);
-  assert.equal(variants[3].inherited, "true");
-  assert.deepEqual(variants.map((page) => page.footer), [false, false, true, false]);
+  await waitForInk();
+  const variants = await readStoryInk();
+  assert.deepEqual(variants.map(groupKinds), [["header"], ["header"], ["header", "footer"], ["header"]]);
+  const headerIds = (page) => glyphIds(page.groups[0]);
+  assert.equal(new Set(variants.slice(0, 3).map(headerIds)).size, 3);
+  assert.equal(headerIds(variants[0]), headerIds(variants[3]));
   console.log("Firefox page variants: title precedence and deliberate blank footers");
   await click("#oddsection");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-odd-page-section.docx · read-only"),
     "opened odd-start section DOCX");
-  const paritySheets = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => ({
-    blank: page.hasAttribute("data-parity-blank"),
-    hasInk: Boolean(page.querySelector("use")),
-    spec: page.getAttribute("viewBox"),
-    header: page.querySelector('[data-story="header"]')?.dataset.partName ?? null,
-  })));
-  assert.equal(paritySheets.length, 5);
-  assert.deepEqual(paritySheets.map((s) => s.blank), [false, false, false, true, false]);
-  assert.deepEqual(paritySheets[3], { blank: true, hasInk: false, spec: paritySheets[2].spec, header: null });
-  assert.equal(paritySheets[4].header, paritySheets[0].header);
-  await evaluate(() => document.querySelector("svg[data-parity-blank]").scrollIntoView({ block: "center" }));
+  await waitForInk();
+  const paritySheets = await readStoryInk();
+  assert.deepEqual(paritySheets.map((s) => s.hasInk), [true, true, true, false, true]);
+  assert.deepEqual(paritySheets[3].groups, []);
+  assert.equal(paritySheets[3].spec, paritySheets[2].spec);
+  assert.equal(headerIds(paritySheets[4]), headerIds(paritySheets[0]));
+  await evaluate(() => document.querySelector('svg[data-page="3"]').scrollIntoView({ block: "center" }));
   const blankPoint = await evaluate(pagePoint, 3, 12, 55);
   await mouse(move(blankPoint), down, up);
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "parity blank does not admit a caret");
