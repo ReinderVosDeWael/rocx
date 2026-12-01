@@ -93,12 +93,24 @@ impl PhysicalSnapshot {
     /// Like `hit_test`, retaining which side of a soft wrap the user hit.
     pub fn hit_position(&self, page: usize, x: i32, y: i32) -> Option<VisualPosition> {
         let rows = self.rows.get(page)?;
-        let i = rows.partition_point(|r| r.bottom <= y);
-        let row = rows.get(i)?;
+        let indices = if let Some(Some(bands)) = self.column_hits.get(page) {
+            bands
+                .iter()
+                .find(|band| band.left <= x && x < band.right)?
+                .rows
+                .clone()
+        } else {
+            0..rows.len()
+        };
+        let search = rows.get(indices.clone())?;
+        let local = search.partition_point(|r| r.bottom <= y);
+        let row = search.get(local)?;
         if y < row.top {
             return None;
         }
-        let (_, offset) = self.layout.hit_row(page, i, x.checked_sub(row.x)?)?;
+        let (_, offset) =
+            self.layout
+                .hit_row(page, indices.start + local, x.checked_sub(row.x)?)?;
         Some(self.at_row_stop(row, offset, None))
     }
 

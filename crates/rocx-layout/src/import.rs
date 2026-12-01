@@ -173,6 +173,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 end: section.body_end,
                 spec: page_spec(section, index, true)?,
                 start: section_start(section, index, layered)?,
+                two_column_gap: None,
             });
             let distance = |field| match section.layout.get(&field) {
                 Some(LayoutValue::Integer(twips)) => layout_measure(*twips, &field.name())
