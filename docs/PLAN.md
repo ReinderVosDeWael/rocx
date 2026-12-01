@@ -249,15 +249,16 @@ still rejected. Rust, installed Python, and 41 native/Wasm parity tests
 passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
 [Writer section defaults (#165)](https://github.com/ReinderVosDeWael/rocx/issues/165)
 admit explicitly disabled form protection and horizontal left-to-right
-section direction. The original single-column Writer fixture now reaches
-the `w:suppressAutoHyphens` style guard; two columns still reject.
+section direction. On the combined tree, the single-column Writer fixture
+rejects an unsupported inline page break before style validation; two
+columns still reject.
 Rust, installed Python and 41 native/Wasm parity tests passed locally
 ([PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)).
 [Writer hyphenation suppression (#168)](https://github.com/ReinderVosDeWael/rocx/issues/168)
 accepts explicit suppression in sectioned document defaults. Active
-dictionary hyphenation without suppression remains rejected. For the
-ordinary sectioned profile, the next single-column Writer rejection is
-inherited `w:rFonts`. Native Rust,
+dictionary hyphenation without suppression remains rejected. The focused
+guard tests cover suppression independently of the corpus fixture's
+earlier inline page-break rejection. Native Rust,
 installed Python and all 41 native/Wasm parity tests passed locally
 ([PR #170](https://github.com/ReinderVosDeWael/rocx/pull/170)).
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
