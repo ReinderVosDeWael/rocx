@@ -119,7 +119,7 @@ select margin paint from the actual sheet after repagination
 ([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130), landed).
 [Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
 add a blank sheet only when a later section requests it
-([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132)).
+([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132), landed).
 [Inline hyperlinks (#131)](https://github.com/ReinderVosDeWael/rocx/issues/131)
 add source-mapped regions without changing shape keys
 ([PR #134](https://github.com/ReinderVosDeWael/rocx/pull/134)).
