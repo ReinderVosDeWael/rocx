@@ -195,14 +195,18 @@ single-column Writer fixture now reaches `w:formProt`; two columns are
 still rejected. Rust, installed Python, and 41 native/Wasm parity tests
 passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
 [Writer section defaults (#165)](https://github.com/ReinderVosDeWael/rocx/issues/165)
-are in progress in `/tmp/opencode/rocx-writer-section-defaults.8z6xI5Lk`.
+passed native qualification; [PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)
+is undergoing cross-host verification in
+`/tmp/opencode/rocx-writer-section-defaults.8z6xI5Lk`.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
 implements an opt-in caller-supplied catalog with one effective face per
 paragraph and face-aware caching and outline lookup. Pinned DejaVu and Noto
 fixtures differ in units per em and have colliding numeric glyph IDs.
-Mixed faces, fallback and bidi are later gates. Retain both worktrees
-until their changes are verified and committed, then remove them when no
-session is using them.
+Rust, all 42 native/Wasm parity cases, TypeScript, installed Python preview
+byte parity, and Firefox passed locally
+([PR #166](https://github.com/ReinderVosDeWael/rocx/pull/166)). Mixed faces,
+fallback and bidi are later gates. Remove completed worktrees after checking
+for session use and uncommitted files.
 
 ## Active interface milestone: local MCP server (#52)
 
