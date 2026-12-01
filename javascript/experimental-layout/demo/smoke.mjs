@@ -519,6 +519,7 @@ try {
     bodyInk: !!page.querySelector(":scope > g > use"),
     tableRows: Array.from(page.querySelectorAll("[data-table-row]"), (row) => ({
       row: Number(row.dataset.tableRow), bodyIndex: Number(row.dataset.bodyIndex),
+      range: [Number(row.dataset.fragmentStart), Number(row.dataset.fragmentEnd)],
       cells: Array.from(row.querySelectorAll("[data-table-cell]"), (cell) => {
         const glyphs = [...cell.querySelectorAll("use")];
         return {
@@ -536,8 +537,8 @@ try {
   const cell = (baselines) => ({ baselines, visible: true });
   assert.deepEqual(tablePages.map(({ bodyInk, tableRows }) => ({ bodyInk, tableRows })), [
     { bodyInk: true, tableRows: [] },
-    { bodyInk: false, tableRows: [{ row: 0, bodyIndex: 1, cells: [cell(2), cell(1)] }] },
-    { bodyInk: true, tableRows: [{ row: 1, bodyIndex: 1, cells: [cell(1), cell(1)] }] },
+    { bodyInk: false, tableRows: [{ row: 0, bodyIndex: 1, range: [0, 1], cells: [cell(2), cell(1)] }] },
+    { bodyInk: true, tableRows: [{ row: 1, bodyIndex: 1, range: [0, 1], cells: [cell(1), cell(1)] }] },
   ], "the first table row wraps on a table-only sheet; the second shares a sheet with body text");
   assert.ok(tablePages.every(({ spec }) => spec === "0 0 7040 4000"), "table-only sheets retain physical bounds");
 
@@ -601,6 +602,47 @@ try {
   await mouse(move(merged), down, up);
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no body hit on vertically merged text");
   console.log("Firefox vertical table merge: both rows stay together and the empty continuation adds no ink");
+
+  await click("#tablefragments");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-table-row-fragments.docx · read-only") ||
+    document.querySelector("#diagnostic").textContent, "opened split table row DOCX");
+  assert.equal(await evaluate(() => document.querySelector("#diagnostic").textContent), "");
+  const fragments = await evaluate(() => {
+    const baseline = (glyph) => glyph.transform.baseVal.getItem(0).matrix.f;
+    return Array.from(document.querySelectorAll("svg.docx"), (page) => ({
+      body: Array.from(page.querySelectorAll(":scope > g > use"), baseline),
+      rows: Array.from(page.querySelectorAll("[data-table-row]"), (row) => ({
+        identity: [Number(row.dataset.bodyIndex), Number(row.dataset.tableRow)],
+        range: [Number(row.dataset.fragmentStart), Number(row.dataset.fragmentEnd)],
+        cells: Array.from(row.querySelectorAll("[data-table-cell]"), (cell) =>
+          Array.from(cell.querySelectorAll("use"), (glyph) => ({
+            id: glyph.getAttribute("href").split("-glyph-")[1],
+            y: baseline(glyph),
+            visible: glyph.getBBox().height > 0 && getComputedStyle(glyph).pointerEvents === "none",
+          }))),
+      })),
+    }));
+  });
+  assert.deepEqual(fragments.map(({ rows }) => rows.map(({ identity, range, cells }) => ({
+    identity, range, counts: cells.map(({ length }) => length),
+  }))), [
+    [{ identity: [1, 0], range: [0, 2], counts: [2, 2] }],
+    [{ identity: [1, 0], range: [2, 4], counts: [2, 0] }],
+  ]);
+  const [firstFragment, secondFragment] = fragments.map(({ rows }) => rows[0].cells.flat());
+  const ink = [...firstFragment, ...secondFragment];
+  assert.ok(ink.every(({ visible }) => visible));
+  assert.equal(new Set(ink.map(({ id }) => id)).size, 6, "each of A/B/C/D and X/Z paints once");
+  assert.ok(fragments.every(({ body }) => body.length > 0));
+  assert.ok(Math.max(...fragments[0].body) < Math.min(...firstFragment.map(({ y }) => y)),
+    "Before paints above the first fragment");
+  assert.ok(Math.min(...fragments[1].body) > Math.max(...secondFragment.map(({ y }) => y)),
+    "After paints below the continuation");
+  const continuationInk = await tablePoint('svg[data-page="1"] [data-table-row] use');
+  await mouse(move(continuationInk), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection"), "no body hit on table continuation ink");
+  console.log("Firefox split table row: distinct bands on two sheets, no continuation ink in the exhausted cell");
 
   const minimumRow = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));

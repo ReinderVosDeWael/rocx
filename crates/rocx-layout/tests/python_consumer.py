@@ -156,6 +156,7 @@ def check(args, target):
         check_inline_plain_text_controls(session, target)
         check_direct_footnotes(session, target)
         check_multiple_footnotes(session, target)
+        check_table_row_fragments(session, target)
         check_roman_lists(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
@@ -909,6 +910,36 @@ def check_multiple_footnotes(session, target):
         caret = snapshot.caret_box(2, 2, downstream=True)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
         assert edited == native_output(target, "next_page_sections", path, "--footnote-edit")
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_table_row_fragments(session, target):
+    from docx import Document
+
+    for suffix, final in (("", "D"), ("-alt", "E")):
+        path = TESTS / "fixtures" / f"physical-table-row-fragments{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == 2
+        for page, expected in enumerate(native):
+            rows = json.loads(snapshot.page_table_rows_json(page))
+            assert rows == expected["tables"]
+            row, = rows
+            assert (row["body_index"], row["row"], row["fragment_start"], row["fragment_end"]) == (
+                1, 0, 2 * page, 2 * page + 2
+            )
+            assert snapshot.hit_test(page, row["x"], row["top"]) is None
+        assert not row["cells"][1]["rows"]
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+        document = Document(BytesIO(edited))
+        assert document.tables[0].cell(0, 0).text == f"A\nB\nC\n{final}"
+        assert document.paragraphs[-1].text == "Af!ter"
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}

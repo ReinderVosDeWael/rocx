@@ -282,7 +282,7 @@ impl<'a> FlowLines<'a> {
                 1
             } else {
                 self.table(block)
-                    .map_or(text.len(), |table| table.rows.len())
+                    .map_or(text.len(), |table| table.unit_count())
             };
             if line < count {
                 return Some((block, line));
@@ -573,6 +573,36 @@ impl LayoutSession {
         spec: PageSpec,
         bottom_anchor: bool,
     ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
+        self.layout_bounded_story(text, styles, sizes, spec, bottom_anchor, false)
+    }
+
+    /// Use the story's cached wrapping and physical line geometry, but
+    /// validate every line as a potentially independent paint band.
+    pub(crate) fn layout_split_cell(
+        &mut self,
+        text: &String,
+        size: &ParagraphSize,
+        spec: PageSpec,
+    ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
+        self.layout_bounded_story(
+            std::slice::from_ref(text),
+            &[FlowStyle::default()],
+            std::slice::from_ref(size),
+            spec,
+            false,
+            true,
+        )
+    }
+
+    fn layout_bounded_story(
+        &mut self,
+        text: &[String],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        spec: PageSpec,
+        bottom_anchor: bool,
+        independent_lines: bool,
+    ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
         if styles.len() != text.len() {
             return Err("expected one flow style per paragraph".into());
         }
@@ -610,7 +640,14 @@ impl LayoutSession {
         }
         let face =
             rustybuzz::Face::from_slice(&self.font, 0).ok_or("invalid font face at index 0")?;
-        validate_story_bounds(&paragraphs, &page.rows, styles, band, &face)?;
+        validate_story_bounds(
+            &paragraphs,
+            &page.rows,
+            styles,
+            band,
+            &face,
+            independent_lines,
+        )?;
         Ok((
             LayoutSnapshot {
                 paragraphs,
@@ -1027,20 +1064,14 @@ impl ComposedPage {
                     let end = if block == last_block {
                         last_line + 1
                     } else {
-                        table.rows.len()
+                        table.unit_count()
                     };
-                    // Interior tables must still end at the same row, but
-                    // changes to other pages of a split table need not
-                    // invalidate the unchanged rows on this page.
+                    // Match only this page's fragments, but require tables
+                    // ending inside the page to consume the same slots.
                     return old.table.as_ref().is_none_or(|previous| {
-                        previous.header_rows != table.header_rows
-                            || (block != last_block && previous.rows.len() != table.rows.len())
-                            || previous.rows.get(begin..end) != table.rows.get(begin..end)
-                            || (block == first
-                                && begin > 0
-                                && table.header_rows != 0
-                                && previous.rows[..previous.header_rows]
-                                    != table.rows[..table.header_rows])
+                        old.style != styles.get(block)
+                            || (block != last_block && previous.unit_count() != table.unit_count())
+                            || !table.matches_range(previous, begin, end)
                     });
                 }
                 let style = styles.get(block);
@@ -1283,27 +1314,27 @@ fn compose_page(
             continue;
         }
         if let Some(table) = flow.table(paragraph) {
-            let row = &table.rows[line];
             let top = tail.map_or(i64::from(page.top), |previous| {
                 following_top(previous, paragraph, styles, 0)
             });
             if top + table.start_height(line) > i64::from(page.limit) {
                 if tail.is_none() {
+                    let (row, _) = table.locate(line);
                     return Err(format!(
-                        "body block {paragraph}, table row {line}: row does not fit on a page"
+                        "body block {paragraph}, table row {row}: row does not fit on a page"
                     ));
                 }
                 break;
             }
-            let placed = row.placed(page.left, top as i32);
+            let (placed, end) = table.place(line, page.left, top as i32, page.limit);
             tail = Some(FlowTail {
-                cursor: (paragraph, line),
+                cursor: (paragraph, end - 1),
                 bottom: placed.bottom,
                 gap: 0,
                 non_text: true,
             });
             tables.push(placed);
-            next = flow.next((paragraph, line + 1));
+            next = flow.next((paragraph, end));
             continue;
         }
         let paragraphs = flow.paragraphs;
@@ -1435,13 +1466,18 @@ fn validate_story_bounds(
     styles: Styles<'_>,
     band: PageGeometry,
     face: &rustybuzz::Face<'_>,
+    independent_lines: bool,
 ) -> Result<(), String> {
     let em = i64::from(face.units_per_em());
     let left = i64::from(band.left) * em;
     let right = left + i64::from(band.width) * em;
-    let top = i64::from(band.top) * em;
-    let bottom = i64::from(band.limit) * em;
     for row in rows {
+        let (top, bottom) = if independent_lines {
+            (row.top, row.bottom)
+        } else {
+            (band.top, band.limit)
+        };
+        let (top, bottom) = (i64::from(top) * em, i64::from(bottom) * em);
         let line = &paragraphs[row.paragraph][row.line];
         if i64::from(line.width)
             > band
@@ -1610,6 +1646,67 @@ mod tests {
         assert_eq!(spill.page_footnote(0).unwrap().number, 1);
         assert_eq!(spill.page_footnote(1).unwrap().number, 2);
         assert_eq!(spill.layout.reuse.line_hits, 2);
+    }
+
+    #[test]
+    fn cached_table_band_lookahead_respects_footnote_reserve() {
+        use crate::table_layout::CellInput;
+        use rocx::editor::layout_bridge::ResolvedFootnote;
+
+        let mut session = session();
+        let text = input(&["Ref", ""]);
+        let styles = [FlowStyle::default(); 2];
+        let sizes = [(); 2].map(|_| uniform_size(SIZE));
+        let notes = [ResolvedFootnote {
+            body_index: 0,
+            inline_index: 1,
+            source_id: "1".into(),
+            part_name: "word/footnotes.xml".into(),
+            text: " Note".into(),
+        }];
+        let tables = [TableInput {
+            body_index: 1,
+            width: 3000,
+            header_rows: 0,
+            row_minimum: vec![0],
+            row_splittable: vec![true],
+            margins: [0; 4],
+            rows: vec![vec![CellInput {
+                text: "A\nB\nC".into(),
+                size: uniform_size(SIZE),
+                width: 3000,
+                row_span: 1,
+            }]],
+        }];
+        let layout = |session: &mut LayoutSession| {
+            session
+                .layout_sectioned_asset_pages(
+                    &text,
+                    &[crate::SectionPages::next(2, spec(4 * ROW_HEIGHT + 128))],
+                    &styles,
+                    &sizes,
+                    SectionAssets {
+                        footnotes: &notes,
+                        tables: &tables,
+                        images: &[],
+                        paint: BodyPaint::default(),
+                        tab_stops: &[],
+                    },
+                )
+                .unwrap()
+        };
+        let cold = layout(&mut session);
+        assert_eq!(cold.rows.len(), 2);
+        let head = &cold.table_rows[0][0];
+        assert_eq!((head.fragment_start, head.fragment_end), (0, 2));
+        assert_eq!(
+            head.bottom + 128,
+            cold.page_footnote(0).unwrap().story.rows[0].top
+        );
+        assert_eq!(cold.table_rows[1][0].fragment_start, 2);
+        let warm = layout(&mut session);
+        assert_eq!(warm.layout.reuse.page_hits, 2);
+        assert_eq!(warm.table_rows, cold.table_rows);
     }
 
     #[test]

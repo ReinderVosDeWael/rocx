@@ -109,8 +109,12 @@ export interface ExperimentalLayoutTableRow {
   readonly repeated_header: boolean;
   /** Zero-based block index in the DOCX body, including non-paragraph blocks. */
   readonly body_index: number;
-  /** Zero-based row index within the table. */
+  /** Zero-based source row index within the table, shared by all its fragments. */
   readonly row: number;
+  /** Inclusive start of this fragment's line-band range; 0 for an atomic row. */
+  readonly fragment_start: number;
+  /** Exclusive end of this fragment's line-band range; 1 for an atomic row. */
+  readonly fragment_end: number;
   readonly x: number;
   readonly top: number;
   readonly bottom: number;

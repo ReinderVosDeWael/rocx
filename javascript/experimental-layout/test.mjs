@@ -730,6 +730,42 @@ test("a color-only revision changes paint without changing layout and byte parit
   }
 });
 
+test("table-row fragments match native paint without adding body text stops", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const all = [];
+  try {
+    for (const [index, suffix] of ["", "-alt"].entries()) {
+      const docx = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-table-row-fragments${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(docx);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.fragmentedTable[index];
+        checkPhysical(geometry, native.snapshot, index + 1);
+        const fragments = native.pages.map((_, page) => geometry.pageTableRows(page));
+        assert.deepEqual(fragments, native.pages);
+        all.push(fragments);
+        for (const [page, [row]] of fragments.entries()) {
+          assert.deepEqual([row.body_index, row.row, row.fragment_start, row.fragment_end],
+            [1, 0, 2 * page, 2 * page + 2]);
+          assert.equal(geometry.hitTest(page, row.x, row.top), undefined);
+        }
+        assert.deepEqual(fragments[1][0].cells[1].rows, []);
+        assert.equal(geometry.caretBox({ paragraph: 1, offset: 0 }, "downstream"), undefined);
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    assert.deepEqual(all[0][0], all[1][0]);
+    assert.notDeepEqual(all[0][1], all[1][1]);
+  } finally {
+    session.free();
+  }
+});
+
 test("minimum table row height changes only physical row and following text placement", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx", import.meta.url));

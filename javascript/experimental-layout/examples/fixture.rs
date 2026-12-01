@@ -105,6 +105,19 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
         ),
     );
+    let fragmented_table = {
+        let original = include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-table-row-fragments.docx"
+        );
+        let updated = include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-table-row-fragments-alt.docx"
+        );
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        json!([
+            table_revision(&mut session, original),
+            table_revision(&mut session, updated)
+        ])
+    };
     let colors = color_fixture(font.clone(), font_size);
     let hyperlinks = hyperlink_fixture(font.clone(), font_size);
     let images = image_fixture(font.clone(), font_size);
@@ -177,6 +190,7 @@ fn main() {
             "tableHeaders": table_headers,
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
+            "fragmentedTable": fragmented_table,
             "colors": colors,
             "hyperlinks": hyperlinks,
             "images": images,
@@ -514,6 +528,10 @@ fn color_fixture(font: Vec<u8>, font_size: i32) -> Value {
 
 fn table_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
+    table_revision(&mut session, input)
+}
+
+fn table_revision(session: &mut LayoutSession, input: &[u8]) -> Value {
     let source = session.open_sized_section_pages(input).unwrap();
     let geometry = source.geometry();
     let pages: Vec<_> = (0..geometry.rows.len())

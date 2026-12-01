@@ -14,6 +14,7 @@ const tabled = "physical-fixed-grid-table.docx";
 const spanned = "physical-horizontal-table-span.docx";
 const tableheaders = "physical-repeated-table-headers.docx";
 const verticalmerge = "physical-vertical-table-merge.docx";
+const tablefragments = "physical-table-row-fragments.docx";
 const colored = "physical-direct-run-colors.docx";
 const linked = "physical-direct-hyperlink.docx";
 const pictured = "physical-inline-png.docx";
@@ -41,7 +42,8 @@ async function loadAsset(name, method) {
 
 function layoutSource({
   docx, sized, sectioned, pageStories, decimalLists, fixedGridTables,
-  tableSpan, repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, runUnderlines, footnotes,
+  tableSpan, repeatedTableHeaders, verticalTableMerge, tableRowFragments,
+  runColors, hyperlinks, inlinePng, runUnderlines, footnotes,
 }) {
   if (footnotes === "stacked") return stackedNotes;
   if (footnotes) return footnoted;
@@ -49,6 +51,7 @@ function layoutSource({
   if (inlinePng) return pictured;
   if (hyperlinks) return linked;
   if (runColors) return colored;
+  if (tableRowFragments) return tablefragments;
   if (verticalTableMerge) return verticalmerge;
   if (repeatedTableHeaders) return tableheaders;
   if (tableSpan) return spanned;
@@ -155,7 +158,7 @@ async function start() {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
     const next = { layoutId, source };
     try {
-      if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured, underlined, footnoted, stackedNotes].includes(source)) {
+      if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, stackedNotes].includes(source)) {
         next.opened = docxSession.openSizedSectionPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {

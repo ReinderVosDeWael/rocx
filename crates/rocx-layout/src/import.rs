@@ -471,7 +471,10 @@ fn project_table(
         unsigned_layout_measure(margins.bottom, "bottom cell margin")?,
         unsigned_layout_measure(margins.left, "left cell margin")?,
     ];
-    if table.children.len() != rows.len() || rows.len() != row_spans.len() {
+    if table.children.len() != rows.len()
+        || rows.len() != row_spans.len()
+        || rows.len() != geometry.row_splittable.len()
+    {
         return Err("raw and typed table row counts differ".into());
     }
     let rows = table
@@ -547,6 +550,7 @@ fn project_table(
             .into_iter()
             .map(|value| unsigned_layout_measure(value, "minimum table row height"))
             .collect::<Result<_, _>>()?,
+        row_splittable: geometry.row_splittable,
         margins,
         rows,
     })
@@ -1204,6 +1208,7 @@ mod tests {
         };
         assert_eq!(table.body_index, 1);
         assert_eq!(table.width, 5120);
+        assert_eq!(table.row_splittable, [false, false]);
         assert_eq!(table.rows[0][0].width, 2560);
         assert_eq!(table.margins, [128; 4]);
         assert_eq!(table.rows[0][0].text, "Alpha Delta");

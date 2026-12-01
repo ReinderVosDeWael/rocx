@@ -81,6 +81,15 @@ void blank;
 // @ts-expect-error The page index is numeric.
 physical.isParityBlank("0");
 const tableRow = tableRows?.[0];
+if (tableRow) {
+  const fragmentStart: number = tableRow.fragment_start;
+  const fragmentEnd: number = tableRow.fragment_end;
+  // @ts-expect-error Fragment fields retain their Rust spelling.
+  tableRow.fragmentStart;
+  // @ts-expect-error Fragment fields are read-only.
+  tableRow.fragment_end = 4;
+  void [fragmentStart, fragmentEnd];
+}
 const cell = tableRow?.cells[0];
 const placement = cell?.rows[0];
 if (tableRow && cell && placement) {

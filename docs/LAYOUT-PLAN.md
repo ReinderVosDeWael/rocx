@@ -200,6 +200,13 @@ These are dependency gates, not a requirement to wait before preparing
 independent fixtures or paint implementations. Record smaller issues as
 each contract is defined.
 
+For [#154](https://github.com/ReinderVosDeWael/rocx/issues/154), an
+explicitly splittable fixed-grid row may flow across pages in whole
+visual cell-line bands. Preserve logical row and cell identity while
+exposing each fragment's half-open band range. Keep body hit testing
+separate. Mixed repeated headers, vertical merges, and explicit minimum
+row heights are outside the first splitting profile.
+
 For #99, start with an explicit size-aware profile so the legacy uniform
 projection keeps its caller-supplied-size behavior. Resolve physical style
 parts on the `rocx` side; feed scalar ranges and sizes into shaping rather

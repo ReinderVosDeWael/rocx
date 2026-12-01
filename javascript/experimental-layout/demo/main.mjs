@@ -11,12 +11,13 @@ const tabled = document.querySelector("#tabled");
 const spanned = document.querySelector("#spanned");
 const tableheaders = document.querySelector("#tableheaders");
 const verticalmerge = document.querySelector("#verticalmerge");
+const tablefragments = document.querySelector("#tablefragments");
 const colored = document.querySelector("#colored");
 const linked = document.querySelector("#linked");
 const pictured = document.querySelector("#pictured");
 const underlined = document.querySelector("#underlined");
 const footnoted = document.querySelector("#footnoted");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured, underlined, footnoted];
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -81,14 +82,17 @@ function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline, colors =
 
 function paintTableRows(tableRows, outline) {
   const ink = svg("g", { "pointer-events": "none" });
-  for (const { body_index, row, cells, repeated_header } of tableRows) {
-    const attrs = { "data-table-row": row, "data-body-index": body_index };
+  for (const { body_index, row, fragment_start, fragment_end, cells, repeated_header } of tableRows) {
+    const attrs = {
+      "data-table-row": row, "data-body-index": body_index,
+      "data-fragment-start": fragment_start, "data-fragment-end": fragment_end,
+    };
     if (repeated_header) attrs["data-repeated-header"] = "true";
     const tableRow = svg("g", attrs);
     for (const [index, { rows, lines, row_span }] of cells.entries()) {
       const cell = svg("g", { "data-table-cell": index });
       if (row_span !== undefined && row_span !== 1) cell.setAttribute("data-table-row-span", row_span);
-      // Cell row origins are already page-local, just like body row origins.
+      // Paint only the fragment's placed cell rows, already in page-local coordinates.
       for (const { line, x, baseline } of rows) {
         for (const glyph of lines[line].glyphs) {
           paintGlyph(cell, outline, glyph.id, x + glyph.x, baseline + glyph.y, glyph.font_size);
@@ -250,6 +254,7 @@ function requestLayout({
   tableSpan = false,
   repeatedTableHeaders = false,
   verticalTableMerge = false,
+  tableRowFragments = false,
   runColors = false,
   hyperlinks = false,
   inlinePng = false,
@@ -265,7 +270,8 @@ function requestLayout({
   syncEditor();
   worker.postMessage({
     ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
-    repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, runUnderlines, footnotes, alternate,
+    repeatedTableHeaders, verticalTableMerge, tableRowFragments,
+    runColors, hyperlinks, inlinePng, runUnderlines, footnotes, alternate,
   });
 }
 
@@ -388,6 +394,7 @@ tabled.addEventListener("click", () => requestLayout({ docx: true, fixedGridTabl
 spanned.addEventListener("click", () => requestLayout({ docx: true, tableSpan: true }));
 tableheaders.addEventListener("click", () => requestLayout({ docx: true, repeatedTableHeaders: true }));
 verticalmerge.addEventListener("click", () => requestLayout({ docx: true, verticalTableMerge: true }));
+tablefragments.addEventListener("click", () => requestLayout({ docx: true, tableRowFragments: true }));
 colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
 linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
 pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
