@@ -40,7 +40,7 @@ In a browser, use the same declaration and download the bytes as a `Blob`.
 
 ## Supported runtimes
 
-- **Node:** 22.x (22.12+) or 24.x, ESM (`.mjs` or `"type": "module"`). Use `rocx-docx/node` for filesystem helpers. CommonJS is unsupported.
+- **Node:** 26.13.1, ESM (`.mjs` or `"type": "module"`). Use `rocx-docx/node` for filesystem helpers. CommonJS is unsupported.
 - **Chromium + Vite 7:** add `optimizeDeps: { exclude: ["rocx-docx"] }` to `vite.config.mjs`. Serve the Wasm over HTTP(S) as `application/wasm`. CSP must allow the asset fetch (`connect-src`) and Wasm compilation (`'wasm-unsafe-eval'` in `script-src`). No Node polyfills. Other browsers, bundlers, `file://` and SSR are unverified.
 - **TypeScript 5.9:** use `module: "NodeNext"` in Node or `moduleResolution: "bundler"` for browser clients.
 
