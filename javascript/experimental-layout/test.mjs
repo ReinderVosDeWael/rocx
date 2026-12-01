@@ -984,6 +984,51 @@ test("style-only face changes reflow inherited paragraphs and empty rows", async
   }
 });
 
+test("sectioned face selection preserves page metrics, body hits, and preview bytes", async () => {
+  const secondFont = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url));
+  const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", font, "Layout Alternate", secondFont, fixture.fontSize);
+  const legacy = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const wrongNames = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", font, "Wrong Alternate", secondFont, fixture.fontSize);
+  try {
+    for (const [i, suffix] of ["", "-alt"].entries()) {
+      const bytes = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-sectioned-faces${suffix}.docx`, import.meta.url));
+      assert.throws(() => legacy.openDirectFontSectionPages(bytes),
+        (error) => error.message === "direct font opening requires a two-face catalog");
+      const missing = i ? 3 : 2;
+      assert.throws(() => wrongNames.openDirectFontSectionPages(bytes),
+        (error) => error.message === `body block ${missing}: unknown direct font "Layout Alternate"`);
+      assert.throws(() => session.openSizedSectionPages(bytes), /w:rFonts/);
+      const source = session.openDirectFontSectionPages(bytes);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.sectionedFonts[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        assert.deepEqual(native.metrics.map((_, page) => geometry.pageMetrics(page)), native.metrics);
+        assert.deepEqual(native.slots.map((_, p) => geometry.paragraphFontSlot(p)), native.slots);
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.equal(geometry.pageMetrics(caret.page).section, 1);
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+        if (!i) {
+          const missingGlyph = source.previewInsert(caret.page, caret.x, caret.top, "😀");
+          assert.throws(() => session.openDirectFontSectionPages(missingGlyph),
+            (error) => error.message === "paragraph 2: missing font glyph at scalar offset 2");
+        }
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    wrongNames.free();
+    legacy.free();
+    session.free();
+  }
+});
+
 test("direct DOCX faces share a page without sharing shape or font identity", async () => {
   const secondFont = await readFile(new URL(
     "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url));

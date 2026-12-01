@@ -15,6 +15,11 @@ The paragraph-break fixture verifies direct `pageBreakBefore` against
 physical geometry and preserves it when exporting a text edit.
 The NextPage fixture renders two differently sized sheets, keeps global
 body paragraph coordinates, and previews an edit in the later section.
+The separate sectioned face fixture uses the pinned DejaVu/Noto catalog
+across two section sizes, exercising inherited faces, an empty row, and
+an edit in the later section. Open it with `open_direct_font_section_pages`
+(Rust and Python) or `openDirectFontSectionPages` (JavaScript); this
+experimental profile is for ordinary body paragraphs only.
 The default-story fixture repeats shared header and footer text across
 sheets, wrapping the inherited header at each section's width. These
 margin layers are read-only and separate from body editing.

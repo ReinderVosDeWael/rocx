@@ -281,6 +281,10 @@ passed, including preservation of the page-break paragraph markup.
 now resolve validated document defaults and paragraph-style ancestors,
 including empty-row metrics. Native integration passed. This slice does
 not add script routing or independently admit the original Writer file.
+Sectioned ordinary body faces ([#45](http://forgejo.home/reinder/rocx/issues/45))
+compose that cascade with `NextPage` page geometry in an explicit two-face
+opening. Keep stories, tables, lists, other rich inlines, mixed faces within
+a paragraph, theme/script routing, and fallback outside this slice.
 
 ## Active interface milestone: local MCP server (#52)
 

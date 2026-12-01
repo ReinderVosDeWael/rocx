@@ -162,6 +162,7 @@ def check(args, target):
         check_application_corpus(session, target)
         check_direct_fonts(target)
         check_inherited_fonts(target)
+        check_inherited_fonts(target, sectioned=True)
         check_trailing_inline_break(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
@@ -969,36 +970,82 @@ def check_direct_fonts(target):
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
 
 
-def check_inherited_fonts(target):
+def check_inherited_fonts(target, sectioned=False):
     from docx import Document
 
     alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
     session = LayoutSession.with_direct_fonts(
         "Layout Primary", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
     )
+    if sectioned:
+        fixture = "sectioned-faces"
+        op = session.open_direct_font_section_pages
+        edit_paragraph = 2
+        native_view, native_edit = ["--sectioned"], "--sectioned-edit"
+        legacy = LayoutSession(FONT.read_bytes(), 768)
+        source = (TESTS / "fixtures" / f"physical-{fixture}.docx").read_bytes()
+        try:
+            legacy.open_direct_font_section_pages(source)
+        except ValueError as error:
+            assert str(error) == "direct font opening requires a two-face catalog"
+        else:
+            raise AssertionError("sectioned face opening accepted a legacy session")
+        wrong_names = LayoutSession.with_direct_fonts(
+            "Layout Primary", FONT.read_bytes(), "Wrong Alternate", alternate.read_bytes(), 768,
+        )
+        try:
+            wrong_names.open_direct_font_section_pages(source)
+        except ValueError as error:
+            assert str(error) == 'body block 2: unknown direct font "Layout Alternate"'
+        else:
+            raise AssertionError("sectioned face opening substituted a font")
+    else:
+        fixture = "inherited-faces"
+        op = session.open_direct_font_pages
+        edit_paragraph = 1
+        native_view, native_edit = [], "--inherited-edit"
     for suffix, slots in (("", [0, 1, 1, 1]), ("-alt", [0, 0, 1, 0])):
-        path = TESTS / "fixtures" / f"physical-inherited-faces{suffix}.docx"
+        if sectioned:
+            slots.insert(1, 0)
+        path = TESTS / "fixtures" / f"physical-{fixture}{suffix}.docx"
         source = path.read_bytes()
-        opened = session.open_direct_font_pages(source)
+        opened = op(source)
         snapshot = opened.geometry
-        assert [snapshot.paragraph_font_slot(p) for p in range(4)] == slots
-        native = json.loads(native_output(target, "direct_font_pages", alternate, path))
+        assert [snapshot.paragraph_font_slot(p) for p in range(len(slots))] == slots
+        native = json.loads(native_output(target, "direct_font_pages", alternate, path, *native_view))
         assert len(native) == snapshot.page_count
         for page, rows in enumerate(native):
             assert [row + [snapshot.paragraph_font_slot(row[0]["paragraph"])]
                     for row in json.loads(snapshot.page_json(page))] == rows
-        caret = snapshot.caret_box(1, 2, downstream=True)
+        caret = snapshot.caret_box(edit_paragraph, 2, downstream=True)
+        assert snapshot.hit_test(caret.page, caret.x, caret.top) == (edit_paragraph, 2)
+        if sectioned:
+            assert snapshot.page_metrics(caret.page).section == 1
+            assert snapshot.page_metrics(caret.page).spec.width == 6912
+            assert snapshot.page_metrics(0).section == 0
+            if not suffix:
+                missing_glyph = opened.preview_insert(caret.page, caret.x, caret.top, "😀")
+                try:
+                    op(missing_glyph)
+                except ValueError as error:
+                    assert str(error) == "paragraph 2: missing font glyph at scalar offset 2"
+                else:
+                    raise AssertionError("sectioned face opening substituted a missing glyph")
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
-        assert edited == native_output(target, "direct_font_pages", alternate, path, "--inherited-edit")
-        authored = Document(BytesIO(edited)).paragraphs[1]
+        assert edited == native_output(target, "direct_font_pages", alternate, path, native_edit)
+        result = Document(BytesIO(edited))
+        if sectioned:
+            assert [section.page_width.twips for section in result.sections] == [1600, 2160]
+            assert result.paragraphs[1].text == ""
+        authored = result.paragraphs[edit_paragraph]
         assert authored.text == "Sh!ared word"
         assert authored.style.style_id == "FixtureFaceLeaf"
         assert all(run.font.name is None for run in authored.runs)
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
-        reopened = session.open_direct_font_pages(edited).geometry
-        assert [reopened.paragraph_font_slot(p) for p in range(4)] == slots
+        reopened = op(edited).geometry
+        assert [reopened.paragraph_font_slot(p) for p in range(len(slots))] == slots
 
 
 def check_application_corpus(session, target):

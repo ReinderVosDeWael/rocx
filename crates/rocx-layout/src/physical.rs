@@ -488,6 +488,36 @@ impl LayoutSession {
         sizes: &[ParagraphSize],
         face_slots: &[u8],
     ) -> Result<PhysicalSnapshot, String> {
+        self.layout_font_page_plan(
+            text,
+            &[crate::SectionPages::next(text.len(), spec)],
+            styles,
+            sizes,
+            face_slots,
+            false,
+        )
+    }
+
+    pub(crate) fn layout_sectioned_direct_font_pages(
+        &mut self,
+        text: &[String],
+        sections: &[crate::SectionPages],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        face_slots: &[u8],
+    ) -> Result<PhysicalSnapshot, String> {
+        self.layout_font_page_plan(text, sections, styles, sizes, face_slots, true)
+    }
+
+    fn layout_font_page_plan(
+        &mut self,
+        text: &[String],
+        sections: &[crate::SectionPages],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        face_slots: &[u8],
+        sectioned: bool,
+    ) -> Result<PhysicalSnapshot, String> {
         if self.direct_font_names().is_none() {
             return Err("direct font layout requires a two-face catalog".into());
         }
@@ -499,10 +529,10 @@ impl LayoutSession {
         }
         self.layout_page_plan(
             text,
-            &[crate::SectionPages::next(text.len(), spec)],
+            sections,
             Styles::Explicit(styles),
             Some(sizes),
-            false,
+            sectioned,
             Layers {
                 face_slots,
                 ..Layers::default()

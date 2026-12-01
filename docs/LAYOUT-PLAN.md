@@ -242,6 +242,16 @@ metrics, and outline lookup by face identity. Qualify with fonts of
 different units per em and colliding numeric glyph IDs, checking both
 face-only reflow and package-preserving edits.
 
+For [#45](http://forgejo.home/reinder/rocx/issues/45), compose the guarded
+inherited and direct Latin face cascade with `NextPage` section geometry in
+an explicit two-face opening. Limit it to ordinary body runs and line
+breaks, including empty boundary paragraphs and their inherited metrics.
+Do not admit stories, tables, numbering, other rich inlines, or odd/even
+starts through this profile. Keep the sized sectioned and single-section
+direct-face openings unchanged. Test a style-only face change across
+different section dimensions, unchanged-section reuse, and later-section
+preview bytes using pinned faces in Rust, Python, and Wasm.
+
 For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
 break-only run after ordinary text sets the existing physical break
 boundary before the next eligible paragraph in the same section. Do not

@@ -135,6 +135,13 @@ profile resolves validated document defaults, paragraph style ancestors,
 and direct run overrides. It does not do fallback, theme resolution, or
 mixed-face lines.
 
+With the same named session, `openDirectFontSectionPages(bytes)` resolves
+ordinary body paragraphs across single-column `NextPage` sections. It
+returns the sectioned handle below; use both `pageMetrics` and
+`paragraphFontSlot`. This narrower sectioned profile rejects stories,
+tables, lists, rich inlines and odd/even starts. Unknown effective faces and
+missing glyphs never fall back to the primary face.
+
 For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
 returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageMetrics(index)` for each sheet's section ordinal and `spec`.

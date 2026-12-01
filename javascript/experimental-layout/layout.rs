@@ -202,19 +202,16 @@ impl ExperimentalLayoutSession {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
     ) -> Result<ExperimentalSectionedPages, JsError> {
-        let bytes = docx_bytes(bytes)?;
-        let revision = self.next_revision()?;
-        let opened = self
-            .session
-            .open_sized_section_pages(&bytes.to_vec())
-            .map_err(js_error)?;
-        let snapshot_id = next_physical_snapshot_id()?;
-        self.revision = revision;
-        Ok(ExperimentalSectionedPages {
-            opened,
-            revision,
-            snapshot_id,
-        })
+        self.open_section_pages_with(bytes, LayoutSession::open_sized_section_pages)
+    }
+
+    /// Open ordinary body paragraphs across NextPage sections with the session's named faces.
+    #[wasm_bindgen(js_name = openDirectFontSectionPages)]
+    pub fn open_direct_font_section_pages(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
+    ) -> Result<ExperimentalSectionedPages, JsError> {
+        self.open_section_pages_with(bytes, LayoutSession::open_direct_font_section_pages)
     }
 
     /// Open a working-text draft for one zero-based editable paragraph.
@@ -239,6 +236,23 @@ impl ExperimentalLayoutSession {
 }
 
 impl ExperimentalLayoutSession {
+    fn open_section_pages_with(
+        &mut self,
+        bytes: JsValue,
+        open: fn(&mut LayoutSession, &[u8]) -> Result<SectionedPages, String>,
+    ) -> Result<ExperimentalSectionedPages, JsError> {
+        let bytes = docx_bytes(bytes)?;
+        let revision = self.next_revision()?;
+        let opened = open(&mut self.session, &bytes.to_vec()).map_err(js_error)?;
+        let snapshot_id = next_physical_snapshot_id()?;
+        self.revision = revision;
+        Ok(ExperimentalSectionedPages {
+            opened,
+            revision,
+            snapshot_id,
+        })
+    }
+
     fn open_pages_with(
         &mut self,
         bytes: JsValue,

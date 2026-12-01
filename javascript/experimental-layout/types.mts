@@ -270,6 +270,10 @@ if (directPage) {
 }
 directGeometry.free();
 directOpened.free();
+const sectionedFonts: ExperimentalSectionedPages = directFonts.openDirectFontSectionPages(new Uint8Array());
+// @ts-expect-error Sectioned direct-font opening requires DOCX bytes.
+directFonts.openDirectFontSectionPages([0]);
+sectionedFonts.free();
 directFonts.free();
 void [slot, requiredSlot];
 const sectioned: ExperimentalSectionedPages = session.openSizedSectionPages(new Uint8Array());

@@ -179,6 +179,14 @@ impl Session {
             .map(Sectioned)
             .map_err(PyValueError::new_err)
     }
+    /// Open ordinary body paragraphs across NextPage sections with the session's named faces.
+    fn open_direct_font_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
+        self.0
+            .open_direct_font_section_pages(docx)
+            .map(Mutex::new)
+            .map(Sectioned)
+            .map_err(PyValueError::new_err)
+    }
     fn open_working_pages(&mut self, docx: &[u8], paragraph: usize) -> PyResult<Working> {
         self.0
             .open_working_pages(docx, paragraph)
