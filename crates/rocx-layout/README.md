@@ -123,6 +123,15 @@ unchanged draft exports the original bytes exactly.
 | Read direct single underline paint | `page_underlines` | `page_underlines_json` | `pageUnderlines` |
 | Read footnote and reference marker paint | `page_footnote` | `page_footnote_json` | `pageFootnoteJson` |
 | Read all footnotes on a sheet | `page_footnotes` | `page_footnotes_json` | `pageFootnotesJson` |
+| Read physical page border paint | `page_borders` | `page_borders_json` | `pageBorders` |
+
+The sectioned profile exposes direct single and dashed RGB page borders as
+page-local stroke bands in 1/64 point, separate from text flow and hits.
+Each band identifies its physical side, style, color, and whether to paint
+behind authored content. An existing unpainted sheet returns an empty list
+(`"[]"` in Python); an out-of-range sheet returns `None`/`undefined`. See
+the [offset and display policy](../../docs/LAYOUT-PLAN.md#feature-coverage-after-the-working-text-slice).
+Text-relative borders with effective header or footer stories are not supported.
 
 The footnote profile accepts distinct ordinary notes with one trailing
 reference per single-row left-aligned body paragraph. Notes stack in

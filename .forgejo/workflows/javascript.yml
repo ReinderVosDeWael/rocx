@@ -10,7 +10,48 @@ permissions:
   contents: read
 
 jobs:
+  impact:
+    name: javascript-impact
+    runs-on: docker
+    outputs:
+      packed_js: ${{ steps.select.outputs.packed_js }}
+      layout_wasm: ${{ steps.select.outputs.layout_wasm }}
+      layout_ui: ${{ steps.select.outputs.layout_ui }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        id: history
+        continue-on-error: true
+        uses: https://github.com/actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        shell: bash
+        env:
+          HISTORY: ${{ steps.history.outcome }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
+            echo "Full verification: $GITHUB_EVENT_NAME."
+          elif [[ $HISTORY != success || ! $PR_BASE =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Full verification: checkout history or event base unavailable."
+          elif ! scratch=$(mktemp -d); then
+            echo "Full verification: cannot stage base selector."
+          else
+            trap 'rm -rf "$scratch"' EXIT
+            if git show "$PR_BASE:tools/ci/impact.py" > "$scratch/impact.py" &&
+               GITHUB_OUTPUT="$scratch/output" python3 "$scratch/impact.py" &&
+               [[ -s "$scratch/output" ]]; then
+              cat "$scratch/output" >> "$GITHUB_OUTPUT"
+            else
+              echo "Full verification: base selector unavailable or failed."
+            fi
+          fi
+
   consumers:
+    needs: impact
+    if: needs.impact.outputs.packed_js != 'false' || needs.impact.outputs.layout_wasm != 'false'
     runs-on: docker
     timeout-minutes: 45
     env:
@@ -28,11 +69,17 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: bash tools/ci/install_uv.sh
-      - run: uv sync --locked --group test
-      - run: uv run --no-sync python javascript/tests/test_packed_scratch.py
-      - run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
+      - if: needs.impact.outputs.packed_js != 'false'
+        run: uv sync --locked --group test
+      - if: needs.impact.outputs.packed_js == 'false'
+        run: uv sync --locked --no-install-project --group test
+      - if: needs.impact.outputs.packed_js != 'false'
+        run: uv run --no-sync python javascript/tests/test_packed_scratch.py
+      - if: needs.impact.outputs.packed_js != 'false'
+        run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
       - run: bash tools/ci/install_wasm_bindgen.sh
       - name: Compare experimental layout Wasm against native geometry
+        if: needs.impact.outputs.layout_wasm != 'false'
         run: |
           set -eu
           scratch=$(mktemp -d "$RUNNER_TEMP/layout.XXXXXXXX")
@@ -46,18 +93,23 @@ jobs:
           echo '{"type":"module"}' > "$scratch/package.json"
           cargo run --locked --quiet --manifest-path "$manifest" --target-dir target --example fixture -- "$font" > "$scratch/fixture.json"
           node javascript/experimental-layout/test.mjs "$scratch/pkg/rocx.js" "$font" "$scratch/fixture.json"
-          scenes=crates/rocx-layout/tests/fixtures
-          cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-font-sizes.docx" 0 > "$scratch/page.svg"
-          for page in 0 1; do
-            cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-next-page-sections.docx" "$page" > "$scratch/section-$page.svg"
-          done
-          node javascript/experimental-layout/renderer-test.mjs "$scratch/pkg/rocx.js" "$font" "$scenes" "$scratch/page.svg" "$scratch/section-0.svg" "$scratch/section-1.svg"
+          renderer=$(python3 -B tools/ci/renderer_member.py)
+          echo "Renderer workspace package: $renderer"
+          if [ "$renderer" = present ]; then
+            scenes=crates/rocx-layout/tests/fixtures
+            cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-font-sizes.docx" 0 > "$scratch/page.svg"
+            for page in 0 1; do
+              cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-next-page-sections.docx" "$page" > "$scratch/section-$page.svg"
+            done
+            cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-direct-run-colors.docx" 0 > "$scratch/colors.svg"
+            cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-direct-underlines.docx" 0 > "$scratch/underlines.svg"
+            node javascript/experimental-layout/renderer-test.mjs "$scratch/pkg/rocx.js" "$font" "$scenes" "$scratch/page.svg" "$scratch/section-0.svg" "$scratch/section-1.svg" "$scratch/colors.svg" "$scratch/underlines.svg"
+          fi
           node --test javascript/experimental-layout/demo/*.test.mjs
           cp javascript/experimental-layout/types.mts "$scratch/"
           npm --prefix "$scratch" exec --yes --package typescript@5.9.3 -- tsc --noEmit --strict --module nodenext --lib esnext,dom "$scratch/types.mts"
       - name: Exercise the layout worker, page clicks and DOCX downloads in Firefox
-        # PRs already run the worker protocol, Wasm parity and packed Chromium.
-        if: github.event_name != 'pull_request'
+        if: needs.impact.outputs.layout_wasm != 'false' && (github.event_name != 'pull_request' || needs.impact.outputs.layout_ui != 'false')
         run: |
           apt-get update -q
           apt-get install -y --no-install-recommends firefox-esr
@@ -66,16 +118,35 @@ jobs:
             | tar -xz -C "$RUNNER_TEMP" geckodriver
           PATH="$RUNNER_TEMP:$PATH" FIREFOX_BIN=/usr/bin/firefox-esr \
             .venv/bin/python tools/serve_layout_demo.py --smoke
-      - run: cargo fmt --manifest-path javascript/Cargo.toml --check
-      - run: cargo clippy --manifest-path javascript/Cargo.toml --locked --target wasm32-unknown-unknown -- -D warnings
+      - if: needs.impact.outputs.packed_js != 'false'
+        run: cargo fmt --manifest-path javascript/Cargo.toml --check
+      - if: needs.impact.outputs.packed_js != 'false'
+        run: cargo clippy --manifest-path javascript/Cargo.toml --locked --target wasm32-unknown-unknown -- -D warnings
       - id: packed
+        if: needs.impact.outputs.packed_js != 'false'
         # The toolchain action sets CARGO_INCREMENTAL; verify the shipped source
         # with Cargo's unmodified release defaults, as local consumers do.
         run: env -u CARGO_INCREMENTAL bash javascript/tests/check-packed.sh --keep-output
         env:
           TMPDIR: ${{ runner.temp }}
-      - uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+      - if: needs.impact.outputs.packed_js != 'false'
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
         with:
           name: rocx-docx-packed
           path: ${{ steps.packed.outputs.tarball }}
           if-no-files-found: error
+
+  javascript-qualified:
+    needs: [impact, consumers]
+    if: always()
+    runs-on: docker
+    env:
+      IMPACT: ${{ needs.impact.result }}
+      CONSUMERS: ${{ needs.consumers.result }}
+      EXPECT_CONSUMERS: ${{ (needs.impact.outputs.packed_js != 'false' || needs.impact.outputs.layout_wasm != 'false') && 'success' || 'skipped' }}
+    steps:
+      - shell: bash
+        run: |
+          echo "impact=$IMPACT; consumers=$CONSUMERS (expected $EXPECT_CONSUMERS)"
+          test "$IMPACT" = success
+          test "$CONSUMERS" = "$EXPECT_CONSUMERS"

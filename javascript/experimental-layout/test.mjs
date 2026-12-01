@@ -11,6 +11,35 @@ const font = await readFile(fontPath);
 const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 await wasm.default({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
 
+test("native parity for physical page border paint, guards and bound preview bytes", async () => {
+  const input = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-page-borders${suffix}.docx`, import.meta.url));
+  const bytes = await input("");
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const native = fixture.borders;
+  try {
+    for (const [suffix, message] of native.rejected) {
+      const rejected = await input(suffix);
+      assert.throws(() => session.openSizedSectionPages(rejected), { message });
+    }
+    const opened = session.openSizedSectionPages(bytes);
+    const geometry = opened.geometry();
+    try {
+      checkPhysical(geometry, native.snapshot, 1);
+      assert.deepEqual(native.paint.map((_, page) => geometry.pageBorders(page)), native.paint);
+      assert.equal(geometry.pageBorders(geometry.pageCount), undefined);
+      assert.equal(geometry.hitTest(0, 270, 400), undefined);
+      const caret = geometry.caretBox({ paragraph: 4, offset: 2 }, "downstream");
+      assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+    } finally {
+      geometry.free();
+      opened.free();
+    }
+  } finally {
+    session.free();
+  }
+});
+
 function unpack(page) {
   assert.ok(page.lines instanceof Uint32Array);
   assert.ok(page.glyphs instanceof Uint32Array);

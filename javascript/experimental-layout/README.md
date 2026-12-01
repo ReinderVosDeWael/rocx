@@ -34,7 +34,8 @@ Serve `rocx.js`, `rocx_bg.wasm` and the supplied font over HTTP. The generated
 `session.paintPageSvg(snapshot, pageIndex)` consumes an existing physical
 snapshot created by that session and returns a self-contained SVG. It throws
 an `Error` with a renderer category in `name` (e.g. `PageOutOfRange`,
-`ForeignSnapshot`, `UnsupportedLayer`). See the [body-ink profile and native
+`ForeignSnapshot`, `UnsupportedLayer`). Direct RGB body glyph colors and
+solid underlines are included. See the [body-ink profile and native
 example](../../crates/rocx-render/README.md) for the scope.
 
 For example, from a browser module or module worker:
@@ -212,6 +213,11 @@ separately positioned body marker, or `undefined` if the sheet has no
 note. Neither the band nor the marker introduces editable body scalars.
 `geometry.pageFootnotesJson(index)` returns all note bands in body
 reference order (`"[]"` on a sheet with no notes).
+
+`geometry.pageBorders(index)` returns physical single/dashed RGB border
+bands in 1/64 point, with `behind` selecting the background or foreground
+paint layer. Borders do not add hit regions or change body pagination.
+An unpainted sheet returns `[]`; a missing index returns `undefined`.
 
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can

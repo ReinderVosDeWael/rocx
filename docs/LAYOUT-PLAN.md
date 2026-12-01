@@ -191,7 +191,7 @@ what is displayed.
 | --- | --- | --- |
 | 1 | Resolved run and paragraph formatting | [#99](https://github.com/ReinderVosDeWael/rocx/issues/99): pin one face; combine inherited/direct sizes, line metrics, and cache keys without splitting graphemes or wrapping at equivalent run boundaries. |
 | 2 | Font choice, scripts, tabs, justification and decorative paint | Resolve style/default/theme precedence and font fallback; verify shaping, bidi caret order, and selectable logical text separately. |
-| 3 | Break policy, sections, columns, headers and footers | Add keeps, widows, explicit breaks and section continuation; qualify page-dependent story selection and preserved checkpoints. |
+| 3 | Break policy, sections, columns, headers, footers and page borders | Add keeps, widows, explicit breaks and section continuation; qualify page-dependent story and border selection and preserved checkpoints. |
 | 4 | Lists and tables | Resolve counters, labels and styles; use independent fixtures for cell grids, merges, row fragmentation and repeated headers. |
 | 5 | Links, fields, revisions, controls, comments and notes | Establish display policies and source-mapped overlays; qualify footnote reservation and repagination. |
 | 6 | Inline and floating objects | Start with measured inline images; qualify shapes, text boxes, charts, fractions, then wrapping and stacking of anchored objects. |
@@ -379,6 +379,24 @@ to the preceding section's page geometry, but has no authored layout or
 caret stops. Insert it when publishing the physical page sequence, not
 into the section's reusable row checkpoints. First/even stories use
 the final physical sheet numbers.
+
+For [Forgejo #47](http://forgejo.home/reinder/rocx/issues/47), paint guarded
+direct section borders without changing the body box, row checkpoints,
+selection, or source scalars. Space is in points and is measured from the
+paper edge to the outer stroke edge (`page`), or from the body margin to
+the inner stroke edge (`text`, default). Strokes extend inward from paper
+or outward from the body box, respectively. On a missing adjacent side,
+the span stops at the paper edge or body margin; at a corner, the horizontal
+edge paints over the vertical edge. Stroke size is in eighths of a point.
+Only explicit RGB single and dashed edges are projected; the demo uses a
+fixed visual dash pattern, not a claim of Word-exact dash phase or corner
+rendering. Honor `firstPage`, `notFirstPage`, and default `allPages` per
+section, without painting synthesized parity sheets. Reject out-of-sheet
+strokes, collapsed spans, art, theme/automatic colors, and shadow/frame or
+other opaque settings. Reject text-relative borders with effective margin
+stories, including inherited ones: the profile does not resolve the border
+settings that determine whether to surround header or footer text. Columns
+remain a separate pagination slice.
 
 [#131](https://github.com/ReinderVosDeWael/rocx/issues/131) starts with
 direct relationship-selected HTTP(S) hyperlinks in body text. Preserve

@@ -34,6 +34,12 @@ pub(crate) struct PageStories {
     even_pages: bool,
 }
 
+impl PageStories {
+    pub(crate) fn has_margin_story(&self) -> bool {
+        self.slots.iter().any(Option::is_some)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct StoryMargins {
     pub header: Option<i32>,

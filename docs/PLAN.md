@@ -337,6 +337,15 @@ now resolve validated document defaults and paragraph-style ancestors,
 including empty-row metrics. Native integration passed. This slice does
 not add script routing or independently admit the original Writer file.
 
+[Guarded page borders (#47)](http://forgejo.home/reinder/rocx/issues/47)
+address the #57 catalog probe's initial `section 0: unsupported borderOffset`.
+Project explicit RGB single and dashed edges into a separate physical
+paint layer with page- or text-relative inset, section-local display, and
+front/back ordering. Five focused Rust tests passed on a clean target;
+four independent DOCX fixtures passed schema/OPC checks. Do not admit
+columns or claim that the full sections catalog is supported; those are
+separate admission gates.
+
 ## Experimental physical-page renderer (Forgejo #61)
 
 The [first renderer slice](../crates/rocx-render/README.md) consumes an

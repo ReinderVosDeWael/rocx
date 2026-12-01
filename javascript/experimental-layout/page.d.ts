@@ -246,6 +246,18 @@ export interface ExperimentalLayoutImagePlacement {
 }
 
 /** Solid underline paint in page-local 1/64 pt, with a half-open scalar range. */
+/** Page-local border stroke band in 1/64 pt, outside the hit layer. */
+export interface ExperimentalLayoutPageBorderPaint {
+  readonly side: "left" | "right" | "top" | "bottom";
+  readonly style: "single" | "dashed";
+  readonly rgb: readonly [number, number, number];
+  readonly behind: boolean;
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
 export interface ExperimentalLayoutUnderlineSegment {
   readonly paragraph: number;
   readonly start: number;
