@@ -113,6 +113,7 @@ fn main() {
     let tabs = tab_fixture(font.clone(), font_size);
     let fields = field_fixture(font.clone(), font_size);
     let final_text = final_text_fixture(font.clone(), font_size);
+    let controls = control_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -181,6 +182,7 @@ fn main() {
             "tabs": tabs,
             "fields": fields,
             "finalText": final_text,
+            "controls": controls,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -211,6 +213,18 @@ fn final_text_fixture(font: Vec<u8>, font_size: i32) -> Value {
         )[..],
         &include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-final-text-revisions-alt.docx"
+        )[..],
+    ];
+    read_only_inline_fixture(font, font_size, sources)
+}
+
+fn control_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let sources = [
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-plain-text-control.docx"
+        )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-plain-text-control-alt.docx"
         )[..],
     ];
     read_only_inline_fixture(font, font_size, sources)

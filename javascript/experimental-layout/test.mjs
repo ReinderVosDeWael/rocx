@@ -466,6 +466,7 @@ test("sized opening and draft export match native run sizes and geometry", async
 for (const [name, file, key, error] of [
   ["simple fields display stored results", "stored-simple-field", "fields", /simple field paragraphs are read-only/],
   ["tracked revisions display final text", "final-text-revisions", "finalText", /tracked revision paragraphs are read-only/],
+  ["plain-text controls display stored text", "inline-plain-text-control", "controls", /content control paragraphs are read-only/],
 ]) test(`${name} without editing their paragraphs`, async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

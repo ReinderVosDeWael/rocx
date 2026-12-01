@@ -366,6 +366,12 @@ with unbound direct inline plain-text controls. Render stored text and
 refuse preview edits in their paragraphs. Do not resolve custom XML
 bindings or placeholders; leave control metadata out of layout keys.
 
+For [#147](https://github.com/ReinderVosDeWael/rocx/issues/147), start
+with a measured plain footnote block on the sheet containing its
+reference. Treat note paint as a separate story and qualify how its
+reservation affects body fit and cached lookahead before adding
+continuations or custom marks.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

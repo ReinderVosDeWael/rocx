@@ -959,6 +959,8 @@ try {
   console.log("Firefox stored fields: wrapped scalar text with no edit preview");
   assert.deepEqual(await readOnlyInline("physical-final-text-revisions.docx", "tracked revision paragraphs are read-only"), [2, 4, true]);
   console.log("Firefox final tracked text: inserted scalars select; revision paragraphs are read-only");
+  assert.deepEqual(await readOnlyInline("physical-inline-plain-text-control.docx", "content control paragraphs are read-only"), [2, 4, true]);
+  console.log("Firefox inline controls: stored scalars select; control paragraphs are read-only");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

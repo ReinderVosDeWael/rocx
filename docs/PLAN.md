@@ -109,8 +109,9 @@ reserve space for leading header rows on continuation sheets
 keep connected row groups on one sheet
 ([PR #124](https://github.com/ReinderVosDeWael/rocx/pull/124), landed).
 [Direct minimum table row heights
-(#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) follow that
-slice. [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
+(#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) landed in
+[PR #126](https://github.com/ReinderVosDeWael/rocx/pull/126).
+[Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128)).
 [First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
@@ -137,9 +138,12 @@ add selectable advances without glyphs
 display stored text without evaluation or preview edits in the field paragraph
 ([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).
 [Direct tracked revisions (#143)](https://github.com/ReinderVosDeWael/rocx/issues/143)
-display inserted text and omit deleted text without changing the package.
+display inserted text and omit deleted text without changing the package
+([PR #146](https://github.com/ReinderVosDeWael/rocx/pull/146)).
 [Inline plain-text controls (#145)](https://github.com/ReinderVosDeWael/rocx/issues/145)
-will display stored text without resolving bindings or placeholders.
+display stored text without resolving bindings or placeholders.
+[Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
+are the next page-space reservation milestone.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)

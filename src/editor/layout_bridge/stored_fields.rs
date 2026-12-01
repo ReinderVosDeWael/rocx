@@ -2,11 +2,13 @@
 use super::{Check, Children, Node, Profile, attrs, content, run};
 use crate::xml::Content;
 
-/// A direct simple field with a guarded plain cached result.
+/// Guarded stored plain text in a direct simple field or content control.
 #[derive(Debug)]
-pub struct ResolvedStoredField {
+pub struct ResolvedStoredInline {
     pub inline_index: usize,
     pub text: String,
+    /// The stored text is inside a control rather than a simple field.
+    pub control: bool,
 }
 
 pub(super) fn verify_shape(field: &Node) -> Check {
@@ -23,19 +25,23 @@ pub(super) fn verify_shape(field: &Node) -> Check {
     {
         return Err("w:fldSimple requires a clean stored result".into());
     }
-    for result in field.elements() {
+    verify_plain_text(field)
+}
+
+pub(super) fn verify_plain_text(container: &Node) -> Check {
+    for result in container.elements() {
         if result.name != "w:r" || !result.elements().all(|child| child.name == "w:t") {
-            return Err("w:fldSimple requires ordinary unformatted stored text".into());
+            return Err("expected ordinary unformatted stored text".into());
         }
         run(result, Profile::Plain)?;
     }
-    if result_text(field).is_empty() {
-        return Err("w:fldSimple requires a nonempty stored result".into());
+    if !text_parts(container).any(|part| !part.is_empty()) {
+        return Err("expected nonempty stored text".into());
     }
     Ok(())
 }
 
-pub(super) fn collect(body: &Node) -> Vec<Vec<ResolvedStoredField>> {
+pub(super) fn collect(body: &Node) -> Vec<Vec<ResolvedStoredInline>> {
     body.elements()
         .filter(|paragraph| paragraph.name == "w:p")
         .map(|paragraph| {
@@ -43,17 +49,27 @@ pub(super) fn collect(body: &Node) -> Vec<Vec<ResolvedStoredField>> {
                 .elements()
                 .filter(|node| node.name != "w:pPr")
                 .enumerate()
-                .filter(|(_, node)| node.name == "w:fldSimple")
-                .map(|(inline_index, field)| ResolvedStoredField {
-                    inline_index,
-                    text: result_text(field),
+                .filter_map(|(inline_index, node)| {
+                    let (container, control) = match node.name.as_str() {
+                        "w:fldSimple" => (node, false),
+                        "w:sdt" => (
+                            node.child("w:sdtContent").expect("guarded inline control"),
+                            true,
+                        ),
+                        _ => return None,
+                    };
+                    Some(ResolvedStoredInline {
+                        inline_index,
+                        text: text_parts(container).collect(),
+                        control,
+                    })
                 })
                 .collect()
         })
         .collect()
 }
 
-fn result_text(field: &Node) -> String {
+fn text_parts(field: &Node) -> impl Iterator<Item = &str> {
     field
         .elements()
         .flat_map(Node::elements)
@@ -62,7 +78,6 @@ fn result_text(field: &Node) -> String {
             Content::Text(text) => Some(text.as_str()),
             _ => None,
         })
-        .collect()
 }
 
 #[cfg(test)]
