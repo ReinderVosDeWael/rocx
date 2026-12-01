@@ -285,8 +285,9 @@ fn save(document: Document, path: &Path) {
 }
 
 fn python(case: &str, document: &Path, source: Option<&Path>) -> Output {
-    let project = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let script = project.join("tests/python_docx/verify.py");
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let project = crate_dir.join("../..");
+    let script = crate_dir.join("tests/python_docx/verify.py");
     let mut command = Command::new("uv");
     command
         .args(["run", "--locked", "--group", "test", "--project"])

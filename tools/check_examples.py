@@ -20,6 +20,8 @@ from lxml import etree
 from rocx import declarative as d
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+CORE = ROOT / "crates/rocx-core"
+SAMPLE_IMAGE = CORE / "tests/fixtures/images/sample.png"
 NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
       "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
       "c": "http://schemas.openxmlformats.org/drawingml/2006/chart",
@@ -50,7 +52,7 @@ REGIONS = {"whole_table": None, "first_row": "firstRow", "last_row": "lastRow", 
 
 def verify_inventory() -> None:
     """Make added public declarations/fields require an explicit coverage update."""
-    inventory = json.loads((ROOT / "examples/showcase/coverage.json").read_text())
+    inventory = json.loads((CORE / "examples/showcase/coverage.json").read_text())
     for name, expected in inventory.items():
         cls = getattr(d, name)
         actual = [field.name for field in dataclasses.fields(cls) if field.init] if dataclasses.is_dataclass(cls) else list(cls._deferred_fields)
@@ -63,7 +65,7 @@ def verify_inventory() -> None:
 
 def verify_imported_default_keys() -> None:
     """Keep the two string-key consumers and the published defaults inventory in sync."""
-    core = (ROOT / "src/editor/resource_fields/defaults.rs").read_text()
+    core = (CORE / "src/editor/resource_fields/defaults.rs").read_text()
     fields = re.findall(r'^\s*\w+: "(\w+)", (?:RUN|PARA|FOOT|END|SETTINGS),', core, re.M)
     declarations = (ROOT / "javascript/types/inspection.d.ts").read_text()
     groups = re.findall(r"type Default(?:Text|Toggle|Integer) = ([^;]+);", declarations)
@@ -79,9 +81,9 @@ def verify_rust_builder_inventory() -> None:
     This source guard covers the repository's flat property records, not arbitrary
     Rust syntax. Compilation and behavioral tests verify the generated methods.
     """
-    assignments = (ROOT / "tests/authoring_builders.rs").read_text()
-    run_tests = (ROOT / "tests/run_format_builders.rs").read_text()
-    for path in (ROOT / "src/document").glob("*.rs"):
+    assignments = (CORE / "tests/authoring_builders.rs").read_text()
+    run_tests = (CORE / "tests/run_format_builders.rs").read_text()
+    for path in (CORE / "src/document").glob("*.rs"):
         source = path.read_text()
         for record in re.finditer(r"pub struct (\w+) \{([^}]+)\}", source):
             name, body = record.groups()
@@ -239,7 +241,7 @@ def verify_header_scopes(original: bytes, shared: bytes, local: bytes) -> None:
             assert relationship[0].get("Type") == f"{NS['odr']}/image"
             target = relationship[0].get("Target")
             image_part = posixpath.normpath(posixpath.join(posixpath.dirname(part), target)).lstrip("/")
-            assert package.read(image_part) == (ROOT / "tests/fixtures/images/sample.png").read_bytes()
+            assert package.read(image_part) == SAMPLE_IMAGE.read_bytes()
         return len(drawings)
 
     for data, edited in [(original, False), (shared, True), (local, True)]:
@@ -370,7 +372,7 @@ def verify_javascript_workflow(data: bytes, *, standalone: bool = False) -> None
         assert rel.reltype == f"{NS['odr']}/image" and not rel.is_external
         target = str(rel.target_part.partname).lstrip("/")
         assert target.startswith("word/media/")
-        assert package.read(target) == (ROOT / "tests/fixtures/images/sample.png").read_bytes()
+        assert package.read(target) == SAMPLE_IMAGE.read_bytes()
 
 
 def verify_content(data: bytes, template: bytes) -> None:
@@ -835,7 +837,7 @@ def verify_first_header_scopes(original: bytes, first_shared: bytes, first_local
         assert [h.is_linked_to_previous for h in headers] == [False, not local]
         assert [len(h._element.xpath(".//w:drawing")) for h in headers] == expected
         image, = headers[1]._element.xpath(".//a:blip/@r:embed")
-        assert headers[1].part.related_parts[image].blob == (ROOT / "tests/fixtures/images/sample.png").read_bytes()
+        assert headers[1].part.related_parts[image].blob == SAMPLE_IMAGE.read_bytes()
         with zipfile.ZipFile(io.BytesIO(original)) as source, zipfile.ZipFile(io.BytesIO(data)) as changed:
             mutable = {"[Content_Types].xml"}
             mutable.update({"word/document.xml", "word/_rels/document.xml.rels"} if local
@@ -879,7 +881,7 @@ def verify_even_footer(data: bytes) -> None:
     assert all("Edited shared even footer" in f.paragraphs[1].text for f in footers)
     assert [len(f._element.xpath(".//w:drawing")) for f in footers] == [0, 1]
     rid, = footers[1]._element.xpath(".//a:blip/@r:embed")
-    assert footers[1].part.related_parts[rid].blob == (ROOT / "tests/fixtures/images/sample.png").read_bytes()
+    assert footers[1].part.related_parts[rid].blob == SAMPLE_IMAGE.read_bytes()
 
 
 def verify_run_text(original: bytes, replaced: bytes) -> None:
@@ -1012,7 +1014,7 @@ def verify_objects(original: bytes, output: bytes) -> None:
         assert src.read(note_rels) == dst.read(note_rels)
         embed = new_embed
         asset = note.related_parts[embed]
-        assert asset.blob == (ROOT / "tests/fixtures/images/sample.png").read_bytes()
+        assert asset.blob == SAMPLE_IMAGE.read_bytes()
         assert str(asset.partname).lstrip("/") in src.namelist()
         new_chart, = [part for part in additions if "rocx-chart" in part]
         chart = etree.fromstring(dst.read(new_chart))

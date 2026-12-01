@@ -9,6 +9,7 @@ on:
       - '.python-version'
       - 'docs/**'
       - 'examples/**'
+      - 'crates/rocx-core/examples/**'
       - '**/*.md'
       - 'javascript/types/**'
       - 'javascript/*.d.ts'
@@ -34,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: https://github.com/dtolnay/rust-toolchain@stable
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: bash tools/ci/install_uv.sh
       - run: uv sync --locked --group test --group docs
       - run: uv run --no-sync python tools/build_docs.py
       - uses: https://data.forgejo.org/forgejo/upload-artifact@v4

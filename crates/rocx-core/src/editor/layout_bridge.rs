@@ -35,7 +35,9 @@ pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
 pub use stored_fields::ResolvedStoredInline;
-pub use stories::resolve_story_font_sizes;
+pub use stories::{
+    ResolvedStoryParagraph, StoryAlignment, resolve_story_font_sizes, resolve_story_paragraphs,
+};
 pub use tables::{
     FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
     fixed_grid_tables, resolve_sectioned_table_flow,
@@ -419,6 +421,9 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
             content(prop, Children::Empty)?;
             match prop.name.as_str() {
                 "w:pStyle" => (),
+                "w:jc" if matches!(profile, Profile::StoryFontSizes) => {
+                    stories::alignment(prop)?;
+                }
                 "w:jc" if prop.get("w:val") == Some("left") => (),
                 "w:jc" => return Err(format!("only explicit left {kind} alignment is supported")),
                 _ => {
@@ -523,6 +528,17 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
         };
         attrs(prop, &["w:val"])?;
         content(prop, Children::Empty)?;
+        if matches!(field, Alignment)
+            && prop.get("w:val") == Some("start")
+            && !(matches!(profile, Profile::SectionedTableFlow)
+                && props.child("w:bidi").is_some_and(|bidi| {
+                    sectioned::on_off_switch(bidi, "paragraph property") == Ok(false)
+                }))
+        {
+            return Err(
+                "w:jc=\"start\" requires explicit left-to-right sectioned body text".into(),
+            );
+        }
         if !values.contains_key(&field) {
             return Err(format!("unreadable paragraph property {}", prop.name));
         }
