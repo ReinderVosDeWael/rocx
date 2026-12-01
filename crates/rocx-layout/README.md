@@ -100,7 +100,7 @@ unchanged draft exports the original bytes exactly.
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
 | Identify section-parity padding | `is_parity_blank` | same spelling | `isParityBlank` |
 | Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
-| Read decimal and Roman list label paint | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
+| Read decimal, Roman, and alphabetic list label paint | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
@@ -170,10 +170,12 @@ The break has no glyph or scalar stop; the source paragraph remains
 selectable but read-only. The next paragraph keeps its original body index
 and can still be edited.
 
-Sectioned openings accept direct single-level decimal or Roman lists with
-an explicit positive start and `%1.`, and two-level decimal lists with
-`%1.` and `%1.%2.`. An item at level one must follow a parent in its own
-numbering instance. Child counting restarts at its configured start under
+Sectioned openings accept direct single-level decimal, Roman, or Latin
+alphabetic lists with an explicit positive start and `%1.`, and two-level
+decimal lists with `%1.` and `%1.%2.`. `upperLetter` and `lowerLetter` follow
+Word's repeated-letter order (`Z.`, `AA.`, `BB.`), with a layout limit
+of 32 letters (counter 832). An item at level one must follow a parent in
+its own numbering instance. Child counting restarts at its configured start under
 each new parent. Instances advance independently in body order. Each
 left-aligned label must fit before the explicit numbering tab at its text
 indent. Style-linked lists, overrides, explicit restarts, other suffixes,

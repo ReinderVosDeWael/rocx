@@ -38,9 +38,9 @@ def add(parent, name, **attrs):
     return child
 
 
-def generate(number_format="decimal", start=1):
+def generate(number_format="decimal", start=1, *, title="Physical decimal lists fixture (#109)"):
     doc = Document()
-    doc.core_properties.title = "Physical decimal lists fixture (#109)"
+    doc.core_properties.title = title
     stamp = datetime(2000, 1, 1, tzinfo=timezone.utc)
     doc.core_properties.created = doc.core_properties.modified = stamp
 

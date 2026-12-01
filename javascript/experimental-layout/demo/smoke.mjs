@@ -1114,14 +1114,14 @@ try {
     [region.closest("svg").getAttribute("data-page"), region.getAttribute("data-footnote"), getComputedStyle(region).pointerEvents]));
   assert.deepEqual(stacked, [["0", "9", "none"], ["0", "2", "none"]]);
   console.log("Firefox stacked footnotes: both note bands paint on the first sheet in reference order");
-  const [romans, nested] = await evaluate(async () => {
+  const [romans, nested, letters] = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();
     const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
     const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
     try {
       const labels = [];
-      for (const fixture of ["physical-roman-lists.docx", "physical-two-level-lists.docx"]) {
+      for (const fixture of ["physical-roman-lists.docx", "physical-two-level-lists.docx", "physical-letter-lists.docx"]) {
         const opened = layout.openSizedSectionPages(await bytes(fixture));
         const geometry = opened.geometry();
         try {
@@ -1141,6 +1141,8 @@ try {
   console.log("Firefox Roman lists: subtractive and ordinary labels keep independent counters");
   assert.deepEqual(nested, ["2.", "2.3.", "2.", "2.3.", "2.4.", "3.", "3.3."]);
   console.log("Firefox two-level lists: child counts restart under a new parent");
+  assert.deepEqual(letters, ["Z.", "AA.", "Z.", "BB.", "AA."]);
+  console.log("Firefox alphabetic lists: repeated-letter rollover keeps independent counters");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

@@ -132,6 +132,7 @@ fn main() {
     let notes = footnote_fixture(font.clone(), font_size);
     let stacked_notes = stacked_notes_fixture(font.clone(), font_size);
     let romans = roman_list_fixture(font.clone(), font_size);
+    let letters = letter_list_fixture(font.clone(), font_size);
     let nested_lists = {
         let first = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-two-level-lists.docx"
@@ -222,6 +223,7 @@ fn main() {
             "notes": notes,
             "stackedNotes": stacked_notes,
             "romans": romans,
+            "letters": letters,
             "nestedLists": nested_lists,
             "writerCorpus": writer_corpus,
             "directFonts": direct_fonts,
@@ -708,6 +710,19 @@ fn roman_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
         include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-roman-lists.docx");
     let lower = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-roman-lists-lower.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    json!([
+        list_fixture(&mut session, upper),
+        list_fixture(&mut session, lower)
+    ])
+}
+
+fn letter_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let upper =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-letter-lists.docx");
+    let lower = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-letter-lists-lower.docx"
     );
     let mut session = LayoutSession::new(font, font_size).unwrap();
     json!([

@@ -154,7 +154,7 @@ geometry. Story rows have page-local coordinates but separate story-local
 paragraph and line indices. Paint them separately from `geometry.page`;
 body hit testing and edits do not target them.
 
-`geometry.pageListLabels(index)` returns generated decimal list labels
+`geometry.pageListLabels(index)` returns generated decimal, Roman, and alphabetic list labels
 with page-local origins and label-relative glyphs. Existing sheets with
 no labels return `[]`; a missing sheet returns `undefined`. These labels
 are separate from body hit testing, selections, and text previews.

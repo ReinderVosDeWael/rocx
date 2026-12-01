@@ -435,6 +435,14 @@ single-level `upperRoman` and `lowerRoman` reuse the decimal fixed
 tab/gutter contract. Counters run from 1 to 3999 and label changes do
 not enter body cache keys.
 
+For [Forgejo #49](http://forgejo.home/reinder/rocx/issues/49), direct
+single-level `upperLetter` and `lowerLetter` reuse that gutter. Repeat the
+letter at each rollover (`Z.`, `AA.`, `BB.`) and bound generated labels to
+32 letters before shaping. Case changes repaint labels without modifying
+body geometry, scalar offsets, or the source numbering part. Keep glyph
+bullets, overrides, explicit restarts, style links, and broader multilevel
+numbering separate.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

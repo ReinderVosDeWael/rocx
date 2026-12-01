@@ -223,6 +223,15 @@ under each new parent; existing single-level decimal and Roman lists remain
 unchanged. Rust, 40 native/Wasm parity cases, installed Python, and Firefox
 passed locally ([PR #157](https://github.com/ReinderVosDeWael/rocx/pull/157)).
 Overrides and explicit restart settings are deferred.
+[Direct alphabetic labels (Forgejo #49)](http://forgejo.home/reinder/rocx/issues/49)
+extend only the single-level fixed-gutter profile. Uppercase and lowercase
+roll over from Z to AA to BB while concrete instances count independently.
+The fixture pair changes only the number format and tests paint-only reuse,
+body scalar hits, and source-preserving previews across the experimental hosts.
+Both fixtures passed schema and relationship validation; 160 layout tests,
+seven numbering bridge tests, and 45 native/Wasm parity tests passed locally.
+Follow with a guarded literal Unicode bullet, then scope start overrides and
+restart rules separately from effective style and multilevel numbering.
 [Application-authored corpus (#158)](https://github.com/ReinderVosDeWael/rocx/issues/158)
 has a verified Writer admission baseline
 ([PR #160](https://github.com/ReinderVosDeWael/rocx/pull/160)).

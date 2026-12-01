@@ -1065,25 +1065,37 @@ test("two-level lists restart per parent and repaint without repaginating", asyn
   }
 });
 
-test("Roman list formats repaint labels without changing body pages", async () => {
+for (const [format, nativeRevisions, expected] of [
+  ["roman", fixture.romans, [["IV.", "V.", "IV.", "VI.", "V."], ["iv.", "v.", "iv.", "vi.", "v."]]],
+  ["letter", fixture.letters, [["Z.", "AA.", "Z.", "BB.", "AA."], ["z.", "aa.", "z.", "bb.", "aa."]]],
+]) test(`${format} list formats repaint labels without changing body pages`, async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
     for (const [i, suffix] of ["", "-lower"].entries()) {
       const docx = await readFile(new URL(
-        `../../crates/rocx-layout/tests/fixtures/physical-roman-lists${suffix}.docx`, import.meta.url));
+        `../../crates/rocx-layout/tests/fixtures/physical-${format}-lists${suffix}.docx`, import.meta.url));
       const source = session.openSizedSectionPages(docx);
       const geometry = source.geometry();
       try {
-        const native = fixture.romans[i];
+        const native = nativeRevisions[i];
         checkPhysical(geometry, native.snapshot, i + 1);
         if (i) assert.equal(geometry.reuse.pageHits, geometry.pageCount);
+        const texts = [];
         for (const [page, labels] of native.labels.entries()) {
-          assert.deepEqual(geometry.pageListLabels(page), labels.map(({ glyphs, ...label }) => ({
+          const actual = geometry.pageListLabels(page);
+          assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
             ...label,
             glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
           })));
+          for (const label of actual) {
+            assert.equal(geometry.hitTest(page, label.x, label.baseline), undefined);
+            texts.push(label.text);
+          }
         }
+        assert.deepEqual(texts, expected[i]);
         const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
+          { revision: i + 1, paragraph: 3, offset: 5 });
         assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
       } finally {
         geometry.free();
