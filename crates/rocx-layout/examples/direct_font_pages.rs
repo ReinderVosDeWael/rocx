@@ -3,13 +3,14 @@ use std::{fs, io, io::Write};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: direct_font_pages PRIMARY ALTERNATE INPUT [--edit]";
+    let usage = "usage: direct_font_pages PRIMARY ALTERNATE INPUT [--edit|--inherited-edit]";
     let primary = fs::read(args.next().ok_or(usage)?)?;
     let alternate = fs::read(args.next().ok_or(usage)?)?;
     let input = fs::read(args.next().ok_or(usage)?)?;
     let edit = match args.next() {
-        None => false,
-        Some(mode) if mode == "--edit" && args.next().is_none() => true,
+        None => None,
+        Some(mode) if mode == "--edit" && args.next().is_none() => Some(2),
+        Some(mode) if mode == "--inherited-edit" && args.next().is_none() => Some(1),
         _ => return Err(usage.into()),
     };
     let mut session = LayoutSession::with_direct_fonts(
@@ -21,16 +22,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let opened = session.open_direct_font_pages(&input)?;
     let geometry = opened.geometry();
-    if edit {
+    if let Some(paragraph) = edit {
         let caret = geometry
             .caret_box(
                 TextPoint {
-                    paragraph: 2,
+                    paragraph,
                     offset: 2,
                 },
                 Affinity::Downstream,
             )
-            .ok_or("expected the fixture's alternate-face caret")?;
+            .ok_or("expected the fixture's selected caret")?;
         io::stdout()
             .lock()
             .write_all(&opened.preview_insert(caret.page, caret.x, caret.top, "!")?)?;

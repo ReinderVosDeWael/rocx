@@ -1,6 +1,6 @@
 use super::{
-    Check, Children, ImportedDocument, Profile, ResolvedParagraphSizes, attrs, content,
-    font_sizes::SizeResolver, verify_document_profile,
+    ImportedDocument, Profile, ResolvedParagraphSizes, attrs, font_sizes::SizeResolver,
+    verify_document_profile,
 };
 use crate::{
     Diagnostic, Result, Rule,
@@ -8,82 +8,103 @@ use crate::{
     xml::{Content, Node},
 };
 
+/// Guarded face and size resolution for an original direct body paragraph.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedDirectFontParagraph {
+    pub sizes: ResolvedParagraphSizes,
+    /// The paragraph's effective catalog name, or `None` for the named primary.
+    pub face: Option<String>,
+    /// Exact direct declarations, one per raw run (including non-text runs).
+    pub run_fonts: Vec<Option<String>>,
+}
+
 /// Resolve sizes and one effective face per original direct body paragraph in
 /// the opt-in single-section profile.
 ///
-/// Unqualified text uses `primary_name`. Names are compared exactly, without
-/// normalization. `None` denotes the primary face, including for paragraphs
-/// without text. The caller must validate alternate names against its catalog
-/// and check that the selected face covers the text.
+/// Run declarations override the selected paragraph style chain, which in turn
+/// overrides the document default and then `primary_name`. A paragraph without
+/// text keeps its inherited face. Names are compared exactly. The caller must
+/// validate the effective face against its catalog and check text coverage.
 pub fn resolve_direct_font_faces(
     doc: &ImportedDocument,
     baseline: i32,
     primary_name: &str,
-) -> Result<Vec<(ResolvedParagraphSizes, Option<String>)>> {
+) -> Result<Vec<ResolvedDirectFontParagraph>> {
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, Profile::DirectFontFaces)?;
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
-    let mut resolver = SizeResolver::new(styles, baseline)?;
+    let mut resolver = SizeResolver::new_with_faces(styles, baseline)?;
     resolver.verify_default_character_style(styles)?;
     body.elements()
         .enumerate()
         .filter(|(_, node)| node.name == "w:p")
         .map(|(index, paragraph)| {
             let location = format!("body block {index}");
-            let sizes = resolver.paragraph(paragraph, &location)?;
-            let face = paragraph_face(paragraph, primary_name).map_err(|message| {
+            let (sizes, inherited) =
+                resolver.paragraph_with_inherited_face(paragraph, &location)?;
+            let (face, run_fonts) = paragraph_faces(paragraph, inherited.unwrap_or(primary_name))
+                .map_err(|message| {
                 Diagnostic::new(Rule::UnsupportedProfile, message).at(&location)
             })?;
-            Ok((sizes, face.map(str::to_owned)))
+            Ok(ResolvedDirectFontParagraph {
+                sizes,
+                face: (face != primary_name).then(|| face.to_owned()),
+                run_fonts,
+            })
         })
         .collect()
 }
 
-pub(super) fn verify_declaration(fonts: &Node) -> Check {
+pub(super) fn declaration(fonts: &Node) -> std::result::Result<&str, String> {
     attrs(fonts, &["w:ascii", "w:hAnsi"])?;
-    content(fonts, Children::Empty)?;
-    if !fonts
-        .get("w:ascii")
-        .is_some_and(|name| !name.trim().is_empty() && fonts.get("w:hAnsi") == Some(name))
-    {
-        return Err("w:rFonts requires equal, nonempty w:ascii and w:hAnsi names".into());
+    if !fonts.children.is_empty() {
+        return Err("unsupported content in w:rFonts".into());
     }
-    Ok(())
+    fonts
+        .get("w:ascii")
+        .filter(|&name| !name.trim().is_empty() && fonts.get("w:hAnsi") == Some(name))
+        .ok_or_else(|| "w:rFonts requires equal, nonempty w:ascii and w:hAnsi names".into())
 }
 
-fn paragraph_face<'a>(
+fn paragraph_faces<'a>(
     paragraph: &'a Node,
-    primary_name: &str,
-) -> std::result::Result<Option<&'a str>, String> {
+    inherited: &'a str,
+) -> std::result::Result<(&'a str, Vec<Option<String>>), &'static str> {
     let mut effective = None;
+    let mut has_text = false;
+    let mut run_fonts = Vec::new();
     for run in paragraph.elements().filter(|node| node.name == "w:r") {
-        // Empty text, formatting-only runs and breaks don't select a face.
-        // Their declarations are still checked by the raw profile.
-        if !run
-            .elements()
-            .filter(|node| node.name == "w:t")
-            .any(|text| {
-                text.children
-                    .iter()
-                    .any(|child| matches!(child, Content::Text(value) if !value.is_empty()))
-            })
-        {
-            continue;
-        }
-        let alternate = run
+        // Keep non-contributing declarations for the raw/typed join, but do
+        // not let them select the paragraph's font.
+        let declared = run
             .child("w:rPr")
             .and_then(|props| props.child("w:rFonts"))
-            .and_then(|fonts| fonts.get("w:ascii"))
-            .filter(|&name| name != primary_name);
-        if effective
-            .replace(alternate)
-            .is_some_and(|old| old != alternate)
-        {
-            return Err("mixed effective font faces in paragraph".into());
+            .and_then(|fonts| fonts.get("w:ascii"));
+        run_fonts.push(declared.map(str::to_owned));
+        let text = run.elements().any(|child| {
+            child.name == "w:t"
+                && child
+                    .children
+                    .iter()
+                    .any(|content| matches!(content, Content::Text(value) if !value.is_empty()))
+        });
+        has_text |= text;
+        let line_break = run.elements().any(|child| {
+            child.name == "w:cr"
+                || (child.name == "w:br"
+                    && matches!(child.get("w:type"), None | Some("textWrapping")))
+        });
+        let face = declared.unwrap_or(inherited);
+        if (text || line_break) && effective.replace(face).is_some_and(|old| old != face) {
+            return Err("mixed effective font faces in paragraph");
         }
     }
-    Ok(effective.flatten())
+    let face = effective.unwrap_or(inherited);
+    if !has_text && face != inherited {
+        return Err("ordinary line break changes the inherited font face");
+    }
+    Ok((face, run_fonts))
 }
 
 #[cfg(test)]
@@ -130,7 +151,7 @@ mod tests {
                  <w:r><w:t>B</w:t></w:r></w:p>\
              <w:p><w:r><w:rPr><w:rFonts w:ascii='primary' w:hAnsi='primary'/><w:sz w:val='26'/></w:rPr>\
                  <w:t>A</w:t><w:t>B</w:t></w:r>\
-                 <w:r><w:t/><!-- no text --><w:br/></w:r>\
+                 <w:r><w:t/><!-- no text --></w:r>\
                  <w:r><w:rPr><w:rFonts w:ascii='Unused' w:hAnsi='Unused'/></w:rPr></w:r>\
                  <w:r><w:rPr><w:rFonts w:ascii='primary' w:hAnsi='primary'/></w:rPr><w:t>C</w:t></w:r></w:p>\
              <w:p><w:r><w:rPr><w:rFonts w:ascii='Unused' w:hAnsi='Unused'/></w:rPr><w:t/></w:r></w:p>\
@@ -142,7 +163,7 @@ mod tests {
         assert_eq!(
             resolved
                 .iter()
-                .map(|(sizes, face)| (
+                .map(|ResolvedDirectFontParagraph { sizes, face, .. }| (
                     sizes.default_size,
                     sizes.run_sizes.as_slice(),
                     face.as_deref()
@@ -155,6 +176,18 @@ mod tests {
                 (704, &[704][..], None),
             ],
         );
+        assert_eq!(
+            resolved
+                .iter()
+                .map(|p| p.run_fonts.iter().map(Option::as_deref).collect::<Vec<_>>())
+                .collect::<Vec<_>>(),
+            [
+                vec![],
+                vec![Some("Primary"), None],
+                vec![Some("primary"), None, Some("Unused"), Some("primary")],
+                vec![Some("Unused")],
+            ],
+        );
         assert!(super::super::resolve_font_sizes(&doc, 640).is_err());
 
         let doc = document(
@@ -162,9 +195,14 @@ mod tests {
             "",
         );
         let mut resolved = resolve_direct_font_faces(&doc, 640, "Primary").unwrap();
-        let (sizes, face) = resolved.pop().unwrap();
+        let ResolvedDirectFontParagraph {
+            sizes,
+            face,
+            run_fonts,
+        } = resolved.pop().unwrap();
         assert!(resolved.is_empty());
         assert_eq!(face, None);
+        assert_eq!(run_fonts, [None]);
         assert_eq!(
             super::super::resolve_font_sizes(&doc, 640).unwrap(),
             [sizes]
@@ -259,22 +297,81 @@ mod tests {
     }
 
     #[test]
-    fn rejects_inherited_faces_despite_direct_override() {
+    fn resolves_document_and_paragraph_style_faces_in_cascade_order() {
+        let styles = "\
+            <w:docDefaults><w:rPrDefault><w:rPr>\
+                <w:rFonts w:ascii='Document' w:hAnsi='Document'/><w:sz w:val='21'/>\
+            </w:rPr></w:rPrDefault></w:docDefaults>\
+            <w:style w:styleId='Normal' w:type='paragraph' w:default='1'><w:basedOn w:val='Base'/></w:style>\
+            <w:style w:styleId='Base' w:type='paragraph'><w:rPr>\
+                <w:rFonts w:ascii='Base' w:hAnsi='Base'/><w:sz w:val='24'/></w:rPr></w:style>\
+            <w:style w:styleId='Leaf' w:type='paragraph'><w:basedOn w:val='Base'/>\
+                <w:rPr><w:rFonts w:ascii='Leaf' w:hAnsi='Leaf'/></w:rPr></w:style>\
+            <w:style w:styleId='Independent' w:type='paragraph'/>\
+            <w:style w:styleId='Unused' w:type='paragraph'><w:rPr><w:rFonts/></w:rPr></w:style>";
+        let doc = document(
+            "<w:p><w:r><w:t>A</w:t></w:r>\
+                 <w:r><w:rPr><w:rFonts w:ascii='Base' w:hAnsi='Base'/></w:rPr><w:t>B</w:t></w:r></w:p>\
+             <w:p><w:pPr><w:pStyle w:val='Leaf'/></w:pPr></w:p>\
+             <w:p><w:pPr><w:pStyle w:val='Leaf'/></w:pPr>\
+                 <w:r><w:rPr><w:rFonts w:ascii='Primary' w:hAnsi='Primary'/><w:sz w:val='26'/></w:rPr>\
+                     <w:t>Override</w:t></w:r></w:p>\
+             <w:p><w:pPr><w:pStyle w:val='Independent'/></w:pPr>\
+                 <w:r><w:rPr><w:rFonts w:ascii='Unused' w:hAnsi='Unused'/></w:rPr><w:t/></w:r></w:p>",
+            styles,
+        );
+        let resolved = resolve_direct_font_faces(&doc, 640, "Primary").unwrap();
+        assert_eq!(
+            resolved
+                .iter()
+                .map(|p| (
+                    p.face.as_deref(),
+                    p.sizes.default_size,
+                    p.sizes.run_sizes.as_slice()
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (Some("Base"), 768, &[768, 768][..]),
+                (Some("Leaf"), 768, &[][..]),
+                (None, 768, &[832][..]),
+                (Some("Document"), 672, &[672][..]),
+            ],
+        );
+        assert_eq!(resolved[2].run_fonts, [Some("Primary".into())]);
+        assert_eq!(resolved[3].run_fonts, [Some("Unused".into())]);
+        assert!(
+            super::super::resolve_font_sizes(&document("<w:p/>", styles), 640)
+                .unwrap_err()
+                .to_string()
+                .contains("unsupported inherited run property w:rFonts")
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_overridden_faces_and_default_character_faces() {
         let fonts = "<w:rFonts w:ascii='Alt' w:hAnsi='Alt'/>";
         let body = format!("<w:p><w:r><w:rPr>{fonts}</w:rPr><w:t>A</w:t></w:r></w:p>");
         for (styles, message) in [
             (
-                format!(
-                    "<w:docDefaults><w:rPrDefault><w:rPr>{fonts}</w:rPr></w:rPrDefault></w:docDefaults>"
-                ),
-                "unsupported inherited run property w:rFonts",
+                "<w:docDefaults><w:rPrDefault><w:rPr>\
+                    <w:rFonts w:ascii='Alt' w:hAnsi='Other'/></w:rPr></w:rPrDefault></w:docDefaults>"
+                    .into(),
+                "equal, nonempty",
             ),
             (
                 format!(
-                    "<w:style w:styleId='Normal' w:type='paragraph' w:default='1'><w:basedOn w:val='Base'/></w:style>\
-                         <w:style w:styleId='Base' w:type='paragraph'><w:rPr>{fonts}</w:rPr></w:style>"
+                    "<w:docDefaults><w:rPrDefault><w:rPr>{fonts}{fonts}</w:rPr></w:rPrDefault></w:docDefaults>"
                 ),
-                "unsupported inherited run property w:rFonts",
+                "duplicate w:rFonts",
+            ),
+            (
+                format!(
+                    "<w:style w:styleId='Normal' w:type='paragraph' w:default='1'><w:basedOn w:val='Base'/>\
+                        <w:rPr>{fonts}</w:rPr></w:style>\
+                     <w:style w:styleId='Base' w:type='paragraph'><w:rPr>\
+                        <w:rFonts w:ascii='Alt' w:hAnsi='Alt' w:hAnsiTheme='minorHAnsi'/></w:rPr></w:style>"
+                ),
+                "attribute w:hAnsiTheme",
             ),
             (
                 format!(
@@ -285,6 +382,60 @@ mod tests {
             ),
         ] {
             reject(&body, &styles, message);
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_style_chains_despite_direct_override() {
+        let body = "<w:p><w:pPr><w:pStyle w:val='Leaf'/></w:pPr>\
+            <w:r><w:rPr><w:rFonts w:ascii='Primary' w:hAnsi='Primary'/></w:rPr><w:t>A</w:t></w:r></w:p>";
+        let leaf = "<w:style w:styleId='Leaf'><w:basedOn w:val='Base'/>\
+            <w:rPr><w:rFonts w:ascii='Alt' w:hAnsi='Alt'/></w:rPr></w:style>";
+        for (base, message) in [
+            ("", "missing paragraph style"),
+            (
+                "<w:style w:styleId='Base' w:type='character'/>",
+                "expected a paragraph style",
+            ),
+            (
+                "<w:style w:styleId='Base'><w:basedOn w:val='Leaf'/></w:style>",
+                "cyclic paragraph style basedOn chain",
+            ),
+            (
+                "<w:style w:styleId='Base'/><w:style w:styleId='Base'/>",
+                "duplicate active style ID",
+            ),
+        ] {
+            reject(body, &format!("{leaf}{base}"), message);
+        }
+    }
+
+    #[test]
+    fn ordinary_breaks_must_agree_with_the_paragraph_face() {
+        let styles = "<w:docDefaults><w:rPrDefault><w:rPr>\
+            <w:rFonts w:ascii='Alt' w:hAnsi='Alt'/></w:rPr></w:rPrDefault></w:docDefaults>";
+        let primary = "<w:rPr><w:rFonts w:ascii='Primary' w:hAnsi='Primary'/></w:rPr>";
+        for inline in ["<w:br/>", "<w:br w:type='textWrapping'/>", "<w:cr/>"] {
+            let doc = document(
+                &format!(
+                    "<w:p><w:r>{inline}</w:r></w:p>\
+                     <w:p><w:r>{primary}<w:t>A</w:t></w:r><w:r>{primary}{inline}</w:r></w:p>"
+                ),
+                styles,
+            );
+            let resolved = resolve_direct_font_faces(&doc, 640, "Primary").unwrap();
+            assert_eq!(resolved[0].face.as_deref(), Some("Alt"));
+            assert_eq!(resolved[1].face, None);
+            reject(
+                &format!("<w:p><w:r>{primary}<w:t>A</w:t></w:r><w:r>{inline}</w:r></w:p>"),
+                styles,
+                "mixed effective font faces",
+            );
+            reject(
+                &format!("<w:p><w:r>{primary}{inline}</w:r></w:p>"),
+                styles,
+                "ordinary line break changes the inherited font face",
+            );
         }
     }
 }

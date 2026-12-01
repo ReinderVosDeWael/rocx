@@ -270,12 +270,10 @@ successor to the next sheet without adding a scalar or glyph. The break
 paragraph is read-only; successor preview edits must preserve the break.
 Native tests, Clippy, 43 native/Wasm parity cases, and installed Python
 passed, including preservation of the page-break paragraph markup.
-[Inherited Latin faces (#172)](https://github.com/ReinderVosDeWael/rocx/issues/172)
-are in progress in `/tmp/opencode/rocx-inherited-faces.D8Qd89i3`. The next
-catalog slice resolves validated document defaults and paragraph-style
-ancestors, including empty-row metrics; it does not add script routing or
-admit the original Writer file by itself. Retain this worktree until the
-branch is verified and pushed and no session is using it.
+[Inherited Latin faces (#20)](http://forgejo.home/reinder/rocx/issues/20)
+now resolve validated document defaults and paragraph-style ancestors,
+including empty-row metrics. Native integration passed. This slice does
+not add script routing or independently admit the original Writer file.
 
 ## Active interface milestone: local MCP server (#52)
 

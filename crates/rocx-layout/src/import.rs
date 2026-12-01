@@ -188,6 +188,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     }
     let body = doc.body();
     let mut face_slots = Vec::new();
+    let mut direct_run_fonts = Vec::new();
     let (
         resolved,
         checked_links,
@@ -204,8 +205,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     .map_err(|e| e.to_string())?
                     .into_iter()
                     .enumerate()
-                    .map(|(index, (sizes, face))| {
-                        face_slots.push(match face.as_deref() {
+                    .map(|(index, resolved)| {
+                        face_slots.push(match resolved.face.as_deref() {
                             None => 0,
                             Some(name) if name == alternate => 1,
                             Some(name) => {
@@ -214,7 +215,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                                 ));
                             }
                         });
-                        Ok(sizes)
+                        direct_run_fonts.push(resolved.run_fonts);
+                        Ok(resolved.sizes)
                     })
                     .collect::<Result<Vec<_>, _>>()?
             } else {
@@ -461,7 +463,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Some(&mut underline_spans),
                 Some((guarded, &mut link_spans)),
                 fields,
-                RunPolicy { allow_tabs: !stops.is_empty(), face: None },
+                RunPolicy { allow_tabs: !stops.is_empty(), run_fonts: None },
             );
             if !stops.is_empty()
                 && (style.align != FlowAlign::Left
@@ -486,13 +488,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             tab_stops.push(stops);
             projected
         } else {
-            let face = match profile {
-                Profile::DirectFaces(_, primary, alternate) => {
-                    Some(if face_slots[index] == 0 { primary } else { alternate })
-                }
-                _ => None,
-            };
-            paragraph_text(doc, paragraph, metrics, face)
+            let run_fonts = direct_run_fonts.get(index).map(Vec::as_slice);
+            paragraph_text(doc, paragraph, metrics, run_fonts)
         }
         .map_err(contextualize)?;
         paragraphs.push(text);
@@ -841,7 +838,7 @@ fn paragraph_text(
     doc: &ImportedDocument,
     paragraph: &ImportedParagraph,
     metrics: Option<&ResolvedParagraphSizes>,
-    face: Option<&str>,
+    run_fonts: Option<&[Option<String>]>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     let projected = project_body_runs(
         &paragraph.inline_structure,
@@ -852,7 +849,7 @@ fn paragraph_text(
         &[],
         RunPolicy {
             allow_tabs: false,
-            face,
+            run_fonts,
         },
     )?;
     if doc
@@ -888,7 +885,7 @@ enum TextRun<'a> {
 #[derive(Default)]
 struct RunPolicy<'a> {
     allow_tabs: bool,
-    face: Option<&'a str>,
+    run_fonts: Option<&'a [Option<String>]>,
 }
 
 fn project_body_runs(
@@ -909,6 +906,7 @@ fn project_body_runs(
     let mut guarded = guarded.iter().peekable();
     let mut fields = fields.iter().peekable();
     const SIZE_MISMATCH: &str = "resolved run sizes differ from the paragraph projection";
+    const FONT_MISMATCH: &str = "raw and typed direct font declarations differ";
     const LINK_MISMATCH: &str = "raw and typed hyperlink projections differ";
     const FIELD_MISMATCH: &str = "raw and typed stored inline projections differ";
     let mut run_count = 0;
@@ -932,14 +930,18 @@ fn project_body_runs(
                     Some(Color::Rgb(rgb)) if colors.is_some() => Some(rgb),
                     _ => None,
                 };
+                let font = policy
+                    .run_fonts
+                    .map(|fonts| fonts.get(index).ok_or(FONT_MISMATCH))
+                    .transpose()?
+                    .cloned()
+                    .flatten();
+                if policy.run_fonts.is_some() && run.format.font != font {
+                    return Err(format!("run {index}: {FONT_MISMATCH}"));
+                }
                 let expected_format = RunFormat {
                     size: metrics.and(run.format.size),
-                    font: run
-                        .format
-                        .font
-                        .as_deref()
-                        .filter(|name| Some(*name) == policy.face)
-                        .map(str::to_owned),
+                    font,
                     color: rgb.map(Color::Rgb),
                     underline: run.format.underline.filter(|value| {
                         underlines.is_some() && size.is_some() && *value == Underline::Single
@@ -1098,6 +1100,12 @@ fn project_body_runs(
     }
     if metrics.is_some_and(|m| m.run_sizes.len() != run_count) {
         return Err(SIZE_MISMATCH.into());
+    }
+    if policy
+        .run_fonts
+        .is_some_and(|fonts| fonts.len() != run_count)
+    {
+        return Err(FONT_MISMATCH.into());
     }
     let size = metrics.map(|metrics| {
         if spans.len() == 1 && spans[0].size == metrics.default_size {
