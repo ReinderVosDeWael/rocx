@@ -18,7 +18,6 @@ pub enum Layer {
     Tables,
     Links,
     Images,
-    Underlines,
     Footnotes,
 }
 
@@ -91,8 +90,8 @@ impl PagePainter {
 
     /// Serialize a self-contained, white-paper SVG from an existing snapshot.
     /// Dimensions are in points; the viewBox and positions use 1/64 point.
-    /// Direct body glyph colors override black ink. Unsupported layers and
-    /// non-static/non-TrueType resources fail closed.
+    /// Direct body glyph colors and solid underlines use snapshot paint data.
+    /// Unsupported layers and non-static/non-TrueType resources fail closed.
     pub fn paint_page_svg(
         &mut self,
         session: &LayoutSession,
@@ -216,14 +215,33 @@ impl PagePainter {
                 )
                 .unwrap();
                 if let Some(span) = row_colors.peek().filter(|span| span.start <= glyph_index) {
-                    let [r, g, b] = span.rgb;
-                    write!(body, r##" fill="#{r:02x}{g:02x}{b:02x}""##).unwrap();
+                    write_fill(&mut body, span.rgb);
                 }
                 body.push_str("/>\n");
             }
         }
         if !colors.is_empty() {
             return Err(invalid);
+        }
+        // Match the reference painter: decoration goes over the body glyphs.
+        for span in snapshot
+            .page_underlines(page)
+            .ok_or_else(|| invalid.clone())?
+        {
+            let width = i64::from(span.right) - i64::from(span.left);
+            if width <= 0 || span.thickness <= 0 {
+                return Err(invalid);
+            }
+            write!(
+                body,
+                r#"<rect x="{}" y="{}" width="{width}" height="{}""#,
+                span.left, span.top, span.thickness,
+            )
+            .unwrap();
+            if let Some(rgb) = span.rgb {
+                write_fill(&mut body, rgb);
+            }
+            body.push_str("/>\n");
         }
         let (w, h) = (spec.width, spec.height);
         let mut svg = format!(
@@ -246,6 +264,10 @@ impl PagePainter {
     }
 }
 
+fn write_fill(svg: &mut String, [r, g, b]: [u8; 3]) {
+    write!(svg, r##" fill="#{r:02x}{g:02x}{b:02x}""##).unwrap();
+}
+
 fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> {
     [
         (
@@ -258,7 +280,6 @@ fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> 
         ),
         (Layer::ListLabels, nonempty(snapshot.page_list_labels(page))),
         (Layer::Tables, nonempty(snapshot.page_table_rows(page))),
-        (Layer::Underlines, nonempty(snapshot.page_underlines(page))),
         (Layer::Links, nonempty(snapshot.page_links(page))),
         (Layer::Images, nonempty(snapshot.page_images(page))),
         (Layer::Footnotes, nonempty(snapshot.page_footnotes(page))),
