@@ -144,6 +144,9 @@ A guarded final inline page-break run moves the following paragraph without
 adding text offsets. Its source paragraph is selectable but read-only;
 preview edits to the following paragraph preserve the break.
 
+Direct `start` alignment with an explicit false `w:bidi` in the same body
+paragraph maps to physical left alignment, including in guarded break pairs.
+
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.
 Padding has preceding-section metrics but no text, stories or hit regions.

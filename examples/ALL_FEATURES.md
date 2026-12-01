@@ -11,6 +11,9 @@ several revisions, then exported from the original source. This sample does
 not claim working-draft support for every catalog feature.
 The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
+The trailing page-break fixture also has an explicitly left-to-right `start`
+alignment variant. It uses the same sectioned openers and checks equivalent
+geometry, read-only break text, and exact preview bytes.
 The paragraph-break fixture verifies direct `pageBreakBefore` against
 physical geometry and preserves it when exporting a text edit.
 The NextPage fixture renders two differently sized sheets, keeps global

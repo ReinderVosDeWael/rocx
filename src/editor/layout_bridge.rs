@@ -516,6 +516,17 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
         };
         attrs(prop, &["w:val"])?;
         content(prop, Children::Empty)?;
+        if matches!(field, Alignment)
+            && prop.get("w:val") == Some("start")
+            && !(matches!(profile, Profile::SectionedTableFlow)
+                && props.child("w:bidi").is_some_and(|bidi| {
+                    sectioned::on_off_switch(bidi, "paragraph property") == Ok(false)
+                }))
+        {
+            return Err(
+                "w:jc=\"start\" requires explicit left-to-right sectioned body text".into(),
+            );
+        }
         if !values.contains_key(&field) {
             return Err(format!("unreadable paragraph property {}", prop.name));
         }

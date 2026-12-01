@@ -242,6 +242,11 @@ wrapping or fallback stops is rejected. The three existing sectioned
 openers are `open_sized_section_pages` (Rust and Python) and
 `openSizedSectionPages` (JavaScript).
 
+These sectioned openers treat direct `w:jc` with `w:val="start"` as physical
+left alignment only when the same body paragraph explicitly disables
+`w:bidi`. This also applies to eligible standalone trailing page-break pairs.
+Active bidirectional text and inherited logical alignment remain unsupported.
+
 The same sectioned openers can display unformatted stored result text
 in a direct, clean simple `DATE` or `TIME` field. The layout engine never
 evaluates the instruction. These paragraphs are selectable but not
