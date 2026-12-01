@@ -10,9 +10,12 @@ Python wheel and source distribution, and packed npm/Wasm replay.
 Local checks passed: core Rust tests, Python DOCX readback, layout and MCP
 all-target checks, packaged Rust and wheel quickstarts, wheel rebuild from
 the Python source distribution, and byte-identical offline Wasm replay.
-[PR #68](http://forgejo.home/reinder/rocx/pulls/68) is WIP pending full
-verification. The local topic worktree can be removed after the PR lands
-and any local checks or follow-ups are complete.
+For [PR #68](http://forgejo.home/reinder/rocx/pulls/68), the first full hosted
+run passed Rust, Python, docs, and MCP. The packed JavaScript check replayed
+Wasm successfully but its Rustdoc inventory command needed an explicit
+`-p rocx` with the virtual workspace manifest. Require all six hosted checks
+to pass on the final head before merging. Remove the local topic worktree
+after the PR lands and any local checks or follow-ups are complete.
 
 ## Forgejo migration
 

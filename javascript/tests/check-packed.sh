@@ -61,7 +61,7 @@ cargo run --quiet --locked --example javascript_editor_oracle -- "$oracles/edito
 
 # JSON is an unstable Rustdoc output format, not an unstable crate feature.
 # Scope the opt-in to this documentation command on CI's stable toolchain.
-RUSTC_BOOTSTRAP=rocx cargo rustdoc --locked --lib --target-dir "$output/inventory-target" \
+RUSTC_BOOTSTRAP=rocx cargo rustdoc --locked -p rocx --lib --target-dir "$output/inventory-target" \
     -- -Z unstable-options --output-format json
 
 (
