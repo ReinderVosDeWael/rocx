@@ -189,6 +189,7 @@ impl LayoutSession {
             revision_paragraphs,
             page_break_paragraphs,
             links,
+            bookmarks,
             images,
             footnotes,
             ..
@@ -213,6 +214,7 @@ impl LayoutSession {
                 },
             },
         )?;
+        geometry.set_bookmarks(bookmarks)?;
         geometry.stories = stories;
         geometry.place_list_labels(&list_labels);
         Ok(SectionedPages(BoundPages {
@@ -249,6 +251,7 @@ impl LayoutSession {
                 revision_paragraphs: Vec::new(),
                 page_break_paragraphs: Vec::new(),
                 links: Vec::new(),
+                bookmarks: Vec::new(),
                 images: Vec::new(),
                 footnotes: Vec::new(),
             })
@@ -507,6 +510,9 @@ impl BoundPages {
         }
         if self.geometry.has_hyperlink(paragraph) {
             return Err("hyperlink paragraphs are read-only in this layout profile".into());
+        }
+        if self.geometry.has_bookmark(paragraph) {
+            return Err("bookmark paragraphs are read-only in this layout profile".into());
         }
         if self.field_paragraphs.binary_search(&paragraph).is_ok() {
             return Err("simple field paragraphs are read-only in this layout profile".into());

@@ -373,6 +373,14 @@ page regions separately. Reject unsupported link structures and
 cluster-cutting boundaries; never follow or fetch a target as part of
 layout. Link target changes should not invalidate positioning.
 
+For [#51](http://forgejo.home/reinder/rocx/issues/51), start with direct,
+nonempty, nonoverlapping same-paragraph bookmark pairs in the sectioned
+body profile. Require unambiguous IDs and names, ordinary text runs, and
+valid shaped caret boundaries. Expose half-open body scalar ranges separately
+from paint and cache keys. Block previews in bookmark paragraphs and verify
+that an unrelated preview preserves the markers. Defer collapsed and
+cross-paragraph bookmarks, comments, and bookmark-link targets/navigation.
+
 For [#133](https://github.com/ReinderVosDeWael/rocx/issues/133), begin with
 paragraphs containing just one plain embedded inline PNG. Reserve its
 declared extent as a non-text body item, and send its package-selected

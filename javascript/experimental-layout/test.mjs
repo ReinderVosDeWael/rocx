@@ -699,6 +699,54 @@ test("wrapped hyperlinks retain scalar regions across target-only revisions", as
   }
 });
 
+test("direct bookmarks preserve Unicode scalar hits, selection and export bytes", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const file = (suffix = "") => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-direct-bookmark${suffix}.docx`, import.meta.url));
+  const [marked, plain, unmatched] = await Promise.all([file(), file("-plain"), file("-unmatched")]);
+  const opened = [];
+  const snapshots = [];
+  try {
+    const source = session.openSizedSectionPages(marked);
+    opened.push(source);
+    const geometry = source.geometry();
+    snapshots.push(geometry);
+    const native = fixture.bookmarks;
+    checkPhysical(geometry, native.snapshot, 1);
+    const [{ name, paragraph, start, end }] = geometry.bookmarks();
+    assert.deepEqual(geometry.bookmarks(), native.ranges);
+    assert.deepEqual({ name, paragraph, start, end },
+      { name: "Destination", paragraph: 0, start: 3, end: 14 });
+    const anchor = { paragraph, offset: start };
+    const focus = { paragraph, offset: end };
+    const caret = geometry.caretBox(anchor, "downstream");
+    assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top), anchor);
+    const rects = geometry.selectionRects(anchor, focus);
+    assert.ok(rects[0].page < rects.at(-1).page);
+    assert.throws(() => source.previewReplace(anchor, focus, "X"), /bookmark paragraphs are read-only/);
+    assert.throws(() => session.openSizedSectionPages(unmatched), { message: native.rejected });
+    const unmarked = session.openSizedSectionPages(plain);
+    opened.push(unmarked);
+    const noRanges = unmarked.geometry();
+    snapshots.push(noRanges);
+    assert.deepEqual(noRanges.bookmarks(), []);
+    assert.deepEqual(noRanges.selectionRects(anchor, focus), rects);
+    assert.equal(noRanges.reuse.pageHits, geometry.pageCount);
+    const after = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+    const exported = source.previewInsert(after.page, after.x, after.top, "!");
+    assert.deepEqual([...exported], native.export);
+    const reopened = session.openSizedSectionPages(exported);
+    opened.push(reopened);
+    const restored = reopened.geometry();
+    snapshots.push(restored);
+    assert.deepEqual(restored.bookmarks(), native.ranges);
+  } finally {
+    snapshots.forEach((geometry) => geometry.free());
+    opened.forEach((source) => source.free());
+    session.free();
+  }
+});
+
 test("a color-only revision changes paint without changing layout and byte parity", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

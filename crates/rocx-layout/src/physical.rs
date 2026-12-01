@@ -73,6 +73,8 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     pub(crate) links: PageLinks,
     #[serde(skip)]
+    pub(crate) bookmarks: Vec<crate::BookmarkRange>,
+    #[serde(skip)]
     pub(crate) images: PageImages,
     #[serde(skip)]
     pub(crate) underlines: Vec<Vec<UnderlineSegment>>,
@@ -963,6 +965,7 @@ impl LayoutSession {
             glyph_colors,
             parity_blanks,
             links: PageLinks::default(),
+            bookmarks: Vec::new(),
             images: page_images,
             underlines: Vec::new(),
         };

@@ -122,6 +122,7 @@ fn main() {
     };
     let colors = color_fixture(font.clone(), font_size);
     let hyperlinks = hyperlink_fixture(font.clone(), font_size);
+    let bookmarks = bookmark_fixture(font.clone(), font_size);
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let underlines = underline_fixture(font.clone(), font_size);
@@ -212,6 +213,7 @@ fn main() {
             "fragmentedTable": fragmented_table,
             "colors": colors,
             "hyperlinks": hyperlinks,
+            "bookmarks": bookmarks,
             "images": images,
             "lineSpacing": line_spacing,
             "underlines": underlines,
@@ -516,6 +518,36 @@ fn hyperlink_fixture(font: Vec<u8>, font_size: i32) -> Value {
         .preview_insert(caret.page, caret.x, caret.top, "!")
         .unwrap();
     json!({"first": describe(first.geometry()), "alternate": describe(alternate.geometry()), "export": export})
+}
+
+fn bookmark_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-direct-bookmark.docx");
+    let unmatched = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-direct-bookmark-unmatched.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let opened = session.open_sized_section_pages(input).unwrap();
+    let geometry = opened.geometry();
+    let rejected = session.open_sized_section_pages(unmatched).err().unwrap();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = opened
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({
+        "snapshot": physical_result(geometry),
+        "ranges": geometry.bookmarks(),
+        "rejected": rejected,
+        "export": export
+    })
 }
 
 fn color_fixture(font: Vec<u8>, font_size: i32) -> Value {

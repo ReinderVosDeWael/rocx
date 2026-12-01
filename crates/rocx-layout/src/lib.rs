@@ -1,6 +1,7 @@
 //! Experimental, font-pinned layout for fixed grids and physical pages.
 //! Coordinates are 1/64 point; source offsets count Unicode scalar values.
 
+mod bookmarks;
 mod bound;
 mod footnotes;
 mod glyph_colors;
@@ -15,6 +16,7 @@ mod selection;
 mod stories;
 mod table_layout;
 mod underlines;
+pub use bookmarks::BookmarkRange;
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
 pub use footnotes::FootnoteGeometry;
 pub use glyph_colors::GlyphColorSpan;

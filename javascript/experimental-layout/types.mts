@@ -5,6 +5,7 @@ import init, {
   type ExperimentalLayoutGlyphColorSpan,
   type ExperimentalLayoutImagePlacement,
   type ExperimentalLayoutLinkRegion,
+  type ExperimentalLayoutBookmarkRange,
   type ExperimentalLayoutUnderlineSegment,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
@@ -138,6 +139,8 @@ physical.pageGlyphColors("0");
 // @ts-expect-error Only physical snapshots have glyph colors.
 snapshot.pageGlyphColors(0);
 const links: readonly ExperimentalLayoutLinkRegion[] | undefined = physical.pageLinks(0);
+const bookmarks: readonly ExperimentalLayoutBookmarkRange[] = physical.bookmarks();
+void bookmarks;
 const underlines: readonly ExperimentalLayoutUnderlineSegment[] | undefined = physical.pageUnderlines(0);
 const footnote: string | undefined = physical.pageFootnoteJson(0);
 const footnotes: string | undefined = physical.pageFootnotesJson(0);

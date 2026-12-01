@@ -220,6 +220,17 @@ does not follow or fetch links. Each wrapped region retains the link's
 source scalar range. A linked paragraph is selectable but read-only in
 this profile; ordinary paragraphs use the existing edit previews.
 
+The sectioned profile exposes nonempty, nonoverlapping bookmarks whose paired
+markers are direct children of one ordinary body text paragraph. Read them with
+`geometry.bookmarks()` in Rust, `geometry.bookmarks_json()` in Python, or
+`geometry.bookmarks()` in JavaScript. Each record gives `name`, `paragraph`
+(the original body slot), `start` (inclusive), and `end` (exclusive) in
+Unicode scalars. Use the usual caret and selection APIs to locate the range
+on one or more sheets. The markers add no paint, glyphs, or offsets; their
+paragraph is read-only, while previews in other paragraphs retain the pair.
+Collapsed, cross-paragraph, nested, column-scoped and ambiguous bookmarks,
+comment ranges, and internal bookmark hyperlinks remain unsupported.
+
 A body paragraph containing exactly one plain embedded inline PNG can
 occupy its own extent in the sectioned flow. Image-only sheets have no
 text-position rows. The image metadata uses page-local coordinates and

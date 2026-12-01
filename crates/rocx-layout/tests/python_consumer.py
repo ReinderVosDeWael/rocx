@@ -147,6 +147,7 @@ def check(args, target):
         check_minimum_table_row_height(session, target)
         check_direct_run_colors(session, target)
         check_direct_hyperlinks(session, target)
+        check_direct_bookmarks(session, target)
         check_inline_png(session, target)
         check_minimum_line_spacing(session, target)
         check_direct_underlines(session, target)
@@ -173,6 +174,54 @@ def expect_value_error(call, *args):
     except ValueError:
         return
     raise AssertionError(f"{call.__name__} should reject the input")
+
+
+def check_direct_bookmarks(session, target):
+    from docx import Document
+    from xml.etree import ElementTree as ET
+    from fixtures.generate_direct_bookmarks import MAIN, W, verify
+
+    path = TESTS / "fixtures/physical-direct-bookmark.docx"
+    plain = TESTS / "fixtures/physical-direct-bookmark-plain.docx"
+    unmatched = TESTS / "fixtures/physical-direct-bookmark-unmatched.docx"
+    data = path.read_bytes()
+    verify(data, "")
+    plain_geometry = session.open_sized_section_pages(plain.read_bytes()).geometry
+    opened = session.open_sized_section_pages(data)
+    geometry = opened.geometry
+    records = json.loads(geometry.bookmarks_json())
+    assert records == json.loads(native_output(target, "next_page_sections", path, "--bookmarks"))
+    assert records == [{"name": "Destination", "paragraph": 0, "start": 3, "end": 14}]
+    assert plain_geometry.bookmarks_json() == "[]"
+    assert geometry.reuse[2] == geometry.page_count
+    assert [geometry.page_json(i) for i in range(geometry.page_count)] == [
+        plain_geometry.page_json(i) for i in range(plain_geometry.page_count)
+    ]
+    start, end = (0, 3), (0, 14)
+    caret = geometry.caret_box(*start, downstream=True)
+    assert geometry.hit_test(caret.page, caret.x, caret.top) == start
+    regions = geometry.selection_rects(start, end)
+    assert regions[0].page < regions[-1].page
+    expect_value_error(opened.preview_replace, start, end, "X")
+    try:
+        session.open_sized_section_pages(unmatched.read_bytes())
+    except ValueError as error:
+        assert str(error) == json.loads(native_output(target, "next_page_sections", unmatched, "--diagnostic"))
+    else:
+        raise AssertionError("an unmatched bookmark must not publish layout")
+    caret = geometry.caret_box(1, 2, downstream=True)
+    export = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert export == native_output(target, "next_page_sections", path, "--bookmark-edit")
+    assert [p.text for p in Document(BytesIO(export)).paragraphs] == ["A😀 Alpha Delta now", "Af!ter"]
+
+    def first_paragraph(package):
+        return ET.tostring(ET.fromstring(package.read(MAIN)).find(f"{W}body/{W}p"))
+
+    with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(export)) as after:
+        assert set(before.namelist()) == set(after.namelist())
+        assert [p for p in before.namelist() if before.read(p) != after.read(p)] == [MAIN]
+        assert first_paragraph(before) == first_paragraph(after)
+    assert session.open_sized_section_pages(export).geometry.bookmarks_json() == geometry.bookmarks_json()
 
 
 def check_working_text(session, target):

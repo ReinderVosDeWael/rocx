@@ -13,6 +13,7 @@ type Check = std::result::Result<(), String>;
 
 use font_sizes::SizeResolver;
 
+mod bookmarks;
 mod direct_faces;
 mod final_revisions;
 mod font_sizes;
@@ -27,6 +28,7 @@ mod stored_fields;
 mod stories;
 mod tables;
 
+pub use bookmarks::ResolvedBodyBookmark;
 pub use direct_faces::{ResolvedDirectFontParagraph, resolve_direct_font_faces};
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::ResolvedBodyHyperlink;
@@ -378,6 +380,11 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
             "w:r" => run(child, profile).map_err(|e| format!("run {index}: {e}"))?,
             "w:hyperlink" if matches!(profile, Profile::SectionedTableFlow) => {
                 hyperlinks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            "w:bookmarkStart" | "w:bookmarkEnd"
+                if matches!(profile, Profile::SectionedTableFlow) =>
+            {
+                bookmarks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
             }
             "w:fldSimple" if matches!(profile, Profile::SectionedTableFlow) => {
                 stored_fields::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;

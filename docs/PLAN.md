@@ -282,6 +282,16 @@ now resolve validated document defaults and paragraph-style ancestors,
 including empty-row metrics. Native integration passed. This slice does
 not add script routing or independently admit the original Writer file.
 
+[Direct bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51)
+start with nonempty, disjoint pairs in one sectioned body paragraph.
+Ranges use the same Unicode-scalar offsets and selection as unmarked text
+without adding paint or invalidating cached placement. Bookmark paragraphs
+are read-only in layout previews. Qualify source ordering, invalid-pair
+rejection, and unrelated edit preservation across native, installed Python,
+and Wasm. The native integration test passes, including byte equality with
+the direct editor, and the independent fixtures pass OOXML/OPC validation.
+Internal links and comment ranges remain separate slices.
+
 ## Active interface milestone: local MCP server (#52)
 
 Build `crates/rocx-mcp` using the [implementation and acceptance plan](MCP-PLAN.md).

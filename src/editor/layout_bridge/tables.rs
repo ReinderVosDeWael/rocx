@@ -1,6 +1,6 @@
 //! Narrow fixed-grid table discovery for the workspace layout engine.
 use super::{
-    Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, content,
+    Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, bookmarks, content,
     font_sizes::SizeResolver, hyperlinks, inline_images, inline_page_breaks, missing_body,
     paragraph, sectioned, size_resolver, stories, unique_properties, verify_document_markup,
 };
@@ -47,6 +47,8 @@ pub struct ResolvedSectionedFlow {
     pub paragraphs: Vec<ResolvedParagraphSizes>,
     /// Guarded hyperlinks in physical inline order, one vector per paragraph.
     pub hyperlinks: Vec<Vec<hyperlinks::ResolvedBodyHyperlink>>,
+    /// Guarded bookmark pairs in physical body and inline order.
+    pub bookmarks: Vec<super::ResolvedBodyBookmark>,
     /// Guarded cached field and control text in physical inline order.
     pub stored_inlines: Vec<Vec<super::ResolvedStoredInline>>,
     pub tables: Vec<ResolvedFixedGridTable>,
@@ -80,6 +82,7 @@ pub fn resolve_sectioned_table_flow(
         Some(&mut tables),
         Some(&mut images),
     )?;
+    let bookmarks = bookmarks::collect(body)?;
     let trailing_page_breaks = inline_page_breaks::collect(body)?;
     let even_page_stories = sectioned::verify_settings(
         doc,
@@ -112,6 +115,7 @@ pub fn resolve_sectioned_table_flow(
     Ok(ResolvedSectionedFlow {
         paragraphs,
         hyperlinks,
+        bookmarks,
         stored_inlines,
         tables,
         images,

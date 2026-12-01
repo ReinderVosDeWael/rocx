@@ -233,6 +233,16 @@ export interface ExperimentalLayoutLinkRegion {
   readonly rect: ExperimentalLayoutSelectionRect;
 }
 
+/** One nonempty, read-only bookmark range in an original body paragraph. */
+export interface ExperimentalLayoutBookmarkRange {
+  readonly name: string;
+  readonly paragraph: number;
+  /** Inclusive paragraph scalar offset. */
+  readonly start: number;
+  /** Exclusive paragraph scalar offset. */
+  readonly end: number;
+}
+
 /** One atomically placed body image. Geometry uses page-local 1/64 pt. */
 export interface ExperimentalLayoutImagePlacement {
   /** Zero-based position in the source body. */

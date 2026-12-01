@@ -183,6 +183,12 @@ inline hyperlinks with body paragraph and scalar coordinates. A wrapped
 link can return several rectangles. The demo marks the regions without
 creating navigation targets.
 
+`geometry.bookmarks()` copies guarded body bookmarks in source order as
+`{name, paragraph, start, end}`. The half-open scalar ranges can be passed
+to ordinary caret and selection queries even if they wrap onto another sheet.
+The markers are not painted, and bookmark paragraphs are read-only. See
+the [Rust and Python spellings](../../crates/rocx-layout/README.md).
+
 `geometry.pageImages(index)` returns atomic PNG placements with their
 original body slot and declared size. `geometry.imagePng(partName)`
 copies the corresponding embedded bytes. This layer does not add text
