@@ -81,8 +81,8 @@ def verify_rust_builder_inventory() -> None:
     This source guard covers the repository's flat property records, not arbitrary
     Rust syntax. Compilation and behavioral tests verify the generated methods.
     """
-    assignments = (ROOT / "tests/authoring_builders.rs").read_text()
-    run_tests = (ROOT / "tests/run_format_builders.rs").read_text()
+    assignments = (CORE / "tests/authoring_builders.rs").read_text()
+    run_tests = (CORE / "tests/run_format_builders.rs").read_text()
     for path in (CORE / "src/document").glob("*.rs"):
         source = path.read_text()
         for record in re.finditer(r"pub struct (\w+) \{([^}]+)\}", source):
