@@ -326,15 +326,26 @@ is approximately 16 MiB with at most 8,192 entries. Page checkpoints, font
 bytes, the live input and snapshots are separate from that budget. Page
 validation scans the document; a page hit reuses its placements.
 
+Draft `apply` and `cancel` reuse unchanged wraps from the active snapshot in
+Rust, Python and Wasm, even with a zero paragraph-cache budget. Those wraps
+count as line hits, not shaping-cache hits. The edited paragraph still goes
+through the normal cache and pagination still validates its checkpoints.
+
 | Cache operation | Rust | Python | JavaScript |
 | --- | --- | --- | --- |
 | Supply budget in bytes | `LayoutSession::with_cache_budget` | `LayoutSession(..., cache_budget=n)` | `ExperimentalLayoutSession.withCacheBudget` |
 | Inspect occupancy | `session.cache_stats()` | `session.cache_stats` | `session.cacheStats` |
 | Drop cached work | `session.clear_caches()` | `session.clear_caches()` | `session.clearCaches()` |
 
-Clearing releases cached shapes, wraps and page checkpoints. Live snapshots
-remain drawable and hittable. Cache byte counts are estimated charges, not
-process memory measurements; native and Wasm allocation sizes can differ.
+Clearing releases session-owned shapes, wraps and page checkpoints. Live
+snapshots remain drawable, hittable and usable for draft reflow. Cache
+byte counts are estimated charges, not process memory measurements; native
+and Wasm allocation sizes can differ.
+
+With the Python layout consumer and `python-docx` installed, run
+`python tools/benchmark_layout.py` from the repository root. It reports
+opening, edit reflow, and export separately and compares every page of the
+warm draft to a fresh layout of the exported document.
 
 ## Run the consumers
 

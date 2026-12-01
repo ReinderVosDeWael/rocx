@@ -10,7 +10,9 @@ feature or part of the installed Python API. The layout consumers still share
 physical rows, scalar hits, wrap affinities and selection rectangles.
 The working-text fixture covers an eligible paragraph edited in memory across
 several revisions, then exported from the original source. This sample does
-not claim working-draft support for every catalog feature.
+not claim working-draft support for every catalog feature. The parity trace
+disables the paragraph cache and checks that `apply` and `cancel` still
+reuse unchanged wraps from the live draft in Rust, installed Python and Wasm.
 The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
 The trailing page-break fixture also has an explicitly left-to-right `start`

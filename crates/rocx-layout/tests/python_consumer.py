@@ -115,7 +115,7 @@ def check(args, target):
             pages = [json.loads(formatted.page_json(i)) for i in range(formatted.page_count)]
             assert pages == json.loads(native_output(target, "pages", path))
             assert len({row["x"] for page in pages for row, _ in page}) > 1
-        check_working_text(session, target)
+        check_working_text(target)
         check_sized_text(session, target)
         path = TESTS / "fixtures" / "physical-page-breaks.docx"
         forced = session.open_pages(path.read_bytes()).geometry
@@ -178,11 +178,13 @@ def expect_value_error(call, *args):
     raise AssertionError(f"{call.__name__} should reject the input")
 
 
-def check_working_text(session, target):
+def check_working_text(target):
     from fixtures.generate_working_text import EDITS, FIXTURE, LAYOUT_UNITS, SOURCE, verify_export
     from rocx_layout import WorkingPages
 
     source = FIXTURE.read_bytes()
+    font = FONT.read_bytes()
+    session = LayoutSession(font, 12 * 64, cache_budget=0)
     draft = session.open_working_pages(source, 0)
     assert isinstance(draft, WorkingPages) and draft.paragraph == 0
     spec = draft.spec
@@ -196,7 +198,6 @@ def check_working_text(session, target):
     foreign = session.open_working_pages(source, 0).geometry
     start = original.visual_position(0, 1)
     end = original.visual_position(0, 3)
-    font = FONT.read_bytes()
     other_session = LayoutSession(font, 12 * 64)
     expect_value_error(draft.apply, other_session, start, end, "x")
     expect_value_error(draft.cancel, other_session, original)
@@ -218,6 +219,7 @@ def check_working_text(session, target):
         focus = previous.visual_position(0, left)
         caret = draft.apply(session, anchor, focus, replacement)
         current = draft.geometry
+        assert current.reuse[:2] == (0, len(SOURCE) - 1)
         assert (caret.paragraph, caret.offset) == (0, left + len(replacement))
         assert current.move_caret(caret, "line_start") is not None
         assert previous.move_caret(caret, "line_start") is None
@@ -243,6 +245,7 @@ def check_working_text(session, target):
     draft.apply(session, restored, restored, "!")
     edited = draft.geometry
     assert draft.cancel(session, edited) is None
+    assert draft.geometry.reuse[:2] == (0, len(SOURCE) - 1)
     assert pages(draft.geometry) == original_pages
     assert draft.export_docx(draft.geometry) == source
     expect_value_error(draft.export_docx, edited)

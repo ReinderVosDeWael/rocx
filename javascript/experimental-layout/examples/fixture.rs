@@ -995,7 +995,7 @@ fn opened_fixture(font: Vec<u8>, font_size: i32) -> Value {
 
 fn working_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let docx = include_bytes!("../../../crates/rocx-layout/tests/fixtures/working-text.docx");
-    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+    let mut session = LayoutSession::with_cache_budget(font.clone(), font_size, 0).unwrap();
     let mut working = session.open_working_pages(docx, 0).unwrap();
     let spec = page_spec(working.spec());
     let initial = physical_result(working.geometry());

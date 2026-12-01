@@ -315,7 +315,14 @@ impl WorkingPages {
         };
         let previous = std::mem::replace(&mut self.text[self.paragraph], candidate);
         match session
-            .layout_bound_pages(&self.text, self.spec, &self.styles, &self.sizes)
+            .reflow_working_pages(
+                &self.text,
+                self.spec,
+                &self.styles,
+                &self.sizes,
+                &self.geometry,
+                self.paragraph,
+            )
             .and_then(|geometry| accept(&geometry).map(|value| (geometry, value)))
         {
             Ok((geometry, value)) => {
