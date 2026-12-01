@@ -817,10 +817,14 @@ try {
   await click("#colored");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-run-colors.docx · read-only"),
     "opened run color DOCX");
+  await waitForInk();
   assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
     ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
 
-  const { actual, expected, uniqueOutlines, missing, start: colorDragStart, end: colorDragEnd } = await evaluate(async (fixture) => {
+  const {
+    actual, expected, uniqueOutlines, missing, inkSources, rasterColors,
+    start: colorDragStart, end: colorDragEnd,
+  } = await evaluate(async (fixture) => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();
     const load = (name) => fetch(new URL(name, location.href));
@@ -847,8 +851,8 @@ try {
             const scale = glyphSizes[glyph] / atlas.unitsPerEm;
             const gx = x + (glyphs[glyph * 5 + 1] | 0);
             const gy = baseline + (glyphs[glyph * 5 + 2] | 0);
-            visible.push([`#page-${index}-glyph-${id}`, `translate(${gx} ${gy}) scale(${scale} ${-scale})`,
-              span ? `rgb(${span.rgb.join(", ")})` : "rgb(0, 0, 0)", !!span]);
+            const fill = span ? `#${span.rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}` : "#000000";
+            visible.push([`#f0g${id}`, `translate(${gx} ${gy}) scale(${scale} ${-scale})`, fill, !!span]);
           }
           if (!start && visible.length - firstVisible > 1 && visible.slice(firstVisible).some((glyph) => glyph[3])) {
             const width = lines[row * 9 + 4] | 0;
@@ -858,16 +862,36 @@ try {
         }
         return visible;
       });
-      const pages = [...document.querySelectorAll("svg.docx")];
+      const images = [...document.querySelectorAll("#pages img.page-ink")];
+      const pages = await Promise.all(images.map(async (image) =>
+        new DOMParser().parseFromString(await (await fetch(image.src)).text(), "image/svg+xml")));
+      const knownColors = [[192, 32, 48], [32, 80, 176], [0, 0, 0]];
+      const raster = new Set();
+      for (const image of images) {
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth * 4;
+        canvas.height = image.naturalHeight * 4;
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0; i < pixels.length; i += 4) {
+          for (const [index, [r, g, b]] of knownColors.entries()) {
+            if (pixels[i] === r && pixels[i + 1] === g && pixels[i + 2] === b && pixels[i + 3] === 255) {
+              raster.add(index);
+            }
+          }
+        }
+      }
       return {
-        expected, start, end,
-        actual: pages.map((page) => [...page.querySelectorAll(":scope > g > use")].map((use) => [
-          use.getAttribute("href"), use.getAttribute("transform"), getComputedStyle(use).fill, use.hasAttribute("fill"),
+        expected, start, end, inkSources: images.map((image) => image.src),
+        rasterColors: [...raster].sort(),
+        actual: pages.map((page) => [...page.querySelectorAll("svg > g > use")].map((use) => [
+          use.getAttribute("href"), use.getAttribute("transform"), use.getAttribute("fill") ?? "#000000", use.hasAttribute("fill"),
         ])),
         uniqueOutlines: pages.every((page) => {
           const paths = [...page.querySelectorAll("defs path")];
           return paths.length === new Set(paths.map((path) => path.id)).size &&
-            paths.every((path) => path.getAttribute("d") === atlas.paths[Number(path.id.split("-").at(-1))] &&
+            paths.every((path) => path.getAttribute("d") === atlas.paths[Number(path.id.slice(3))] &&
               !path.hasAttribute("fill"));
         }),
         missing: geometry.pageGlyphColors(geometry.pageCount) === undefined,
@@ -880,8 +904,9 @@ try {
   }, colorFixture);
   assert.ok(uniqueOutlines && missing, "uncolored shared outlines and undefined for a missing sheet");
   assert.deepEqual(new Set(actual.flat().map((glyph) => glyph[2])),
-    new Set(["rgb(192, 32, 48)", "rgb(32, 80, 176)", "rgb(0, 0, 0)"]),
+    new Set(["#c02030", "#2050b0", "#000000"]),
     "both fixture colors and default black appear on visible glyphs");
+  assert.deepEqual(rasterColors, [0, 1, 2], "both run colors and black are visible in the decoded images");
   assert.deepEqual(actual, expected, "only the specified row-local glyphs receive fills, without changing geometry");
 
   assert.ok(colorDragStart && colorDragEnd, "fixture has a selectable colored row with multiple glyphs");
@@ -891,6 +916,9 @@ try {
   await mouse(move(colorStart), down, move(colorEnd), up);
   await waitFor(() => document.querySelector(".selection") && document.querySelector(".caret") &&
     document.querySelector("#status").textContent.includes("scalar offset"), "colored body text remains selectable");
+  assert.deepEqual(await evaluate(() => [...document.querySelectorAll("#pages img.page-ink")].map((img) => img.src)),
+    inkSources, "the selection overlay leaves the displayed colored ink in place");
+  console.log("Firefox SVG run colors: decoded RGB ink, shared outlines and scalar selection");
 
   const linkFixture = "physical-direct-hyperlink.docx";
   const linkResponse = await fetch(new URL(linkFixture, url));
@@ -965,61 +993,66 @@ try {
   assert.equal(pngResponse.ok, true, `GET ${pngFixture}: ${pngResponse.status}`);
   assert.deepEqual(Buffer.from(await pngResponse.arrayBuffer()), await readFile(pngSource),
     "served image DOCX matches the source fixture");
-  const { stdout: pngBytes } = await promisify(execFile)(process.env.PYTHON ?? "python3", [
-    "-c", "import base64, sys, zipfile; print(base64.b64encode(zipfile.ZipFile(sys.argv[1]).read('word/media/image1.png')).decode())",
-    fileURLToPath(pngSource),
-  ]);
+  const embeddedBytes = async (source, part) => {
+    const { stdout } = await promisify(execFile)(process.env.PYTHON ?? "python3", [
+      "-c", "import base64, sys, zipfile; print(base64.b64encode(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2])).decode())",
+      fileURLToPath(source), part,
+    ]);
+    return stdout.trim();
+  };
+  const pngBytes = await embeddedBytes(pngSource, "word/media/image1.png");
   await click("#pictured");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-inline-png.docx · read-only"),
     "opened inline PNG DOCX");
-  const imagePages = await evaluate(async () => {
+  await waitForInk();
+  const readImagePages = (mime) => evaluate(async (mime) => {
     const result = [];
-    for (const page of document.querySelectorAll("svg.docx")) {
+    for (const ink of document.querySelectorAll("#pages img.page-ink")) {
+      const page = new DOMParser().parseFromString(await (await fetch(ink.src)).text(), "image/svg+xml");
+      const [, , pageWidth, pageHeight] = page.documentElement.getAttribute("viewBox").split(" ").map(Number);
       const images = [];
-      for (const image of page.querySelectorAll("image")) {
+      for (const image of page.querySelectorAll("defs image")) {
         const href = image.getAttribute("href");
-        if (!href.startsWith("data:image/png;base64,")) throw new Error("non-PNG image URL");
+        if (!href.startsWith(`data:${mime};base64,`)) throw new Error("incorrect image URL MIME");
         const bitmap = new Image();
         bitmap.src = href;
         await bitmap.decode();
-        const rect = ["x", "y", "width", "height"].map((key) => Number(image.getAttribute(key)));
-        // Rasterize just the placed image at 1 pixel per point. With SVG's
-        // default aspect ratio, the square bitmap would leave 3 pt blank at either side.
-        const crop = page.cloneNode(false);
-        crop.setAttribute("viewBox", rect.join(" "));
-        crop.setAttribute("width", "40");
-        crop.setAttribute("height", "34");
-        crop.append(image.cloneNode(true));
-        const raster = new Image();
-        raster.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(crop))}`;
-        await raster.decode();
+        const transform = page.querySelector(`use[href="#${image.id}"]`).getAttribute("transform");
+        const rect = transform.match(/^translate\((-?\d+) (-?\d+)\) scale\((\d+) (\d+)\)$/).slice(1).map(Number);
+        const [left, top] = rect;
+        // Sample the actual presented image, not a separately constructed crop.
+        // Letterboxing a square would leave these left-edge samples white.
         const canvas = document.createElement("canvas");
-        canvas.width = 40;
-        canvas.height = 34;
+        canvas.width = ink.naturalWidth * 4;
+        canvas.height = ink.naturalHeight * 4;
         const context = canvas.getContext("2d");
-        context.drawImage(raster, 0, 0);
+        context.drawImage(ink, 0, 0, canvas.width, canvas.height);
+        const sample = (x, y) => [...context.getImageData(
+          Math.floor(x * canvas.width / pageWidth), Math.floor(y * canvas.height / pageHeight), 1, 1,
+        ).data];
         images.push({
-          bodyIndex: Number(image.dataset.bodyIndex),
-          rect,
-          pointerEvents: getComputedStyle(image).pointerEvents,
+          rect, preserveAspectRatio: image.getAttribute("preserveAspectRatio"),
           bitmap: [bitmap.naturalWidth, bitmap.naturalHeight],
-          leftEdgePixels: [1, 32].map((y) => [...context.getImageData(1, y, 1, 1).data]),
+          leftEdgePixels: [1, 32].map((y) => sample(left + 64, top + y * 64)),
           href,
         });
       }
-      result.push({ text: Boolean(page.querySelector("use")), images });
+      result.push({ text: Boolean(page.querySelector('use[href^="#f"]')), images });
     }
     return result;
-  });
+  }, mime);
+  const imagePages = await readImagePages("image/png");
   assert.deepEqual(imagePages, [
     { text: true, images: [] },
     { text: false, images: [{
-      bodyIndex: 1, rect: [640, 640, 2560, 2176], pointerEvents: "none", bitmap: [2, 2],
+      rect: [640, 640, 2560, 2176], preserveAspectRatio: "none", bitmap: [2, 2],
       leftEdgePixels: [[255, 0, 0, 255], [0, 0, 255, 255]],
-      href: `data:image/png;base64,${pngBytes.trim()}`,
+      href: `data:image/png;base64,${pngBytes}`,
     }] },
     { text: true, images: [] },
   ], "the image-only sheet stretches the original square bitmap to its declared extent");
+  const presentedMedia = () => document.querySelector('svg[data-page="1"]').previousElementSibling.src;
+  const pngInk = await evaluate(presentedMedia);
   await evaluate(() => document.querySelector('svg[data-page="1"]').scrollIntoView({ block: "center" }));
   const imageStart = await evaluate(pagePoint, 1, 20, 20);
   const imageEnd = await evaluate(pagePoint, 1, 40, 35);
@@ -1027,7 +1060,31 @@ try {
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
     !document.querySelector(".caret, .selection") && document.querySelector("#editor").hidden,
   "image-only sheet has no caret or selection");
-  console.log("Firefox inline PNG: original bytes, image-only sheet and inert paint");
+  assert.equal(await evaluate(presentedMedia), pngInk);
+  console.log("Firefox SVG inline PNG: original bytes, decoded edges, and no text hit");
+
+  const jpegFixture = "physical-inline-jpeg.docx";
+  const jpegSource = new URL(`../../../crates/rocx-layout/tests/fixtures/${jpegFixture}`, import.meta.url);
+  const jpegResponse = await fetch(new URL(jpegFixture, url));
+  assert.equal(jpegResponse.ok, true, `GET ${jpegFixture}: ${jpegResponse.status}`);
+  assert.deepEqual(Buffer.from(await jpegResponse.arrayBuffer()), await readFile(jpegSource));
+  await click("#jpeg");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-inline-jpeg.docx · read-only"),
+    "opened inline JPEG DOCX");
+  await waitForInk();
+  const jpegPages = await readImagePages("image/jpeg");
+  const [jpegImage] = jpegPages[1].images;
+  assert.deepEqual(jpegPages.map(({ text, images }) => [text, images.length]), [[true, 0], [false, 1], [true, 0]]);
+  const { leftEdgePixels, ...jpegPaint } = jpegImage;
+  assert.deepEqual(jpegPaint, {
+    rect: [640, 640, 2560, 2176], preserveAspectRatio: "none", bitmap: [16, 16],
+    href: `data:image/jpeg;base64,${await embeddedBytes(jpegSource, "word/media/image1.jpg")}`,
+  });
+  for (const pixel of leftEdgePixels) {
+    assert.ok(pixel.every((value, channel) => Math.abs(value - [24, 96, 180, 255][channel]) <= 2),
+      `stretched JPEG ink should reach its left edge: ${pixel}`);
+  }
+  console.log("Firefox SVG inline JPEG: original bytes, exact extent and decoded edge pixels");
 
   await click("#storyvariants");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-variant-page-stories.docx · read-only"),
@@ -1061,21 +1118,32 @@ try {
   await mouse(move(blankPoint), down, up);
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "parity blank does not admit a caret");
   console.log("Firefox odd section start: a fully blank fourth sheet precedes the authored fifth sheet");
-  console.log("Firefox run colors: per-glyph RGB fills, shared outlines and scalar selection");
 
   await click("#underlined");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-underlines.docx · read-only"),
     "direct underlines sample");
-  const underlines = await evaluate(() => Array.from(document.querySelectorAll("[data-underline]"), (rect) => [
-    rect.closest("svg").getAttribute("data-page"),
-    rect.getAttribute("fill"),
-    Number(rect.getAttribute("width")) > 0 && Number(rect.getAttribute("height")) > 0,
-    getComputedStyle(rect).pointerEvents,
-  ]));
-  assert.deepEqual(underlines, [
-    ["0", null, true, "none"], ["0", "rgb(37,60,153)", true, "none"], ["0", "rgb(37,60,153)", true, "none"],
-  ]);
-  console.log("Firefox underlines: visible wrapped decoration with the run's color");
+  await waitForInk();
+  const underlines = await evaluate(async () => {
+    const image = document.querySelector("#pages img.page-ink");
+    const documentSvg = new DOMParser().parseFromString(await (await fetch(image.src)).text(), "image/svg+xml");
+    const [, , width, height] = documentSvg.documentElement.getAttribute("viewBox").split(" ").map(Number);
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth * 8;
+    canvas.height = image.naturalHeight * 8;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return [...documentSvg.querySelectorAll("svg > g > rect")].map((rect) => {
+      const [x, y, w, h] = ["x", "y", "width", "height"].map((name) => Number(rect.getAttribute(name)));
+      const fill = rect.getAttribute("fill");
+      const sx = Math.floor((x + w / 2) * canvas.width / width);
+      const sy = Math.floor((y + h / 2) * canvas.height / height);
+      const [r, g, b] = context.getImageData(sx, sy, 1, 1).data;
+      const visible = fill ? b > r + 30 && b > g + 25 : Math.max(r, g, b) < 100;
+      return [fill, w > 0 && h > 0, visible];
+    });
+  });
+  assert.deepEqual(underlines, [[null, true, true], ["#253c99", true, true], ["#253c99", true, true]]);
+  console.log("Firefox SVG underlines: decoded default and RGB ink across the wrap");
 
   const tabSelection = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
@@ -1124,6 +1192,7 @@ try {
     }
   }, fixture, errorPattern);
   assert.deepEqual(await readOnlyInline("physical-stored-simple-field.docx", "simple field paragraphs are read-only"), [2, 4, true]);
+  assert.deepEqual(await readOnlyInline("physical-stored-complex-field.docx", "complex field paragraphs are read-only"), [2, 4, true]);
   console.log("Firefox stored fields: wrapped scalar text with no edit preview");
   assert.deepEqual(await readOnlyInline("physical-final-text-revisions.docx", "tracked revision paragraphs are read-only"), [2, 4, true]);
   console.log("Firefox final tracked text: inserted scalars select; revision paragraphs are read-only");
@@ -1239,14 +1308,70 @@ try {
     [region.closest("svg").getAttribute("data-page"), region.getAttribute("data-footnote"), getComputedStyle(region).pointerEvents]));
   assert.deepEqual(stacked, [["0", "9", "none"], ["0", "2", "none"]]);
   console.log("Firefox stacked footnotes: both note bands paint on the first sheet in reference order");
-  const [romans, nested] = await evaluate(async () => {
+  await click("#bordered");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-page-borders.docx · read-only"),
+    "page-border sample");
+  await waitForInk();
+  const { edges, pixels, firstInk } = await evaluate(async () => {
+    const images = [...document.querySelectorAll("#pages img.page-ink")];
+    const pages = await Promise.all(images.map(async (image) =>
+      new DOMParser().parseFromString(await (await fetch(image.src)).text(), "image/svg+xml").documentElement));
+    const positions = pages.map((page) => {
+      const children = [...page.children];
+      const ink = children.findIndex((child) => child.localName === "g");
+      return children.flatMap((child, i) => {
+        if (child.localName !== "line" && !(child.localName === "rect" && child.hasAttribute("x"))) return [];
+        return [[i < ink ? "back" : "front", child.localName]];
+      });
+    });
+    const sample = (page, points) => {
+      const image = images[page];
+      const [, , width, height] = pages[page].getAttribute("viewBox").split(" ").map(Number);
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth * 8;
+      canvas.height = image.naturalHeight * 8;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return points.map(([x, y]) => [...context.getImageData(
+        Math.floor(x * canvas.width / width), Math.floor(y * canvas.height / height), 1, 1,
+      ).data].slice(0, 3));
+    };
+    return {
+      edges: positions,
+      pixels: [sample(0, [[288, 520], [288, 640], [512, 432]]), sample(5, [[1184, 1140], [1184, 1312], [1400, 1072]])],
+      firstInk: images[0].src,
+    };
+  });
+  assert.deepEqual(edges, [
+    [["back", "line"], ["back", "line"], ["back", "rect"], ["back", "rect"]],
+    [], [], [], [], [["front", "line"], ["front", "rect"]],
+  ]);
+  const expectedPixels = [
+    [96, 96, 96], [255, 255, 255], [32, 48, 96],
+    [0, 68, 136], [255, 255, 255], [136, 68, 34],
+  ];
+  const actualPixels = pixels.flat();
+  assert.equal(actualPixels.length, expectedPixels.length);
+  for (const [index, expected] of expectedPixels.entries()) {
+    const actual = actualPixels[index];
+    assert.ok(actual.every((channel, i) => Math.abs(channel - expected[i]) <= 20),
+      `decoded border pixel ${actual} should match ${expected}`);
+  }
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  const borderPoint = await evaluate(pagePoint, 0, 288 / 64, 520 / 64);
+  await mouse(move(borderPoint), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection"), "border ink does not admit a text hit");
+  assert.equal(await evaluate(() => document.querySelector("#pages img.page-ink").src), firstInk);
+  console.log("Firefox SVG page borders: section-local front/back ink, decoded dashes and gap, no text hit");
+  const [romans, nested, letters] = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();
     const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
     const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
     try {
       const labels = [];
-      for (const fixture of ["physical-roman-lists.docx", "physical-two-level-lists.docx"]) {
+      for (const fixture of ["physical-roman-lists.docx", "physical-two-level-lists.docx", "physical-letter-lists.docx"]) {
         const opened = layout.openSizedSectionPages(await bytes(fixture));
         const geometry = opened.geometry();
         try {
@@ -1266,6 +1391,8 @@ try {
   console.log("Firefox Roman lists: subtractive and ordinary labels keep independent counters");
   assert.deepEqual(nested, ["2.", "2.3.", "2.", "2.3.", "2.4.", "3.", "3.3."]);
   console.log("Firefox two-level lists: child counts restart under a new parent");
+  assert.deepEqual(letters, ["Z.", "AA.", "Z.", "BB.", "AA."]);
+  console.log("Firefox alphabetic lists: repeated-letter rollover keeps independent counters");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

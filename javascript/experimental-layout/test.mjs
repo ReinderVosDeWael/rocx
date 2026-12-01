@@ -11,6 +11,35 @@ const font = await readFile(fontPath);
 const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 await wasm.default({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
 
+test("native parity for physical page border paint, guards and bound preview bytes", async () => {
+  const input = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-page-borders${suffix}.docx`, import.meta.url));
+  const bytes = await input("");
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const native = fixture.borders;
+  try {
+    for (const [suffix, message] of native.rejected) {
+      const rejected = await input(suffix);
+      assert.throws(() => session.openSizedSectionPages(rejected), { message });
+    }
+    const opened = session.openSizedSectionPages(bytes);
+    const geometry = opened.geometry();
+    try {
+      checkPhysical(geometry, native.snapshot, 1);
+      assert.deepEqual(native.paint.map((_, page) => geometry.pageBorders(page)), native.paint);
+      assert.equal(geometry.pageBorders(geometry.pageCount), undefined);
+      assert.equal(geometry.hitTest(0, 270, 400), undefined);
+      const caret = geometry.caretBox({ paragraph: 4, offset: 2 }, "downstream");
+      assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+    } finally {
+      geometry.free();
+      opened.free();
+    }
+  } finally {
+    session.free();
+  }
+});
+
 function unpack(page) {
   assert.ok(page.lines instanceof Uint32Array);
   assert.ok(page.glyphs instanceof Uint32Array);
@@ -277,7 +306,7 @@ test("working DOCX edits match native snapshots and export without rebasing", as
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/working-text.docx", import.meta.url));
   const native = fixture.working;
-  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const session = wasm.ExperimentalLayoutSession.withCacheBudget(font, fixture.fontSize, 0);
   const other = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const handles = [session, other];
   const keep = (handle) => {
@@ -334,6 +363,8 @@ test("working DOCX edits match native snapshots and export without rebasing", as
       const previous = current;
       current = keep(draft.geometry());
       checkPhysical(current, step.snapshot, i + 2);
+      assert.equal(current.reuse.shapedHits, 0);
+      assert.equal(current.reuse.lineHits, 4); // Unchanged wraps from the live draft.
       assert.notEqual(caret.snapshotId, anchor.snapshotId);
       assert.deepEqual(caret, {
         ...step.caret, revision: current.revision,
@@ -351,6 +382,8 @@ test("working DOCX edits match native snapshots and export without rebasing", as
     draft.cancel(session, keep(draft.geometry())); // A different handle for the same geometry works.
     const cancelled = keep(draft.geometry());
     checkPhysical(cancelled, native.cancelled, native.steps.length + 2);
+    assert.equal(cancelled.reuse.shapedHits, 0);
+    assert.equal(cancelled.reuse.lineHits, 4);
     assert.notEqual(position(cancelled, at).snapshotId, start.snapshotId);
     assert.throws(() => draft.exportDocx(current), /stale or foreign draft geometry/);
     assert.deepEqual(draft.exportDocx(cancelled), Uint8Array.from(docx));
@@ -493,6 +526,45 @@ test("multiple notes stack and spill while warm paint matches native bytes", asy
   }
 });
 
+test("authored note starts and formats match native geometry, errors and preview bytes", async () => {
+  const read = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-footnote-numbering-${suffix}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, name] of ["decimal", "lower-roman", "upper-roman"].entries()) {
+      const source = session.openSizedSectionPages(await read(name));
+      const geometry = source.geometry();
+      try {
+        const native = fixture.noteNumbering.revisions[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        const notes = native.all.map((_, page) => JSON.parse(geometry.pageFootnotesJson(page)));
+        assert.deepEqual(notes, native.all);
+        assert.deepEqual(notes.map(page => page.map(note => note.number)), i === 0 ? [[7, 8], []] : [[7], [8]]);
+        if (i === 2) assert.equal(geometry.reuse.pageHits, geometry.pageCount);
+        const marker = notes[0][0];
+        const body = geometry.caretBox({ paragraph: 0, offset: 3 }, "upstream");
+        assert.equal(geometry.hitPosition(0, marker.marker_x, body.top), undefined);
+        assert.throws(() => source.previewInsert(0, body.x, body.top, "!"), /read-only/);
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+        if (i === 2) {
+          for (const [index, invalid] of ["overflow", "roman-range", "wide-marker", "restart"].entries()) {
+            const data = await read(invalid);
+            assert.throws(() => session.openSizedSectionPages(data),
+              (error) => error.message === fixture.noteNumbering.errors[index]);
+          }
+          assert.deepEqual(JSON.parse(geometry.pageFootnotesJson(0)), notes[0]);
+        }
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("note height reflows body while note and marker paint match native", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
@@ -523,6 +595,7 @@ test("note height reflows body while note and marker paint match native", async 
 
 for (const [name, file, key, error] of [
   ["simple fields display stored results", "stored-simple-field", "fields", /simple field paragraphs are read-only/],
+  ["complex fields display stored results", "stored-complex-field", "complexFields", /complex field paragraphs are read-only/],
   ["tracked revisions display final text", "final-text-revisions", "finalText", /tracked revision paragraphs are read-only/],
   ["plain-text controls display stored text", "inline-plain-text-control", "controls", /content control paragraphs are read-only/],
   ["drop-down controls display the stored selection", "inline-dropdown-control", "dropdowns", /content control paragraphs are read-only/],
@@ -548,6 +621,7 @@ for (const [name, file, key, error] of [
         if (index === 1) assert.equal(geometry.reuse.pageHits, 2);
         const field = geometry.caretBox(point(4), "downstream");
         assert.throws(() => source.previewInsert(field.page, field.x, field.top, "!"), error);
+        assert.throws(() => source.previewReplace(point(0), point(3), "New"), error);
         const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
         assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
       } finally {
@@ -555,6 +629,17 @@ for (const [name, file, key, error] of [
         source.free();
       }
     }
+  } finally {
+    session.free();
+  }
+});
+
+test("dirty complex fields reject without publishing layout", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const data = await readFile(new URL(
+      "../../crates/rocx-layout/tests/fixtures/physical-stored-complex-field-dirty.docx", import.meta.url));
+    assert.throws(() => session.openSizedSectionPages(data), /complex field requires a clean stored result/);
   } finally {
     session.free();
   }
@@ -582,6 +667,51 @@ test("explicit left tabs preserve native source stops and invalidate only wrappi
         geometry.free();
         source.free();
       }
+    }
+  } finally {
+    session.free();
+  }
+});
+
+test("explicit center and right tabs match native geometry, scalar hits and export", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const read = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-aligned-tabs${suffix}.docx`, import.meta.url));
+  try {
+    for (const [index, suffix] of ["", "-alt"].entries()) {
+      const source = session.openSizedSectionPages(await read(suffix));
+      const geometry = source.geometry();
+      try {
+        const native = fixture.alignedTabs[index];
+        checkPhysical(geometry, native.snapshot, index + 1);
+        const point = (offset) => ({ paragraph: 0, offset });
+        for (const [i, start] of [1, 3, 8, 10].entries()) {
+          const ranges = geometry.selectionRects(point(start), point(start + 1));
+          assert.deepEqual(ranges, native.ranges[i]);
+          const [{ left, right, top }] = ranges;
+          assert.deepEqual(geometry.hitTest(0, left + 1, top), { revision: index + 1, ...point(start) });
+          assert.deepEqual(geometry.hitTest(0, right - 1, top), { revision: index + 1, ...point(start + 1) });
+        }
+        if (index === 1) assert.deepEqual(geometry.reuse, { shapedHits: 2, lineHits: 1, pageHits: 0 });
+        const tab = geometry.caretBox(point(2), "downstream");
+        assert.throws(() => source.previewInsert(tab.page, tab.x, tab.top, "!"),
+          /range requires a plain direct body paragraph/);
+        const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    const overlap = await read("-overlap");
+    assert.throws(() => session.openSizedSectionPages(overlap), /no positive selectable advance at scalar 1/);
+    const source = session.openSizedSectionPages(await read("-alt"));
+    const geometry = source.geometry();
+    try {
+      assert.deepEqual(geometry.reuse, { shapedHits: 2, lineHits: 2, pageHits: 1 });
+    } finally {
+      geometry.free();
+      source.free();
     }
   } finally {
     session.free();
@@ -639,14 +769,21 @@ test("minimum line spacing reserves space but not extra caret height", async () 
   }
 });
 
-test("inline PNG paint uses package bytes without invalidating unchanged placement", async () => {
+test("inline PNG and JPEG paint use original package bytes without invalidating placement", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];
   const snapshots = [];
   try {
-    for (const [index, [key, suffix]] of [["first", ""], ["second", "-alternate"]].entries()) {
-      const docx = await readFile(new URL(
-        `../../crates/rocx-layout/tests/fixtures/physical-inline-png${suffix}.docx`, import.meta.url));
+    const imageDocx = (name) => readFile(new URL(
+      `../../crates/rocx-layout/tests/fixtures/physical-inline-${name}.docx`, import.meta.url));
+    for (const [index, [key, name]] of [["first", "png"], ["second", "png-alternate"], ["jpeg", "jpeg"]].entries()) {
+      if (key === "jpeg") {
+        for (const [i, suffix] of ["wrong-mime", "truncated"].entries()) {
+          const invalid = await imageDocx(`jpeg-${suffix}`);
+          assert.throws(() => session.openSizedSectionPages(invalid), { message: fixture.images.jpegErrors[i] });
+        }
+      }
+      const docx = await imageDocx(name);
       const source = session.openSizedSectionPages(docx);
       opened.push(source);
       const geometry = source.geometry();
@@ -655,16 +792,24 @@ test("inline PNG paint uses package bytes without invalidating unchanged placeme
       checkPhysical(geometry, native.snapshot, index + 1);
       assert.deepEqual(native.pages.map((_, page) => geometry.pageImages(page)), native.pages);
       const [image] = geometry.pageImages(1);
-      assert.deepEqual([...geometry.imagePng(image.part_name)], native.png);
+      assert.deepEqual([...geometry.imageBytes(image.part_name)], native.bytes);
+      assert.equal(image.mime_type, key === "jpeg" ? "image/jpeg" : "image/png");
+      const png = geometry.imagePng(image.part_name);
+      assert.deepEqual(png && [...png], key === "jpeg" ? undefined : native.bytes);
       assert.equal(geometry.imagePng("word/media/absent.png"), undefined);
+      assert.equal(geometry.imageBytes("word/media/absent.png"), undefined);
       assert.equal(geometry.pageImages(3), undefined);
       assert.equal(geometry.hitTest(1, image.x + 10, image.top + 10), undefined);
+      assert.throws(() => source.previewInsert(1, image.x + 10, image.top + 10, "!"), /no text at page point/);
     }
-    const [before, after] = snapshots;
+    const [before, after, jpeg] = snapshots;
     assert.equal(after.reuse.pageHits, 3);
+    assert.equal(jpeg.reuse.pageHits, 3);
     assert.deepEqual(after.pageImages(1), before.pageImages(1));
     const caret = before.caretBox({ paragraph: 2, offset: 2 }, "downstream");
     assert.deepEqual([...opened[0].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images.export);
+    const jpegCaret = jpeg.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    assert.deepEqual([...opened[2].previewInsert(jpegCaret.page, jpegCaret.x, jpegCaret.top, "!")], fixture.images.jpegExport);
   } finally {
     snapshots.forEach((geometry) => geometry.free());
     opened.forEach((source) => source.free());
@@ -699,6 +844,55 @@ test("wrapped hyperlinks retain scalar regions across target-only revisions", as
     assert.throws(() => opened[0].previewInsert(rect.page, rect.left, rect.top, "!"), /read-only/);
     const caret = before.caretBox({ paragraph: 1, offset: 2 }, "downstream");
     assert.deepEqual([...opened[0].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.hyperlinks.export);
+  } finally {
+    snapshots.forEach((geometry) => geometry.free());
+    opened.forEach((source) => source.free());
+    session.free();
+  }
+});
+
+test("direct bookmarks preserve Unicode scalar hits, selection and export bytes", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const file = (suffix = "") => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-direct-bookmark${suffix}.docx`, import.meta.url));
+  const [marked, plain, unmatched] = await Promise.all([file(), file("-plain"), file("-unmatched")]);
+  const opened = [];
+  const snapshots = [];
+  try {
+    const source = session.openSizedSectionPages(marked);
+    opened.push(source);
+    const geometry = source.geometry();
+    snapshots.push(geometry);
+    const native = fixture.bookmarks;
+    checkPhysical(geometry, native.snapshot, 1);
+    const [{ name, paragraph, start, end }] = geometry.bookmarks();
+    assert.deepEqual(geometry.bookmarks(), native.ranges);
+    assert.deepEqual({ name, paragraph, start, end },
+      { name: "Destination", paragraph: 0, start: 3, end: 14 });
+    const anchor = { paragraph, offset: start };
+    const focus = { paragraph, offset: end };
+    const caret = geometry.caretBox(anchor, "downstream");
+    assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
+      { ...anchor, revision: geometry.revision });
+    const rects = geometry.selectionRects(anchor, focus);
+    assert.ok(rects[0].page < rects.at(-1).page);
+    assert.throws(() => source.previewReplace(anchor, focus, "X"), /bookmark paragraphs are read-only/);
+    assert.throws(() => session.openSizedSectionPages(unmatched), { message: native.rejected });
+    const unmarked = session.openSizedSectionPages(plain);
+    opened.push(unmarked);
+    const noRanges = unmarked.geometry();
+    snapshots.push(noRanges);
+    assert.deepEqual(noRanges.bookmarks(), []);
+    assert.deepEqual(noRanges.selectionRects(anchor, focus), rects);
+    assert.equal(noRanges.reuse.pageHits, geometry.pageCount);
+    const after = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+    const exported = source.previewInsert(after.page, after.x, after.top, "!");
+    assert.deepEqual([...exported], native.export);
+    const reopened = session.openSizedSectionPages(exported);
+    opened.push(reopened);
+    const restored = reopened.geometry();
+    snapshots.push(restored);
+    assert.deepEqual(restored.bookmarks(), native.ranges);
   } finally {
     snapshots.forEach((geometry) => geometry.free());
     opened.forEach((source) => source.free());
@@ -1019,6 +1213,51 @@ test("style-only face changes reflow inherited paragraphs and empty rows", async
   }
 });
 
+test("sectioned face selection preserves page metrics, body hits, and preview bytes", async () => {
+  const secondFont = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url));
+  const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", font, "Layout Alternate", secondFont, fixture.fontSize);
+  const legacy = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const wrongNames = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", font, "Wrong Alternate", secondFont, fixture.fontSize);
+  try {
+    for (const [i, suffix] of ["", "-alt"].entries()) {
+      const bytes = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-sectioned-faces${suffix}.docx`, import.meta.url));
+      assert.throws(() => legacy.openDirectFontSectionPages(bytes),
+        (error) => error.message === "direct font opening requires a two-face catalog");
+      const missing = i ? 3 : 2;
+      assert.throws(() => wrongNames.openDirectFontSectionPages(bytes),
+        (error) => error.message === `body block ${missing}: unknown direct font "Layout Alternate"`);
+      assert.throws(() => session.openSizedSectionPages(bytes), /w:rFonts/);
+      const source = session.openDirectFontSectionPages(bytes);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.sectionedFonts[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        assert.deepEqual(native.metrics.map((_, page) => geometry.pageMetrics(page)), native.metrics);
+        assert.deepEqual(native.slots.map((_, p) => geometry.paragraphFontSlot(p)), native.slots);
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.equal(geometry.pageMetrics(caret.page).section, 1);
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+        if (!i) {
+          const missingGlyph = source.previewInsert(caret.page, caret.x, caret.top, "😀");
+          assert.throws(() => session.openDirectFontSectionPages(missingGlyph),
+            (error) => error.message === "paragraph 2: missing font glyph at scalar offset 2");
+        }
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    wrongNames.free();
+    legacy.free();
+    session.free();
+  }
+});
+
 test("direct DOCX faces share a page without sharing shape or font identity", async () => {
   const secondFont = await readFile(new URL(
     "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url));
@@ -1066,6 +1305,18 @@ test("application corpus fails with the native located layout diagnostic", async
   }
 });
 
+test("measured inline ellipse remains unsupported with the native diagnostic", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const docx = await readFile(new URL(
+      "../../crates/rocx-layout/tests/fixtures/physical-inline-ellipse.docx", import.meta.url));
+    assert.throws(() => session.openSizedSectionPages(docx),
+      (error) => error.message === fixture.ellipseDiagnostic);
+  } finally {
+    session.free();
+  }
+});
+
 test("two-level lists restart per parent and repaint without repaginating", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
@@ -1100,25 +1351,37 @@ test("two-level lists restart per parent and repaint without repaginating", asyn
   }
 });
 
-test("Roman list formats repaint labels without changing body pages", async () => {
+for (const [format, nativeRevisions, expected] of [
+  ["roman", fixture.romans, [["IV.", "V.", "IV.", "VI.", "V."], ["iv.", "v.", "iv.", "vi.", "v."]]],
+  ["letter", fixture.letters, [["Z.", "AA.", "Z.", "BB.", "AA."], ["z.", "aa.", "z.", "bb.", "aa."]]],
+]) test(`${format} list formats repaint labels without changing body pages`, async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
     for (const [i, suffix] of ["", "-lower"].entries()) {
       const docx = await readFile(new URL(
-        `../../crates/rocx-layout/tests/fixtures/physical-roman-lists${suffix}.docx`, import.meta.url));
+        `../../crates/rocx-layout/tests/fixtures/physical-${format}-lists${suffix}.docx`, import.meta.url));
       const source = session.openSizedSectionPages(docx);
       const geometry = source.geometry();
       try {
-        const native = fixture.romans[i];
+        const native = nativeRevisions[i];
         checkPhysical(geometry, native.snapshot, i + 1);
         if (i) assert.equal(geometry.reuse.pageHits, geometry.pageCount);
+        const texts = [];
         for (const [page, labels] of native.labels.entries()) {
-          assert.deepEqual(geometry.pageListLabels(page), labels.map(({ glyphs, ...label }) => ({
+          const actual = geometry.pageListLabels(page);
+          assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
             ...label,
             glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
           })));
+          for (const label of actual) {
+            assert.equal(geometry.hitTest(page, label.x, label.baseline), undefined);
+            texts.push(label.text);
+          }
         }
+        assert.deepEqual(texts, expected[i]);
         const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
+          { revision: i + 1, paragraph: 3, offset: 5 });
         assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
       } finally {
         geometry.free();

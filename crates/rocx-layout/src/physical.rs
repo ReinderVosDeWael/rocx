@@ -7,8 +7,8 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, ParagraphSize, PlacedLine,
-    SectionStart, Widths,
+    FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, ParagraphInput, ParagraphSize,
+    PlacedLine, SectionStart, Widths,
 };
 use crate::{
     glyph_colors::{self, GlyphColorSpan},
@@ -75,11 +75,15 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     pub(crate) links: PageLinks,
     #[serde(skip)]
+    pub(crate) bookmarks: Vec<crate::BookmarkRange>,
+    #[serde(skip)]
     pub(crate) images: PageImages,
     #[serde(skip)]
     pub(crate) underlines: Vec<Vec<UnderlineSegment>>,
     #[serde(skip)]
     pub(crate) footnotes: Vec<Vec<crate::FootnoteGeometry>>,
+    #[serde(skip)]
+    pub(crate) page_borders: Vec<Option<Arc<[crate::PageBorderPaint]>>>,
 }
 
 impl PhysicalSnapshot {
@@ -264,8 +268,14 @@ struct Layers<'a> {
     tables: Option<&'a PreparedTables>,
     images: Option<&'a PreparedImages<'a>>,
     paint: BodyPaint<'a>,
-    tab_stops: &'a [Vec<i32>],
+    tab_stops: &'a [Vec<crate::text::TabStop>],
     face_slots: &'a [u8],
+    draft_wraps: Option<DraftWraps<'a>>,
+}
+
+struct DraftWraps<'a> {
+    prior: &'a [Arc<Vec<Line>>],
+    edited: usize,
 }
 
 pub(crate) struct SectionAssets<'a> {
@@ -273,7 +283,7 @@ pub(crate) struct SectionAssets<'a> {
     pub(crate) tables: &'a [TableInput],
     pub(crate) images: &'a [ImageInput],
     pub(crate) paint: BodyPaint<'a>,
-    pub(crate) tab_stops: &'a [Vec<i32>],
+    pub(crate) tab_stops: &'a [Vec<crate::text::TabStop>],
 }
 
 impl<'a> FlowLines<'a> {
@@ -490,6 +500,36 @@ impl LayoutSession {
         sizes: &[ParagraphSize],
         face_slots: &[u8],
     ) -> Result<PhysicalSnapshot, String> {
+        self.layout_font_page_plan(
+            text,
+            &[crate::SectionPages::next(text.len(), spec)],
+            styles,
+            sizes,
+            face_slots,
+            false,
+        )
+    }
+
+    pub(crate) fn layout_sectioned_direct_font_pages(
+        &mut self,
+        text: &[String],
+        sections: &[crate::SectionPages],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        face_slots: &[u8],
+    ) -> Result<PhysicalSnapshot, String> {
+        self.layout_font_page_plan(text, sections, styles, sizes, face_slots, true)
+    }
+
+    fn layout_font_page_plan(
+        &mut self,
+        text: &[String],
+        sections: &[crate::SectionPages],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        face_slots: &[u8],
+        sectioned: bool,
+    ) -> Result<PhysicalSnapshot, String> {
         if self.direct_font_names().is_none() {
             return Err("direct font layout requires a two-face catalog".into());
         }
@@ -501,10 +541,10 @@ impl LayoutSession {
         }
         self.layout_page_plan(
             text,
-            &[crate::SectionPages::next(text.len(), spec)],
+            sections,
             Styles::Explicit(styles),
             Some(sizes),
-            false,
+            sectioned,
             Layers {
                 face_slots,
                 ..Layers::default()
@@ -744,6 +784,33 @@ impl LayoutSession {
         )
     }
 
+    /// Only a source-bound draft can guarantee that all other paragraph
+    /// inputs (including widths and span sizes) are unchanged.
+    pub(crate) fn reflow_working_pages(
+        &mut self,
+        text: &[String],
+        spec: PageSpec,
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        previous: &PhysicalSnapshot,
+        edited: usize,
+    ) -> Result<PhysicalSnapshot, String> {
+        let prior = &previous.layout.paragraphs;
+        debug_assert_eq!(prior.len(), text.len());
+        debug_assert!(edited < text.len());
+        self.layout_page_plan(
+            text,
+            &[crate::SectionPages::next(text.len(), spec)],
+            Styles::Explicit(styles),
+            (!sizes.is_empty()).then_some(sizes),
+            false,
+            Layers {
+                draft_wraps: Some(DraftWraps { prior, edited }),
+                ..Layers::default()
+            },
+        )
+    }
+
     fn layout_page_plan(
         &mut self,
         paragraphs: &[String],
@@ -758,6 +825,7 @@ impl LayoutSession {
             paint,
             tab_stops,
             face_slots,
+            draft_wraps,
         }: Layers<'_>,
     ) -> Result<PhysicalSnapshot, String> {
         if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
@@ -807,31 +875,41 @@ impl LayoutSession {
             if tab_stops
                 .get(index)
                 .and_then(|stops| stops.last())
-                .is_some_and(|&stop| stop > widths.first.min(widths.rest))
+                .is_some_and(|stop| stop.position > widths.first.min(widths.rest))
             {
                 return Err(format!(
-                    "body block {index}: explicit left tab stop exceeds the text width"
+                    "body block {index}: explicit tab stop exceeds the text width"
                 ));
             }
             Ok(widths)
         };
-        let (geometry, mut reuse) = match sizes {
-            Some(sizes) => self.paragraph_geometry_filtered(
+        if sizes.is_none() {
+            // Legacy validation also applies to a document with no rows.
+            metrics.primary.get(self.size)?;
+        }
+        let (geometry, mut reuse) = if sizes.is_none() && draft_wraps.is_none() {
+            self.paragraph_geometry_for(paragraphs, width_for)?
+        } else {
+            self.paragraph_geometry_filtered(
                 paragraphs,
                 width_for,
-                sizes,
+                sizes.unwrap_or_default(),
                 tab_stops,
                 face_slots,
                 |index| {
-                    tables.is_some_and(|t| t.contains_key(&index))
+                    if tables.is_some_and(|t| t.contains_key(&index))
                         || images.is_some_and(|i| i.contains_key(&index))
+                    {
+                        ParagraphInput::NonText
+                    } else if let Some(draft) = &draft_wraps
+                        && index != draft.edited
+                    {
+                        ParagraphInput::PriorWrap(&draft.prior[index])
+                    } else {
+                        ParagraphInput::Text
+                    }
                 },
-            )?,
-            None => {
-                // Legacy validation also applies to a document with no rows.
-                metrics.primary.get(self.size)?;
-                self.paragraph_geometry_for(paragraphs, width_for)?
-            }
+            )?
         };
         glyph_colors::validate(&geometry, paint.colors)?;
         hyperlinks::validate(&geometry, paint.links)?;
@@ -844,19 +922,13 @@ impl LayoutSession {
             }) {
                 return Err("footnotes with keep or widow rules are unsupported".into());
             }
-            for (index, note) in footnotes.iter().enumerate() {
+            for note in footnotes {
                 let section = plan
                     .get(plan.partition_point(|section| section.end <= note.body_index))
                     .ok_or("footnote reference has no owning section")?;
                 let body = &geometry[note.body_index];
                 let size = body.first().map_or(self.size, |line| line.font_size);
-                prepared_notes.push(self.prepare_footnote(
-                    note,
-                    body,
-                    section.spec,
-                    size,
-                    index + 1,
-                )?);
+                prepared_notes.push(self.prepare_footnote(note, body, section.spec, size)?);
             }
         }
         let reserves: Vec<_> = prepared_notes
@@ -966,8 +1038,10 @@ impl LayoutSession {
             glyph_colors,
             parity_blanks,
             links: PageLinks::default(),
+            bookmarks: Vec::new(),
             images: page_images,
             underlines: Vec::new(),
+            page_borders: Vec::new(),
         };
         snapshot.links = hyperlinks::paint(&snapshot, paint.links);
         if let Some(metrics) = underline_metrics {
@@ -1839,12 +1913,14 @@ mod tests {
         let text = input(&["Before", "Ref"]);
         let styles = [FlowStyle::default(); 2];
         let sizes = [(); 2].map(|_| uniform_size(SIZE));
-        let note = |body_index| ResolvedFootnote {
+        let note = |body_index, number| ResolvedFootnote {
             body_index,
             inline_index: 1,
             source_id: format!("{}", body_index + 1),
             part_name: "word/footnotes.xml".into(),
             text: " Note".into(),
+            number,
+            format: rocx::NoteNumberFormat::Decimal,
         };
         let layout = |session: &mut LayoutSession, height, footnotes: &[ResolvedFootnote]| {
             session
@@ -1863,7 +1939,7 @@ mod tests {
                 )
                 .unwrap()
         };
-        let single = [note(1)];
+        let single = [note(1, 1)];
         let exact = layout(&mut session, 3 * ROW_HEIGHT + 128, &single);
         assert_eq!(exact.rows.len(), 1);
         assert_eq!(
@@ -1876,7 +1952,7 @@ mod tests {
         assert!(spill.page_footnote(0).is_none());
         assert!(spill.page_footnote(1).is_some());
 
-        let multiple = [note(0), note(1)];
+        let multiple = [note(0, 1), note(1, 2)];
         let exact = layout(&mut session, 4 * ROW_HEIGHT + 256, &multiple);
         let [first, second] = exact.page_footnotes(0).unwrap() else {
             panic!("both notes should fit on the first sheet");
@@ -1904,6 +1980,8 @@ mod tests {
             source_id: "1".into(),
             part_name: "word/footnotes.xml".into(),
             text: " Note".into(),
+            number: 1,
+            format: rocx::NoteNumberFormat::Decimal,
         }];
         let tables = [TableInput {
             body_index: 1,

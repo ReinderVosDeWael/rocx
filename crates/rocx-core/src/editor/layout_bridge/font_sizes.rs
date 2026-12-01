@@ -29,10 +29,6 @@ impl<'a> SizeResolver<'a> {
         })
     }
 
-    pub(super) fn new_with_faces(styles: Option<&'a Node>, baseline: i32) -> Result<Self> {
-        Self::new(styles, baseline, Profile::DirectFontFaces)
-    }
-
     pub(super) fn body(&mut self, body: &'a Node) -> Result<Vec<ResolvedParagraphSizes>> {
         self.body_with_links(body, false)
     }
@@ -254,7 +250,7 @@ impl<'a> Catalog<'a> {
         baseline: i32,
         profile: Profile,
     ) -> Check<(Self, RunDefaults<'a>, bool)> {
-        let allow_faces = matches!(profile, Profile::DirectFontFaces);
+        let allow_faces = profile.allows_faces();
         let mut catalog = Self {
             allow_faces,
             ..Self::default()

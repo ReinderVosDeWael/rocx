@@ -6,7 +6,9 @@ drag across rows and pages for selection, or switch the title to reflow in the
 same session.
 
 The fixed text, working-text, styled, and multi-section fixtures display
-body-only SVG images painted by Wasm in the worker. The other fixtures
+SVG images painted by Wasm in the worker, including direct run colors and
+solid underlines, guarded page borders, and validated inline PNG/JPEG.
+The other rich fixtures
 explicitly use the JavaScript reference painter so their layers are not
 silently omitted. A Rust painter failure on the image path is reported rather
 than installing partial ink. The image and the interactive SVG overlay are
@@ -62,9 +64,9 @@ Choose **Open hyperlink DOCX sample** to see the rectangles of a direct link
 that wraps across body rows. The sample is read-only. Click and drag place
 ordinary body carets and selections; the demo never visits or fetches targets.
 
-Choose **Open inline PNG DOCX sample** to see a 40 × 34 pt picture on its
-own sheet between two text sheets. The sample is read-only; the picture
-does not yield body carets or selections.
+Choose **Open inline PNG DOCX sample** or **Open inline JPEG DOCX sample**
+to see a 40 × 34 pt picture on its own sheet between two text sheets. Both
+samples are read-only; the picture does not yield body carets or selections.
 
 ## Build and serve
 
@@ -104,9 +106,11 @@ cp crates/rocx-layout/tests/fixtures/physical-table-row-fragments.docx "$scratch
 cp crates/rocx-layout/tests/fixtures/physical-direct-run-colors.docx "$scratch/physical-direct-run-colors.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-hyperlink.docx "$scratch/physical-direct-hyperlink.docx"
 cp crates/rocx-layout/tests/fixtures/physical-inline-png.docx "$scratch/physical-inline-png.docx"
+cp crates/rocx-layout/tests/fixtures/physical-inline-jpeg.docx "$scratch/physical-inline-jpeg.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-underlines.docx "$scratch/physical-direct-underlines.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-footnote-long.docx "$scratch/physical-direct-footnote-long.docx"
 cp crates/rocx-layout/tests/fixtures/physical-multiple-footnotes.docx "$scratch/physical-multiple-footnotes.docx"
+cp crates/rocx-layout/tests/fixtures/physical-page-borders.docx "$scratch/physical-page-borders.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
 cp crates/rocx-layout/tests/fonts/LICENSE-NotoSans.txt "$scratch/ALTERNATE-FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
@@ -196,17 +200,20 @@ For the split table row fixture, it checks the shared source identity and
 nonoverlapping bands on two sheets, with no duplicate glyphs or body hits on
 continuation ink.
 For the [direct run colors fixture](../../../crates/rocx-layout/tests/fixtures/direct-run-colors.md),
-it compares the served bytes, checks colored and uncolored glyphs against the
-row-local spans, and drags across colored text to verify scalar selection.
+it compares the served bytes, checks colored glyphs against the row-local
+spans and observes the decoded image pixels. Dragging over colored text
+updates scalar selection without replacing the displayed ink.
 For the [direct hyperlink fixture](../../../crates/rocx-layout/tests/fixtures/direct-hyperlinks.md),
 it compares link regions with both the painted rectangles and scalar selection
 geometry, and clicks and drags inside the link without navigating.
 For the [inline PNG fixture](../../../crates/rocx-layout/tests/fixtures/inline-png.md),
-it checks the decoded image, exact embedded bytes, and edge pixels that
+it checks the presented SVG image, exact embedded bytes, and edge pixels that
 distinguish the declared stretch from aspect-preserving letterboxing. It
 drags across the image-only sheet without yielding a text hit.
+For the [inline JPEG fixture](../../../crates/rocx-layout/tests/fixtures/inline-jpeg.md),
+it also checks the JPEG MIME, original bytes, extent and stretched edge pixels.
 For the [direct underline fixture](../../../crates/rocx-layout/tests/fixtures/direct-underlines.md),
-it checks separate wrapped paint, run RGB, and pointer-inert decoration.
+it checks the default and RGB decoration on decoded image pixels across a wrap.
 For the [direct face fixture](../../../crates/rocx-layout/tests/fixtures/direct-faces.md),
 it checks the pinned assets, the outlines and scales for colliding glyph IDs,
 and a pointer selection in an alternate-face paragraph.
@@ -287,9 +294,10 @@ full link's half-open body scalar range; its rectangle uses page-local
 1/64 pt. The worker sends only rectangles to the painter, which marks them
 in a separate, pointer-inert layer.
 `pageImages(index)` (`page_images` in Rust; `page_images_json` in Python)
-returns `{ body_index, part_name, x, top, width, height }` in page-local
-1/64 pt. `imagePng(part_name)` (`image_png` in Rust and Python) looks up
-validated internal PNG bytes; JavaScript and Python receive copies.
-The worker transfers one byte buffer per part. The renderer supplies a
-`data:image/png;base64,` URL to each SVG image; it never fetches a part name
-or uses it as a URL.
+returns `{ body_index, part_name, mime_type, x, top, width, height }` in
+page-local 1/64 pt. `imageBytes(part_name)` (`image_bytes` in Rust and
+Python) looks up the original embedded PNG or JPEG; JavaScript and Python
+receive copies. `imagePng(part_name)` (`image_png` in Rust and Python)
+still returns bytes only for PNGs. The worker transfers one byte buffer per
+part. The renderer constructs an SVG image data URL using only `image/png`
+or `image/jpeg`; it never fetches the part name or uses it as a URL.

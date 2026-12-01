@@ -14,12 +14,14 @@ use crate::{
     ooxml::WordParts,
 };
 
-/// Value format for a guarded numbering level. Roman formats are single-level only.
+/// Value format for a guarded numbering level. Non-decimal formats are single-level only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListLabelFormat {
     Decimal,
     UpperRoman,
     LowerRoman,
+    UpperLetter,
+    LowerLetter,
 }
 
 /// The concrete sequence and geometry of a supported direct list item.
@@ -256,10 +258,16 @@ fn read_spec(
         Some("decimal") => ListLabelFormat::Decimal,
         Some("upperRoman") if !multilevel => ListLabelFormat::UpperRoman,
         Some("lowerRoman") if !multilevel => ListLabelFormat::LowerRoman,
+        Some("upperLetter") if !multilevel => ListLabelFormat::UpperLetter,
+        Some("lowerLetter") if !multilevel => ListLabelFormat::LowerLetter,
         _ if multilevel => return Err("expected explicit decimal format at both levels".into()),
-        _ => return Err("expected an explicit decimal or Roman format".into()),
+        _ => return Err("expected an explicit decimal, Roman, or Latin letter format".into()),
     };
-    if format != ListLabelFormat::Decimal && start > 3999 {
+    if matches!(
+        format,
+        ListLabelFormat::UpperRoman | ListLabelFormat::LowerRoman
+    ) && start > 3999
+    {
         return Err("Roman list counters must be in 1–3999".into());
     }
     let template = if level.level == 0 { "%1." } else { "%1.%2." };
@@ -585,12 +593,14 @@ mod tests {
     }
 
     #[test]
-    fn preserves_single_level_decimal_and_roman_without_a_type() {
+    fn supports_single_level_formats_without_a_type() {
         let body = paragraph_with(NUM_PR);
         for (xml, format) in [
             ("decimal", ListLabelFormat::Decimal),
             ("upperRoman", ListLabelFormat::UpperRoman),
             ("lowerRoman", ListLabelFormat::LowerRoman),
+            ("upperLetter", ListLabelFormat::UpperLetter),
+            ("lowerLetter", ListLabelFormat::LowerLetter),
         ] {
             let level = LEVEL.replace("val='decimal'", &format!("val='{xml}'"));
             let numbering =
@@ -644,6 +654,7 @@ mod tests {
         );
         for (from, to, expected) in [
             ("val='decimal'", "val='lowerRoman'", "decimal format"),
+            ("val='decimal'", "val='upperLetter'", "decimal format"),
             ("val='%1.%2.'", "val='%2.'", "label template %1.%2."),
             ("<w:start w:val='5'/>", "", "positive w:start"),
             ("w:pos='960'", "w:pos='961'", "at w:left"),
@@ -687,7 +698,7 @@ mod tests {
                 "<w:start w:val='0'/>",
                 "positive w:start",
             ),
-            ("val='decimal'", "val='bullet'", "explicit decimal or Roman"),
+            ("val='decimal'", "val='bullet'", "Latin letter format"),
             ("val='%1.'", "val='%1)'", "label template %1."),
             ("<w:suff w:val='tab'/>", "", "tab suffix"),
             ("val='left'", "val='right'", "left alignment"),

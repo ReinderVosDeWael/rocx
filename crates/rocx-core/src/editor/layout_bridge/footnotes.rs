@@ -1,6 +1,10 @@
 //! Relationship-selected, direct footnotes in the guarded reservation profile.
-use super::{Children, ImportedDocument, Node, Profile, RUN_IDS, attrs, content, run};
-use crate::{Diagnostic, Result, Rule, editor::EntryKind, ooxml::WordParts, xml::Content};
+use super::{
+    Children, ImportedDocument, Node, Profile, RUN_IDS, attrs, content, run, unique_properties,
+};
+use crate::{
+    Diagnostic, NoteNumberFormat, Result, Rule, editor::EntryKind, ooxml::WordParts, xml::Content,
+};
 use std::collections::BTreeMap;
 
 /// One trailing body reference and its unformatted note story.
@@ -11,6 +15,8 @@ pub struct ResolvedFootnote {
     pub source_id: String,
     pub part_name: String,
     pub text: String,
+    pub number: u32,
+    pub format: NoteNumberFormat,
 }
 
 pub(super) fn reference(run: &Node) -> std::result::Result<&str, String> {
@@ -61,11 +67,14 @@ pub(super) fn resolve(doc: &ImportedDocument, body: &Node) -> Result<Vec<Resolve
     if found.is_empty() {
         return Ok(Vec::new());
     }
-    if let Some((_, settings)) =
-        super::super::resource_fields::Part::Settings.load(&doc.package, &doc.main)?
-        && settings.child("w:footnotePr").is_some()
-    {
-        return Err(unsupported("custom footnote settings are unsupported").into());
+    let settings = super::super::resource_fields::Part::Settings.load(&doc.package, &doc.main)?;
+    let (start, format) = numbering(settings.as_ref().map(|(_, settings)| settings))
+        .map_err(|error| unsupported(&error))?;
+    let last = start
+        .checked_add((found.len() - 1) as u32)
+        .ok_or_else(|| unsupported("footnote numbering exceeds the u32 range"))?;
+    if format != NoteNumberFormat::Decimal && (start == 0 || last > 3999) {
+        return Err(unsupported("Roman footnote counters must be in 1–3999").into());
     }
     let mut entries = doc
         .entry_stories()?
@@ -77,7 +86,7 @@ pub(super) fn resolve(doc: &ImportedDocument, body: &Node) -> Result<Vec<Resolve
     let root = doc.package.word(&entry.part_name)?;
     let mut notes = notes_by_id(&root).map_err(|error| unsupported(&error))?;
     let mut resolved = Vec::with_capacity(found.len());
-    for (body_index, inline_index, source_id) in found {
+    for (index, (body_index, inline_index, source_id)) in found.into_iter().enumerate() {
         let note = notes
             .remove(&source_id.parse::<u32>().expect("checked ID"))
             .filter(|note| note.get("w:id") == Some(source_id))
@@ -89,12 +98,59 @@ pub(super) fn resolve(doc: &ImportedDocument, body: &Node) -> Result<Vec<Resolve
             source_id: source_id.into(),
             part_name: entry.part_name.clone(),
             text,
+            number: start + index as u32,
+            format,
         });
     }
     if !notes.is_empty() {
         return Err(unsupported("unreferenced footnote entries are unsupported").into());
     }
     Ok(resolved)
+}
+
+fn numbering(settings: Option<&Node>) -> std::result::Result<(u32, NoteNumberFormat), String> {
+    let mut start = 1;
+    let mut format = NoteNumberFormat::Decimal;
+    let Some(settings) = settings else {
+        return Ok((start, format));
+    };
+    let mut properties = settings
+        .elements()
+        .filter(|node| node.name == "w:footnotePr");
+    let Some(props) = properties.next() else {
+        return Ok((start, format));
+    };
+    if properties.next().is_some() {
+        return Err("duplicate w:footnotePr in settings".into());
+    }
+    attrs(props, &[])?;
+    content(props, Children::Elements)?;
+    unique_properties(props)?;
+    for child in props.elements() {
+        attrs(child, &["w:val"])?;
+        content(child, Children::Empty)?;
+        let value = child.get("w:val");
+        match child.name.as_str() {
+            "w:numStart" => {
+                start = value
+                    .filter(|raw| raw.bytes().all(|b| b.is_ascii_digit()))
+                    .and_then(|raw| raw.parse().ok())
+                    .ok_or("expected a nonnegative u32 decimal footnote start")?;
+            }
+            "w:numFmt" => {
+                format = match value {
+                    Some("decimal") => NoteNumberFormat::Decimal,
+                    Some("lowerRoman") => NoteNumberFormat::LowerRoman,
+                    Some("upperRoman") => NoteNumberFormat::UpperRoman,
+                    _ => return Err("unsupported footnote number format".into()),
+                };
+            }
+            "w:numRestart" if value == Some("continuous") => {}
+            "w:numRestart" => return Err("only continuous footnote numbering is supported".into()),
+            _ => return Err(format!("unsupported {} in footnote settings", child.name)),
+        }
+    }
+    Ok((start, format))
 }
 
 fn notes_by_id(root: &Node) -> std::result::Result<BTreeMap<u32, &Node>, String> {
@@ -163,6 +219,49 @@ fn note_text(note: &Node) -> std::result::Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbering_accepts_only_guarded_document_wide_properties() {
+        fn parse(props: &str) -> Node {
+            Node::parse(
+                format!(
+                    "<w:settings xmlns:w='{}'>{props}</w:settings>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        }
+        assert_eq!(numbering(None).unwrap(), (1, NoteNumberFormat::Decimal));
+        assert_eq!(
+            numbering(Some(&parse(
+                "<w:footnotePr><w:numStart w:val='0'/></w:footnotePr>"
+            )))
+            .unwrap(),
+            (0, NoteNumberFormat::Decimal)
+        );
+        for props in [
+            "<w:footnotePr/><w:footnotePr/>",
+            "<w:footnotePr w:val='1'/>",
+        ] {
+            assert!(numbering(Some(&parse(props))).is_err(), "{props}");
+        }
+        for prop in [
+            "<w:numFmt w:val='upperLetter'/>",
+            "<w:numFmt w:val='upperRoman' w:format='custom'/>",
+            "<w:numFmt w:val='decimal'/><w:numFmt w:val='decimal'/>",
+            "<w:numStart w:val='4294967296'/>",
+            "<w:numStart w:val='-1'/>",
+            "<w:numStart/>",
+            "<w:numStart w:val='1'><w:unknown/></w:numStart>",
+            "<w:numRestart w:val='eachSect'/>",
+            "<w:pos w:val='beneathText'/>",
+            "<w:footnote w:id='0'/>",
+        ] {
+            let settings = parse(format!("<w:footnotePr>{prop}</w:footnotePr>").as_str());
+            assert!(numbering(Some(&settings)).is_err(), "{prop}");
+        }
+    }
 
     #[test]
     fn footnote_catalog_rejects_duplicate_numeric_ids_and_special_entries() {

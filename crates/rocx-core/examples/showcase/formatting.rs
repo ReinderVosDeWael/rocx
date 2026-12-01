@@ -62,6 +62,7 @@ pub fn blocks(out: &mut BlockChildren) {
     }
     out.push(Paragraph::new("Legacy line_spacing=1.25; left=18 pt, right=12 pt, hanging=6 pt; keep lines/next and widow control enabled.").with_format(ParagraphFormat { line_spacing: Some(1.25), left_indent: Some(18.), right_indent: Some(12.), first_line_indent: Some(-6.), keep_together: Some(true), keep_with_next: Some(true), widow_control: Some(true), ..Default::default() }).into());
     out.push(Paragraph::new("First-line indent=18 pt; keep lines/next, page-break-before and widow control explicitly false.").with_format(ParagraphFormat { first_line_indent: Some(18.), keep_together: Some(false), keep_with_next: Some(false), page_break_before: Some(false), widow_control: Some(false), bidi: Some(false), ..Default::default() }).into());
+    // Authoring gallery; the center/right layout samples are physical-aligned-tabs.
     for (a, name) in [
         (TabAlignment::Left, "left"),
         (TabAlignment::Center, "center"),

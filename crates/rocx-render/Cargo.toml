@@ -8,6 +8,7 @@ license = "LGPL-2.1-or-later"
 description = "Experimental SVG page painter for rocx layout geometry"
 
 [dependencies]
+base64 = "0.22"
 rocx-layout = { path = "../rocx-layout" }
 ttf-parser = "0.25"
 

@@ -110,25 +110,48 @@ unchanged draft exports the original bytes exactly.
 | Open with resolved Latin sizes | `open_sized_pages`, `open_sized_working_pages` | same spellings | `openSizedPages`, `openSizedWorkingPages` |
 | Set up two caller-supplied named faces | `LayoutSession::with_direct_fonts` | `LayoutSession.with_direct_fonts` | `ExperimentalLayoutSession.withDirectFonts` |
 | Open with direct paragraph-uniform faces | `open_direct_font_pages` | `open_direct_font_pages` | `openDirectFontPages` |
+| Open ordinary NextPage sections with paragraph-uniform faces | `open_direct_font_section_pages` | `open_direct_font_section_pages` | `openDirectFontSectionPages` |
 | Query the paragraph's face slot | `paragraph_font_slot` | `paragraph_font_slot` | `paragraphFontSlot` |
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
 | Identify section-parity padding | `is_parity_blank` | same spelling | `isParityBlank` |
 | Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
-| Read decimal and Roman list label paint | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
+| Read decimal, Roman, and alphabetic list label paint | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
-| Read atomic inline PNG paint | `page_images`, `image_png` | `page_images_json`, `image_png` | `pageImages`, `imagePng` |
+| Read atomic inline PNG/JPEG paint | `page_images`, `image_bytes` | `page_images_json`, `image_bytes` | `pageImages`, `imageBytes` |
+| Read only PNG bytes (compatibility) | `image_png` | `image_png` | `imagePng` |
 | Read direct single underline paint | `page_underlines` | `page_underlines_json` | `pageUnderlines` |
 | Read footnote and reference marker paint | `page_footnote` | `page_footnote_json` | `pageFootnoteJson` |
 | Read all footnotes on a sheet | `page_footnotes` | `page_footnotes_json` | `pageFootnotesJson` |
+| Read physical page border paint | `page_borders` | `page_borders_json` | `pageBorders` |
+
+The sectioned profile exposes direct single and dashed RGB page borders as
+page-local stroke bands in 1/64 point, separate from text flow and hits.
+Each band identifies its physical side, style, color, and whether to paint
+behind authored content. An existing unpainted sheet returns an empty list
+(`"[]"` in Python); an out-of-range sheet returns `None`/`undefined`. See
+the [offset and display policy](../../docs/LAYOUT-PLAN.md#feature-coverage-after-the-working-text-slice).
+Text-relative borders with effective header or footer stories are not supported.
+
+The sectioned openers still reject inline vector shapes. The diagnostic for
+a guarded standalone solid ellipse reports its measured intrinsic box, but
+no snapshot, paint or source hit is produced.
 
 The footnote profile accepts distinct ordinary notes with one trailing
 reference per single-row left-aligned body paragraph. Notes stack in
 reference order and move with their reference rows. Markers and note paint
 are separate from body scalar stops; reference paragraphs are read-only.
-The singular queries return the first note. Custom numbering, continuations,
+The singular queries return the first note. The document settings may
+specify a nonnegative `numStart`, `decimal`, `lowerRoman`, or `upperRoman`
+`numFmt`, and `continuous` `numRestart`. The default is decimal starting at
+1. Both the body marker and the note prefix use the format; `number` remains
+the numeric counter. Decimal counters must fit `u32`; Roman counters must
+stay in 1–3999. The smaller trailing marker must fit the remaining body row
+without wrapping. A label that changes the note band height can repaginate
+the body without rewrapping its text. Explicit placement, section overrides,
+other restart modes, custom marks, separators, continuations, endnote flow,
 and keep or widow rules remain outside this profile.
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
@@ -155,6 +178,17 @@ indices stay global across sheets; a boundary paragraph belongs to the
 section it ends. Actual empty ranges, other transitions, and page
 number restarts are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
+
+The separate direct-font sectioned opening requires the two-face catalog. It
+uses the same document-default, paragraph-style and direct-run face cascade as
+the single-section direct-font opening. It supports ordinary body text and
+line breaks across single-column `NextPage` sections, including an empty
+section-boundary paragraph. Query each sheet's metrics and each paragraph's
+face slot; do not use glyph IDs without the slot's font. Unknown effective
+faces and missing glyphs are errors, not substitutions. Stories, tables,
+lists, rich inlines, and odd/even section starts are not admitted by this
+profile. One-shot previews do not validate the edited document's layout
+until reopened.
 
 Text headers and footers are separate paint layers for sectioned openings.
 Paragraphs wrap at the effective section's content width, and each line
@@ -190,10 +224,12 @@ The break has no glyph or scalar stop; the source paragraph remains
 selectable but read-only. The next paragraph keeps its original body index
 and can still be edited.
 
-Sectioned openings accept direct single-level decimal or Roman lists with
-an explicit positive start and `%1.`, and two-level decimal lists with
-`%1.` and `%1.%2.`. An item at level one must follow a parent in its own
-numbering instance. Child counting restarts at its configured start under
+Sectioned openings accept direct single-level decimal, Roman, or Latin
+alphabetic lists with an explicit positive start and `%1.`, and two-level
+decimal lists with `%1.` and `%1.%2.`. `upperLetter` and `lowerLetter` follow
+Word's repeated-letter order (`Z.`, `AA.`, `BB.`), with a layout limit
+of 32 letters (counter 832). An item at level one must follow a parent in
+its own numbering instance. Child counting restarts at its configured start under
 each new parent. Instances advance independently in body order. Each
 left-aligned label must fit before the explicit numbering tab at its text
 indent. Style-linked lists, overrides, explicit restarts, other suffixes,
@@ -249,12 +285,28 @@ does not follow or fetch links. Each wrapped region retains the link's
 source scalar range. A linked paragraph is selectable but read-only in
 this profile; ordinary paragraphs use the existing edit previews.
 
-A body paragraph containing exactly one plain embedded inline PNG can
+The sectioned profile exposes nonempty, nonoverlapping bookmarks whose paired
+markers are direct children of one ordinary body text paragraph. Read them with
+`geometry.bookmarks()` in Rust, `geometry.bookmarks_json()` in Python, or
+`geometry.bookmarks()` in JavaScript. Each record gives `name`, `paragraph`
+(the original body slot), `start` (inclusive), and `end` (exclusive) in
+Unicode scalars. Use the usual caret and selection APIs to locate the range
+on one or more sheets. The markers add no paint, glyphs, or offsets; their
+paragraph is read-only, while previews in other paragraphs retain the pair.
+Collapsed, cross-paragraph, nested, column-scoped and ambiguous bookmarks,
+comment ranges, and internal bookmark hyperlinks remain unsupported.
+
+A body paragraph containing exactly one plain embedded inline PNG or JPEG can
 occupy its own extent in the sectioned flow. Image-only sheets have no
-text-position rows. The image metadata uses page-local coordinates and
-names an internal PNG payload; pixel-only replacements reuse placement.
-External, floating, cropped, transformed, or mixed text/image content
-is outside this profile.
+text-position rows. The placement reports page-local coordinates, an internal
+part name and canonical `mime_type`. Paint uses the original media bytes;
+changing the pixels or format without changing the declared extent reuses placement.
+JPEG admission requires a decodable sequential grayscale or RGB stream,
+matching `image/jpeg` content type, and no bytes after the end marker.
+The pixel edges must be 1–4096, encoded
+media is limited to 8 MiB per part and 16 MiB total, and distinct JPEG parts
+share a 32 Mi-pixel validation budget. External, floating, cropped, transformed,
+or mixed text/image content remains outside this profile.
 
 Direct single underlines on eligible sectioned body runs use the pinned
 font and run size. Each visible line fragment reports a separate paint
@@ -263,13 +315,20 @@ uses the same default color as ordinary glyphs. Underline-only edits
 reuse geometry; other underline styles and inherited underlines are
 outside the profile.
 
-Sectioned body paragraphs can use direct left tab stops without leaders,
-with no indents, numbering, other alignment, or run decoration. Each
-tab is one selectable source scalar with no glyph and advances to the
-next explicit stop on its hard row. A tabbed row that needs soft
-wrapping or fallback stops is rejected. The three existing sectioned
-openers are `open_sized_section_pages` (Rust and Python) and
-`openSizedSectionPages` (JavaScript).
+Sectioned body paragraphs can use direct left, center, and right tab
+stops without leaders, in undecorated, unindented, unnumbered,
+left-aligned paragraphs. Up to 32 increasing positive stops must fit
+inside the text width. Each tab is one selectable source scalar with
+no glyph. The next explicit stop strictly ahead of the pen anchors
+the start, midpoint, or end of the following field's shaped advance
+through the next tab or hard row end, including spaces. An empty
+field ends at its stop. A center or right stop that cannot leave a
+positive selectable gap is rejected rather than skipped. Tabbed rows
+that need soft wrapping or fallback stops are rejected; decimal, bar,
+clear, start/end, inherited stops and leaders remain unsupported.
+Tabbed paragraphs are selectable, not preview-editable.
+The three sectioned openers are `open_sized_section_pages` (Rust and
+Python) and `openSizedSectionPages` (JavaScript).
 
 These sectioned openers treat direct `w:jc` with `w:val="start"` as physical
 left alignment only when the same body paragraph explicitly disables
@@ -277,9 +336,13 @@ left alignment only when the same body paragraph explicitly disables
 Active bidirectional text and inherited logical alignment remain unsupported.
 
 The same sectioned openers can display unformatted stored result text
-in a direct, clean simple `DATE` or `TIME` field. The layout engine never
-evaluates the instruction. These paragraphs are selectable but not
-editable through layout previews.
+in a direct, clean simple or complex `DATE` or `TIME` field. A complex
+field must fit in one body paragraph and use standalone begin, instruction,
+separator, and end runs, with a nonempty plain-text cache. Nested, dirty,
+and malformed fields and instructions with switches are outside the profile.
+The layout engine never evaluates the instruction. Only the stored text
+contributes to scalar offsets; the entire field paragraph is selectable but
+not editable through layout previews.
 
 For eligible direct text-only tracked revisions the sectioned openers
 show the final text: inserted text is visible, deleted text is not.
@@ -326,15 +389,26 @@ is approximately 16 MiB with at most 8,192 entries. Page checkpoints, font
 bytes, the live input and snapshots are separate from that budget. Page
 validation scans the document; a page hit reuses its placements.
 
+Draft `apply` and `cancel` reuse unchanged wraps from the active snapshot in
+Rust, Python and Wasm, even with a zero paragraph-cache budget. Those wraps
+count as line hits, not shaping-cache hits. The edited paragraph still goes
+through the normal cache and pagination still validates its checkpoints.
+
 | Cache operation | Rust | Python | JavaScript |
 | --- | --- | --- | --- |
 | Supply budget in bytes | `LayoutSession::with_cache_budget` | `LayoutSession(..., cache_budget=n)` | `ExperimentalLayoutSession.withCacheBudget` |
 | Inspect occupancy | `session.cache_stats()` | `session.cache_stats` | `session.cacheStats` |
 | Drop cached work | `session.clear_caches()` | `session.clear_caches()` | `session.clearCaches()` |
 
-Clearing releases cached shapes, wraps and page checkpoints. Live snapshots
-remain drawable and hittable. Cache byte counts are estimated charges, not
-process memory measurements; native and Wasm allocation sizes can differ.
+Clearing releases session-owned shapes, wraps and page checkpoints. Live
+snapshots remain drawable, hittable and usable for draft reflow. Cache
+byte counts are estimated charges, not process memory measurements; native
+and Wasm allocation sizes can differ.
+
+With the Python layout consumer and `python-docx` installed, run
+`python tools/benchmark_layout.py` from the repository root. It reports
+opening, edit reflow, and export separately and compares every page of the
+warm draft to a fresh layout of the exported document.
 
 ## Run the consumers
 

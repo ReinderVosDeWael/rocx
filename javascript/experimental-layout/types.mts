@@ -5,6 +5,8 @@ import init, {
   type ExperimentalLayoutGlyphColorSpan,
   type ExperimentalLayoutImagePlacement,
   type ExperimentalLayoutLinkRegion,
+  type ExperimentalLayoutBookmarkRange,
+  type ExperimentalLayoutPageBorderPaint,
   type ExperimentalLayoutUnderlineSegment,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
@@ -144,9 +146,17 @@ physical.pageGlyphColors("0");
 // @ts-expect-error Only physical snapshots have glyph colors.
 snapshot.pageGlyphColors(0);
 const links: readonly ExperimentalLayoutLinkRegion[] | undefined = physical.pageLinks(0);
+const bookmarks: readonly ExperimentalLayoutBookmarkRange[] = physical.bookmarks();
+void bookmarks;
 const underlines: readonly ExperimentalLayoutUnderlineSegment[] | undefined = physical.pageUnderlines(0);
 const footnote: string | undefined = physical.pageFootnoteJson(0);
 const footnotes: string | undefined = physical.pageFootnotesJson(0);
+const borders: readonly ExperimentalLayoutPageBorderPaint[] | undefined = physical.pageBorders(0);
+void borders;
+// @ts-expect-error page indices are numbers
+physical.pageBorders("0");
+// @ts-expect-error Border paint is read-only.
+borders?.pop();
 void footnotes;
 void footnote;
 // @ts-expect-error page indices are numbers
@@ -181,11 +191,13 @@ const image = images?.[0];
 if (image) {
   const { body_index, x, top, width, height }: Record<"body_index" | "x" | "top" | "width" | "height", number> = image;
   const png: Uint8Array<ArrayBuffer> | undefined = physical.imagePng(image.part_name);
+  const media: Uint8Array<ArrayBuffer> | undefined = physical.imageBytes(image.part_name);
+  const mime: "image/png" | "image/jpeg" = image.mime_type;
   // @ts-expect-error Image placement keys follow Rust, not camelCase.
   image.partName;
   // @ts-expect-error Image placements are read-only.
   image.width = 0;
-  void [body_index, x, top, width, height, png];
+  void [body_index, x, top, width, height, png, media, mime];
 }
 // @ts-expect-error The image placement array is read-only.
 images?.pop();
@@ -195,12 +207,16 @@ physical.pageImages(0).length;
 physical.pageImages("0");
 // @ts-expect-error Image data requires an internal part name.
 physical.imagePng(0);
+// @ts-expect-error Image data requires an internal part name.
+physical.imageBytes(0);
 // @ts-expect-error A part name may not resolve to PNG bytes.
 physical.imagePng("missing.png").length;
 // @ts-expect-error Only physical snapshots expose image placements and bytes.
 snapshot.pageImages(0);
 // @ts-expect-error Only physical snapshots expose image placements and bytes.
 snapshot.imagePng("missing.png");
+// @ts-expect-error Only physical snapshots expose image bytes.
+snapshot.imageBytes("missing.jpg");
 const hit = physical.hitTest(0, 0, 0);
 if (hit) {
   const caret: ExperimentalLayoutCaretBox | undefined = physical.caretBox(hit, "upstream");
@@ -276,6 +292,10 @@ if (directPage) {
 }
 directGeometry.free();
 directOpened.free();
+const sectionedFonts: ExperimentalSectionedPages = directFonts.openDirectFontSectionPages(new Uint8Array());
+// @ts-expect-error Sectioned direct-font opening requires DOCX bytes.
+directFonts.openDirectFontSectionPages([0]);
+sectionedFonts.free();
 directFonts.free();
 void [slot, requiredSlot];
 const sectioned: ExperimentalSectionedPages = session.openSizedSectionPages(new Uint8Array());

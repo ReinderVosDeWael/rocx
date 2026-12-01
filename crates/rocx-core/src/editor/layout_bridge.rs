@@ -13,6 +13,7 @@ type Check = std::result::Result<(), String>;
 
 use font_sizes::SizeResolver;
 
+mod bookmarks;
 mod direct_faces;
 mod final_revisions;
 mod font_sizes;
@@ -22,17 +23,21 @@ mod inline_controls;
 mod inline_images;
 mod inline_page_breaks;
 mod numbering;
+mod page_borders;
 mod sectioned;
 mod stored_fields;
 mod stories;
 mod tables;
 
-pub use direct_faces::{ResolvedDirectFontParagraph, resolve_direct_font_faces};
+pub use bookmarks::ResolvedBodyBookmark;
+pub use direct_faces::{
+    ResolvedDirectFontParagraph, resolve_direct_font_faces, resolve_sectioned_direct_font_faces,
+};
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::ResolvedBodyHyperlink;
-pub use inline_images::ResolvedBodyImage;
+pub use inline_images::{ImageFormat, ResolvedBodyImage};
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
-pub use stored_fields::ResolvedStoredInline;
+pub use stored_fields::{ResolvedStoredInline, StoredInlineKind};
 pub use stories::{
     ResolvedStoryParagraph, StoryAlignment, resolve_story_font_sizes, resolve_story_paragraphs,
 };
@@ -50,6 +55,7 @@ enum Profile {
     FontSizes,
     DirectFontFaces,
     SectionedFontSizes,
+    SectionedDirectFontFaces,
     SectionedTableFlow,
     StoryFontSizes,
     CellFontSizes,
@@ -57,14 +63,8 @@ enum Profile {
 
 impl Profile {
     fn allows_direct(self) -> bool {
-        matches!(
-            self,
-            Self::Direct
-                | Self::FontSizes
-                | Self::DirectFontFaces
-                | Self::SectionedFontSizes
-                | Self::SectionedTableFlow
-        )
+        matches!(self, Self::Direct | Self::FontSizes | Self::DirectFontFaces)
+            || self.allows_sections()
     }
 
     fn allows_sizes(self) -> bool {
@@ -73,6 +73,7 @@ impl Profile {
             Self::FontSizes
                 | Self::DirectFontFaces
                 | Self::SectionedFontSizes
+                | Self::SectionedDirectFontFaces
                 | Self::SectionedTableFlow
                 | Self::StoryFontSizes
                 | Self::CellFontSizes
@@ -80,6 +81,17 @@ impl Profile {
     }
 
     fn allows_sections(self) -> bool {
+        matches!(
+            self,
+            Self::SectionedFontSizes | Self::SectionedDirectFontFaces | Self::SectionedTableFlow
+        )
+    }
+
+    fn allows_faces(self) -> bool {
+        matches!(self, Self::DirectFontFaces | Self::SectionedDirectFontFaces)
+    }
+
+    fn allows_numbering(self) -> bool {
         matches!(self, Self::SectionedFontSizes | Self::SectionedTableFlow)
     }
 
@@ -363,14 +375,22 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     let mut children = node.elements().peekable();
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
         let props = children.next().unwrap();
-        if profile.allows_sections() && props.child("w:numPr").is_some() {
+        if profile.allows_numbering() && props.child("w:numPr").is_some() {
             numbering::direct_reference(node)?;
         }
         paragraph_properties(props, profile)?;
     }
-    for (index, child) in children.enumerate() {
+    let mut children = children.enumerate();
+    while let Some((index, child)) = children.next() {
         match child.name.as_str() {
             "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
+            "w:r"
+                if matches!(profile, Profile::SectionedTableFlow)
+                    && stored_fields::starts_complex(child) =>
+            {
+                stored_fields::complex(child, children.by_ref().map(|(_, node)| node))
+                    .map_err(|e| format!("inline {index}: {e}"))?;
+            }
             "w:r"
                 if matches!(profile, Profile::SectionedTableFlow)
                     && child.child("w:footnoteReference").is_some() =>
@@ -380,6 +400,11 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
             "w:r" => run(child, profile).map_err(|e| format!("run {index}: {e}"))?,
             "w:hyperlink" if matches!(profile, Profile::SectionedTableFlow) => {
                 hyperlinks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            "w:bookmarkStart" | "w:bookmarkEnd"
+                if matches!(profile, Profile::SectionedTableFlow) =>
+            {
+                bookmarks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
             }
             "w:fldSimple" if matches!(profile, Profile::SectionedTableFlow) => {
                 stored_fields::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
@@ -466,21 +491,22 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
                     return Err("unreadable direct tab stops".into());
                 };
                 if typed.is_empty() || typed.len() > 32 || typed.len() != prop.elements().count() {
-                    return Err("expected one to 32 direct left tab stops".into());
+                    return Err("expected one to 32 direct tab stops".into());
                 }
                 let mut last = 0;
                 for (raw, tab) in prop.elements().zip(typed) {
                     attrs(raw, &["w:pos", "w:val", "w:leader"])?;
                     content(raw, Children::Empty)?;
                     if raw.name != "w:tab"
-                        || tab.alignment != "left"
+                        || !matches!(tab.alignment.as_str(), "left" | "center" | "right")
                         || raw.get("w:pos").and_then(|value| value.parse::<i32>().ok())
                             != Some(tab.position)
                         || tab.position <= last
                         || !matches!(tab.leader.as_deref(), None | Some("none"))
                     {
                         return Err(
-                            "expected increasing positive left tab stops without leaders".into(),
+                            "expected increasing positive left, center, or right tab stops without leaders"
+                                .into(),
                         );
                     }
                     last = tab.position;
@@ -494,7 +520,7 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
             }
             // The native paragraph reader checks the reference values and
             // shape; it does not check the order of the two children.
-            "w:numPr" if profile.allows_sections() => {
+            "w:numPr" if profile.allows_numbering() => {
                 if prop
                     .elements()
                     .map(|child| child.name.as_str())
@@ -584,7 +610,7 @@ fn run(node: &Node, profile: Profile) -> Check {
                                 attrs(prop, &["w:val"])?;
                                 content(prop, Children::Empty)?;
                             }
-                            "w:rFonts" if matches!(profile, Profile::DirectFontFaces) => {
+                            "w:rFonts" if profile.allows_faces() => {
                                 direct_faces::declaration(prop)?;
                             }
                             "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
@@ -637,10 +663,18 @@ fn run(node: &Node, profile: Profile) -> Check {
                 if !matches!(child.get("w:clear"), None | Some("none")) {
                     return Err("unsupported w:br w:clear value".into());
                 }
-                if matches!(profile, Profile::StoryFontSizes)
-                    && !matches!(child.get("w:type"), None | Some("textWrapping"))
-                {
-                    return Err("only ordinary story line breaks are supported".into());
+                if !matches!(child.get("w:type"), None | Some("textWrapping")) {
+                    match profile {
+                        Profile::StoryFontSizes => {
+                            return Err("only ordinary story line breaks are supported".into());
+                        }
+                        Profile::SectionedDirectFontFaces => {
+                            return Err(
+                                "unsupported inline break; expected an ordinary line break".into(),
+                            );
+                        }
+                        _ => (),
+                    }
                 }
             }
             "w:cr" => {
@@ -700,6 +734,9 @@ fn section(props: &Node, profile: Profile) -> Check {
     for prop in props.elements() {
         if profile.allows_sections() {
             if stories::reference_kind(prop).is_some() {
+                if matches!(profile, Profile::SectionedDirectFontFaces) {
+                    return Err(format!("unsupported section property {}", prop.name));
+                }
                 if !profile.allows_story_variants() {
                     stories::verify_reference_shape(prop, profile)?;
                 }
@@ -711,6 +748,10 @@ fn section(props: &Node, profile: Profile) -> Check {
                 } else {
                     sectioned::inactive_switch(prop, "section property")?;
                 }
+                continue;
+            }
+            if prop.name == "w:pgBorders" && matches!(profile, Profile::SectionedTableFlow) {
+                page_borders::parse(prop)?;
                 continue;
             }
             if prop.name == "w:pgNumType" {
@@ -799,6 +840,15 @@ fn section(props: &Node, profile: Profile) -> Check {
         }
     }
     Ok(())
+}
+
+fn direct_section_properties(body: &Node) -> impl Iterator<Item = &Node> {
+    body.elements()
+        .filter_map(|block| match block.name.as_str() {
+            "w:sectPr" => Some(block),
+            "w:p" => block.child("w:pPr")?.child("w:sectPr"),
+            _ => None,
+        })
 }
 
 #[cfg(test)]

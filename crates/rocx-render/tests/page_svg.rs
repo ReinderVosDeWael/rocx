@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rocx_layout::{LayoutSession, PageSpec, PhysicalSnapshot};
 use rocx_render::{Layer, PagePainter, RenderError};
 use roxmltree::{Document, Node};
@@ -108,6 +109,26 @@ fn visible_outline_and_point_units_are_deterministic() {
 }
 
 #[test]
+fn whitespace_rows_keep_the_sheet_without_emitting_ink() {
+    let mut layout = session();
+    let snapshot = layout.layout_pages(&["   ".into()], spec()).unwrap();
+    assert!(!snapshot.rows[0].is_empty());
+    assert_eq!(snapshot.is_parity_blank(0), Some(false));
+
+    let svg = PagePainter::default()
+        .paint_page_svg(&layout, &snapshot, 0)
+        .unwrap();
+    let doc = Document::parse(&svg).unwrap();
+    assert_eq!(
+        doc.root_element().attribute("viewBox"),
+        Some("0 0 6401 4800")
+    );
+    assert_eq!(elements(&doc, "rect").count(), 1);
+    assert_eq!(elements(&doc, "path").count(), 0);
+    assert_eq!(elements(&doc, "use").count(), 0);
+}
+
+#[test]
 fn mixed_run_sizes_use_each_glyphs_scale_and_positions() {
     let mut layout = session();
     let opened = layout
@@ -151,6 +172,47 @@ fn mixed_run_sizes_use_each_glyphs_scale_and_positions() {
         }
     }
     assert!(sizes.contains(&672) && sizes.contains(&1248));
+}
+
+#[test]
+fn both_sheets_keep_mixed_sizes_on_their_own_baselines() {
+    let mut layout = session();
+    let opened = layout
+        .open_sized_section_pages(fixture!("physical-renderer-mixed-sections"))
+        .unwrap();
+    let snapshot = opened.geometry();
+    assert_eq!(snapshot.rows.len(), 2);
+    let font = ttf_parser::Face::parse(FONT, 0).unwrap();
+    let mut painter = PagePainter::default();
+    for (page, paragraph, view_box) in [(0, 0, "0 0 5120 5760"), (1, 3, "0 0 7936 7040")] {
+        let svg = painter.paint_page_svg(&layout, snapshot, page).unwrap();
+        let doc = Document::parse(&svg).unwrap();
+        assert_eq!(doc.root_element().attribute("viewBox"), Some(view_box));
+        let row = snapshot.rows[page]
+            .iter()
+            .find(|row| row.paragraph == paragraph)
+            .unwrap();
+        let glyphs = &snapshot.layout.paragraphs[paragraph][row.line].glyphs;
+        assert_eq!(glyphs.len(), 2);
+        for (glyph, ch, size, scale) in [
+            (&glyphs[0], 'A', 768, "0.375"),
+            (&glyphs[1], 'X', 1248, "0.609375"),
+        ] {
+            assert_eq!(glyph.font_size, size);
+            assert_eq!(glyph.y, 0);
+            let id = font.glyph_index(ch).unwrap().0;
+            let href = format!("#f0g{id}");
+            let transform = format!(
+                "translate({} {}) scale({scale} -{scale})",
+                row.x + glyph.x,
+                row.baseline,
+            );
+            assert!(elements(&doc, "use").any(|node| {
+                node.attribute("href") == Some(href.as_str())
+                    && node.attribute("transform") == Some(transform.as_str())
+            }));
+        }
+    }
 }
 
 #[test]
@@ -252,6 +314,198 @@ fn uses_actual_sheet_dimensions_and_supports_a_real_parity_blank() {
 }
 
 #[test]
+fn direct_run_colors_repaint_the_same_positions_and_outlines() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let original = layout
+        .open_sized_section_pages(fixture!("physical-direct-run-colors"))
+        .unwrap();
+    let alternate = layout
+        .open_sized_section_pages(fixture!("physical-direct-run-colors-alternate"))
+        .unwrap();
+    assert_eq!(original.geometry().rows, alternate.geometry().rows);
+    let mut colored_glyphs = [0; 2];
+    let mut default_glyphs = 0;
+    for page in 0..original.geometry().rows.len() {
+        let before = painter
+            .paint_page_svg(&layout, original.geometry(), page)
+            .unwrap();
+        let after = painter
+            .paint_page_svg(&layout, alternate.geometry(), page)
+            .unwrap();
+        let doc = Document::parse(&before).unwrap();
+        for placed in elements(&doc, "use") {
+            match placed.attribute("fill") {
+                Some("#c02030") => colored_glyphs[0] += 1,
+                Some("#2050b0") => colored_glyphs[1] += 1,
+                None => default_glyphs += 1,
+                fill => panic!("unexpected fill: {fill:?}"),
+            }
+        }
+        assert_eq!(
+            before
+                .replace(r##"fill="#c02030""##, r##"fill="#a03050""##)
+                .replace(r##"fill="#2050b0""##, r##"fill="#3070c0""##),
+            after
+        );
+    }
+    assert_eq!(colored_glyphs, [5, 5]);
+    assert!(default_glyphs > 0);
+}
+
+#[test]
+fn direct_underlines_paint_after_glyphs_without_moving_them() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let underline = layout
+        .open_sized_section_pages(fixture!("physical-direct-underlines"))
+        .unwrap();
+    let plain = layout
+        .open_sized_section_pages(fixture!("physical-direct-underlines-plain"))
+        .unwrap();
+    let geometry = underline.geometry();
+    assert_eq!(geometry.rows, plain.geometry().rows);
+    let mut fills = Vec::new();
+    for page in 0..geometry.rows.len() {
+        let text = painter.paint_page_svg(&layout, geometry, page).unwrap();
+        let plain_text = painter
+            .paint_page_svg(&layout, plain.geometry(), page)
+            .unwrap();
+        let doc = Document::parse(&text).unwrap();
+        let plain_doc = Document::parse(&plain_text).unwrap();
+        let decorated = elements(&doc, "g").next().unwrap();
+        let mut children = decorated.children().filter(|node| node.is_element());
+        for glyph in elements(&plain_doc, "use") {
+            let actual = children.next().unwrap();
+            assert!(actual.has_tag_name("use"));
+            for name in ["href", "transform", "fill"] {
+                assert_eq!(actual.attribute(name), glyph.attribute(name));
+            }
+        }
+        let rects: Vec<_> = children.collect();
+        let segments = geometry.page_underlines(page).unwrap();
+        assert_eq!(rects.len(), segments.len());
+        for (rect, segment) in rects.into_iter().zip(segments) {
+            assert!(rect.has_tag_name("rect"));
+            for (name, value) in [
+                ("x", i64::from(segment.left)),
+                ("y", segment.top),
+                ("width", i64::from(segment.right) - i64::from(segment.left)),
+                ("height", segment.thickness),
+            ] {
+                assert_eq!(rect.attribute(name).unwrap().parse::<i64>().unwrap(), value);
+            }
+            fills.push(rect.attribute("fill").map(str::to_owned));
+        }
+    }
+    assert_eq!(
+        fills,
+        [None, Some("#253c99".into()), Some("#253c99".into())]
+    );
+}
+
+#[test]
+fn section_borders_preserve_the_body_and_paint_on_the_declared_side() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let plain = layout
+        .open_sized_section_pages(fixture!("physical-page-borders-plain"))
+        .unwrap();
+    let bordered = layout
+        .open_sized_section_pages(fixture!("physical-page-borders"))
+        .unwrap();
+    for (page, count) in [4, 0, 0, 0, 0, 2].into_iter().enumerate() {
+        let svg = painter
+            .paint_page_svg(&layout, bordered.geometry(), page)
+            .unwrap();
+        let unchanged = painter
+            .paint_page_svg(&layout, plain.geometry(), page)
+            .unwrap();
+        let doc = Document::parse(&svg).unwrap();
+        let children: Vec<_> = doc
+            .root_element()
+            .children()
+            .filter(|node| node.is_element())
+            .collect();
+        let body = children
+            .iter()
+            .position(|node| node.has_tag_name("g"))
+            .unwrap();
+        assert_eq!(children.len(), 3 + count);
+        assert_eq!(body, if page == 0 { 6 } else { 2 });
+        let main_only = svg
+            .split_inclusive('\n')
+            .filter(|line| !line.starts_with("<line x1=") && !line.starts_with("<rect x="))
+            .collect::<String>();
+        assert_eq!(main_only, unchanged);
+        if count == 0 {
+            continue;
+        }
+        let edge = if page == 0 { children[2] } else { children[3] };
+        let solid = children[4];
+        assert!(edge.has_tag_name("line") && solid.has_tag_name("rect"));
+        assert_eq!(edge.attribute("stroke-dasharray"), Some("192 128"));
+        assert_eq!(edge.attribute("stroke-linecap"), Some("butt"));
+        let (x, top, bottom, dash_color, fill, height) = if page == 0 {
+            ("288", "384", "6016", "#606060", "#203060", "96")
+        } else {
+            ("1184", "1056", "5184", "#004488", "#884422", "32")
+        };
+        assert_eq!(edge.attribute("x1"), Some(x));
+        assert_eq!(edge.attribute("x2"), Some(x));
+        assert_eq!(edge.attribute("y1"), Some(top));
+        assert_eq!(edge.attribute("y2"), Some(bottom));
+        assert_eq!(edge.attribute("stroke"), Some(dash_color));
+        assert_eq!(solid.attribute("fill"), Some(fill));
+        assert_eq!(solid.attribute("height"), Some(height));
+    }
+}
+
+#[test]
+fn image_only_sheets_embed_the_original_png_or_jpeg_at_its_declared_extent() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    for (bytes, mime, name) in [
+        (
+            fixture!("physical-inline-png").as_slice(),
+            "image/png",
+            "word/media/image1.png",
+        ),
+        (
+            fixture!("physical-inline-jpeg").as_slice(),
+            "image/jpeg",
+            "word/media/image1.jpg",
+        ),
+    ] {
+        let opened = layout.open_sized_section_pages(bytes).unwrap();
+        let geometry = opened.geometry();
+        let svg = painter.paint_page_svg(&layout, geometry, 1).unwrap();
+        let doc = Document::parse(&svg).unwrap();
+        let [image] = elements(&doc, "image").collect::<Vec<_>>()[..] else {
+            panic!("expected one embedded image definition");
+        };
+        assert!(image.parent_element().unwrap().has_tag_name("defs"));
+        assert_eq!(image.attribute("preserveAspectRatio"), Some("none"));
+        let uri = image.attribute("href").unwrap();
+        let encoded = uri.strip_prefix(&format!("data:{mime};base64,")).unwrap();
+        assert_eq!(
+            STANDARD.decode(encoded).unwrap(),
+            geometry.image_bytes(name).unwrap()
+        );
+        assert_eq!(elements(&doc, "path").count(), 0);
+        let [placed] = elements(&doc, "use").collect::<Vec<_>>()[..] else {
+            panic!("expected one image placement");
+        };
+        assert_eq!(placed.attribute("href"), Some("#m0"));
+        assert_eq!(
+            placed.attribute("transform"),
+            Some("translate(640 640) scale(2560 2176)")
+        );
+        assert!(geometry.hit_test(1, 640, 640).is_none());
+    }
+}
+
+#[test]
 fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
     let mut layout = session();
     let mut painter = PagePainter::default();
@@ -259,10 +513,7 @@ fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
         (Layer::Header, fixture!("physical-default-page-stories")),
         (Layer::ListLabels, fixture!("physical-decimal-lists")),
         (Layer::Tables, fixture!("physical-fixed-grid-table")),
-        (Layer::GlyphColors, fixture!("physical-direct-run-colors")),
         (Layer::Links, fixture!("physical-direct-hyperlink")),
-        (Layer::Images, fixture!("physical-inline-png")),
-        (Layer::Underlines, fixture!("physical-direct-underlines")),
         (Layer::Footnotes, fixture!("physical-direct-footnote")),
     ];
     for &(layer, bytes) in fixtures {
@@ -274,10 +525,8 @@ fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
                 .is_some(),
             Layer::ListLabels => !snapshot.page_list_labels(page).unwrap().is_empty(),
             Layer::Tables => !snapshot.page_table_rows(page).unwrap().is_empty(),
-            Layer::GlyphColors => !snapshot.page_glyph_colors(page).unwrap().is_empty(),
             Layer::Links => !snapshot.page_links(page).unwrap().is_empty(),
-            Layer::Images => !snapshot.page_images(page).unwrap().is_empty(),
-            Layer::Underlines => !snapshot.page_underlines(page).unwrap().is_empty(),
+            Layer::Images => unreachable!(),
             Layer::Footnotes => !snapshot.page_footnotes(page).unwrap().is_empty(),
             Layer::Footer => unreachable!(),
         };
