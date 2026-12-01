@@ -78,7 +78,7 @@ fn unsupported_fallback_and_wrapping_are_refused_without_losing_previous_wrap() 
     session.open_sized_section_pages(ORIGINAL).unwrap();
     for (positions, message) in [
         (&[][..], "unsupported run content"),
-        (&[1][..], "no explicit left tab stop"),
+        (&[1][..], "no explicit tab stop"),
         (&[1199][..], "would require soft wrapping"),
         (&[1201][..], "exceeds the text width"),
     ] {

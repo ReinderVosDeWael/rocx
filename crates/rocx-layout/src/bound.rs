@@ -118,6 +118,25 @@ impl LayoutSession {
     /// Open a guarded single-section DOCX whose paragraphs each use one
     /// effective face from the session's direct font catalog.
     pub fn open_direct_font_pages(&mut self, bytes: &[u8]) -> Result<OpenedPages, String> {
+        let (bound, spec) = self.open_direct_font_profile(bytes, false)?;
+        Ok(OpenedPages { bound, spec })
+    }
+
+    /// Open ordinary body paragraphs across guarded NextPage sections using
+    /// one effective Latin face per paragraph from the session's two-face catalog.
+    pub fn open_direct_font_section_pages(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<SectionedPages, String> {
+        self.open_direct_font_profile(bytes, true)
+            .map(|(bound, _)| SectionedPages(bound))
+    }
+
+    fn open_direct_font_profile(
+        &mut self,
+        bytes: &[u8],
+        sectioned: bool,
+    ) -> Result<(BoundPages, PageSpec), String> {
         let (primary, alternate) = self
             .direct_font_names()
             .ok_or("direct font opening requires a two-face catalog")?;
@@ -125,16 +144,21 @@ impl LayoutSession {
         let Projection {
             text,
             page: spec,
+            sections,
             styles,
             sizes,
             face_slots,
             ..
-        } = crate::import::section_direct_font_flow(&source, self.size, primary, alternate)?;
-        let geometry =
-            Arc::new(self.layout_direct_font_pages(&text, spec, &styles, &sizes, &face_slots)?);
-        Ok(OpenedPages {
-            spec,
-            bound: BoundPages {
+        } = crate::import::section_direct_font_flow(
+            &source, self.size, primary, alternate, sectioned,
+        )?;
+        let geometry = Arc::new(if sectioned {
+            self.layout_sectioned_direct_font_pages(&text, &sections, &styles, &sizes, &face_slots)?
+        } else {
+            self.layout_direct_font_pages(&text, spec, &styles, &sizes, &face_slots)?
+        });
+        Ok((
+            BoundPages {
                 source,
                 geometry,
                 field_paragraphs: Vec::new(),
@@ -142,7 +166,8 @@ impl LayoutSession {
                 revision_paragraphs: Vec::new(),
                 page_break_paragraphs: Vec::new(),
             },
-        })
+            spec,
+        ))
     }
 
     fn open_profile(&mut self, bytes: &[u8], sized: bool) -> Result<OpenedPages, String> {
@@ -169,13 +194,17 @@ impl LayoutSession {
     }
 
     /// Open guarded single-column NextPage sections with resolved Latin sizes.
-    /// Guarded fixed-grid body tables are read-only and retain their body slots.
+    /// Guarded fixed-grid body tables and atomic inline pictures are read-only
+    /// and retain their body slots.
+    /// Eligible body rows support direct left, center, and right tab stops
+    /// without leaders, fallback stops, or soft wrapping.
     /// Use [`PhysicalSnapshot::page_metrics`] to size each sheet independently.
     pub fn open_sized_section_pages(&mut self, bytes: &[u8]) -> Result<SectionedPages, String> {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
         let Projection {
             text,
             sections,
+            page_borders,
             mut styles,
             sizes,
             story_margins,
@@ -189,6 +218,7 @@ impl LayoutSession {
             revision_paragraphs,
             page_break_paragraphs,
             links,
+            bookmarks,
             images,
             footnotes,
             ..
@@ -196,6 +226,7 @@ impl LayoutSession {
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
         let stories =
             self.prepare_page_stories(&source, &sections, &story_margins, even_page_stories)?;
+        let borders = crate::page_borders::prepare(&sections, page_borders, &stories)?;
         let mut geometry = self.layout_sectioned_asset_pages(
             &text,
             &sections,
@@ -213,7 +244,9 @@ impl LayoutSession {
                 },
             },
         )?;
+        geometry.set_bookmarks(bookmarks)?;
         geometry.stories = stories;
+        geometry.place_page_borders(&borders);
         geometry.place_list_labels(&list_labels);
         Ok(SectionedPages(BoundPages {
             source,
@@ -238,6 +271,7 @@ impl LayoutSession {
                 face_slots: Vec::new(),
                 draft_sizes: Vec::new(),
                 sections: Vec::new(),
+                page_borders: Vec::new(),
                 story_margins: Vec::new(),
                 even_page_stories: false,
                 tables: Vec::new(),
@@ -249,6 +283,7 @@ impl LayoutSession {
                 revision_paragraphs: Vec::new(),
                 page_break_paragraphs: Vec::new(),
                 links: Vec::new(),
+                bookmarks: Vec::new(),
                 images: Vec::new(),
                 footnotes: Vec::new(),
             })
@@ -315,7 +350,14 @@ impl WorkingPages {
         };
         let previous = std::mem::replace(&mut self.text[self.paragraph], candidate);
         match session
-            .layout_bound_pages(&self.text, self.spec, &self.styles, &self.sizes)
+            .reflow_working_pages(
+                &self.text,
+                self.spec,
+                &self.styles,
+                &self.sizes,
+                &self.geometry,
+                self.paragraph,
+            )
             .and_then(|geometry| accept(&geometry).map(|value| (geometry, value)))
         {
             Ok((geometry, value)) => {
@@ -507,6 +549,9 @@ impl BoundPages {
         }
         if self.geometry.has_hyperlink(paragraph) {
             return Err("hyperlink paragraphs are read-only in this layout profile".into());
+        }
+        if self.geometry.has_bookmark(paragraph) {
+            return Err("bookmark paragraphs are read-only in this layout profile".into());
         }
         if self.field_paragraphs.binary_search(&paragraph).is_ok() {
             return Err("simple field paragraphs are read-only in this layout profile".into());

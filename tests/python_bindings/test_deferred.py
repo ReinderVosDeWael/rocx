@@ -127,7 +127,8 @@ async def test_children_properties_can_be_shared_across_component_types():
 
 async def test_plain_dataclass_properties_and_image_data_are_supported():
     from pathlib import Path
-    image = d.ImageRun(data=asyncio.sleep(0, result=Path(__file__).parents[1] / "fixtures" / "images" / "sample.png"))
+    image_path = Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png"
+    image = d.ImageRun(data=asyncio.sleep(0, result=image_path))
     image_copy = d.ImageRun(data=image.deferred("data"), transformation=image.deferred("transformation"))
     properties = d.SectionProperties(page_margins=lambda: asyncio.sleep(0, result={"left": 914400}))
     image.transformation = lambda: asyncio.sleep(0, result={"width": 32, "height": 16})

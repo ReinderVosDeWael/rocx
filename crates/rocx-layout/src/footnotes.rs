@@ -1,7 +1,7 @@
 //! Keep footnote paint separate from the editable body geometry.
 use std::sync::Arc;
 
-use rocx::editor::layout_bridge::ResolvedFootnote;
+use rocx::{NoteNumberFormat, editor::layout_bridge::ResolvedFootnote};
 use serde::Serialize;
 
 use crate::{
@@ -13,7 +13,7 @@ use crate::{
 pub struct FootnoteGeometry {
     pub paragraph: usize,
     pub source_id: String,
-    /// Default decimal number, in body reference order.
+    /// Numeric counter in body reference order, regardless of painted format.
     pub number: usize,
     pub marker: Arc<Vec<Line>>,
     pub marker_x: i32,
@@ -38,7 +38,6 @@ impl LayoutSession {
         body: &[Line],
         mut spec: PageSpec,
         body_size: i32,
-        number: usize,
     ) -> Result<PreparedFootnote, String> {
         let [body] = body else {
             return Err("guarded footnote reference requires a single body row".into());
@@ -56,29 +55,44 @@ impl LayoutSession {
                 spans: Vec::new(),
             }]
         };
-        let (marker, _) = self.layout_story_band(
-            &[number.to_string()],
-            &style,
-            &sizes(marker_size),
-            spec,
-            false,
-        )?;
+        let label = match note.format {
+            NoteNumberFormat::Decimal => note.number.to_string(),
+            NoteNumberFormat::UpperRoman | NoteNumberFormat::LowerRoman => {
+                crate::list_labels::roman_text(
+                    note.number,
+                    note.format == NoteNumberFormat::LowerRoman,
+                )
+                .ok_or("Roman footnote counters must be in 1–3999")?
+            }
+            _ => return Err("unsupported footnote number format".into()),
+        };
+        let marker_gap = (body_size / 12).max(1);
+        // Validate both advances and ink at the actual trailing x origin.
+        // The guarded reference paragraph has no alignment shift or indent.
+        let marker_left = spec
+            .left
+            .checked_add(body.width)
+            .and_then(|x| x.checked_add(marker_gap))
+            .filter(|&x| i64::from(x) + i64::from(spec.right) < i64::from(spec.width))
+            .ok_or("footnote marker does not fit the body row")?;
+        let (marker, _) = self
+            .layout_story_band(
+                std::slice::from_ref(&label),
+                &style,
+                &sizes(marker_size),
+                PageSpec {
+                    left: marker_left,
+                    ..spec
+                },
+                false,
+            )
+            .map_err(|error| format!("footnote marker does not fit the body row: {error}"))?;
         let marker = Arc::clone(&marker.paragraphs[0]);
         if marker.len() != 1 {
-            return Err("footnote marker must fit on one row".into());
-        }
-        let marker_gap = (body_size / 12).max(1);
-        let available = i64::from(spec.width) - i64::from(spec.left) - i64::from(spec.right);
-        if i64::from(body.width) + i64::from(marker_gap) + i64::from(marker[0].width) > available {
             return Err("footnote marker does not fit the body row".into());
         }
-        let (layout, rows) = self.layout_story_band(
-            &[format!("{number}{}", note.text)],
-            &style,
-            &sizes(self.size),
-            spec,
-            true,
-        )?;
+        let (layout, rows) =
+            self.layout_story_band(&[label + &note.text], &style, &sizes(self.size), spec, true)?;
         let reserve = rows.last().unwrap().bottom - rows[0].top;
         // A small gap separates body text and the unadorned note band.
         let reserve = reserve
@@ -88,7 +102,7 @@ impl LayoutSession {
             paragraph: note.body_index,
             reserve,
             source_id: note.source_id.clone(),
-            number,
+            number: note.number as usize,
             marker,
             marker_gap,
             story: StoryGeometry {
