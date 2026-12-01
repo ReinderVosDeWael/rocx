@@ -287,6 +287,7 @@ pub(crate) struct SectionPages {
     pub end: usize,
     pub spec: PageSpec,
     pub start: SectionStart,
+    pub two_column_gap: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -302,6 +303,7 @@ impl SectionPages {
             end,
             spec,
             start: SectionStart::Next,
+            two_column_gap: None,
         }
     }
 }

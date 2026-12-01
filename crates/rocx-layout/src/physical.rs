@@ -55,6 +55,8 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     page_metrics: Vec<PageMetrics>,
     #[serde(skip)]
+    pub(crate) column_hits: Vec<Option<[ColumnHitBand; 2]>>,
+    #[serde(skip)]
     paragraph_font_slots: Option<Arc<[Option<u8>]>>,
     #[serde(skip)]
     pub(crate) owner: Arc<()>,
@@ -123,10 +125,10 @@ pub(crate) struct PhysicalCache {
 
 #[derive(Debug)]
 struct CachedSection {
-    geometry: PageGeometry,
+    geometry: SheetBands,
     // Legacy one-section layouts can revalidate pages across append/truncate.
     bounds: Option<(usize, usize)>,
-    pages: Vec<ComposedPage>,
+    pages: Vec<ComposedSheet>,
 }
 
 #[derive(Debug)]
@@ -180,6 +182,45 @@ struct SectionGeometry {
     end: usize,
     spec: PageSpec,
     page: PageGeometry,
+    right_column: Option<PageGeometry>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SheetBands {
+    first: PageGeometry,
+    second: Option<PageGeometry>,
+}
+
+impl SheetBands {
+    fn new(page: PageGeometry, gap: Option<i32>) -> Result<Self, &'static str> {
+        let Some(gap) = gap else {
+            return Ok(Self {
+                first: page,
+                second: None,
+            });
+        };
+        let room = i64::from(page.width) - i64::from(gap);
+        if gap < 0 || room < 2 || room % 2 != 0 {
+            return Err("expected two equal nonempty columns with exactly representable widths");
+        }
+        let width = (room / 2) as i32;
+        let first = PageGeometry { width, ..page };
+        let second = PageGeometry {
+            left: page.left + width + gap,
+            ..first
+        };
+        Ok(Self {
+            first,
+            second: Some(second),
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ColumnHitBand {
+    pub(crate) left: i32,
+    pub(crate) right: i32,
+    pub(crate) rows: std::ops::Range<usize>,
 }
 
 struct LineBox {
@@ -337,6 +378,53 @@ struct ComposedPage {
     tail: FlowTail,
     next: Option<Cursor>,
     widow_split: bool,
+}
+
+#[derive(Clone, Debug)]
+struct ComposedSheet {
+    first: ComposedPage,
+    right: Option<Box<ComposedRightColumn>>,
+}
+
+#[derive(Clone, Debug)]
+struct ComposedRightColumn {
+    band: ComposedPage,
+    rows: Arc<Vec<Row>>,
+    layout: Page,
+}
+
+impl ComposedSheet {
+    fn new(first: ComposedPage, second: Option<ComposedPage>) -> Self {
+        let right = second.map(|second| {
+            Box::new(ComposedRightColumn {
+                rows: Arc::new(
+                    first
+                        .rows
+                        .iter()
+                        .chain(second.rows.iter())
+                        .cloned()
+                        .collect(),
+                ),
+                layout: Page {
+                    lines: first
+                        .layout
+                        .lines
+                        .iter()
+                        .chain(second.layout.lines.iter())
+                        .cloned()
+                        .collect(),
+                },
+                band: second,
+            })
+        });
+        Self { first, right }
+    }
+
+    fn next(&self) -> Option<Cursor> {
+        self.right
+            .as_ref()
+            .map_or(self.first.next, |right| right.band.next)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -852,11 +940,31 @@ impl LayoutSession {
                     e
                 }
             })?;
+            let bands = SheetBands::new(page, section.two_column_gap)
+                .map_err(|error| format!("section {index}: {error}"))?;
+            if bands.second.is_some()
+                && (section.start != SectionStart::Next
+                    || !footnotes.is_empty()
+                    || tables.is_some_and(|tables| !tables.is_empty())
+                    || images.is_some_and(|images| !images.is_empty())
+                    || (start..section.end).any(|index| {
+                        let style = styles.get(index);
+                        style.page_break_before
+                            || style.keep_lines
+                            || style.keep_next
+                            || style.widow_control
+                    }))
+            {
+                return Err(format!(
+                    "section {index}: unsupported two-column flow interaction"
+                ));
+            }
             plan.push(SectionGeometry {
                 start,
                 end: section.end,
                 spec: section.spec,
-                page,
+                page: bands.first,
+                right_column: bands.second,
             });
             start = section.end;
         }
@@ -962,6 +1070,10 @@ impl LayoutSession {
         let mut page_metrics = Vec::with_capacity(count);
         let mut table_rows = Vec::new();
         let mut parity_blanks = Vec::new();
+        let mut column_hits = plan
+            .iter()
+            .any(|section| section.right_column.is_some())
+            .then(|| Vec::with_capacity(count));
         let mut page_images = PageImages::default();
         for (section, (geometry, cached)) in plan.iter().zip(&self.physical.sections).enumerate() {
             let next_is_odd = rows.len().is_multiple_of(2);
@@ -971,6 +1083,9 @@ impl LayoutSession {
                 SectionStart::Even => next_is_odd,
             };
             if needs_blank {
+                if let Some(hits) = &mut column_hits {
+                    hits.push(None);
+                }
                 parity_blanks.push(rows.len());
                 rows.push(Arc::new(Vec::new()));
                 pages.push(Page {
@@ -987,9 +1102,30 @@ impl LayoutSession {
                     spec: plan[section - 1].spec,
                 });
             }
-            for page in &cached.pages {
-                pages.push(page.layout.clone());
-                rows.push(Arc::clone(&page.rows));
+            for sheet in &cached.pages {
+                let page = &sheet.first;
+                let (layout, placed) = sheet
+                    .right
+                    .as_ref()
+                    .map_or((&page.layout, &page.rows), |right| {
+                        (&right.layout, &right.rows)
+                    });
+                pages.push(layout.clone());
+                rows.push(Arc::clone(placed));
+                if let Some(hits) = &mut column_hits {
+                    hits.push(geometry.right_column.map(|right| {
+                        let band = |page: PageGeometry, rows| ColumnHitBand {
+                            left: page.left,
+                            right: page.left + page.width,
+                            rows,
+                        };
+                        let split = page.rows.len();
+                        [
+                            band(geometry.page, 0..split),
+                            band(right, split..placed.len()),
+                        ]
+                    }));
+                }
                 if tables.is_some() {
                     table_rows.push(Arc::clone(&page.tables));
                 }
@@ -1030,6 +1166,7 @@ impl LayoutSession {
             rows,
             footnotes,
             page_metrics,
+            column_hits: column_hits.unwrap_or_default(),
             paragraph_font_slots,
             stories: Vec::new(),
             list_labels: Vec::new(),
@@ -1118,7 +1255,10 @@ impl PhysicalCache {
         let mut sections = Vec::with_capacity(plan.len());
         let mut hits = 0;
         for (index, section) in plan.iter().enumerate() {
-            let geometry = section.page;
+            let geometry = SheetBands {
+                first: section.page,
+                second: section.right_column,
+            };
             let bounds = sectioned.then_some((section.start, section.end));
             let previous = self
                 .sections
@@ -1135,26 +1275,35 @@ impl PhysicalCache {
             };
             let mut next = lines.next((section.start, 0));
             while let Some(start) = next {
-                while previous.peek().is_some_and(|p| p.start() < start) {
+                while previous.peek().is_some_and(|p| p.first.start() < start) {
                     previous.next();
                 }
                 if let Some(cached) = previous.peek()
-                    && cached.start() == start
+                    && cached.first.start() == start
                     && cached.matches(lines, styles, &self.paragraphs, geometry, metrics)?
                 {
-                    next = cached.next;
+                    next = cached.next();
                     pages.push((*cached).clone());
                     previous.next();
                     hits += 1;
                 } else {
-                    let first_before = if start.1 == 0 {
-                        styles.get(start.0).before
-                    } else {
-                        0
+                    let mut compose = |band, start: Cursor| {
+                        let before = if start.1 == 0 {
+                            styles.get(start.0).before
+                        } else {
+                            0
+                        };
+                        compose_page(lines, styles, band, metrics, start, before)
                     };
-                    let page = compose_page(lines, styles, geometry, metrics, start, first_before)?;
-                    next = page.next;
-                    pages.push(page);
+                    let first = compose(geometry.first, start)?;
+                    let second = if let (Some(band), Some(cursor)) = (geometry.second, first.next) {
+                        Some(compose(band, cursor)?)
+                    } else {
+                        None
+                    };
+                    let sheet = ComposedSheet::new(first, second);
+                    next = sheet.next();
+                    pages.push(sheet);
                 }
             }
             sections.push(CachedSection {
@@ -1179,6 +1328,30 @@ impl PhysicalCache {
             .collect();
         self.sections = sections;
         Ok(hits)
+    }
+}
+
+impl ComposedSheet {
+    fn matches(
+        &self,
+        flow: FlowLines<'_>,
+        styles: Styles<'_>,
+        previous: &[CachedParagraph],
+        bands: SheetBands,
+        metrics: &mut BodyMetrics<'_>,
+    ) -> Result<bool, String> {
+        if !self
+            .first
+            .matches(flow, styles, previous, bands.first, metrics)?
+        {
+            return Ok(false);
+        }
+        match (&self.right, bands.second) {
+            (Some(right), Some(band)) => right.band.matches(flow, styles, previous, band, metrics),
+            (None, Some(_)) => Ok(self.first.next.is_none()),
+            (None, None) => Ok(true),
+            (Some(_), None) => Ok(false),
+        }
     }
 }
 
@@ -1762,6 +1935,60 @@ mod tests {
 
     fn input(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).into()).collect()
+    }
+
+    #[test]
+    fn two_columns_roll_in_source_order_and_reuse_only_complete_sheets() {
+        let mut engine = session();
+        let mut text = input(&["A", "B", "C", "D", "E"]);
+        let page = spec(2 * ROW_HEIGHT);
+        let sections = [crate::SectionPages {
+            two_column_gap: Some(101),
+            ..crate::SectionPages::next(text.len(), page)
+        }];
+        let styles = [FlowStyle::default(); 5];
+        let sizes = [const {
+            ParagraphSize {
+                default: SIZE,
+                spans: Vec::new(),
+            }
+        }; 5];
+        let lay = |engine: &mut LayoutSession, text: &[String]| {
+            engine
+                .layout_sectioned_pages(text, &sections, &styles, &sizes)
+                .unwrap()
+        };
+        let first = lay(&mut engine, &text);
+        assert_eq!(first.rows.len(), 2);
+        let positions = |page: usize| {
+            first.rows[page]
+                .iter()
+                .map(|row| (row.paragraph, row.x, row.top))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            positions(0),
+            [(0, 10, 20), (1, 10, 914), (2, 5048, 20), (3, 5048, 914)]
+        );
+        assert_eq!(positions(1), [(4, 10, 20)]);
+        assert_eq!(first.page_metrics(0).unwrap().spec, page);
+        assert_eq!(first.hit_test(0, 10, 20), Some((0, 0)));
+        assert_eq!(first.hit_test(0, 5048, 20), Some((2, 0)));
+        assert_eq!(first.hit_test(0, 4947, 20), None);
+        assert_eq!(first.hit_test(1, 5048, 20), None);
+        assert_eq!(first.layout.pages[0].lines.len(), 4);
+
+        let warm = lay(&mut engine, &text);
+        assert_eq!(warm.layout.reuse.page_hits, 2);
+        assert!(Arc::ptr_eq(&first.rows[0], &warm.rows[0]));
+        text[2] = "Changed".into();
+        let edited = lay(&mut engine, &text);
+        let cold = lay(&mut session(), &text);
+        assert_eq!(edited.layout.reuse.page_hits, 1);
+        assert!(!Arc::ptr_eq(&warm.rows[0], &edited.rows[0]));
+        assert!(Arc::ptr_eq(&warm.rows[1], &edited.rows[1]));
+        assert_eq!(edited.rows, cold.rows);
+        assert_eq!(edited.layout.pages, cold.layout.pages);
     }
 
     #[test]
