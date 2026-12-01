@@ -37,10 +37,20 @@ impl<'a> SizeResolver<'a> {
     }
 
     pub(super) fn body(&mut self, body: &'a Node) -> Result<Vec<ResolvedParagraphSizes>> {
+        self.body_with_links(body, false)
+    }
+
+    pub(super) fn body_with_links(
+        &mut self,
+        body: &'a Node,
+        allow_links: bool,
+    ) -> Result<Vec<ResolvedParagraphSizes>> {
         body.elements()
             .enumerate()
             .filter(|(_, node)| node.name == "w:p")
-            .map(|(index, paragraph)| self.paragraph(paragraph, &format!("body block {index}")))
+            .map(|(index, paragraph)| {
+                self.paragraph_with_links(paragraph, &format!("body block {index}"), allow_links)
+            })
             .collect()
     }
 
@@ -69,6 +79,15 @@ impl<'a> SizeResolver<'a> {
         paragraph: &'a Node,
         location: &str,
     ) -> Result<ResolvedParagraphSizes> {
+        self.paragraph_with_links(paragraph, location, false)
+    }
+
+    fn paragraph_with_links(
+        &mut self,
+        paragraph: &'a Node,
+        location: &str,
+        allow_links: bool,
+    ) -> Result<ResolvedParagraphSizes> {
         let explicit =
             paragraph_style(paragraph).map_err(|message| unsupported(location, message))?;
         let style = match explicit {
@@ -86,7 +105,12 @@ impl<'a> SizeResolver<'a> {
             None => self.document_size,
         };
         let mut run_sizes = Vec::new();
-        for run in paragraph.elements().filter(|n| n.name == "w:r") {
+        let runs = paragraph.elements().flat_map(|node| {
+            let direct = (node.name == "w:r").then_some(node);
+            let linked = (allow_links && node.name == "w:hyperlink").then(|| node.elements());
+            direct.into_iter().chain(linked.into_iter().flatten())
+        });
+        for run in runs {
             let size = one(run, "w:rPr")
                 .and_then(|props| props.map_or(Ok(None), run_size))
                 .map_err(|message| {

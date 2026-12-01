@@ -23,5 +23,6 @@ h1 { font-size: 1.5rem; }
   cursor: text;
 }
 .page.docx { width: min(100%, 320px); }
+.link-region { fill: #bce9eb; }
 .selection { fill: #b9d8ff; }
 .caret { stroke: #1961be; stroke-width: 2px; vector-effect: non-scaling-stroke; }

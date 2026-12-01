@@ -100,6 +100,7 @@ unchanged draft exports the original bytes exactly.
 | Read decimal list label paint geometry | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
+| Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,
@@ -172,6 +173,12 @@ Guarded sectioned body runs may use explicit sRGB color. Color overrides
 address half-open glyph ranges on a physical body row and are not part of
 shaping, wrapping, pagination, or caret geometry. Theme and automatic
 colors and color changes inside one shaped cluster are rejected.
+
+Direct sectioned body hyperlinks can display eligible text using an
+external HTTP(S) relationship in the document package. The engine
+does not follow or fetch links. Each wrapped region retains the link's
+source scalar range. A linked paragraph is selectable but read-only in
+this profile; ordinary paragraphs use the existing edit previews.
 
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it

@@ -325,6 +325,13 @@ page regions separately. Reject unsupported link structures and
 cluster-cutting boundaries; never follow or fetch a target as part of
 layout. Link target changes should not invalidate positioning.
 
+For [#133](https://github.com/ReinderVosDeWael/rocx/issues/133), begin with
+paragraphs containing just one plain embedded inline PNG. Reserve its
+declared extent as a non-text body item, and send its package-selected
+media through a separate renderer layer. Holding dimensions fixed,
+changing PNG contents should not invalidate body placement. Defer mixed
+text/image rows, cropping, transforms, external media and floating objects.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

@@ -160,6 +160,11 @@ for a vertical restart, or zero for an empty continuation.
 body row's existing glyph stream. The query does not affect positioning;
 unmentioned glyphs use the renderer's default color.
 
+`geometry.pageLinks(index)` returns the read-only rectangles of guarded
+inline hyperlinks with body paragraph and scalar coordinates. A wrapped
+link can return several rectangles. The demo marks the regions without
+creating navigation targets.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies

@@ -40,6 +40,8 @@ The minimum-row-height fixture moves a later paragraph without changing
 the table's cell wrapping.
 The direct-RGB fixtures change body ink colors without changing cached
 shaping, pagination, or scalar hits.
+The hyperlink fixtures preserve body scalar regions and cached placement
+when only the relationship target changes. The demo does not follow it.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

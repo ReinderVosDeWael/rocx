@@ -23,7 +23,7 @@ function element() {
 async function setup(t) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
-    "colored", "storyvariants", "oddsection",
+    "colored", "linked", "storyvariants", "oddsection",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -66,7 +66,7 @@ async function setup(t) {
   const reply = (data) => worker.emit("message", { data });
   const emptyPage = {
     index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
-    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [],
+    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [], linkRects: [],
     spec: { width: 3203, height: 4608 },
   };
   const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
@@ -177,6 +177,35 @@ test("row-local glyph colors affect only body uses, not shared paths or selectio
   assert.equal(highlight.children[0].attributes.class, "selection");
   assert.equal(body.children[2].attributes.fill, "rgb(15,100,200)");
   assert.match(controls.status.textContent, /read-only.*scalar offset 2$/);
+});
+
+test("link rectangles are inert paint beneath ordinary body selection", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.linked.click();
+  const request = requests.at(-1);
+  assert.equal(request.hyperlinks, true);
+  const rect = { page: 0, row: 0, left: 100, right: 300, top: 450, bottom: 750 };
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-direct-hyperlink.docx",
+    editable: false, pages: [{ ...emptyPage, linkRects: [rect] }],
+  });
+  const [defs, links, highlight] = controls.pages.children[0].children;
+  assert.equal(defs.tag, "defs");
+  assert.equal(links.attributes["pointer-events"], "none");
+  assert.deepEqual(links.children.map(({ tag, attributes }) => [tag, attributes]), [
+    ["rect", { class: "link-region", x: "100", y: "450", width: "200", height: "300" }],
+  ]);
+  assert.equal(controls.editor.hidden, true);
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointermove", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.layoutId, point.revision], ["point", request.id, 4]);
+  reply({ ...point, focus: { paragraph: 0, offset: 8 }, selection: [rect] });
+  assert.equal(highlight.children[0].attributes.class, "selection");
+  assert.equal(links.children[0].attributes.class, "link-region");
+  assert.match(controls.status.textContent, /read-only.*scalar offset 8$/);
 });
 
 test("margin stories share outlines with body ink without sharing selection layers", async (t) => {

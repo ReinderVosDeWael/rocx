@@ -421,6 +421,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&colors)
     }
 
+    /// Copy body link regions for a zero-based sheet: [] if empty, undefined if missing.
+    #[wasm_bindgen(js_name = pageLinks, unchecked_return_type = "readonly ExperimentalLayoutLinkRegion[] | undefined")]
+    pub fn page_links(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(links) = self.snapshot.page_links(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&links)
+    }
+
     /// True if a sheet exists only to satisfy section-start parity, or undefined if missing.
     #[wasm_bindgen(js_name = isParityBlank)]
     pub fn is_parity_blank(

@@ -45,6 +45,7 @@ def stage(dest):
         "physical-vertical-table-merge.docx",
         "physical-minimum-table-row-height.docx",
         "physical-direct-run-colors.docx",
+        "physical-direct-hyperlink.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
     ):

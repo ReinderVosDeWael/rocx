@@ -463,6 +463,40 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("wrapped hyperlinks retain scalar regions across target-only revisions", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = [];
+  const snapshots = [];
+  try {
+    for (const [index, [key, suffix]] of [["first", ""], ["alternate", "-alternate"]].entries()) {
+      const docx = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-direct-hyperlink${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(docx);
+      opened.push(source);
+      const geometry = source.geometry();
+      snapshots.push(geometry);
+      const native = fixture.hyperlinks[key];
+      checkPhysical(geometry, native.snapshot, index + 1);
+      assert.deepEqual(native.pages.map((_, page) => geometry.pageLinks(page)), native.pages);
+      assert.deepEqual(geometry.pageLinks(1), []);
+      assert.equal(geometry.pageLinks(geometry.pageCount), undefined);
+    }
+    const [before, after] = snapshots;
+    assert.equal(after.reuse.pageHits, before.pageCount);
+    const [{ rect, target }] = before.pageLinks(0);
+    assert.equal(target, "https://example.invalid/original");
+    assert.equal(after.pageLinks(0)[0].target, "https://example.invalid/alternate");
+    assert.deepEqual(before.hitPosition(rect.page, rect.left, rect.top).point, { paragraph: 0, offset: 4 });
+    assert.throws(() => opened[0].previewInsert(rect.page, rect.left, rect.top, "!"), /read-only/);
+    const caret = before.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+    assert.deepEqual([...opened[0].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.hyperlinks.export);
+  } finally {
+    snapshots.forEach((geometry) => geometry.free());
+    opened.forEach((source) => source.free());
+    session.free();
+  }
+});
+
 test("a color-only revision changes paint without changing layout and byte parity", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

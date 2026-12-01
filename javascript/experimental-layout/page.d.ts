@@ -217,6 +217,18 @@ export interface ExperimentalLayoutSelectionRect {
   readonly bottom: number;
 }
 
+/** One body hyperlink fragment on a page row, with the full source link's range. */
+export interface ExperimentalLayoutLinkRegion {
+  readonly paragraph: number;
+  /** Inclusive paragraph scalar offset. */
+  readonly start: number;
+  /** Exclusive paragraph scalar offset. */
+  readonly end: number;
+  /** Stored target metadata; this API does not navigate. */
+  readonly target: string;
+  readonly rect: ExperimentalLayoutSelectionRect;
+}
+
 export interface ExperimentalLayoutReuse {
   readonly shapedHits: number;
   readonly lineHits: number;

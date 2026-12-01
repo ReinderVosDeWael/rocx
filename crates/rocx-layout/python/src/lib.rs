@@ -423,6 +423,17 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize body link regions for a zero-based page; return `"[]"` if empty
+    /// or None if missing. Offsets are the full link's half-open paragraph scalar range;
+    /// rectangles use page-local 1/64 pt. Targets are metadata only.
+    fn page_links_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_links(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     fn hit_test(&self, page: usize, x: i32, y: i32) -> Option<(usize, u32)> {
         self.0.hit_test(page, x, y)
     }

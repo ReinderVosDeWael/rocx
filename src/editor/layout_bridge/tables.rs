@@ -1,8 +1,8 @@
 //! Narrow fixed-grid table discovery for the workspace layout engine.
 use super::{
     Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, content,
-    font_sizes::SizeResolver, missing_body, paragraph, sectioned, stories, unique_properties,
-    verify_document_markup,
+    font_sizes::SizeResolver, hyperlinks, missing_body, paragraph, sectioned, stories,
+    unique_properties, verify_document_markup,
 };
 use crate::{
     Diagnostic, Result, Rule, editor::resource_fields::unsigned_decimal, ooxml::WordParts,
@@ -43,12 +43,15 @@ pub struct ResolvedFixedGridTable {
 #[derive(Debug)]
 pub struct ResolvedSectionedFlow {
     pub paragraphs: Vec<ResolvedParagraphSizes>,
+    /// Guarded hyperlinks in physical inline order, one vector per paragraph.
+    pub hyperlinks: Vec<Vec<hyperlinks::ResolvedBodyHyperlink>>,
     pub tables: Vec<ResolvedFixedGridTable>,
     /// Whether the relationship-selected settings enable even-page stories.
     pub even_page_stories: bool,
 }
 
-/// Check sectioned markup with fixed-grid tables and direct RGB body runs.
+/// Check sectioned markup with fixed-grid tables, direct RGB body runs, and
+/// ordinary text hyperlinks to external HTTP(S) targets in body paragraphs.
 ///
 /// Allows default, first- and even-page header and footer references.
 /// Callers still check the typed section, story and numbering projections.
@@ -72,13 +75,15 @@ pub fn resolve_sectioned_table_flow(
         verify_inert_table_style(style)
             .map_err(|error| Diagnostic::new(Rule::UnsupportedProfile, error).at("styles"))?;
     }
-    let paragraphs = resolver.body(body)?;
+    let paragraphs = resolver.body_with_links(body, true)?;
+    let hyperlinks = hyperlinks::resolve(doc, body)?;
     let tables = tables
         .into_iter()
         .map(|table| table.resolve(&mut resolver))
         .collect::<Result<_>>()?;
     Ok(ResolvedSectionedFlow {
         paragraphs,
+        hyperlinks,
         tables,
         even_page_stories,
     })

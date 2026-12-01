@@ -115,9 +115,12 @@ reuse the same geometry for recolor-only revisions
 select margin paint from the actual sheet after repagination
 ([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130)).
 [Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
-add a blank sheet only when a later section requests it.
+add a blank sheet only when a later section requests it
+([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132)).
 [Inline hyperlinks (#131)](https://github.com/ReinderVosDeWael/rocx/issues/131)
-are the next source-mapped annotation to render without changing shape keys.
+add source-mapped regions without changing shape keys.
+[Inline PNG images (#133)](https://github.com/ReinderVosDeWael/rocx/issues/133)
+are the first atomic drawing layout slice.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)

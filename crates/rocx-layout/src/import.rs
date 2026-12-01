@@ -1,13 +1,14 @@
 use crate::{
     FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SectionStart, SizeSpan,
     glyph_colors::ColorSpan,
+    hyperlinks::LinkSpan,
     table_layout::{CellInput, TableInput},
 };
 use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
     ImportedRowChild, ImportedSection, ImportedTable, ImportedTableChild, LayoutField, LayoutValue,
     layout_bridge::{
-        ResolvedFixedGridTable, ResolvedParagraphSizes, resolve_font_sizes,
+        ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes, resolve_font_sizes,
         resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
     },
 };
@@ -30,6 +31,8 @@ pub(crate) struct Projection {
     pub sizes: Vec<ParagraphSize>,
     // Sectioned body slots, including an empty entry for each table.
     pub(crate) colors: Vec<Vec<ColorSpan>>,
+    // One entry per source body slot; legacy profiles and table slots contain no links.
+    pub(crate) links: Vec<Vec<LinkSpan>>,
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
     pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
@@ -150,34 +153,39 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         return Err("section 0: headers and footers are unsupported".into());
     }
     let body = doc.body();
-    let (resolved, checked_tables, even_page_stories) = match profile {
+    let (resolved, checked_links, checked_tables, even_page_stories) = match profile {
         Profile::Sized(baseline) => {
             let resolved = resolve_font_sizes(doc, baseline).map_err(|e| e.to_string())?;
             if resolved.len() != body.len() {
                 return Err("sized source and body projection differ".into());
             }
-            (resolved, Vec::new(), false)
+            (resolved, Vec::new(), Vec::new(), false)
         }
         Profile::Sectioned(baseline) => {
             let resolved =
                 resolve_sectioned_table_flow(doc, baseline).map_err(|e| e.to_string())?;
-            if resolved.paragraphs.len() + resolved.tables.len() != body.len() {
+            if resolved.paragraphs.len() + resolved.tables.len() != body.len()
+                || resolved.hyperlinks.len() != resolved.paragraphs.len()
+            {
                 return Err("sized source and body projection differ".into());
             }
             (
                 resolved.paragraphs,
+                resolved.hyperlinks,
                 resolved.tables,
                 resolved.even_page_stories,
             )
         }
-        _ => (Vec::new(), Vec::new(), false),
+        _ => (Vec::new(), Vec::new(), Vec::new(), false),
     };
     let mut sizes = Vec::with_capacity(resolved.len() + checked_tables.len());
     let mut draft_sizes = Vec::with_capacity(sizes.capacity());
     let mut tables = Vec::with_capacity(checked_tables.len());
     let mut checked_tables = checked_tables.into_iter();
+    let mut checked_links = checked_links.iter();
     let mut resolved = resolved.iter();
     let mut paragraphs = Vec::with_capacity(body.len());
+    let mut links = Vec::with_capacity(body.len());
     let mut colors = if matches!(profile, Profile::Sectioned(_)) {
         Vec::with_capacity(body.len())
     } else {
@@ -206,6 +214,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 // numbering, section ends and edit targets keep their original indices.
                 paragraphs.push(String::new());
                 colors.push(Vec::new());
+                links.push(Vec::new());
                 sizes.push(ParagraphSize {
                     default: baseline,
                     spans: Vec::new(),
@@ -229,12 +238,20 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             ));
         }
         let style = paragraph_style(paragraph, profile).map_err(contextualize)?;
+        let mut link_spans = Vec::new();
         let (text, size) = if matches!(profile, Profile::Sectioned(_)) {
             // The sectioned opener validates and projects numbering after
             // the guarded text/size projection, before composing geometry.
             let mut spans = Vec::new();
-            let projected =
-                project_body_runs(&paragraph.inline_structure, metrics, Some(&mut spans));
+            let guarded = checked_links.next().ok_or_else(|| {
+                contextualize("raw and typed hyperlink projections differ".into())
+            })?;
+            let projected = project_body_runs(
+                &paragraph.inline_structure,
+                metrics,
+                Some(&mut spans),
+                Some((guarded, &mut link_spans)),
+            );
             colors.push(spans);
             projected
         } else {
@@ -242,6 +259,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         }
         .map_err(contextualize)?;
         paragraphs.push(text);
+        links.push(link_spans);
         if let Some(size) = size {
             sizes.push(size);
         }
@@ -267,6 +285,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         styles,
         sizes,
         colors,
+        links,
         draft_sizes,
         sections: page_sections,
         story_margins,
@@ -567,31 +586,30 @@ pub(crate) fn project_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
-    project_body_runs(inlines, metrics, None)
+    project_body_runs(inlines, metrics, None, None)
 }
 
 fn project_body_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
     mut colors: Option<&mut Vec<ColorSpan>>,
+    links: Option<(&[ResolvedBodyHyperlink], &mut Vec<LinkSpan>)>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
     let mut spans: Vec<SizeSpan> = Vec::new();
     let mut end = 0u32;
-    if metrics.is_some_and(|m| m.run_sizes.len() != inlines.len()) {
-        return Err("resolved run sizes differ from the paragraph projection".into());
-    }
-    for (index, node) in inlines.iter().enumerate() {
-        let ImportedInlineNode::Run(run) = node else {
-            let kind = match node {
-                ImportedInlineNode::Hyperlink(_) => "hyperlink",
-                ImportedInlineNode::Revision(_) => "revision",
-                ImportedInlineNode::Fraction { .. } => "fraction",
-                ImportedInlineNode::Opaque(name) => name,
-                _ => "inline node",
-            };
-            return Err(format!("inline {index}: unsupported {kind}"));
-        };
+    let (guarded, mut link_spans) =
+        links.map_or((&[][..], None), |(raw, spans)| (raw, Some(spans)));
+    let mut guarded = guarded.iter().peekable();
+    const SIZE_MISMATCH: &str = "resolved run sizes differ from the paragraph projection";
+    const LINK_MISMATCH: &str = "raw and typed hyperlink projections differ";
+    let mut run_count = 0;
+    let mut project_run = |run: &rocx::editor::ImportedRun, linked: bool, end: &mut u32| {
+        let index = run_count;
+        run_count += 1;
+        let size = metrics
+            .map(|m| m.run_sizes.get(index).copied().ok_or(SIZE_MISMATCH))
+            .transpose()?;
         let rgb = match run.format.color {
             Some(Color::Rgb(rgb)) if colors.is_some() => Some(rgb),
             _ => None,
@@ -612,22 +630,23 @@ fn project_body_runs(
         for item in &run.items {
             match item {
                 ImportedInline::Text(s) if !s.chars().any(char::is_control) => text.push_str(s),
-                ImportedInline::Break(BreakType::Line | BreakType::TextWrapping) => text.push('\n'),
+                ImportedInline::Break(BreakType::Line | BreakType::TextWrapping) if !linked => {
+                    text.push('\n');
+                }
                 _ => return Err(format!("run {index}: unsupported run content")),
             }
         }
-        if text.len() != first_byte && (metrics.is_some() || colors.is_some()) {
-            let start = end;
-            end = u32::try_from(text[first_byte..].chars().count())
+        if text.len() != first_byte && (size.is_some() || colors.is_some() || linked) {
+            let start = *end;
+            *end = u32::try_from(text[first_byte..].chars().count())
                 .ok()
                 .and_then(|count| end.checked_add(count))
                 .ok_or("too many scalars")?;
-            if let Some(metrics) = metrics {
-                let size = metrics.run_sizes[index];
+            if let Some(size) = size {
                 if let Some(previous) = spans.last_mut().filter(|span| span.size == size) {
-                    previous.end = end;
+                    previous.end = *end;
                 } else {
-                    spans.push(SizeSpan { end, size });
+                    spans.push(SizeSpan { end: *end, size });
                 }
             }
             if let (Some(colors), Some(rgb)) = (colors.as_deref_mut(), rgb) {
@@ -635,12 +654,67 @@ fn project_body_runs(
                     .last_mut()
                     .filter(|span| span.end == start && span.rgb == rgb)
                 {
-                    previous.end = end;
+                    previous.end = *end;
                 } else {
-                    colors.push(ColorSpan { start, end, rgb });
+                    colors.push(ColorSpan {
+                        start,
+                        end: *end,
+                        rgb,
+                    });
                 }
             }
         }
+        Ok(())
+    };
+    for (index, node) in inlines.iter().enumerate() {
+        let checked = guarded.next_if(|link| link.inline_index == index);
+        match (node, checked) {
+            (ImportedInlineNode::Run(run), None) => project_run(run, false, &mut end)?,
+            (ImportedInlineNode::Hyperlink(link), Some(raw)) => {
+                if link.relationship_id.as_deref() != Some(&raw.relationship_id)
+                    || link.bookmark.is_some()
+                    || link.tooltip.is_some()
+                    || link.children.len() != raw.run_count
+                {
+                    return Err(format!("inline {index}: {LINK_MISMATCH}"));
+                }
+                let start = end;
+                for child in &link.children {
+                    let ImportedInlineNode::Run(run) = child else {
+                        return Err(format!("inline {index}: {LINK_MISMATCH}"));
+                    };
+                    project_run(run, true, &mut end)?;
+                }
+                if start == end {
+                    return Err(format!("inline {index}: hyperlink requires nonempty text"));
+                }
+                link_spans
+                    .as_deref_mut()
+                    .ok_or(LINK_MISMATCH)?
+                    .push(LinkSpan {
+                        start,
+                        end,
+                        target: raw.target.clone(),
+                    });
+            }
+            (_, Some(_)) => return Err(format!("inline {index}: {LINK_MISMATCH}")),
+            (node, None) => {
+                let kind = match node {
+                    ImportedInlineNode::Hyperlink(_) => "hyperlink",
+                    ImportedInlineNode::Revision(_) => "revision",
+                    ImportedInlineNode::Fraction { .. } => "fraction",
+                    ImportedInlineNode::Opaque(name) => name,
+                    _ => "inline node",
+                };
+                return Err(format!("inline {index}: unsupported {kind}"));
+            }
+        }
+    }
+    if guarded.next().is_some() {
+        return Err(LINK_MISMATCH.into());
+    }
+    if metrics.is_some_and(|m| m.run_sizes.len() != run_count) {
+        return Err(SIZE_MISMATCH.into());
     }
     let size = metrics.map(|metrics| {
         if spans.len() == 1 && spans[0].size == metrics.default_size {
@@ -657,8 +731,8 @@ fn project_body_runs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rocx::ResolvedInline;
     use rocx::editor::{EditBatch, InlineAction, InlineEdit};
+    use rocx::{HyperlinkProperties, HyperlinkTarget, ResolvedHyperlink, ResolvedInline};
 
     #[test]
     fn sectioned_body_colors_coalesce_in_scalar_space_without_changing_text() {
@@ -715,6 +789,106 @@ mod tests {
     }
 
     #[test]
+    fn links_share_the_scalar_stream_with_sizes_and_colors_but_keep_distinct_boundaries() {
+        let doc =
+            ImportedDocument::open(include_bytes!("../tests/fixtures/physical-font-sizes.docx"))
+                .unwrap();
+        let legacy = section_sized_flow(&doc, 640).unwrap();
+        assert_eq!(legacy.links.len(), legacy.text.len());
+        assert!(legacy.links.iter().all(Vec::is_empty));
+        let BodyBlock::Paragraph(paragraph) = &doc.body()[0] else {
+            panic!("expected a paragraph");
+        };
+        let [
+            _,
+            ImportedInlineNode::Run(first),
+            ImportedInlineNode::Run(second),
+        ] = paragraph.inline_structure.as_slice()
+        else {
+            panic!("expected prefix and two replaceable runs");
+        };
+        let url = "HTTPS://example.test/guide?q=a&x=%20#top";
+        let target = HyperlinkTarget::external(url).unwrap();
+        let rgb = [0x12, 0xAB, 0x34];
+        let text = |text: &str, size| ResolvedInline::Text {
+            text: text.into(),
+            format: RunFormat {
+                size,
+                color: Some(Color::Rgb(rgb)),
+                ..RunFormat::default()
+            },
+            comment: None,
+            revision: None,
+        };
+        let link = |anchor, children| InlineEdit {
+            target: anchor,
+            action: InlineAction::Replace(ResolvedInline::Hyperlink(
+                ResolvedHyperlink::new(
+                    target.clone(),
+                    children,
+                    HyperlinkProperties::default().with_history(true),
+                )
+                .unwrap(),
+            )),
+        };
+        let bytes = doc
+            .preview_edits(EditBatch {
+                inline_edits: &[
+                    link(
+                        first.anchor.clone(),
+                        vec![text("é", Some(15.0)), text("x", Some(10.0))],
+                    ),
+                    link(second.anchor.clone(), vec![text("word", Some(10.0))]),
+                ],
+                ..Default::default()
+            })
+            .unwrap()
+            .to_docx()
+            .unwrap();
+        let doc = ImportedDocument::open(&bytes).unwrap();
+        let flow = sectioned_flow(&doc, 640).unwrap();
+        assert_eq!(flow.text[0], "small éxword");
+        assert_eq!(flow.links.len(), flow.text.len());
+        let [first, second] = flow.links[0].as_slice() else {
+            panic!("adjacent links must stay distinct");
+        };
+        assert_eq!((first.start, first.end, first.target.as_ref()), (6, 8, url));
+        assert_eq!(
+            (second.start, second.end, second.target.as_ref()),
+            (8, 12, url)
+        );
+        assert!(flow.links[1..].iter().all(Vec::is_empty));
+        let [color] = flow.colors[0].as_slice() else {
+            panic!("equal RGB should coalesce despite link boundaries");
+        };
+        assert_eq!((color.start, color.end, color.rgb), (6, 12, rgb));
+        let spans = &flow.sizes[0].spans;
+        assert_eq!((spans[1].end, spans[1].size), (7, 960));
+        assert_eq!((spans[2].end, spans[2].size), (12, 640));
+        assert!(
+            section_sized_flow(&doc, 640)
+                .err()
+                .unwrap()
+                .contains("unsupported w:hyperlink")
+        );
+
+        let BodyBlock::Paragraph(paragraph) = &doc.body()[0] else {
+            panic!("expected a paragraph");
+        };
+        let mut raw = resolve_sectioned_table_flow(&doc, 640).unwrap();
+        raw.hyperlinks[0][0].run_count += 1;
+        let err = project_body_runs(
+            &paragraph.inline_structure,
+            Some(&raw.paragraphs[0]),
+            None,
+            Some((&raw.hyperlinks[0], &mut Vec::new())),
+        )
+        .err()
+        .unwrap();
+        assert!(err.contains("hyperlink projections differ"), "{err}");
+    }
+
+    #[test]
     fn sectioned_table_preserves_body_slots_and_uses_typed_cell_text() {
         let doc = ImportedDocument::open(include_bytes!(
             "../tests/fixtures/physical-fixed-grid-table.docx"
@@ -734,6 +908,8 @@ mod tests {
         assert_eq!(flow.text, ["Before", "", "After"]);
         assert_eq!(flow.colors.len(), 3);
         assert!(flow.colors.iter().all(Vec::is_empty));
+        assert_eq!(flow.links.len(), 3);
+        assert!(flow.links.iter().all(Vec::is_empty));
         assert_eq!(flow.styles.len(), 3);
         assert_eq!(flow.draft_sizes, [768, 640, 768]);
         assert_eq!(

@@ -703,6 +703,74 @@ try {
   await mouse(move(colorStart), down, move(colorEnd), up);
   await waitFor(() => document.querySelector(".selection") && document.querySelector(".caret") &&
     document.querySelector("#status").textContent.includes("scalar offset"), "colored body text remains selectable");
+
+  const linkFixture = "physical-direct-hyperlink.docx";
+  const linkResponse = await fetch(new URL(linkFixture, url));
+  assert.equal(linkResponse.ok, true, `GET ${linkFixture}: ${linkResponse.status}`);
+  assert.deepEqual(Buffer.from(await linkResponse.arrayBuffer()), await readFile(new URL(
+    `../../../crates/rocx-layout/tests/fixtures/${linkFixture}`, import.meta.url,
+  )), "the served hyperlink DOCX matches the source fixture byte for byte");
+  const pageUrl = await session("/url");
+  const windows = await session("/window/handles");
+  await click("#linked");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-hyperlink.docx · read-only"),
+    "opened hyperlink DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+
+  const linkGeometry = await evaluate(async (fixture) => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(name)).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes(fixture));
+    const geometry = opened.geometry();
+    try {
+      const links = Array.from({ length: geometry.pageCount }, (_, i) => geometry.pageLinks(i)).flat();
+      const actual = [...document.querySelectorAll("svg.docx rect.link-region")].map((rect) => [
+        Number(rect.closest("svg").dataset.page),
+        ...["x", "y", "width", "height"].map((attr) => Number(rect.getAttribute(attr))),
+        getComputedStyle(rect).pointerEvents, getComputedStyle(rect).fill,
+      ]);
+      return {
+        links, actual, missing: geometry.pageLinks(geometry.pageCount) === undefined,
+        selection: geometry.selectionRects({ paragraph: 0, offset: 4 }, { paragraph: 0, offset: 15 }),
+      };
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  }, linkFixture);
+  const target = "https://example.invalid/original";
+  assert.deepEqual(linkGeometry.links.map(({ paragraph, start, end, target }) => [paragraph, start, end, target]), [
+    [0, 4, 15, target], [0, 4, 15, target],
+  ], "each wrapped fragment retains the stored target and full source scalar range");
+  assert.equal(linkGeometry.missing, true);
+  assert.deepEqual(linkGeometry.links.map(({ rect }) => rect), linkGeometry.selection,
+    "the wrapped link occupies the same rectangles as its scalar selection");
+  assert.deepEqual(linkGeometry.actual, linkGeometry.selection.map(({ page, left, right, top, bottom }) => [
+    page, left, top, right - left, bottom - top, "none", "rgb(188, 233, 235)",
+  ]), "the demo visibly paints inert rectangles over the link's source range");
+
+  const { page, left, right, top, bottom } = linkGeometry.links[0].rect;
+  await evaluate((index) => document.querySelector(`svg[data-page="${index}"]`).scrollIntoView({ block: "center" }), page);
+  const linkStart = await evaluate(pagePoint, page, (left * 3 + right) / 256, (top + bottom) / 128);
+  const linkEnd = await evaluate(pagePoint, page, (left + right * 3) / 256, (top + bottom) / 128);
+  await mouse(move(linkStart), down, up);
+  await waitFor(() => document.querySelector(".caret") && /paragraph 1 · scalar offset [5-9]$/.test(
+    document.querySelector("#status").textContent), "genuine click inside hyperlink yields a body caret");
+  await mouse(move(linkStart), down, move(linkEnd), up);
+  await waitFor(() => document.querySelector(".selection") && document.querySelector(".caret") &&
+    /paragraph 1 · scalar offset (?:[6-9]|10)$/.test(document.querySelector("#status").textContent),
+  "genuine drag within hyperlink yields a body selection");
+  assert.equal(await session("/url"), pageUrl);
+  assert.deepEqual(await session("/window/handles"), windows);
+  assert.ok(await evaluate((target) => !document.querySelector("svg.docx a") &&
+    !document.querySelector("#pages").innerHTML.includes(target) && !performance.getEntriesByName(target).length,
+  target), "hyperlink target is not emitted as DOM or requested by the page");
+  console.log("Firefox hyperlinks: wrapped link regions, real scalar hit and selection, no navigation");
+
   await click("#storyvariants");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-variant-page-stories.docx · read-only"),
     "opened first/even story DOCX");
