@@ -125,7 +125,7 @@ async def test_typed_reference_can_target_imported_bookmarks_but_not_ambiguous_n
 
 async def test_cached_fields_capture_images_and_keep_header_resources_with_the_owner(tmp_path: pathlib.Path) -> None:
     image = tmp_path / "field.png"
-    expected = (pathlib.Path(__file__).parents[1] / "fixtures/images/sample.png").read_bytes()
+    expected = (pathlib.Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png").read_bytes()
     image.write_bytes(expected)
     field = d.Field(d.FieldInstruction.page(), [d.ImageRun(data=image),
         d.Hyperlink("https://example.invalid/field", [d.TextRun("cached link")])])

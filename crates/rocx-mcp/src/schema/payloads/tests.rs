@@ -109,7 +109,7 @@ fn format_payloads_preserve_all_direct_properties_and_explicit_false() {
 
 #[test]
 fn resolves_inline_containers_and_leaf_content() {
-    let bytes = include_bytes!("../../../../../tests/fixtures/images/sample.png");
+    let bytes = include_bytes!("../../../../rocx-core/tests/fixtures/images/sample.png");
     let block: BlockInput = serde_json::from_value(json!({
         "kind": "paragraph",
         "paragraph": {"inlines": [

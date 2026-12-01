@@ -25,10 +25,10 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 echo "Packed artifact, consumers and DOCX outputs: $output"
-image="$root/tests/fixtures/images/sample.png"
+image="$root/crates/rocx-core/tests/fixtures/images/sample.png"
 images=$(dirname -- "$image")
 examples="$root/examples/javascript"
-editor="$root/tests/fixtures/imported-editor.docx"
+editor="$root/crates/rocx-core/tests/fixtures/imported-editor.docx"
 parity="$output/parity"
 oracles="$parity/rust"
 fixtures="$output/web/public/fixtures"
@@ -71,7 +71,7 @@ RUSTC_BOOTSTRAP=rocx cargo rustdoc --locked --lib --target-dir "$output/inventor
     "$PYTHON" "$provenance" check-install "$output" --consumer node
     test -f node_modules/rocx-docx/LICENSE
     tar -tzf node_modules/rocx-docx/rocx-source.tar.gz > source-files.txt
-    grep -Fx src/lib.rs source-files.txt
+    grep -Fx crates/rocx-core/src/lib.rs source-files.txt
     grep -Fx javascript/src/lib.rs source-files.txt
     node node-errors.mjs
     node init-retry.mjs
@@ -114,7 +114,7 @@ RUSTC_BOOTSTRAP=rocx cargo rustdoc --locked --lib --target-dir "$output/inventor
     node parity/drawings.mjs "$images" "$oracles/drawings.docx" "$oracles/pictures.docx" "$oracles/image-path.docx"
     node parity/structured.mjs "$image" "$oracles/structured.docx"
     node parity/tables.mjs "--rust=$oracles/tables.docx"
-    node parity/template.mjs "$root/assets/default.docx" "$image" "$editor" "$oracles"
+    node parity/template.mjs "$root/crates/rocx-core/assets/default.docx" "$image" "$editor" "$oracles"
 
     cp -R "$examples"/catalog "$examples/catalog.mjs" .
     node parity/integration/node.mjs "$fixtures" "$parity/node"

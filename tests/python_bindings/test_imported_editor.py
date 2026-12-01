@@ -42,7 +42,7 @@ from rocx.editor import (
     TableAnchor,
 )
 
-FIXTURES = Path(__file__).parents[1] / "fixtures"
+FIXTURES = Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures"
 
 
 def test_direct_flags_and_section_type_round_trip_with_snapshot_checks():
@@ -1143,7 +1143,7 @@ async def test_header_image_preview(mode, selected, affected):
     assert [(h.section_index, h.inherited) for h in headers] == [(0, False), (1, True)]
     assert headers[0].part_name == headers[1].part_name
     image = await d.ImageRun(
-        data=(Path(__file__).parents[1] / "fixtures/images/sample.png").read_bytes()
+        data=(FIXTURES / "images/sample.png").read_bytes()
     ).resolve()
     preview = document.preview_header_image(
         HeaderImageEdit(headers[selected].anchor, image, mode=mode)
@@ -1208,7 +1208,7 @@ async def test_header_image_edit_rejects_invalid_inputs_and_foreign_anchor():
     first, second = ImportedDocument.open(original), ImportedDocument.open(original)
     anchor = first.default_headers[0].anchor
     image = await d.ImageRun(
-        data=(Path(__file__).parents[1] / "fixtures/images/sample.png").read_bytes()
+        data=(FIXTURES / "images/sample.png").read_bytes()
     ).resolve()
     with pytest.raises(TypeError):
         HeaderImageEdit(anchor, image)

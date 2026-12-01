@@ -15,7 +15,7 @@ async def test_image_fields_accept_references_before_the_source_and_snapshots_do
 
     def data() -> bytes:
         calls.append("data")
-        return (pathlib.Path(__file__).parents[1] / "fixtures/images/sample.png").read_bytes()
+        return (pathlib.Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png").read_bytes()
 
     source = d.ImageRun(data=data, transformation=lambda: {"width": 36, "height": 18},
                         alt_text=lambda: {"title": "λ picture"})
@@ -41,7 +41,7 @@ async def test_image_fields_start_concurrently_and_hidden_images_do_not_poll_opt
         await gate.wait()
         return result
 
-    data = (pathlib.Path(__file__).parents[1] / "fixtures/images/sample.png").read_bytes()
+    data = (pathlib.Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png").read_bytes()
     image = d.ImageRun(data=lambda: value("data", data),
                        transformation=lambda: value("transformation", None),
                        alt_text=lambda: value("alt_text", None))
@@ -66,7 +66,7 @@ async def test_image_option_producer_errors_preserve_the_original_cause(field: s
     def fail() -> None:
         raise failure
 
-    image = d.ImageRun(data=(pathlib.Path(__file__).parents[1] / "fixtures/images/sample.png").read_bytes())
+    image = d.ImageRun(data=(pathlib.Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png").read_bytes())
     setattr(image, field, fail)
     with pytest.raises(PermissionError) as error:
         await image.resolve()
@@ -182,7 +182,7 @@ async def test_cancelling_a_pass_drains_owned_work_but_not_external_computations
 
 
 async def test_image_snapshots_survive_source_mutation_and_deletion(tmp_path: pathlib.Path) -> None:
-    original = (pathlib.Path(__file__).parents[1] / "fixtures/images/sample.png").read_bytes()
+    original = (pathlib.Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png").read_bytes()
     image = tmp_path / "input.png"
     image.write_bytes(original)
     declaration = d.Document([d.Section(children=[d.Paragraph(children=[d.ImageRun(data=image)])])])
