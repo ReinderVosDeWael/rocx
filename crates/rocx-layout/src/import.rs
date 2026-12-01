@@ -36,6 +36,7 @@ pub(crate) struct Projection {
     pub(crate) underlines: Vec<Vec<UnderlineSpan>>,
     pub(crate) tab_stops: Vec<Vec<i32>>,
     pub(crate) field_paragraphs: Vec<usize>,
+    pub(crate) revision_paragraphs: Vec<usize>,
     // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
     pub(crate) draft_sizes: Vec<i32>,
@@ -217,6 +218,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     let mut checked_links = checked_links.iter();
     let mut checked_fields = checked_fields.iter();
     let mut field_paragraphs = Vec::new();
+    let mut revision_paragraphs = Vec::new();
     let mut resolved = resolved.iter();
     let mut paragraphs = Vec::with_capacity(body.len());
     let mut links = Vec::with_capacity(body.len());
@@ -336,6 +338,13 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             if !fields.is_empty() {
                 field_paragraphs.push(index);
             }
+            if paragraph
+                .inline_structure
+                .iter()
+                .any(|node| matches!(node, ImportedInlineNode::Revision(_)))
+            {
+                revision_paragraphs.push(index);
+            }
             let projected = project_body_runs(
                 &paragraph.inline_structure,
                 metrics,
@@ -404,6 +413,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         underlines,
         tab_stops,
         field_paragraphs,
+        revision_paragraphs,
         links,
         draft_sizes,
         sections: page_sections,
@@ -738,6 +748,7 @@ fn project_body_runs(
     let mut text = String::new();
     let mut spans: Vec<SizeSpan> = Vec::new();
     let mut end = 0u32;
+    let allow_revisions = links.is_some();
     let (guarded, mut link_spans) =
         links.map_or((&[][..], None), |(raw, spans)| (raw, Some(spans)));
     let mut guarded = guarded.iter().peekable();
@@ -859,6 +870,20 @@ fn project_body_runs(
         match (node, checked) {
             (ImportedInlineNode::Run(run), None) => {
                 project_run(TextRun::Ordinary(run), false, &mut end)?
+            }
+            (ImportedInlineNode::Revision(revision), None)
+                if allow_revisions && matches!(revision.kind, "insertion" | "deletion") =>
+            {
+                for child in &revision.children {
+                    let ImportedInlineNode::Run(run) = child else {
+                        return Err(format!(
+                            "inline {index}: expected a text-only tracked revision"
+                        ));
+                    };
+                    if revision.kind == "insertion" {
+                        project_run(TextRun::Ordinary(run), false, &mut end)?;
+                    }
+                }
             }
             (ImportedInlineNode::Hyperlink(link), Some(raw)) => {
                 if link.relationship_id.as_deref() != Some(&raw.relationship_id)

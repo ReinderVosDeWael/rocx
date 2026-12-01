@@ -209,6 +209,12 @@ in a direct, clean simple `DATE` or `TIME` field. The layout engine never
 evaluates the instruction. These paragraphs are selectable but not
 editable through layout previews.
 
+For eligible direct text-only tracked revisions the sectioned openers
+show the final text: inserted text is visible, deleted text is not.
+Offsets count displayed scalars and the entire revision paragraph is
+read-only in layout previews. Opening does not accept or reject
+revisions in the package.
+
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it
 starts. An oversized chain can split; explicit page breaks and section

@@ -931,12 +931,12 @@ try {
   assert.deepEqual(tabSelection, [[0, 0, 1920, 2], [0, 1, 1920, 6]]);
   console.log("Firefox explicit left tabs: selectable blank advances at the declared stop");
 
-  const fieldResult = await evaluate(async () => {
+  const readOnlyInline = (fixture, errorPattern) => evaluate(async (fixture, errorPattern) => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();
     const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
     const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
-    const opened = layout.openSizedSectionPages(await bytes("physical-stored-simple-field.docx"));
+    const opened = layout.openSizedSectionPages(await bytes(fixture));
     const geometry = opened.geometry();
     try {
       const point = { paragraph: 0, offset: 4 };
@@ -946,7 +946,7 @@ try {
       try {
         opened.previewInsert(caret.page, caret.x, caret.top, "!");
       } catch (error) {
-        refused = /simple field paragraphs are read-only/.test(String(error));
+        refused = String(error).includes(errorPattern);
       }
       return [selected.length, geometry.hitPosition(caret.page, caret.x, caret.top).point.offset, refused];
     } finally {
@@ -954,9 +954,11 @@ try {
       opened.free();
       layout.free();
     }
-  });
-  assert.deepEqual(fieldResult, [2, 4, true]);
+  }, fixture, errorPattern);
+  assert.deepEqual(await readOnlyInline("physical-stored-simple-field.docx", "simple field paragraphs are read-only"), [2, 4, true]);
   console.log("Firefox stored fields: wrapped scalar text with no edit preview");
+  assert.deepEqual(await readOnlyInline("physical-final-text-revisions.docx", "tracked revision paragraphs are read-only"), [2, 4, true]);
+  console.log("Firefox final tracked text: inserted scalars select; revision paragraphs are read-only");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

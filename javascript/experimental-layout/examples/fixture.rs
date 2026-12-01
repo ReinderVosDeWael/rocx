@@ -112,6 +112,7 @@ fn main() {
     let underlines = underline_fixture(font.clone(), font_size);
     let tabs = tab_fixture(font.clone(), font_size);
     let fields = field_fixture(font.clone(), font_size);
+    let final_text = final_text_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -179,6 +180,7 @@ fn main() {
             "underlines": underlines,
             "tabs": tabs,
             "fields": fields,
+            "finalText": final_text,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -199,6 +201,22 @@ fn field_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "../../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field-alt.docx"
         )[..],
     ];
+    read_only_inline_fixture(font, font_size, sources)
+}
+
+fn final_text_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let sources = [
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-final-text-revisions.docx"
+        )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-final-text-revisions-alt.docx"
+        )[..],
+    ];
+    read_only_inline_fixture(font, font_size, sources)
+}
+
+fn read_only_inline_fixture(font: Vec<u8>, font_size: i32, sources: [&[u8]; 2]) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let revisions: Vec<_> = sources
         .into_iter()
