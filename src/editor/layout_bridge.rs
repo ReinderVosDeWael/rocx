@@ -14,6 +14,7 @@ type Check = std::result::Result<(), String>;
 mod final_revisions;
 mod font_sizes;
 mod hyperlinks;
+mod inline_controls;
 mod inline_images;
 mod numbering;
 mod sectioned;
@@ -24,7 +25,7 @@ mod tables;
 pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
 pub use numbering::{DecimalListSpec, decimal_list_specs};
-pub use stored_fields::ResolvedStoredField;
+pub use stored_fields::ResolvedStoredInline;
 pub use stories::resolve_story_font_sizes;
 pub use tables::{
     FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
@@ -319,6 +320,9 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
             }
             "w:ins" | "w:del" if matches!(profile, Profile::SectionedTableFlow) => {
                 final_revisions::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            "w:sdt" if matches!(profile, Profile::SectionedTableFlow) => {
+                inline_controls::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
             }
             _ => return Err(format!("unsupported {}", child.name)),
         }

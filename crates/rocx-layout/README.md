@@ -215,6 +215,11 @@ Offsets count displayed scalars and the entire revision paragraph is
 read-only in layout previews. Opening does not accept or reject
 revisions in the package.
 
+Unbound direct inline plain-text controls also display only their
+stored text. Their paragraphs are selectable but read-only. Bound,
+nested, multiline, or placeholder content controls are not supported
+by this profile.
+
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it
 starts. An oversized chain can split; explicit page breaks and section
