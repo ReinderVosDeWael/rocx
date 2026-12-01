@@ -20,8 +20,8 @@ decoded margins and parity blank, and clicks visible margin ink to
 confirm it cannot create a body caret.
 The shared painter also draws qualified generated list labels at the
 first body baseline. They do not create editable source offsets. The
-browser list fixture stays on the reference painter until its migration
-is qualified.
+browser list fixture uses shared SVG; Firefox verifies decoded gutter
+ink, body selection, and no body caret when clicking the label.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |
