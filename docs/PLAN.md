@@ -255,7 +255,12 @@ columns still reject.
 Rust, installed Python and 41 native/Wasm parity tests passed locally
 ([PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)).
 [Writer hyphenation suppression (#168)](https://github.com/ReinderVosDeWael/rocx/issues/168)
-is queued separately for qualification with the font changes.
+accepts explicit suppression in sectioned document defaults. Active
+dictionary hyphenation without suppression remains rejected. The focused
+guard tests cover suppression independently of the corpus fixture's
+earlier inline page-break rejection. Native Rust,
+installed Python and all 41 native/Wasm parity tests passed locally
+([PR #170](https://github.com/ReinderVosDeWael/rocx/pull/170)).
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
 implements an opt-in caller-supplied catalog with one effective face per
 paragraph and face-aware caching and outline lookup. Pinned DejaVu and Noto
