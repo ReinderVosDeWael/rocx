@@ -139,6 +139,7 @@ def check(args, target):
         check_page_stories(session, target)
         check_decimal_lists(session, target)
         check_fixed_grid_tables(session, target)
+        check_horizontal_table_span(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -423,6 +424,28 @@ def check_fixed_grid_tables(session, target):
         assert ElementTree.tostring(ElementTree.fromstring(before.read(main)).find(f".//{tag}")) == (
             ElementTree.tostring(ElementTree.fromstring(after.read(main)).find(f".//{tag}"))
         )
+
+
+def check_horizontal_table_span(session, target):
+    from docx import Document
+
+    path = TESTS / "fixtures" / "physical-horizontal-table-span.docx"
+    opened = session.open_sized_section_pages(path.read_bytes())
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert snapshot.page_count == len(native) == 2
+    for page, output in enumerate(native):
+        assert json.loads(snapshot.page_table_rows_json(page)) == output["tables"]
+        assert json.loads(snapshot.page_json(page)) == output["rows"]
+    merged, = native[0]["tables"][0]["cells"]
+    assert merged["width"] == 5120 and len(merged["rows"]) == 1
+    caret = snapshot.caret_box(2, 2, downstream=True)
+    assert caret.page == 1 and snapshot.hit_test(caret.page, caret.x, caret.top) == (2, 2)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+    document = Document(BytesIO(edited))
+    assert document.paragraphs[1].text == "Af!ter"
+    assert document.tables[0].cell(0, 0).grid_span == 2
 
 
 if __name__ == "__main__":

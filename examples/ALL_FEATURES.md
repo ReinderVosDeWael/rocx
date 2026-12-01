@@ -26,6 +26,8 @@ The widow-control fixture balances four wrapped rows across two sheets
 without changing line wraps or editable offsets.
 The fixed-grid table fixture moves a whole row onto a sheet with no
 editable body text and preserves the table when editing a later paragraph.
+The horizontal-span fixture wraps one physical cell at the combined width
+of two grid columns, without adding body text stops.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

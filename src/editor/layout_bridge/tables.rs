@@ -320,20 +320,23 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<Vec<&'a Node>> {
         return Err("expected active w:cantSplit".into());
     }
     let mut paragraphs = Vec::with_capacity(widths.len());
-    for (index, &width) in widths.iter().enumerate() {
-        let cell = elements
-            .next()
-            .filter(|cell| cell.name == "w:tc")
-            .ok_or_else(|| format!("missing cell {index}"))?;
-        paragraphs.push(table_cell(cell, width).map_err(|error| format!("cell {index}: {error}"))?);
+    let mut column = 0;
+    for (index, cell) in elements.enumerate() {
+        let (paragraph, span) = table_cell(cell, &widths[column..])
+            .map_err(|error| format!("cell {index}: {error}"))?;
+        paragraphs.push(paragraph);
+        column += span;
     }
-    if elements.next().is_some() {
-        return Err("row has more cells than grid columns".into());
+    if column != widths.len() {
+        return Err("row does not cover its fixed grid".into());
     }
     Ok(paragraphs)
 }
 
-fn table_cell(node: &Node, width: u32) -> Check<&Node> {
+fn table_cell<'a>(node: &'a Node, widths: &[u32]) -> Check<(&'a Node, usize)> {
+    if node.name != "w:tc" {
+        return Err("expected a direct table cell".into());
+    }
     attrs(node, &[])?;
     content(node, Children::Elements)?;
     let Some([props, text]) = exact_elements(node) else {
@@ -344,14 +347,31 @@ fn table_cell(node: &Node, width: u32) -> Check<&Node> {
     if props.name != "w:tcPr" || text.name != "w:p" {
         return Err("expected w:tcPr followed by w:p".into());
     }
-    let Some([cell_width]) = exact_elements(props) else {
-        return Err("expected only w:tcW in w:tcPr".into());
+    let mut properties = props.elements();
+    let cell_width = properties.next().ok_or("missing w:tcW")?;
+    let span = if let Some(span) = properties.next() {
+        if span.name != "w:gridSpan" || properties.next().is_some() {
+            return Err("expected only w:tcW and optional w:gridSpan in w:tcPr".into());
+        }
+        attrs(span, &["w:val"])?;
+        content(span, Children::Empty)?;
+        span.get("w:val")
+            .and_then(unsigned_decimal)
+            .and_then(|span| usize::try_from(span).ok())
+            .filter(|&span| span > 0)
+            .ok_or("expected positive horizontal grid span")?
+    } else {
+        1
     };
-    if twips(cell_width, "w:tcW")? != width {
-        return Err("cell width differs from its grid column".into());
+    let covered = widths
+        .get(..span)
+        .ok_or("cell span exceeds the remaining grid")?;
+    let expected = covered.iter().map(|&width| u64::from(width)).sum::<u64>();
+    if u64::from(twips(cell_width, "w:tcW")?) != expected {
+        return Err("cell width differs from its covered grid columns".into());
     }
     paragraph(text, Profile::CellFontSizes)?;
-    Ok(text)
+    Ok((text, span))
 }
 
 #[cfg(test)]
@@ -535,7 +555,11 @@ mod tests {
             .child_mut("w:tcPr")
             .unwrap()
             .push(Node::new("w:gridSpan").attr("w:val", 2));
-        assert!(table(&merged, 1).unwrap_err().contains("only w:tcW"));
+        assert!(
+            table(&merged, 1)
+                .unwrap_err()
+                .contains("covered grid columns")
+        );
     }
 
     #[test]

@@ -144,8 +144,10 @@ cell widths, table-wide cell margins, and direct `cantSplit` on each row.
 A cell contains one plain size-aware paragraph. A row advances body flow
 by the height of its tallest cell including margins, and starts a fresh
 sheet if it cannot fit in the remaining space. Unsupported table styles,
-auto-fit, spans, merges, nested tables, and rows too tall for a fresh sheet
-are rejected. Table paint is separate from body caret hits and editing.
+auto-fit, vertical merges, nested tables, and rows too tall for a fresh sheet
+are rejected. Direct horizontal spans are accepted when the row covers
+its grid exactly and each cell declares the width of the columns it covers.
+Table paint is separate from body caret hits and editing.
 An existing page with no table rows returns an empty collection from the
 table query; missing pages return no result.
 

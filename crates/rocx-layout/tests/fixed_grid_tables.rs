@@ -1,7 +1,51 @@
 use rocx_layout::{Affinity, CaretMove, LayoutSession, TextPoint};
 
 const INPUT: &[u8] = include_bytes!("fixtures/physical-fixed-grid-table.docx");
+const SPAN: &[u8] = include_bytes!("fixtures/physical-horizontal-table-span.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
+
+#[test]
+fn horizontal_span_wraps_once_at_the_union_width() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let previous = session.open_sized_section_pages(INPUT).unwrap();
+    let warm = session.open_sized_section_pages(SPAN).unwrap();
+    let cold = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0)
+        .unwrap()
+        .open_sized_section_pages(SPAN)
+        .unwrap();
+    let snapshot = warm.geometry();
+    assert_eq!(previous.geometry().rows.len(), 3);
+    assert_eq!(snapshot.rows.len(), 2);
+    assert_eq!(snapshot.rows, cold.geometry().rows);
+    assert_eq!(snapshot.layout.reuse.line_hits, 2);
+    for page in 0..snapshot.rows.len() {
+        assert_eq!(
+            snapshot.page_table_rows(page),
+            cold.geometry().page_table_rows(page)
+        );
+    }
+    let merged = &snapshot.page_table_rows(0).unwrap()[0];
+    assert_eq!(merged.cells.len(), 1);
+    assert_eq!(
+        (merged.cells[0].width, merged.cells[0].lines.len()),
+        (5120, 1)
+    );
+    assert_eq!(snapshot.page_table_rows(1).unwrap()[0].cells.len(), 2);
+    let after = snapshot
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    assert_eq!(after.page, 1);
+    assert_eq!(
+        snapshot.hit_test(after.page, after.x, after.top),
+        Some((2, 2))
+    );
+}
 
 #[test]
 fn table_only_sheet_reserves_real_flow_space_without_text_stops() {

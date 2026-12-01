@@ -97,8 +97,13 @@ and its linked issues are closed.
 (#115)](https://github.com/ReinderVosDeWael/rocx/issues/115) are the next
 layout block. The shared kernel now places whole rows and keeps cell
 paint separate from body caret coordinates, including table-only sheets.
-Firefox verifies the painted cells and body-only selection. The next
-table extension is [horizontal cell spans (#117)](https://github.com/ReinderVosDeWael/rocx/issues/117).
+Firefox verifies the painted cells and body-only selection
+([PR #118](https://github.com/ReinderVosDeWael/rocx/pull/118)).
+[Horizontal cell spans (#117)](https://github.com/ReinderVosDeWael/rocx/issues/117)
+reuse the same renderer with cell widths taken from the covered grid
+columns. [Repeated table headers (#119)](https://github.com/ReinderVosDeWael/rocx/issues/119)
+will reserve space for leading header rows on continuation sheets.
+Vertical merges and row fragmentation remain separate slices.
 
 ## Active interface milestone: local MCP server (#52)
 

@@ -27,9 +27,15 @@ pub struct TableRow {
 
 pub(crate) struct TableInput {
     pub(crate) body_index: usize,
-    pub(crate) widths: Vec<i32>,
+    pub(crate) width: i32,
     pub(crate) margins: [i32; 4],
-    pub(crate) rows: Vec<Vec<(String, ParagraphSize)>>,
+    pub(crate) rows: Vec<Vec<CellInput>>,
+}
+
+pub(crate) struct CellInput {
+    pub(crate) text: String,
+    pub(crate) size: ParagraphSize,
+    pub(crate) width: i32,
 }
 
 pub(crate) type PreparedTables = BTreeMap<usize, Arc<Vec<TableRow>>>;
@@ -51,8 +57,7 @@ impl LayoutSession {
                 .spec;
             let height = page.height - page.top - page.bottom;
             let width = page.width - page.left - page.right;
-            let table_width: i64 = input.widths.iter().map(|&w| i64::from(w)).sum();
-            if table_width > i64::from(width) {
+            if input.width > width {
                 return Err(format!(
                     "body block {block}: table exceeds the page body width"
                 ));
@@ -64,17 +69,17 @@ impl LayoutSession {
                 if total_cells > 8192 {
                     return Err("too many table cells for this layout profile".into());
                 }
-                if cell_inputs.len() != input.widths.len() || cell_inputs.is_empty() {
+                let total_width: i64 = cell_inputs.iter().map(|cell| i64::from(cell.width)).sum();
+                if total_width != i64::from(input.width) || cell_inputs.is_empty() {
                     return Err(format!(
-                        "body block {block}, row {row}: cell count differs from grid"
+                        "body block {block}, row {row}: cells do not cover the grid"
                     ));
                 }
                 let mut cells = Vec::with_capacity(cell_inputs.len());
                 let mut x = 0;
                 let mut deepest = 0;
-                for (index, ((text, size), &width)) in
-                    cell_inputs.iter().zip(&input.widths).enumerate()
-                {
+                for (index, CellInput { text, size, width }) in cell_inputs.iter().enumerate() {
+                    let width = *width;
                     total_text += text.len();
                     if total_text > 512 * 1024 {
                         return Err("table text exceeds 512 KiB for this layout profile".into());
@@ -191,11 +196,19 @@ mod tests {
         let text = ["Before", "", "After"].map(str::to_string);
         let mut input = [TableInput {
             body_index: 1,
-            widths: vec![2560],
+            width: 2560,
             margins: [128; 4],
             rows: vec![
-                vec![("Alpha Delta".into(), size.clone())],
-                vec![("Left".into(), size)],
+                vec![CellInput {
+                    text: "Alpha Delta".into(),
+                    size: size.clone(),
+                    width: 2560,
+                }],
+                vec![CellInput {
+                    text: "Left".into(),
+                    size,
+                    width: 2560,
+                }],
             ],
         }];
         let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
@@ -206,7 +219,7 @@ mod tests {
         };
         let before = layout(&mut session, &input);
         assert_eq!(before.rows.len(), 3);
-        input[0].rows[1][0].0 = "End".into();
+        input[0].rows[1][0].text = "End".into();
         let paint_edit = layout(&mut session, &input);
         assert_eq!(paint_edit.layout.reuse.page_hits, 2);
         assert!(Arc::ptr_eq(
@@ -215,7 +228,7 @@ mod tests {
         ));
         assert_ne!(before.table_rows[2], paint_edit.table_rows[2]);
 
-        input[0].rows[0][0].0 = "Alpha".into();
+        input[0].rows[0][0].text = "Alpha".into();
         let shrunk = layout(&mut session, &input);
         let cold = layout(
             &mut LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0).unwrap(),

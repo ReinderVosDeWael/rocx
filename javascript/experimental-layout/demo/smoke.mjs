@@ -563,6 +563,18 @@ try {
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
     !document.querySelector(".caret, .selection"), "click on table ink clears body selection without a hit");
   console.log("Firefox fixed-grid DOCX: wrapped cell outlines, table-only sheet and body-only selection");
+
+  await click("#spanned");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-horizontal-table-span.docx · read-only"),
+    "opened horizontal table span DOCX");
+  const spanPages = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) =>
+    Array.from(page.querySelectorAll("[data-table-cell]"), (cell) =>
+      new Set([...cell.querySelectorAll("use")].map((glyph) => glyph.transform.baseVal.getItem(0).matrix.f)).size)));
+  assert.deepEqual(spanPages, [[1], [1, 1]], "the first physical cell uses its full span without repagination artifacts");
+  const spanCell = await tablePoint('[data-table-row="0"] use');
+  await mouse(move(spanCell), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no hit on merged cell ink");
+  console.log("Firefox table spans: one merged cell before two ordinary cells, on two sheets");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

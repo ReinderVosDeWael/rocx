@@ -54,7 +54,18 @@ fn main() {
     let sections = next_page_fixture(font.clone(), font_size);
     let stories = story_fixture(font.clone(), font_size);
     let lists = decimal_list_fixture(font.clone(), font_size);
-    let tables = table_fixture(font.clone(), font_size);
+    let tables = table_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx"),
+    );
+    let table_span = table_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-horizontal-table-span.docx"
+        ),
+    );
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -109,6 +120,7 @@ fn main() {
             "stories": stories,
             "lists": lists,
             "tables": tables,
+            "tableSpan": table_span,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -120,9 +132,7 @@ fn main() {
     );
 }
 
-fn table_fixture(font: Vec<u8>, font_size: i32) -> Value {
-    let input =
-        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
+fn table_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let source = session.open_sized_section_pages(input).unwrap();
     let geometry = source.geometry();
