@@ -34,7 +34,8 @@ Serve `rocx.js`, `rocx_bg.wasm` and the supplied font over HTTP. The generated
 `session.paintPageSvg(snapshot, pageIndex)` consumes an existing physical
 snapshot created by that session and returns a self-contained SVG. It throws
 an `Error` with a renderer category in `name` (e.g. `PageOutOfRange`,
-`ForeignSnapshot`, `UnsupportedLayer`). See the [body-ink profile and native
+`ForeignSnapshot`, `UnsupportedLayer`). Direct RGB body glyph colors are
+included. See the [body-ink profile and native
 example](../../crates/rocx-render/README.md) for the scope.
 
 For example, from a browser module or module worker:

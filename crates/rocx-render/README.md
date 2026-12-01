@@ -7,9 +7,10 @@ one that produced the existing snapshot; the page index is zero-based.
 The checkout-only browser Wasm adapter exposes the same operation as
 `session.paintPageSvg(snapshot, pageIndex)`.
 
-The SVG has white paper and black body ink, including mixed glyph sizes
-and the snapshot's resolved per-paragraph faces. Page width and height
-are in points; the viewBox and positioned baselines are in 1/64 point.
+The SVG has white paper and black body ink with the snapshot's direct RGB
+overrides, mixed glyph sizes and resolved per-paragraph faces. Page width
+and height are in points; the viewBox and positioned baselines are in
+1/64 point.
 An outline uses its own face's units per em, with y flipped at its baseline.
 Local path definitions contain all ink; there are no font, text, or external
 resource dependencies. Blank physical sheets and empty outlines such as
@@ -18,7 +19,7 @@ and revisions of the same face; `clear_cache` releases its cache.
 
 This slice accepts static TrueType outline faces at index zero. Other face
 formats and any face advertising color/bitmap/SVG glyphs are unsupported.
-If a page has headers, footers, labels, tables, direct glyph colors, links,
+If a page has headers, footers, labels, tables, links,
 inline images, underlines, or footnotes, it returns `UnsupportedLayer`
 instead of exporting partial ink. The renderer does not open DOCX files,
 shape, wrap, edit, or calculate selection and caret overlays.

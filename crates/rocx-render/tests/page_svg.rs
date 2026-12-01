@@ -252,6 +252,46 @@ fn uses_actual_sheet_dimensions_and_supports_a_real_parity_blank() {
 }
 
 #[test]
+fn direct_run_colors_repaint_the_same_positions_and_outlines() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let original = layout
+        .open_sized_section_pages(fixture!("physical-direct-run-colors"))
+        .unwrap();
+    let alternate = layout
+        .open_sized_section_pages(fixture!("physical-direct-run-colors-alternate"))
+        .unwrap();
+    assert_eq!(original.geometry().rows, alternate.geometry().rows);
+    let mut colored_glyphs = [0; 2];
+    let mut default_glyphs = 0;
+    for page in 0..original.geometry().rows.len() {
+        let before = painter
+            .paint_page_svg(&layout, original.geometry(), page)
+            .unwrap();
+        let after = painter
+            .paint_page_svg(&layout, alternate.geometry(), page)
+            .unwrap();
+        let doc = Document::parse(&before).unwrap();
+        for placed in elements(&doc, "use") {
+            match placed.attribute("fill") {
+                Some("#c02030") => colored_glyphs[0] += 1,
+                Some("#2050b0") => colored_glyphs[1] += 1,
+                None => default_glyphs += 1,
+                fill => panic!("unexpected fill: {fill:?}"),
+            }
+        }
+        assert_eq!(
+            before
+                .replace(r##"fill="#c02030""##, r##"fill="#a03050""##)
+                .replace(r##"fill="#2050b0""##, r##"fill="#3070c0""##),
+            after
+        );
+    }
+    assert_eq!(colored_glyphs, [5, 5]);
+    assert!(default_glyphs > 0);
+}
+
+#[test]
 fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
     let mut layout = session();
     let mut painter = PagePainter::default();
@@ -259,7 +299,6 @@ fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
         (Layer::Header, fixture!("physical-default-page-stories")),
         (Layer::ListLabels, fixture!("physical-decimal-lists")),
         (Layer::Tables, fixture!("physical-fixed-grid-table")),
-        (Layer::GlyphColors, fixture!("physical-direct-run-colors")),
         (Layer::Links, fixture!("physical-direct-hyperlink")),
         (Layer::Images, fixture!("physical-inline-png")),
         (Layer::Underlines, fixture!("physical-direct-underlines")),
@@ -274,7 +313,6 @@ fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
                 .is_some(),
             Layer::ListLabels => !snapshot.page_list_labels(page).unwrap().is_empty(),
             Layer::Tables => !snapshot.page_table_rows(page).unwrap().is_empty(),
-            Layer::GlyphColors => !snapshot.page_glyph_colors(page).unwrap().is_empty(),
             Layer::Links => !snapshot.page_links(page).unwrap().is_empty(),
             Layer::Images => !snapshot.page_images(page).unwrap().is_empty(),
             Layer::Underlines => !snapshot.page_underlines(page).unwrap().is_empty(),

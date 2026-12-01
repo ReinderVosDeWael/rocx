@@ -16,7 +16,6 @@ pub enum Layer {
     Footer,
     ListLabels,
     Tables,
-    GlyphColors,
     Links,
     Images,
     Underlines,
@@ -92,7 +91,8 @@ impl PagePainter {
 
     /// Serialize a self-contained, white-paper SVG from an existing snapshot.
     /// Dimensions are in points; the viewBox and positions use 1/64 point.
-    /// Unsupported layers and non-static/non-TrueType resources fail closed.
+    /// Direct body glyph colors override black ink. Unsupported layers and
+    /// non-static/non-TrueType resources fail closed.
     pub fn paint_page_svg(
         &mut self,
         session: &LayoutSession,
@@ -134,7 +134,10 @@ impl PagePainter {
         let mut parsed_faces = [None, None];
         let mut used = BTreeSet::new();
         let mut body = String::new();
-        for (row, placement) in rows.iter().zip(placements.iter()) {
+        let mut colors = snapshot
+            .page_glyph_colors(page)
+            .ok_or_else(|| invalid.clone())?;
+        for (row_index, (row, placement)) in rows.iter().zip(placements.iter()).enumerate() {
             if (row.paragraph, row.line) != (placement.paragraph, placement.line) {
                 return Err(invalid);
             }
@@ -147,6 +150,19 @@ impl PagePainter {
             let slot = snapshot
                 .paragraph_font_slot(row.paragraph)
                 .ok_or_else(|| invalid.clone())?;
+            let (row_colors, rest) =
+                colors.split_at(colors.partition_point(|span| span.row == row_index));
+            colors = rest;
+            let mut previous_end = 0;
+            for span in row_colors {
+                if span.start < previous_end
+                    || span.end <= span.start
+                    || span.end > line.glyphs.len()
+                {
+                    return Err(invalid);
+                }
+                previous_end = span.end;
+            }
             if line.glyphs.is_empty() {
                 continue;
             }
@@ -160,7 +176,8 @@ impl PagePainter {
                     Some(parse_face(bytes).ok_or(RenderError::UnsupportedFace { slot })?);
             }
             let face = parsed_faces[i].as_ref().unwrap();
-            for g in &line.glyphs {
+            let mut row_colors = row_colors.iter().peekable();
+            for (glyph_index, g) in line.glyphs.iter().enumerate() {
                 if g.font_size <= 0 {
                     return Err(invalid);
                 }
@@ -187,12 +204,26 @@ impl PagePainter {
                 let x = i64::from(row.x) + i64::from(g.x);
                 let y = i64::from(row.baseline) + i64::from(g.y);
                 used.insert((slot, id));
-                writeln!(
+                while row_colors
+                    .peek()
+                    .is_some_and(|span| span.end <= glyph_index)
+                {
+                    row_colors.next();
+                }
+                write!(
                     body,
-                    r##"<use href="#f{slot}g{id}" transform="translate({x} {y}) scale({scale} -{scale})"/>"##
+                    r##"<use href="#f{slot}g{id}" transform="translate({x} {y}) scale({scale} -{scale})""##
                 )
                 .unwrap();
+                if let Some(span) = row_colors.peek().filter(|span| span.start <= glyph_index) {
+                    let [r, g, b] = span.rgb;
+                    write!(body, r##" fill="#{r:02x}{g:02x}{b:02x}""##).unwrap();
+                }
+                body.push_str("/>\n");
             }
+        }
+        if !colors.is_empty() {
+            return Err(invalid);
         }
         let (w, h) = (spec.width, spec.height);
         let mut svg = format!(
@@ -228,10 +259,6 @@ fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> 
         (Layer::ListLabels, nonempty(snapshot.page_list_labels(page))),
         (Layer::Tables, nonempty(snapshot.page_table_rows(page))),
         (Layer::Underlines, nonempty(snapshot.page_underlines(page))),
-        (
-            Layer::GlyphColors,
-            nonempty(snapshot.page_glyph_colors(page)),
-        ),
         (Layer::Links, nonempty(snapshot.page_links(page))),
         (Layer::Images, nonempty(snapshot.page_images(page))),
         (Layer::Footnotes, nonempty(snapshot.page_footnotes(page))),
