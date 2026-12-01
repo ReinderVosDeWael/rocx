@@ -699,8 +699,19 @@ fn trailing_page_break_fixture(font: Vec<u8>, font_size: i32) -> Value {
     const SPLIT: &[u8] = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break.docx"
     );
+    const START: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break-start.docx"
+    );
+    plain_section_revisions(font, font_size, [FLAT, SPLIT, FLAT, START])
+}
+
+fn plain_section_revisions<const N: usize>(
+    font: Vec<u8>,
+    font_size: i32,
+    inputs: [&[u8]; N],
+) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
-    json!([FLAT, SPLIT, FLAT].map(|docx| {
+    let revisions = inputs.map(|docx| {
         let opened = session.open_sized_section_pages(docx).unwrap();
         let geometry = opened.geometry();
         let caret = geometry
@@ -716,7 +727,8 @@ fn trailing_page_break_fixture(font: Vec<u8>, font_size: i32) -> Value {
             .preview_insert(caret.page, caret.x, caret.top, "!")
             .unwrap();
         json!({ "snapshot": physical_result(geometry), "export": export })
-    }))
+    });
+    json!(revisions.as_slice())
 }
 
 fn roman_list_fixture(font: Vec<u8>, font_size: i32) -> Value {

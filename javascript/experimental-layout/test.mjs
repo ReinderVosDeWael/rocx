@@ -930,7 +930,7 @@ test("list labels match native paint and preserve body edit coordinates", async 
 test("trailing inline page breaks move the successor without adding scalar stops", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
-    for (const [revision, suffix] of ["-flat", "", "-flat"].entries()) {
+    for (const [revision, suffix] of ["-flat", "", "-flat", "-start"].entries()) {
       const bytes = await readFile(new URL(
         `../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break${suffix}.docx`, import.meta.url));
       const source = session.openSizedSectionPages(bytes);
@@ -939,9 +939,9 @@ test("trailing inline page breaks move the successor without adding scalar stops
         const native = fixture.inlineBreak[revision];
         checkPhysical(geometry, native.snapshot, revision + 1);
         const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
-        assert.equal(caret.page, revision === 1 ? 1 : 0);
+        assert.equal(caret.page, suffix === "-flat" ? 0 : 1);
         assert.equal(geometry.caretBox({ paragraph: 0, offset: 7 }, "downstream"), undefined);
-        if (revision === 1) {
+        if (suffix !== "-flat") {
           const before = geometry.caretBox({ paragraph: 0, offset: 6 }, "downstream");
           assert.throws(() => source.previewInsert(before.page, before.x, before.top, "!"), /read-only/);
         }

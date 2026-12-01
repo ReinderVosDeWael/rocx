@@ -921,20 +921,22 @@ def check_roman_lists(session, target):
 
 def check_trailing_inline_break(session, target):
     from docx import Document
+    from docx.oxml.ns import qn
     from lxml import etree
 
-    for suffix in ("-flat", ""):
+    for suffix in ("-flat", "", "-start"):
         path = TESTS / "fixtures" / f"physical-trailing-page-break{suffix}.docx"
         source = path.read_bytes()
         opened = session.open_sized_section_pages(source)
         snapshot = opened.geometry
         native = json.loads(native_output(target, "next_page_sections", path))
-        assert len(native) == snapshot.page_count == (1 if suffix else 2)
+        has_break = suffix != "-flat"
+        assert len(native) == snapshot.page_count == (2 if has_break else 1)
         for page, expected in enumerate(native):
             assert json.loads(snapshot.page_json(page)) == expected["rows"]
         caret = snapshot.caret_box(1, 2, downstream=True)
-        assert caret.page == (0 if suffix else 1)
-        if not suffix:
+        assert caret.page == (1 if has_break else 0)
+        if has_break:
             before = snapshot.caret_box(0, 6, downstream=True)
             try:
                 opened.preview_insert(before.page, before.x, before.top, "!")
@@ -952,6 +954,10 @@ def check_trailing_inline_break(session, target):
         before_xml = etree.tostring(original.paragraphs[0]._p, method="c14n", exclusive=True)
         after_xml = etree.tostring(updated.paragraphs[0]._p, method="c14n", exclusive=True)
         assert before_xml == after_xml
+        if suffix == "-start":
+            for paragraph in updated.paragraphs:
+                assert paragraph._p.pPr.find(qn("w:bidi")).get(qn("w:val")) == "0"
+                assert paragraph._p.pPr.find(qn("w:jc")).get(qn("w:val")) == "start"
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
