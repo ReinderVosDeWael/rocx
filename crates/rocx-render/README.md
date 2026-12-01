@@ -33,3 +33,8 @@ cargo run --locked --quiet -p rocx-render --example paint_page -- \
   crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx 1 > page-two.svg
 cargo test --locked -p rocx-render --all-targets
 ```
+
+`physical-renderer-mixed-sections.docx` is independently generated with
+`python-docx`. Its two differently sized sheets each have 12 pt and
+19.5 pt runs on the same baseline. The renderer tests check both sheets'
+SVG transforms and compare their bytes between native Rust and Wasm.

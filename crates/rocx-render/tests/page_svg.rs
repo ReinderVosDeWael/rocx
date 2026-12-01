@@ -154,6 +154,47 @@ fn mixed_run_sizes_use_each_glyphs_scale_and_positions() {
 }
 
 #[test]
+fn both_sheets_keep_mixed_sizes_on_their_own_baselines() {
+    let mut layout = session();
+    let opened = layout
+        .open_sized_section_pages(fixture!("physical-renderer-mixed-sections"))
+        .unwrap();
+    let snapshot = opened.geometry();
+    assert_eq!(snapshot.rows.len(), 2);
+    let font = ttf_parser::Face::parse(FONT, 0).unwrap();
+    let mut painter = PagePainter::default();
+    for (page, paragraph, view_box) in [(0, 0, "0 0 5120 5760"), (1, 3, "0 0 7936 7040")] {
+        let svg = painter.paint_page_svg(&layout, snapshot, page).unwrap();
+        let doc = Document::parse(&svg).unwrap();
+        assert_eq!(doc.root_element().attribute("viewBox"), Some(view_box));
+        let row = snapshot.rows[page]
+            .iter()
+            .find(|row| row.paragraph == paragraph)
+            .unwrap();
+        let glyphs = &snapshot.layout.paragraphs[paragraph][row.line].glyphs;
+        assert_eq!(glyphs.len(), 2);
+        for (glyph, ch, size, scale) in [
+            (&glyphs[0], 'A', 768, "0.375"),
+            (&glyphs[1], 'X', 1248, "0.609375"),
+        ] {
+            assert_eq!(glyph.font_size, size);
+            assert_eq!(glyph.y, 0);
+            let id = font.glyph_index(ch).unwrap().0;
+            let href = format!("#f0g{id}");
+            let transform = format!(
+                "translate({} {}) scale({scale} -{scale})",
+                row.x + glyph.x,
+                row.baseline,
+            );
+            assert!(elements(&doc, "use").any(|node| {
+                node.attribute("href") == Some(href.as_str())
+                    && node.attribute("transform") == Some(transform.as_str())
+            }));
+        }
+    }
+}
+
+#[test]
 fn face_ids_are_local_to_a_session_and_glyph_ids_can_collide() {
     let fixture = fixture!("physical-direct-faces");
     let catalog = |a: &[u8], b: &[u8]| {
