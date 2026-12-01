@@ -18,6 +18,11 @@ Choose **Open styled DOCX sample** to see inherited 10.5 pt and direct
 split runs are rendered but not editable. The painter uses the size attached
 to each shaped glyph rather than estimating it from browser text.
 
+Choose **Open direct font DOCX sample** to compare the same phrase, “Shared
+word,” in all three body paragraphs. The first uses Layout Primary (pinned
+DejaVu Sans); the next two use Layout Alternate (pinned Noto Sans derivative).
+This sample is read-only, with body carets and selection still available.
+
 Choose **Open multi-section DOCX sample** to see two NextPage sections
 with different page sizes and margins. Click or drag to inspect scalar carets
 and selections. This sample is read-only; it has no draft or download controls.
@@ -73,12 +78,17 @@ scratch=$(mktemp -d /tmp/opencode/rocx-layout-demo.XXXXXXXX)
 trap 'rm -r -- "$scratch"' EXIT
 demo=javascript/experimental-layout/demo
 font=crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf
+alternate_font=crates/rocx-layout/tests/fonts/NotoSans-subset.ttf
 printf '%s  %s\n' ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4 \
   "$font" | sha256sum -c -
+printf '%s  %s\n' 0afd785d3eb73a66dcd69e9c9fa64426705d07b4812d6945aa60731812c5c208 \
+  "$alternate_font" | sha256sum -c -
 cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs} "$scratch/"
 cp "$font" "$scratch/font.ttf"
+cp "$alternate_font" "$scratch/alternate-font.ttf"
 cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
 cp crates/rocx-layout/tests/fixtures/physical-font-sizes.docx "$scratch/physical-font-sizes.docx"
+cp crates/rocx-layout/tests/fixtures/physical-direct-faces-alt.docx "$scratch/physical-direct-faces-alt.docx"
 cp crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx "$scratch/physical-next-page-sections.docx"
 cp crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx "$scratch/physical-default-page-stories.docx"
 cp crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx "$scratch/physical-decimal-lists.docx"
@@ -91,8 +101,11 @@ cp crates/rocx-layout/tests/fixtures/physical-direct-underlines.docx "$scratch/p
 cp crates/rocx-layout/tests/fixtures/physical-direct-footnote-long.docx "$scratch/physical-direct-footnote-long.docx"
 cp crates/rocx-layout/tests/fixtures/physical-multiple-footnotes.docx "$scratch/physical-multiple-footnotes.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
+cp crates/rocx-layout/tests/fonts/LICENSE-NotoSans.txt "$scratch/ALTERNATE-FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
   -- "$scratch/font.ttf" > "$scratch/font-atlas.json"
+cargo run --locked --quiet -p rocx-layout --example font_atlas \
+  -- "$scratch/alternate-font.ttf" > "$scratch/alternate-font-atlas.json"
 cargo build --locked --release \
   --manifest-path javascript/experimental-layout/Cargo.toml \
   --target wasm32-unknown-unknown --target-dir target
@@ -103,9 +116,9 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory "$scratch"
 ```
 
 Open <http://127.0.0.1:8000/>. Stop the server to clean up the staging
-directory. Wasm, the font copy, and the outline atlas
+directory. Wasm, the font copies, and the outline atlases
 are generated or staged locally; no generated assets are checked in. See
-the [pinned font's provenance](../../../crates/rocx-layout/tests/fonts/README.md).
+the [pinned fonts' provenance](../../../crates/rocx-layout/tests/fonts/README.md).
 
 ## Browser smoke
 
@@ -120,8 +133,9 @@ behavior, downloads that overlap an edit, and shared outlines for body,
 margin, list label, and table cell ink. Body glyph colors are checked without
 changing those outlines or selection. The link-paint regression checks that
 link rectangles do not replace body selection. The image regression checks
-PNG-only URLs and hit handling on an image-only sheet. No browser or server
-is needed.
+PNG-only URLs and hit handling on an image-only sheet. The face regression
+uses a colliding glyph ID to check both outline deduplication and face-specific
+scaling. No browser or server is needed.
 
 From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
 test Python environment installed, run the whole check (including build,
@@ -176,6 +190,9 @@ distinguish the declared stretch from aspect-preserving letterboxing. It
 drags across the image-only sheet without yielding a text hit.
 For the [direct underline fixture](../../../crates/rocx-layout/tests/fixtures/direct-underlines.md),
 it checks separate wrapped paint, run RGB, and pointer-inert decoration.
+For the [direct face fixture](../../../crates/rocx-layout/tests/fixtures/direct-faces.md),
+it checks the pinned assets, the outlines and scales for colliding glyph IDs,
+and a pointer selection in an alternate-face paragraph.
 
 The smoke also traces calls from the real worker to the Wasm API. It checks
 that stale requests do not mutate or export, edits call `apply` rather than
@@ -214,9 +231,14 @@ location. Only **Download current DOCX** calls `draft.exportDocx`, against the
 geometry that was visible when clicked. Cancel uses `draft.cancel` and
 publishes a fresh revision with no selection.
 
-The read-only samples use `openSizedSectionPages` and transfer each page's
+The sectioned read-only samples use `openSizedSectionPages` and transfer each page's
 dimensions from its geometry's `pageMetrics(index)`. The painter uses those
 dimensions for the SVG `viewBox`, including the pointer transform.
+The direct font sample instead calls `withDirectFonts` and `openDirectFontPages`
+and transfers each body row's face slot from `paragraphFontSlot`. It loads the
+alternate font and its own atlas only when requested. The painter reuses paths
+by `(face slot, glyph ID)` and scales with that face's units per em (2048 for
+DejaVu, 1000 for Noto).
 The worker transfers `pageStory(index, kind)` buffers separately from the
 packed body buffers. Header and footer groups use the same glyph painter
 and page-local outline definitions, but don't contain body hit, caret, or
