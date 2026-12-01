@@ -158,8 +158,7 @@ function renderPage(page, source, imageUrls) {
     if (rgb) attrs.fill = `rgb(${rgb.join(",")})`;
     ink.append(svg("rect", attrs));
   }
-  if (page.footnote) {
-    const note = page.footnote;
+  for (const note of page.footnotes ?? []) {
     const group = svg("g", { "data-footnote": note.source_id, "pointer-events": "none" });
     const paint = (line, x, baseline) => {
       for (const glyph of line.glyphs) {
@@ -393,7 +392,11 @@ colored.addEventListener("click", () => requestLayout({ docx: true, runColors: t
 linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
 pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
 underlined.addEventListener("click", () => requestLayout({ docx: true, runUnderlines: true }));
-footnoted.addEventListener("click", () => requestLayout({ docx: true, footnotes: true }));
+let footnoteSample = true;
+footnoted.addEventListener("click", () => {
+  requestLayout({ docx: true, footnotes: footnoteSample });
+  footnoteSample = footnoteSample === true ? "stacked" : true;
+});
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

@@ -47,7 +47,7 @@ pub(crate) struct Projection {
     pub(crate) even_page_stories: bool,
     pub(crate) tables: Vec<TableInput>,
     pub(crate) images: Vec<ImageInput>,
-    pub(crate) footnote: Option<rocx::editor::layout_bridge::ResolvedFootnote>,
+    pub(crate) footnotes: Vec<rocx::editor::layout_bridge::ResolvedFootnote>,
 }
 
 /// Project a plain, single-section, single-column DOCX body into prototype
@@ -169,7 +169,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         checked_fields,
         checked_tables,
         checked_images,
-        footnote,
+        footnotes,
         even_page_stories,
     ) = match profile {
         Profile::Sized(baseline) => {
@@ -183,7 +183,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
-                None,
+                Vec::new(),
                 false,
             )
         }
@@ -202,7 +202,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 resolved.stored_inlines,
                 resolved.tables,
                 resolved.images,
-                resolved.footnote,
+                resolved.footnotes,
                 resolved.even_page_stories,
             )
         }
@@ -212,7 +212,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             Vec::new(),
             Vec::new(),
             Vec::new(),
-            None,
+            Vec::new(),
             false,
         ),
     };
@@ -356,7 +356,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             {
                 revision_paragraphs.push(index);
             }
-            let inlines = if let Some(note) = footnote.as_ref().filter(|note| note.body_index == index) {
+            let note = footnotes.binary_search_by_key(&index, |note| note.body_index).ok();
+            let inlines = if let Some(note) = note.map(|i| &footnotes[i]) {
                 let Some((ImportedInlineNode::Run(reference), text)) = paragraph.inline_structure.split_last() else {
                     return Err(contextualize("raw and typed footnote reference differ".into()));
                 };
@@ -449,7 +450,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         even_page_stories,
         tables,
         images,
-        footnote,
+        footnotes,
     })
 }
 

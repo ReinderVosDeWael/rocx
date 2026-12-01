@@ -155,6 +155,7 @@ def check(args, target):
         check_final_text_revisions(session, target)
         check_inline_plain_text_controls(session, target)
         check_direct_footnotes(session, target)
+        check_multiple_footnotes(session, target)
         check_roman_lists(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
@@ -885,6 +886,32 @@ def check_roman_lists(session, target):
         assert edited == native_output(target, "next_page_sections", path, "--list-edit")
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.read("word/numbering.xml") == after.read("word/numbering.xml")
+
+
+def check_multiple_footnotes(session, target):
+    for suffix in ("", "-repaint", "-spill"):
+        path = TESTS / "fixtures" / f"physical-multiple-footnotes{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == 2
+        for page, expected in enumerate(native):
+            notes = json.loads(snapshot.page_footnotes_json(page))
+            if notes:
+                assert json.loads(snapshot.page_footnote_json(page)) == notes[0]
+            else:
+                assert snapshot.page_footnote_json(page) is None
+            for note in notes + expected["footnotes"]:
+                del note["story"]["layout"]["reuse"]
+            assert notes == expected["footnotes"]
+        assert snapshot.page_footnotes_json(2) is None
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--footnote-edit")
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
 
 
 if __name__ == "__main__":
