@@ -756,6 +756,24 @@ fn section(props: &Node, profile: Profile) -> Check {
                 page_borders::parse(prop)?;
                 continue;
             }
+            if prop.name == "w:lnNumType" && matches!(profile, Profile::SectionedTableFlow) {
+                attrs(prop, &["w:start", "w:countBy", "w:distance", "w:restart"])?;
+                if !prop.children.is_empty() {
+                    return Err("unsupported content in w:lnNumType".into());
+                }
+                if !matches!(
+                    values.get(&LineStart),
+                    Some(LayoutValue::Integer(0..=32767))
+                ) || !matches!(
+                    values.get(&LineCountBy),
+                    Some(LayoutValue::Integer(1..=100))
+                ) || !matches!(values.get(&LineDistance), Some(LayoutValue::Integer(value)) if *value > 0)
+                    || !matches!(values.get(&LineRestart), Some(LayoutValue::Token(mode)) if matches!(mode.as_str(), "newPage" | "newSection" | "continuous"))
+                {
+                    return Err("w:lnNumType requires explicit start, countBy, positive distance and restart".into());
+                }
+                continue;
+            }
             if prop.name == "w:pgNumType" {
                 // Only the full sectioned profile exposes logical page numbers.
                 // Neither profile evaluates page fields.
@@ -1128,6 +1146,40 @@ mod tests {
                     .to_string()
                     .contains("unsupported section property w:pgNumType")
             );
+        }
+    }
+
+    #[test]
+    fn line_numbering_requires_complete_direct_section_properties() {
+        let document = |property: &str| {
+            Node::parse(
+                format!(
+                    "<w:document xmlns:w='{}'><w:body><w:p/><w:sectPr>{property}</w:sectPr></w:body></w:document>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        for restart in ["newPage", "newSection", "continuous"] {
+            let root = document(&format!(
+                "<w:lnNumType w:start='0' w:countBy='2' w:distance='240' w:restart='{restart}'/>"
+            ));
+            verify_document_profile(&root, Profile::SectionedTableFlow).unwrap();
+            assert!(verify_document_profile(&root, Profile::SectionedFontSizes).is_err());
+        }
+        for invalid in [
+            "<w:lnNumType/>",
+            "<w:lnNumType w:start='32768' w:countBy='2' w:distance='240' w:restart='newPage'/>",
+            "<w:lnNumType w:start='0' w:countBy='0' w:distance='240' w:restart='newPage'/>",
+            "<w:lnNumType w:start='0' w:countBy='2' w:distance='0' w:restart='newPage'/>",
+            "<w:lnNumType w:start='0' w:countBy='2' w:distance='240' w:restart='other'/>",
+            "<w:lnNumType w:start='0' w:countBy='2' distance='240' w:restart='newPage'/>",
+            "<w:lnNumType w:start='0' w:countBy='2' w:distance='240' w:restart='newPage'><w:p/></w:lnNumType>",
+        ] {
+            let error = verify_document_profile(&document(invalid), Profile::SectionedTableFlow)
+                .unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile), "{invalid}");
         }
     }
 
