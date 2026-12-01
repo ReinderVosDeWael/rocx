@@ -720,7 +720,8 @@ test("direct bookmarks preserve Unicode scalar hits, selection and export bytes"
     const anchor = { paragraph, offset: start };
     const focus = { paragraph, offset: end };
     const caret = geometry.caretBox(anchor, "downstream");
-    assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top), anchor);
+    assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
+      { ...anchor, revision: geometry.revision });
     const rects = geometry.selectionRects(anchor, focus);
     assert.ok(rects[0].page < rects.at(-1).page);
     assert.throws(() => source.previewReplace(anchor, focus, "X"), /bookmark paragraphs are read-only/);
