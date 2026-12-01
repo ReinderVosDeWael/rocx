@@ -297,6 +297,13 @@ cell deficits and preparing repeated headers; reject exact and automatic
 height rules in this slice. Keep cell text top-aligned and use the larger
 row extent for cache validation and pagination.
 
+For [#125](https://github.com/ReinderVosDeWael/rocx/issues/125), project
+direct body run RGB colors without putting them in shaping or page keys.
+Rebuild the paint mapping from current source spans. Reject supported
+color boundaries that cut a shaped cluster rather than shaping it
+differently, and keep theme color resolution and nonbody stories out of
+the first slice.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

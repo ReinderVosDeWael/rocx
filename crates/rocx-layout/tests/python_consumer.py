@@ -142,6 +142,7 @@ def check(args, target):
         check_horizontal_table_span(session, target)
         check_repeated_table_headers(session, target)
         check_vertical_table_merge(session, target)
+        check_minimum_table_row_height(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -501,6 +502,29 @@ def check_vertical_table_merge(session, target):
     document = Document(BytesIO(edited))
     assert document.paragraphs[1].text == "Af!ter"
     assert document.tables[0].cell(1, 0).text == document.tables[0].cell(0, 0).text
+
+
+def check_minimum_table_row_height(session, target):
+    from docx import Document
+    from docx.enum.table import WD_ROW_HEIGHT_RULE
+
+    path = TESTS / "fixtures" / "physical-minimum-table-row-height.docx"
+    opened = session.open_sized_section_pages(path.read_bytes())
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert snapshot.page_count == len(native) == 4
+    for page, output in enumerate(native):
+        assert json.loads(snapshot.page_table_rows_json(page)) == output["tables"]
+        assert json.loads(snapshot.page_json(page)) == output["rows"]
+    row, = native[2]["tables"]
+    assert row["bottom"] - row["top"] == 2240
+    caret = snapshot.caret_box(2, 2, downstream=True)
+    assert caret.page == 3 and snapshot.hit_test(caret.page, caret.x, caret.top) == (2, 2)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+    document = Document(BytesIO(edited))
+    assert document.tables[0].rows[1].height_rule == WD_ROW_HEIGHT_RULE.AT_LEAST
+    assert document.tables[0].rows[1].height.twips == 700
 
 
 if __name__ == "__main__":

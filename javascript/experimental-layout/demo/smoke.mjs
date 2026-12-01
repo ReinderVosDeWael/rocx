@@ -600,6 +600,25 @@ try {
   await mouse(move(merged), down, up);
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no body hit on vertically merged text");
   console.log("Firefox vertical table merge: both rows stay together and the empty continuation adds no ink");
+
+  const minimumRow = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes("physical-minimum-table-row-height.docx"));
+    const geometry = opened.geometry();
+    try {
+      const [row] = geometry.pageTableRows(2);
+      const text = geometry.caretBox({ paragraph: 2, offset: 0 }, "downstream");
+      return [geometry.pageCount, row.bottom - row.top, text.page];
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  });
+  assert.deepEqual(minimumRow, [4, 2240, 3], "Firefox's Wasm keeps the row at its explicit minimum height");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

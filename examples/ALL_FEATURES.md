@@ -32,6 +32,8 @@ The repeated-header fixture paints the leading row on a continuation
 sheet while retaining the original source row identity.
 The vertical-merge fixture keeps connected table rows on one sheet and
 paints only the restart cell's text.
+The minimum-row-height fixture moves a later paragraph without changing
+the table's cell wrapping.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

@@ -337,6 +337,11 @@ fn project_table(
         body_index: geometry.body_index,
         width: widths.iter().sum(),
         header_rows: geometry.header_rows,
+        row_minimum: geometry
+            .row_minimum_twips
+            .into_iter()
+            .map(|value| unsigned_layout_measure(value, "minimum table row height"))
+            .collect::<Result<_, _>>()?,
         margins,
         rows,
     })

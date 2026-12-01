@@ -155,6 +155,9 @@ Direct vertical merges keep connected row groups on one sheet. A restart
 reports its `row_span`; an empty continuation reports zero and adds no
 glyphs. An unfit row group or a merge that crosses a repeating header
 boundary is rejected.
+An explicit positive `atLeast` row height acts as a minimum, including
+for repeated or vertically merged rows. Exact and implicit height rules
+are not supported.
 Table paint is separate from body caret hits and editing.
 An existing page with no table rows returns an empty collection from the
 table query; missing pages return no result.

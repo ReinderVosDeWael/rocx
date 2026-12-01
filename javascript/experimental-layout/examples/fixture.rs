@@ -80,6 +80,13 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-vertical-table-merge.docx"
         ),
     );
+    let min_table_row = table_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
+        ),
+    );
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -137,6 +144,7 @@ fn main() {
             "tableSpan": table_span,
             "tableHeaders": table_headers,
             "verticalTable": vertical_table,
+            "minTableRow": min_table_row,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
