@@ -1305,6 +1305,18 @@ test("application corpus fails with the native located layout diagnostic", async
   }
 });
 
+test("measured inline ellipse remains unsupported with the native diagnostic", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const docx = await readFile(new URL(
+      "../../crates/rocx-layout/tests/fixtures/physical-inline-ellipse.docx", import.meta.url));
+    assert.throws(() => session.openSizedSectionPages(docx),
+      (error) => error.message === fixture.ellipseDiagnostic);
+  } finally {
+    session.free();
+  }
+});
+
 test("two-level lists restart per parent and repaint without repaginating", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

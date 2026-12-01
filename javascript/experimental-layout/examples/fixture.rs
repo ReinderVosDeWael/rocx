@@ -242,6 +242,13 @@ fn main() {
         ))
         .unwrap();
     let writer_corpus = writer_corpus(font.clone(), font_size);
+    let ellipse_diagnostic = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-ellipse.docx"
+        ))
+        .err()
+        .expect("intrinsic measurement must not publish ellipse layout");
     let direct_fonts = direct_font_fixture(font.clone(), font_size, false);
     let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
     let sectioned_fonts = sectioned_font_fixture(font.clone(), font_size);
@@ -347,6 +354,7 @@ fn main() {
             "letters": letters,
             "nestedLists": nested_lists,
             "writerCorpus": writer_corpus,
+            "ellipseDiagnostic": ellipse_diagnostic,
             "directFonts": direct_fonts,
             "inheritedFonts": inherited_fonts,
             "sectionedFonts": sectioned_fonts,

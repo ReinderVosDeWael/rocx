@@ -135,6 +135,10 @@ behind authored content. An existing unpainted sheet returns an empty list
 the [offset and display policy](../../docs/LAYOUT-PLAN.md#feature-coverage-after-the-working-text-slice).
 Text-relative borders with effective header or footer stories are not supported.
 
+The sectioned openers still reject inline vector shapes. The diagnostic for
+a guarded standalone solid ellipse reports its measured intrinsic box, but
+no snapshot, paint or source hit is produced.
+
 The footnote profile accepts distinct ordinary notes with one trailing
 reference per single-row left-aligned body paragraph. Notes stack in
 reference order and move with their reference rows. Markers and note paint

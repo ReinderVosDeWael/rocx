@@ -415,6 +415,14 @@ native/Wasm parity tests passed locally. Independent OOXML/OPC and readback
 checks confirm that an edit to the next paragraph preserves field markup
 and all non-main package payloads.
 
+[Standalone inline ellipse (#56)](http://forgejo.home/reinder/rocx/issues/56):
+the sectioned opener checks the locked-canvas form used by shape authoring
+and measures its intrinsic extent and solid RGB fill. It still rejects the
+paragraph until atomic pagination, separate paint in all three hosts, and
+the [no-body-hit policy](LAYOUT-PLAN.md#standalone-inline-ellipse-56) are
+qualified. The raw guard tests pass on Rust 1.88, and the independent
+fixture passes reproducibility, python-docx readback, schema and OPC checks.
+
 ## Active interface milestone: local MCP server (#52)
 
 Build `crates/rocx-mcp` using the [implementation and acceptance plan](MCP-PLAN.md).
