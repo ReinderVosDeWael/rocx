@@ -160,8 +160,10 @@ extend the fixed-gutter list profile without changing body scalar positions.
 Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed
 locally ([PR #151](https://github.com/ReinderVosDeWael/rocx/pull/151)).
 [Table row fragmentation (#154)](https://github.com/ReinderVosDeWael/rocx/issues/154)
-is in progress for explicitly splittable fixed-grid rows, without mixed
-vertical merges, repeated headers, or explicit minimum row heights.
+splits explicitly enabled fixed-grid rows at whole cell-line bands, without
+mixed vertical merges, repeated headers, or explicit minimum row heights.
+Warm/cold layout, 39 native/Wasm parity cases, installed Python, and Firefox
+passed locally ([PR #155](https://github.com/ReinderVosDeWael/rocx/pull/155)).
 
 ## Active interface milestone: local MCP server (#52)
 
