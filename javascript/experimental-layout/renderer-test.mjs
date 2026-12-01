@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [glue, fontPath, fixtureDir, svgPath] = process.argv.slice(2);
+const [glue, fontPath, fixtureDir, svgPath, firstSectionSvg, secondSectionSvg] = process.argv.slice(2);
 const glueUrl = pathToFileURL(resolve(glue));
 const { default: init, ExperimentalLayoutSession } = await import(glueUrl);
 await init({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
@@ -13,14 +13,22 @@ const native = await readFile(svgPath, "utf8");
 const session = new ExperimentalLayoutSession(font, 768);
 const foreignSession = new ExperimentalLayoutSession(font, 768);
 const source = session.openSizedSectionPages(await load("physical-font-sizes"));
+const sections = session.openSizedSectionPages(await load("physical-next-page-sections"));
 const unsupported = session.openSizedSectionPages(await load("physical-inline-png"));
 const page = source.geometry();
+const sectionPages = sections.geometry();
 const withImage = unsupported.geometry();
 try {
   assert.match(native, /<path id="f0g\d+" d="M[\d -]+[LQ]/);
   assert.match(native, /scale\(0\.328125 -0\.328125\)/);
   assert.match(native, /scale\(0\.609375 -0\.609375\)/);
   assert.equal(session.paintPageSvg(page, 0), native);
+  assert.equal(sectionPages.pageCount, 2);
+  for (const [index, path] of [firstSectionSvg, secondSectionSvg].entries()) {
+    const expected = await readFile(path, "utf8");
+    assert.match(expected, /<use href="#f0g\d+"/);
+    assert.equal(session.paintPageSvg(sectionPages, index), expected);
+  }
   const cacheStats = session.cacheStats;
   assert.equal(session.paintPageSvg(page, 0), native);
   assert.deepEqual(session.cacheStats, cacheStats);
@@ -34,8 +42,10 @@ try {
   assert.equal(session.paintPageSvg(page, 0), native);
 } finally {
   withImage.free();
+  sectionPages.free();
   page.free();
   unsupported.free();
+  sections.free();
   source.free();
   foreignSession.free();
   session.free();
