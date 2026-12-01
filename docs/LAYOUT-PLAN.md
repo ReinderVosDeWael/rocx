@@ -1,0 +1,375 @@
+# rocx-layout: from a DOCX paragraph to an editable page
+
+**Experimental · First slice landed in [PR #97](https://github.com/ReinderVosDeWael/rocx/pull/97).**
+`crates/rocx-layout` is a headless Rust workspace member. The native examples
+and [browser worker demo](../javascript/experimental-layout/demo/README.md)
+draw positioned outlines. The same physical row geometry drives the pointer,
+caret, and selection queries.
+
+The [kernel](../crates/rocx-layout/README.md) supports a fixed row grid and
+physical pages. Physical layout uses a single section's explicit dimensions
+and margins, one supplied font and size, and left-to-right text. Both paths
+share shaping and wrapping caches. Geometry for physical pages also includes
+baselines, half-open row boxes, source caret lookup with wrap affinity and
+selection rectangles and visual caret navigation. Bound import handles
+direct paragraph alignment, overlapping before/after spacing and horizontal
+indents. First-line and continuation widths have separate cache keys from
+the paragraph's page placement. The bound DOCX path retains the exact source behind
+the displayed snapshot for insertion, replacement and deletion previews.
+
+The prototype uses rustybuzz for glyph selection, advances and safe-break
+flags, with unicode-segmentation for caret boundaries. It keeps design-unit
+positions until materializing a line, so wrapping rounds relative to the
+line's own origin. The pinned DejaVu subset exercises kerning, ligatures,
+combining text and an astral glyph. In the native `reflow` example, 1,000
+distinct paragraphs produced 63 pages. Single-character edits near either
+end reused 999 shaped/wrapped paragraphs and 62 pages; both results matched
+cold geometry. This measures the kernel only. The broader text-stack comparison
+and end-to-end typing-latency benchmark remain open.
+
+The same sample with `reflow FONT.ttf --physical` produces 67 pages using
+font-derived row heights, margins and paragraph spacing. One-character edits
+at either end reused 999 paragraph layouts and 66 physical page placements;
+all row positions and paragraph geometry matched cold layout.
+
+`docx_reflow` times a different operation: opening a DOCX, previewing a
+source edit and encoding bytes, then reopening and laying out the selected
+preview. A 1,000-paragraph `python-docx` sample reused 999 paragraph layouts
+and 21/22 physical pages. The preview and warm reopen together took about
+94 ms on one local run, versus less than 1 ms for kernel-only edits in the
+synthetic sample. These are observations, not latency guarantees.
+[#98](https://github.com/ReinderVosDeWael/rocx/issues/98) tracks a working-text
+loop that reflows without encoding a package per keystroke.
+
+## Where the boundary goes
+
+| Owner | Contract |
+| --- | --- |
+| `rocx` | Own the immutable DOCX snapshot, typed inspection, edit eligibility, transactions and package preservation. |
+| `rocx-layout` | Project supported content into flow order, resolve display properties, shape and wrap text, paginate, and return geometry with source positions. Depend on `rocx` in this direction only. |
+| Editor or viewer | Supply fonts, paint positioned glyphs, convert screen coordinates to page coordinates, manage selection, input methods, undo and document versions; submit edits to `rocx`. |
+
+Start from `ImportedDocument`, its ordered `BodyBlock`s and structured inlines,
+not concatenated paragraph text: a break or an opaque object can disappear
+in that projection. `src/editor/layout.rs` inspects document properties;
+page and line geometry are a different product. Inventory the public section,
+paragraph, run and style reads against the first fixtures. If a required value
+is inaccessible, add the narrow typed read to `rocx` rather than parsing XML
+again or depending on the MCP transport. An authored-document adapter can
+follow when there is a consumer; it should feed the same flow algorithm.
+
+## Incremental layout kernel
+
+A long-lived `LayoutSession` owns bounded caches across document revisions;
+each layout result is immutable. The kernel lays a block into an available
+area and returns a fragment plus a continuation if the block did not fit.
+Page layout repeatedly calls this operation. Keep glyph and line geometry
+relative to its fragment. A page places a fragment by reference and offset.
+
+| Cached product | Inputs determining reuse |
+| --- | --- |
+| Shaped paragraph | Text, resolved shaping styles and boundaries, direction, script/language, selected font bytes/face/size/features and shaping policy. Cache cluster offsets relative to the paragraph. |
+| Line layout | Shaped paragraph, available width, paragraph metrics and wrapping policy. Store line breaks, finalized glyph positions, caret stops and heights. Finalize or reshape boundary-sensitive glyphs for the chosen breaks. |
+| Page fragment | Remaining flow input consumed by the page (including any lookahead used to decide a break), incoming continuation, page constraints and pagination policy. Store placements and outgoing continuation. |
+
+Compare canonical inputs for equality; a hash accelerates lookup. Keep
+source anchors in a per-revision side table, never in shared geometry. Map
+paragraph-local offsets to current anchors even for cache hits on duplicate
+paragraphs. Use validated old-to-new block correspondence for checkpoints;
+if correspondence is ambiguous, restart earlier. Reuse a whole suffix only
+when the remaining flow inputs match and the incoming continuation matches
+at a corresponding boundary. V1 continuation identifies the next paragraph
+and line, active section geometry and pending paragraph spacing. Extend the
+state when adding keep rules, repeated stories or footnotes.
+
+Set a byte budget per session and evict least-recently-used cache entries.
+Live snapshots retain referenced fragments independently. Count cold work,
+hits, pages recomposed and retained bytes. A cold run uses the same kernel
+with reuse disabled; it is the oracle for incremental results.
+
+## Native and browser execution
+
+Use one Rust kernel and session implementation, linked directly on desktop
+and compiled into the editor's Wasm module for the web. Keep document and
+layout handles in the same instance so a hit can target a live editor snapshot.
+Rust can borrow page data; expose versioned session/snapshot handles and
+owned, packed per-page buffers to JavaScript. Request visible pages in batches.
+Include the layout revision in queries and responses so an older worker reply
+cannot paint over a newer edit. Release obsolete snapshots explicitly.
+
+The browser host may run the session in a dedicated worker without Wasm
+threads or shared memory. Use the same font bytes, fallback order, shaping
+policy and layout units on either host. Paint the engine's glyph placements;
+Canvas `fillText` is not a positioned-glyph backend. Qualify a browser
+painter on the first slice using font outlines or a glyph atlas. Keep JS
+UTF-16 input/IME conversion at the boundary, separate from scalar source
+offsets and visual caret stops. Run the click/edit/reflow fixture in an
+actual browser worker and in native Rust; compare geometry and source queries.
+
+## First supported profile
+
+One section, one column, horizontal left-to-right body paragraphs, explicit
+page size and margins, one supplied font face, a known font size, left alignment,
+empty paragraphs, ordinary spaces, explicit line breaks and automatic page
+breaks. Include mixed run boundaries within a word: a run is not a line-breaking
+opportunity. Freeze default line height, paragraph spacing and overlong-word
+behavior in the first fixture specification. Start with fixed-point physical
+coordinates (for example 1/64 pt); convert twips at the adapter and apply zoom
+only when painting. Font bytes and face index are inputs, not machine settings.
+
+Return pages containing line bounds, baselines, positioned glyphs, font
+identities and source spans. Report unsupported input with a source location.
+For v1, refuse authoritative geometry for a document outside the profile:
+silently dropping a table would give every subsequent paragraph a false
+position. Distinguish missing fonts from unsupported document features.
+
+## The editor contract
+
+- A point query takes a page and local coordinates and returns a caret stop,
+  or no hit outside text. A stop records the original paragraph anchor,
+  Unicode scalar offset and upstream/downstream affinity (one logical boundary
+  may appear at the end of a line and the start of the next).
+- Grapheme boundaries govern user-visible stops; shaping clusters govern glyph
+  placement. Neither glyph indices nor UTF-8 or JavaScript UTF-16 indices are
+  `rocx` offsets. Carry an explicit mapping through shaping. A selection query
+  returns rectangles per visual line, including for wrapped text.
+- Geometry belongs to a particular input snapshot and font configuration.
+  Reject stale or foreign positions. Only offer an edit for a source location
+  accepted by the corresponding `rocx` operation: being drawable is not an
+  edit permission. After an edit, open the resulting snapshot, lay it out
+  again and obtain fresh anchors. Persistent identities are not a prerequisite.
+
+## Working-text first slice (#98)
+
+A draft is scoped to one eligible direct body paragraph in an immutable
+opening. It may have one plain run with exactly one text element, or no runs
+at all. A drawable paragraph is not necessarily editable. Reuse native
+scalar-edit eligibility and single-line XML text validation at the source
+boundary. Defer split runs: a flat text splice has no way to preserve
+right-hand run ownership at a boundary across successive revisions.
+
+Validate both selection endpoints against the current draft geometry before
+normalizing a reversed selection. Reject stale or foreign endpoints, a
+different paragraph, or a scalar offset inside a grapheme. A collapsed
+selection inserts; a nonempty selection replaces or deletes. Reflow using
+the existing session caches without calling DOCX preview, encoding or
+reopening. Publish only a successful draft and its geometry together.
+Collapse the selection after the insertion, advancing to the next legal
+stop if the splice joins graphemes. A validated no-op and a rejected edit
+retain the text, revision and selection. Cancel restores the original text
+with a fresh revision and clears selection.
+
+Export requires the active revision and is read-only. Return the retained
+input bytes if the draft text equals the original. Otherwise submit one
+scalar replacement or insertion against the original anchor through `rocx`
+and encode once. Never use draft-relative coordinates for that transaction.
+
+Qualify the same edit trace in native Rust, installed Python and browser
+Wasm, including astral text, combining marks, delete-to-empty and reinsert,
+rejected edits, stale positions and cancel. Compare warm geometry with cold
+layout and measure reflow separately from export. Compare complete export
+bytes with a direct native transaction, then inspect text and untouched ZIP
+payloads independently.
+
+In one release-mode run of `docx_reflow --working 999` on the 1,000-paragraph
+sample, the in-memory edit and reflow took 78 µs, reusing 999 paragraph
+layouts and 21 of 22 pages. Explicit export took 30 ms. Reopening the
+export with an empty cache produced the same geometry. These measurements
+are illustrative, not latency guarantees.
+
+## Feature coverage after the working-text slice
+
+Use the [all-features catalog](../examples/ALL_FEATURES.md) as the inventory,
+not as a claim of layout support. For each visible feature, qualify typed
+projection, geometry or an explicit display policy, and cross-host consumer
+parity. Reject unsupported input if ignoring it could change the layout.
+Package preservation, authoring callbacks, edit reports and metadata are
+not page geometry; leave those with `rocx` or the host unless they affect
+what is displayed.
+
+| Order | Feature family | Prerequisite and first gate |
+| --- | --- | --- |
+| 1 | Resolved run and paragraph formatting | [#99](https://github.com/ReinderVosDeWael/rocx/issues/99): pin one face; combine inherited/direct sizes, line metrics, and cache keys without splitting graphemes or wrapping at equivalent run boundaries. |
+| 2 | Font choice, scripts, tabs, justification and decorative paint | Resolve style/default/theme precedence and font fallback; verify shaping, bidi caret order, and selectable logical text separately. |
+| 3 | Break policy, sections, columns, headers and footers | Add keeps, widows, explicit breaks and section continuation; qualify page-dependent story selection and preserved checkpoints. |
+| 4 | Lists and tables | Resolve counters, labels and styles; use independent fixtures for cell grids, merges, row fragmentation and repeated headers. |
+| 5 | Links, fields, revisions, controls, comments and notes | Establish display policies and source-mapped overlays; qualify footnote reservation and repagination. |
+| 6 | Inline and floating objects | Start with measured inline images; qualify shapes, text boxes, charts, fractions, then wrapping and stacking of anchored objects. |
+
+These are dependency gates, not a requirement to wait before preparing
+independent fixtures or paint implementations. Record smaller issues as
+each contract is defined.
+
+For #99, start with an explicit size-aware profile so the legacy uniform
+projection keeps its caller-supplied-size behavior. Resolve physical style
+parts on the `rocx` side; feed scalar ranges and sizes into shaping rather
+than passing XML into the kernel. Coalesce adjacent equal-size spans before
+shaping so they preserve ligatures and kerning across source runs. Reject a
+size change inside a grapheme in the first slice. Build break opportunities
+from paragraph text, not from the span list. Use per-line maximum ascent,
+descent and leading of contributing spans; empty lines use the resolved
+paragraph size. The browser must paint with each glyph's resolved size,
+and any effective size change must invalidate cached shaping even if text
+and page metrics did not change.
+
+For [#105](https://github.com/ReinderVosDeWael/rocx/issues/105), add an
+opt-in opening for single-column `NextPage` sections, including omitted
+section type (the default). Each section requires explicit page dimensions
+and margins and starts a fresh sheet. Keep a real empty boundary paragraph
+and its caret; reject an actually empty final range. The section's typed
+body range is authoritative, and a boundary paragraph belongs to the
+section it terminates. Body indices and scalar offsets stay global and
+paragraph-relative, respectively.
+
+Report each physical page's section ordinal and page specification. Shape
+paragraphs independently of section assignment, wrap at the owning
+section width, and validate cached page placement against geometry and
+section bounds. If an earlier section gains a page without shifting body
+ranges, unchanged later sheets can reuse their page-local rows. Initially
+retain native one-shot previews against the original source; section-aware
+working drafts, stories, and other transition types are later slices.
+
+[#107](https://github.com/ReinderVosDeWael/rocx/issues/107) paints default
+header/footer stories, including inherited references, as read-only margin
+layers. Fit them at the owning section's width without changing body flow.
+
+[#109](https://github.com/ReinderVosDeWael/rocx/issues/109) supports one
+direct decimal level (`%1.`) per concrete numbering instance, with an
+explicit numbering tab at the hanging indent's text origin. Recompute
+counters in body order; ordinary paragraphs and page/section breaks do not
+reset them. The tab fixes the text origin on all rows so a label-only
+change can reuse cached body wraps and page placements. Rebuild the label
+paint from current counters even on cache hits. Labels are not source
+text and are excluded from caret and selection geometry.
+
+For [#111](https://github.com/ReinderVosDeWael/rocx/issues/111), add direct
+`keepNext` links. A chain includes the paragraph after the last link and
+ends before an explicit `pageBreakBefore` or a section boundary. When the
+chain fits on a fresh sheet but not at its current start, move it; when it
+cannot fit fresh, use existing row splitting and `keepLines`. An oversized
+chain may split before a shorter suffix that fits. Compute capped fresh-sheet
+requirements from the current wrapped geometry without repeatedly walking
+the whole chain. Cached pages must revalidate these requirements for group
+starts inside their rows as well as for their first deferred row.
+
+The next pagination slice, [#113](https://github.com/ReinderVosDeWael/rocx/issues/113),
+will add explicitly enabled `widowControl`. Evaluate legal split points
+before committing a page so adjusting a one-row continuation does not
+leave row gaps or stale cache checkpoints. Keep inherited/default Word
+widow settings outside that slice.
+
+For [#115](https://github.com/ReinderVosDeWael/rocx/issues/115), start with
+fixed-grid inline tables. Wrap plain cell text at each explicit cell width
+minus cell margins. Reserve each physical row's height using the tallest
+cell and move a row as a unit if it fits only on a fresh sheet. Reject rows
+that cannot fit, auto-fit, merges, nested or floating tables, and other
+unsupported properties. Keep editable paragraph indices keyed to original
+body slots, even where a table occupies a slot. Store cell paint geometry
+separately from body navigation, and support table-only sheets without
+fake text rows or carets. Cache cell wraps by width and effective text
+format, and include table row height and placement in page matching.
+Qualify placement and cache dependencies in the shared kernel while the
+guarded import and independent `python-docx` fixture are prepared separately;
+then wire the same table paint query through Python and Wasm.
+
+For [#117](https://github.com/ReinderVosDeWael/rocx/issues/117), extend fixed
+tables only with direct horizontal `gridSpan`. Track each cell's column
+interval; require exact grid coverage and `tcW` matching the covered width.
+Reuse one cell text layer at that union width. Vertical merges, legacy
+horizontal merge markers, and omitted grid columns remain unsupported.
+
+[#119](https://github.com/ReinderVosDeWael/rocx/issues/119) keeps a direct
+leading header group with its first data row, then repeats the group's
+paint on continuation sheets. A cached continuation depends on both its
+own rows and the leading header rows, even if the header has not changed
+height. Repeated paint has source table row identity but no text carets.
+
+For [#121](https://github.com/ReinderVosDeWael/rocx/issues/121), validate
+vertical continuations by their exact column intervals. Paint text only
+at the restart; grow the last covered row if the merged cell is taller
+than the available region. Place overlapping row intervals together and
+reject groups that cannot fit on a fresh sheet or cross a repeating
+header boundary. This slice does not split a cell across sheets.
+
+For [#123](https://github.com/ReinderVosDeWael/rocx/issues/123), support a
+direct positive `atLeast` row height. Apply it before resolving merged
+cell deficits and preparing repeated headers; reject exact and automatic
+height rules in this slice. Keep cell text top-aligned and use the larger
+row extent for cache validation and pagination.
+
+For [#125](https://github.com/ReinderVosDeWael/rocx/issues/125), project
+direct body run RGB colors without putting them in shaping or page keys.
+Rebuild the paint mapping from current source spans. Reject supported
+color boundaries that cut a shaped cluster rather than shaping it
+differently, and keep theme color resolution and nonbody stories out of
+the first slice.
+
+For [#127](https://github.com/ReinderVosDeWael/rocx/issues/127), resolve
+first and even header/footer slots by kind and variant. A section's
+direct title-page flag takes precedence on its first sheet; otherwise
+use the even slot when even/odd stories are enabled and the physical
+one-based sheet number is even. An absent effective variant is blank.
+Do not include per-sheet story selection in the body cache key.
+
+For [#129](https://github.com/ReinderVosDeWael/rocx/issues/129), honor direct
+`oddPage` and `evenPage` starts in later sections. A parity sheet belongs
+to the preceding section's page geometry, but has no authored layout or
+caret stops. Insert it when publishing the physical page sequence, not
+into the section's reusable row checkpoints. First/even stories use
+the final physical sheet numbers.
+
+[#131](https://github.com/ReinderVosDeWael/rocx/issues/131) starts with
+direct relationship-selected HTTP(S) hyperlinks in body text. Preserve
+their source scalars in the normal row stream and expose read-only
+page regions separately. Reject unsupported link structures and
+cluster-cutting boundaries; never follow or fetch a target as part of
+layout. Link target changes should not invalidate positioning.
+
+For [#133](https://github.com/ReinderVosDeWael/rocx/issues/133), begin with
+paragraphs containing just one plain embedded inline PNG. Reserve its
+declared extent as a non-text body item, and send its package-selected
+media through a separate renderer layer. Holding dimensions fixed,
+changing PNG contents should not invalidate body placement. Defer mixed
+text/image rows, cropping, transforms, external media and floating objects.
+
+For [#135](https://github.com/ReinderVosDeWael/rocx/issues/135), support an
+explicit `atLeast` paragraph line height. Reserve the greater of the
+direct minimum and the font row's natural height. Retain baseline and
+caret bounds from the font; use the reserved height throughout page fit,
+keep rules, widow/orphan checks, and cache lookahead.
+
+## Delivery order and exit tests
+
+1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break
+   libraries with an integrated text stack such as Parley. Use one redistributable
+   pinned font and the same inputs: ligature, combining mark, astral character,
+   long word and a word split across runs. Choose the smallest approach that
+   exposes cluster mappings and positioned glyphs, builds on Rust 1.88 and the
+   repository's Wasm target, and works without system font discovery. Record
+   measured results and license before adopting dependencies.
+2. **Paginate and draw.** Generate a two-page fixture independently with
+   `python-docx`; include a line that exactly fits and one that spills.
+   Assert source coverage, expected break offsets, page count and baselines
+   with pinned fonts. Use a debug painter that consumes the returned glyph
+   positions without measuring text again. Verify native and Wasm geometry;
+   keep a rendered sample for human inspection. Word or LibreOffice samples
+   can reveal differences; they do not define portable pixel-exactness.
+3. **Close the edit loop.** Hit both sides of a wrap, select across lines,
+   and insert text in an eligible plain paragraph using `TextInsertion`
+   (`src/editor/ranges.rs`). Reopen and verify the intended source text,
+   changed wrapping and rejection of the old position. Test an empty paragraph,
+   a combining sequence with no internal caret stop, and an unsupported table.
+   Ship this slice before adding another document feature. At public API
+   promotion, expose the same geometry, diagnostics and position semantics in
+   Rust, Python and JavaScript and update bindings, catalogs and parity checks.
+4. **Qualify incremental reflow.** Build the caches alongside their producers
+   in steps 1–3. Compare warm and cold geometry and source queries after edits
+   near the start and end, width and font changes, duplicate-block insertion,
+   and forced eviction. Check reuse counters as well as output equality.
+   Benchmark typing latency, pages recomposed and live/cache memory separately.
+
+After the edit loop, prioritize the first user's documents: inherited styles
+and font fallback, bidi and complex scripts, paragraph keep rules, lists,
+tables with row fragmentation, and repeated headers/footers each need their
+own fixtures. Decide between wider DOCX fidelity and lower typing latency
+using those documents and the measurements from step 4.

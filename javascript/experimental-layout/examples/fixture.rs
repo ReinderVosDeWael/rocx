@@ -1,0 +1,778 @@
+use rocx::editor::ImportedDocument;
+use rocx_layout::{
+    Affinity, CaretMove, LayoutSession, PageSpec, PhysicalSnapshot, StoryKind, TextPoint,
+    VisualPosition,
+};
+use serde_json::{Value, json};
+
+fn main() {
+    let font_path = std::env::args_os().nth(1).expect("expected font path");
+    let font = std::fs::read(font_path).expect("read font");
+    let (font_size, width, lines_per_page) = (768, 2200, 2);
+    let paragraphs = ["A😀e\u{301} office", "\nA\n", "fixed tail"].map(String::from);
+    let edit = ["AB😀e\u{301} office", "\nA\n", "fixed tail"].map(String::from);
+    let mut session = LayoutSession::new(font.clone(), font_size).expect("open layout session");
+    let revisions: Vec<_> = [&paragraphs, &paragraphs, &edit]
+        .into_iter()
+        .map(|input| {
+            let snapshot = session
+                .layout(input, width, lines_per_page)
+                .expect("layout");
+            let hits: Vec<Value> = snapshot
+                .pages
+                .iter()
+                .enumerate()
+                .flat_map(|(page, placements)| {
+                    let snapshot = &snapshot;
+                    placements
+                        .lines
+                        .iter()
+                        .enumerate()
+                        .flat_map(move |(row, line)| {
+                            let width = snapshot.paragraphs[line.paragraph][line.line].width;
+                            [-1, 0, width / 2, width, width + 1]
+                                .map(|x| json!([page, row, x, snapshot.hit_row(page, row, x)]))
+                        })
+                })
+                .collect();
+            json!({ "input": input, "snapshot": snapshot, "hits": hits })
+        })
+        .collect();
+    let physical = physical_revisions(font.clone(), font_size, width, &paragraphs, &edit);
+    let doc = ImportedDocument::open(include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/split-runs.docx"
+    ))
+    .unwrap();
+    let (input, spec) = rocx_layout::plain_section(&doc).expect("plain section");
+    let imported = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .layout_pages(&input, spec)
+        .unwrap();
+    let opened = opened_fixture(font.clone(), font_size);
+    let working = working_fixture(font.clone(), font_size);
+    let sized = sized_fixture(font.clone(), font_size);
+    let sections = next_page_fixture(font.clone(), font_size);
+    let stories = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx"
+        ),
+    );
+    let variants = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-variant-page-stories.docx"
+        ),
+    );
+    let odd_section = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-odd-page-section.docx"),
+    );
+    let lists = decimal_list_fixture(font.clone(), font_size);
+    let tables = table_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx"),
+    );
+    let table_span = table_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-horizontal-table-span.docx"
+        ),
+    );
+    let table_headers = table_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-repeated-table-headers.docx"
+        ),
+    );
+    let vertical_table = table_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-vertical-table-merge.docx"
+        ),
+    );
+    let min_table_row = table_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
+        ),
+    );
+    let colors = color_fixture(font.clone(), font_size);
+    let hyperlinks = hyperlink_fixture(font.clone(), font_size);
+    let images = image_fixture(font.clone(), font_size);
+    let line_spacing = line_spacing_fixture(font.clone(), font_size);
+    let keep_next = keep_next_fixture(font.clone(), font_size);
+    let widow_control = {
+        let input = include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-widow-control.docx"
+        );
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        let source = session.open_sized_section_pages(input).unwrap();
+        let warm = session.open_sized_section_pages(input).unwrap();
+        json!({
+            "cold": physical_result(source.geometry()),
+            "warm": physical_result(warm.geometry()),
+        })
+    };
+    let indented = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .open_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-indents.docx"
+        ))
+        .unwrap();
+    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+    let formatted = session
+        .open_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-formatted.docx"
+        ))
+        .expect("open formatted fixture");
+    let kept = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .open_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-keep-lines.docx"
+        ))
+        .unwrap();
+    let breaks = LayoutSession::new(font, font_size)
+        .unwrap()
+        .open_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-page-breaks.docx"
+        ))
+        .unwrap();
+    let first_after_break = &breaks.geometry().rows[1][0];
+    let break_export = breaks
+        .preview_insert(1, first_after_break.x, first_after_break.top, "X")
+        .unwrap();
+    println!(
+        "{}",
+        json!({
+            "fontSize": font_size, "width": width, "linesPerPage": lines_per_page,
+            "revisions": revisions, "physical": physical,
+            "imported": { "paragraphs": input, "spec": page_spec(spec), "snapshot": physical_result(&imported) },
+            "opened": opened,
+            "working": working,
+            "sized": sized,
+            "sections": sections,
+            "stories": stories,
+            "variants": variants,
+            "oddSection": odd_section,
+            "lists": lists,
+            "tables": tables,
+            "tableSpan": table_span,
+            "tableHeaders": table_headers,
+            "verticalTable": vertical_table,
+            "minTableRow": min_table_row,
+            "colors": colors,
+            "hyperlinks": hyperlinks,
+            "images": images,
+            "lineSpacing": line_spacing,
+            "keepNext": keep_next,
+            "widowControl": widow_control,
+            "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
+            "keepLines": physical_result(kept.geometry()),
+            "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},
+            "indented": {"spec": page_spec(indented.spec()), "snapshot":physical_result(indented.geometry())},
+            "navigation": vertical_fixture(&mut session),
+        })
+    );
+}
+
+fn line_spacing_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-minimum-line-spacing.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_pages(input).unwrap();
+    let geometry = source.geometry();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = source
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"snapshot": physical_result(geometry), "export": export})
+}
+
+fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let original =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-inline-png.docx");
+    let alternate = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-png-alternate.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let first = session.open_sized_section_pages(original).unwrap();
+    let second = session.open_sized_section_pages(alternate).unwrap();
+    let describe = |geometry: &PhysicalSnapshot| {
+        let pages: Vec<_> = (0..geometry.rows.len())
+            .map(|page| geometry.page_images(page).unwrap())
+            .collect();
+        let image = &pages[1][0];
+        json!({"snapshot": physical_result(geometry), "pages": pages,
+            "png": geometry.image_png(&image.part_name).unwrap()})
+    };
+    let caret = first
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = first
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": export})
+}
+
+fn hyperlink_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let first =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-direct-hyperlink.docx");
+    let alternate = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-direct-hyperlink-alternate.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let first = session.open_sized_section_pages(first).unwrap();
+    let alternate = session.open_sized_section_pages(alternate).unwrap();
+    let describe = |geometry: &PhysicalSnapshot| {
+        let pages: Vec<_> = (0..geometry.rows.len())
+            .map(|page| geometry.page_links(page).unwrap())
+            .collect();
+        json!({"snapshot": physical_result(geometry), "pages": pages})
+    };
+    let caret = first
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = first
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"first": describe(first.geometry()), "alternate": describe(alternate.geometry()), "export": export})
+}
+
+fn color_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let source = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-direct-run-colors.docx"
+    );
+    let alternate = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-direct-run-colors-alternate.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let first = session.open_sized_section_pages(source).unwrap();
+    let second = session.open_sized_section_pages(alternate).unwrap();
+    let describe = |geometry: &PhysicalSnapshot| {
+        let pages: Vec<_> = (0..geometry.rows.len())
+            .map(|page| geometry.page_glyph_colors(page).unwrap())
+            .collect();
+        json!({"snapshot": physical_result(geometry), "pages": pages})
+    };
+    let caret = first
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = first
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": export})
+}
+
+fn table_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_section_pages(input).unwrap();
+    let geometry = source.geometry();
+    let pages: Vec<_> = (0..geometry.rows.len())
+        .map(|page| geometry.page_table_rows(page).unwrap())
+        .collect();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = source
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"snapshot": physical_result(geometry), "pages": pages, "export": export})
+}
+
+fn keep_next_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-keep-next.docx");
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_pages(input).unwrap();
+    let export = source
+        .preview_replace(
+            TextPoint {
+                paragraph: 3,
+                offset: 0,
+            },
+            TextPoint {
+                paragraph: 3,
+                offset: 4,
+            },
+            "Alpha Delta Alpha Delta",
+        )
+        .unwrap();
+    let oversized = session.open_sized_pages(&export).unwrap();
+    let shortened = session.open_sized_pages(input).unwrap();
+    let warm = session.open_sized_pages(input).unwrap();
+    json!({
+        "initial": physical_result(source.geometry()),
+        "oversized": physical_result(oversized.geometry()),
+        "shortened": physical_result(shortened.geometry()),
+        "warm": physical_result(warm.geometry()),
+        "export": export,
+    })
+}
+
+fn decimal_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx");
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_section_pages(input).unwrap();
+    let geometry = source.geometry();
+    let labels: Vec<_> = (0..geometry.rows.len())
+        .map(|page| geometry.page_list_labels(page).unwrap())
+        .collect();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 3,
+                offset: 5,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = source
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"snapshot": physical_result(geometry), "labels": labels, "export": export})
+}
+
+fn story_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_section_pages(input).unwrap();
+    let geometry = source.geometry();
+    let pages: Vec<_> = (0..geometry.rows.len())
+        .map(|page| {
+            json!({
+                "header": geometry.page_story(page, StoryKind::Header),
+                "footer": geometry.page_story(page, StoryKind::Footer),
+            })
+        })
+        .collect();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 7,
+                offset: 0,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = source
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"snapshot": physical_result(geometry), "pages": pages, "export": export})
+}
+
+fn next_page_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let opened = session.open_sized_section_pages(input).unwrap();
+    let geometry = opened.geometry();
+    let metrics: Vec<_> = (0..geometry.rows.len())
+        .map(|page| {
+            let metrics = geometry.page_metrics(page).unwrap();
+            json!({"section": metrics.section, "spec": page_spec(metrics.spec)})
+        })
+        .collect();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 3,
+                offset: 3,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = opened
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"snapshot": physical_result(geometry), "metrics": metrics, "export": export})
+}
+
+fn sized_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-font-sizes.docx");
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let opened = session.open_sized_pages(input).unwrap();
+    let mut draft = session.open_sized_working_pages(input, 2).unwrap();
+    let caret = draft
+        .geometry()
+        .visual_position(
+            TextPoint {
+                paragraph: 2,
+                offset: 13,
+            },
+            Affinity::Downstream,
+            None,
+        )
+        .unwrap();
+    draft
+        .apply(&mut session, &caret, &caret, " well")
+        .unwrap()
+        .unwrap();
+    json!({
+        "snapshot": physical_result(opened.geometry()),
+        "edited": physical_result(draft.geometry()),
+        "export": draft.export_docx(draft.geometry()).unwrap(),
+    })
+}
+
+fn vertical_fixture(session: &mut LayoutSession) -> Value {
+    let input = ["hello", "a", "hello"].map(String::from);
+    let spec = PageSpec {
+        width: 5000,
+        height: 5000,
+        left: 100,
+        right: 100,
+        top: 100,
+        bottom: 100,
+        space_before: 0,
+        space_after: 0,
+    };
+    let snapshot = session.layout_pages(&input, spec).unwrap();
+    let row = &snapshot.rows[0][0];
+    let x = row.x + snapshot.layout.paragraphs[0][0].width;
+    let navigation = navigation_path(
+        &snapshot,
+        0,
+        x,
+        row.top,
+        &[
+            ("down", CaretMove::Down),
+            ("down", CaretMove::Down),
+            ("up", CaretMove::Up),
+            ("up", CaretMove::Up),
+            ("lineStart", CaretMove::LineStart),
+            ("right", CaretMove::Right),
+            ("lineEnd", CaretMove::LineEnd),
+            ("up", CaretMove::Up),
+        ],
+    );
+    json!({"input": input, "spec": page_spec(spec), "path": navigation})
+}
+
+fn navigation_path(
+    snapshot: &PhysicalSnapshot,
+    page: usize,
+    x: i32,
+    y: i32,
+    directions: &[(&str, CaretMove)],
+) -> Value {
+    let mut position = snapshot.hit_position(page, x, y);
+    let initial = position.as_ref().map(position_json);
+    let moves: Vec<_> = directions
+        .iter()
+        .map(|&(spelling, direction)| {
+            position = position
+                .as_ref()
+                .and_then(|current| snapshot.move_caret(current, direction));
+            json!([spelling, position.as_ref().map(position_json)])
+        })
+        .collect();
+    json!({"at": [page, x, y], "initial": initial, "moves": moves})
+}
+
+fn position_json(position: &VisualPosition) -> Value {
+    let affinity = match position.affinity {
+        Affinity::Upstream => "upstream",
+        Affinity::Downstream => "downstream",
+    };
+    let mut result = json!({"point": position.point, "affinity": affinity});
+    if let Some(x) = position.preferred_x {
+        result["preferredX"] = json!(x);
+    }
+    result
+}
+
+fn opened_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let opened = session
+        .open_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-plain.docx"
+        ))
+        .expect("open physical plain fixture");
+    let geometry = opened.geometry();
+    let text_point = |paragraph, offset| TextPoint { paragraph, offset };
+    let insert_at = geometry
+        .caret_box(text_point(3, 3), Affinity::Upstream)
+        .unwrap();
+    let hard_break = geometry
+        .caret_box(text_point(2, 4), Affinity::Upstream)
+        .unwrap();
+    let (anchor, focus) = (text_point(3, 2), text_point(3, 1)); // Reverse selection of 😀.
+    let insert_text = " hello 😀";
+    let replace_text = "o";
+    let insert = opened
+        .preview_insert(insert_at.page, insert_at.x, insert_at.top, insert_text)
+        .expect("native insert preview");
+    let replace = opened
+        .preview_replace(anchor, focus, replace_text)
+        .expect("native replace preview");
+    let delete = opened
+        .preview_replace(anchor, focus, "")
+        .expect("native deletion preview");
+    for (bytes, expected) in [
+        (&insert, "a😀a hello 😀"),
+        (&replace, "aoa"),
+        (&delete, "aa"),
+    ] {
+        let (actual, _) =
+            rocx_layout::plain_section(&ImportedDocument::open(bytes).unwrap()).unwrap();
+        assert_eq!(actual[3], expected);
+    }
+    let refused = opened
+        .preview_insert(hard_break.page, hard_break.x, hard_break.top, "!")
+        .expect_err("hard break must not become an editable text paragraph");
+    let refused_replace = opened
+        .preview_replace(text_point(2, 4), text_point(2, 5), "!")
+        .expect_err("hard break must not accept range edits");
+    json!({
+        "spec": page_spec(opened.spec()),
+        "snapshot": physical_result(geometry),
+        "insert": {"at": insert_at, "text": insert_text, "bytes": insert},
+        "replace": {"anchor": anchor, "focus": focus, "text": replace_text, "bytes": replace},
+        "delete": delete,
+        "refused": {"at": hard_break, "insertError": refused, "replaceError": refused_replace},
+    })
+}
+
+fn working_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let docx = include_bytes!("../../../crates/rocx-layout/tests/fixtures/working-text.docx");
+    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+    let mut working = session.open_working_pages(docx, 0).unwrap();
+    let spec = page_spec(working.spec());
+    let initial = physical_result(working.geometry());
+    let point = |offset| TextPoint {
+        paragraph: 0,
+        offset,
+    };
+    let mut steps = Vec::new();
+    let mut trace_export = None;
+    for (anchor, focus, text) in [
+        (4, 4, " small words"),
+        (3, 1, "o\u{301}"),
+        (16, 17, ""),
+        (0, 16, ""),
+        (0, 0, "😀e\u{301}"),
+    ] {
+        let at = |offset| {
+            working
+                .geometry()
+                .caret_box(point(offset), Affinity::Upstream)
+                .unwrap()
+        };
+        let (anchor, focus) = (at(anchor), at(focus));
+        let hit = |at: rocx_layout::CaretBox| {
+            working
+                .geometry()
+                .hit_position(at.page, at.x, at.top)
+                .unwrap()
+        };
+        let (start, end) = (hit(anchor), hit(focus));
+        let caret = working
+            .apply(&mut session, &start, &end, text)
+            .unwrap()
+            .unwrap();
+        let state = json!({
+            "anchor": anchor, "focus": focus, "text": text,
+            "caret": position_json(&caret), "snapshot": physical_result(working.geometry()),
+        });
+        steps.push(state);
+        if steps.len() == 3 {
+            let mut cold = LayoutSession::new(font.clone(), font_size).unwrap();
+            let source = cold.open_pages(docx).unwrap();
+            let expected = source
+                .preview_replace(point(1), point(5), "o\u{301}😀 small words")
+                .expect("direct original-snapshot edit");
+            assert_eq!(working.export_docx(working.geometry()).unwrap(), expected);
+            let reopened = cold.open_pages(&expected).unwrap();
+            assert_eq!(working.geometry().rows, reopened.geometry().rows);
+            assert_eq!(
+                working.geometry().layout.paragraphs,
+                reopened.geometry().layout.paragraphs
+            );
+            trace_export = Some(expected);
+        }
+    }
+    let before_cancel = working.geometry().clone();
+    working.cancel(&mut session, &before_cancel).unwrap();
+    json!({
+        "spec": spec, "initial": initial, "steps": steps,
+        "traceExport": trace_export.unwrap(), "cancelled": physical_result(working.geometry()),
+    })
+}
+
+fn physical_revisions(
+    font: Vec<u8>,
+    font_size: i32,
+    width: i32,
+    paragraphs: &[String],
+    edit: &[String],
+) -> Vec<Value> {
+    let mut exact = PageSpec {
+        width: width + 291,
+        height: 20_000,
+        left: 121,
+        right: 170,
+        top: 153,
+        bottom: 220,
+        space_before: 17,
+        space_after: 29,
+    };
+    let mut probe = LayoutSession::new(font.clone(), font_size).unwrap();
+    let roomy = probe.layout_pages(paragraphs, exact).unwrap();
+    exact.height = roomy.rows[0][1].bottom + exact.bottom;
+    let tight = PageSpec {
+        bottom: exact.bottom + 1,
+        ..exact
+    };
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    [
+        (paragraphs, exact),
+        (paragraphs, exact),
+        (paragraphs, tight),
+        (paragraphs, tight),
+        (edit, tight),
+    ]
+    .map(|(input, spec)| {
+        let snapshot = session.layout_pages(input, spec).expect("physical layout");
+        let row = &snapshot.rows[0][0];
+        let width = snapshot.layout.paragraphs[row.paragraph][row.line].width;
+        let navigation = navigation_path(
+            &snapshot,
+            0,
+            row.x + width,
+            row.top,
+            &[("right", CaretMove::Right), ("left", CaretMove::Left)],
+        );
+        json!({
+            "input": input, "spec": page_spec(spec), "snapshot": physical_result(&snapshot),
+            "navigation": navigation,
+        })
+    })
+    .into()
+}
+
+fn page_spec(spec: PageSpec) -> Value {
+    json!({
+        "width": spec.width, "height": spec.height, "left": spec.left, "right": spec.right,
+        "top": spec.top, "bottom": spec.bottom, "spaceBefore": spec.space_before,
+        "spaceAfter": spec.space_after,
+    })
+}
+
+fn physical_result(snapshot: &PhysicalSnapshot) -> Value {
+    let hits: Vec<_> = snapshot
+        .rows
+        .iter()
+        .enumerate()
+        .flat_map(|(page, rows)| {
+            rows.iter().flat_map(move |row| {
+                let width = snapshot.layout.paragraphs[row.paragraph][row.line].width;
+                [
+                    (row.x - 1, row.baseline),
+                    (row.x, row.top - 1),
+                    (row.x, row.top),
+                    (row.x + width / 2, row.baseline),
+                    (row.x + width, row.bottom - 1),
+                    (row.x + width + 1, row.baseline),
+                    (row.x, row.bottom),
+                ]
+                .map(|(x, y)| json!([page, x, y, snapshot.hit_test(page, x, y)]))
+            })
+        })
+        .collect();
+    let mut points = Vec::new();
+    for (paragraph, lines) in snapshot.layout.paragraphs.iter().enumerate() {
+        for line in lines.iter() {
+            points.extend(line.carets.iter().map(|caret| TextPoint {
+                paragraph,
+                offset: caret.offset,
+            }));
+        }
+    }
+    let first = points[0];
+    let last = *points.last().unwrap();
+    let invalid = TextPoint {
+        paragraph: snapshot.layout.paragraphs.len(),
+        offset: 0,
+    };
+    points.push(invalid);
+    let carets: Vec<_> = points
+        .into_iter()
+        .flat_map(|point| {
+            [
+                ("upstream", Affinity::Upstream),
+                ("downstream", Affinity::Downstream),
+            ]
+            .map(|(name, affinity)| {
+                json!([point_json(point), name, snapshot.caret_box(point, affinity)])
+            })
+        })
+        .collect();
+    let selections = [
+        (first, last),
+        (last, first),
+        (first, first),
+        (first, invalid),
+    ]
+    .map(|(anchor, focus)| {
+        json!([
+            point_json(anchor),
+            point_json(focus),
+            snapshot.selection_rects(anchor, focus)
+        ])
+    });
+    json!({
+        "layout": snapshot.layout, "rows": snapshot.rows, "hits": hits,
+        "carets": carets, "selections": selections,
+    })
+}
+
+fn point_json(point: TextPoint) -> Value {
+    json!({"paragraph": point.paragraph, "offset": point.offset})
+}

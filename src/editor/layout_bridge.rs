@@ -1,0 +1,943 @@
+//! Workspace-only checks for direct markup hidden by the typed layout views.
+
+use std::collections::BTreeSet;
+
+use super::{ImportedDocument, LayoutField, layout, missing_body};
+use crate::{
+    Diagnostic, Result, Rule,
+    ooxml::WordParts,
+    xml::{Content, Node},
+};
+
+type Check = std::result::Result<(), String>;
+
+mod font_sizes;
+mod hyperlinks;
+mod inline_images;
+mod numbering;
+mod sectioned;
+mod stories;
+mod tables;
+
+pub use hyperlinks::ResolvedBodyHyperlink;
+pub use inline_images::ResolvedBodyImage;
+pub use numbering::{DecimalListSpec, decimal_list_specs};
+pub use stories::resolve_story_font_sizes;
+pub use tables::{
+    FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
+    fixed_grid_tables, resolve_sectioned_table_flow,
+};
+
+const IGNORABLE: &str = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";
+
+#[derive(Clone, Copy)]
+enum Profile {
+    Plain,
+    Direct,
+    FontSizes,
+    SectionedFontSizes,
+    SectionedTableFlow,
+    StoryFontSizes,
+    CellFontSizes,
+}
+
+impl Profile {
+    fn allows_direct(self) -> bool {
+        matches!(
+            self,
+            Self::Direct | Self::FontSizes | Self::SectionedFontSizes | Self::SectionedTableFlow
+        )
+    }
+
+    fn allows_sizes(self) -> bool {
+        matches!(
+            self,
+            Self::FontSizes
+                | Self::SectionedFontSizes
+                | Self::SectionedTableFlow
+                | Self::StoryFontSizes
+                | Self::CellFontSizes
+        )
+    }
+
+    fn allows_sections(self) -> bool {
+        matches!(self, Self::SectionedFontSizes | Self::SectionedTableFlow)
+    }
+
+    fn allows_story_variants(self) -> bool {
+        matches!(self, Self::SectionedTableFlow)
+    }
+}
+
+/// Effective sizes of eligible runs in paragraph order, in 1/64 point.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedParagraphSizes {
+    pub default_size: i32,
+    pub run_sizes: Vec<i32>,
+}
+
+/// Check direct layout markup and resolve the guarded Latin font-size cascade.
+pub fn resolve_font_sizes(
+    doc: &ImportedDocument,
+    baseline: i32,
+) -> Result<Vec<ResolvedParagraphSizes>> {
+    resolve_profile_sizes(doc, baseline, Profile::FontSizes)
+}
+
+/// As in [`resolve_font_sizes`], but accept direct paragraph section boundaries
+/// and verify direct default header/footer relationships.
+///
+/// Caller must check typed section ranges, transitions, geometry, and story
+/// content (see [`resolve_story_font_sizes`]), and resolve supported
+/// direct numbering with [`decimal_list_specs`].
+/// Reject active mirrored margins, top gutter, book-fold printing, and
+/// two-pages-per-sheet printing in the relationship-selected settings part,
+/// as well as different first-page or even-page story selection.
+/// Other settings (such as layout compatibility, hyphenation, and printer
+/// metrics), alternate style catalogs, and other parts are not inspected.
+pub fn resolve_sectioned_font_sizes(
+    doc: &ImportedDocument,
+    baseline: i32,
+) -> Result<Vec<ResolvedParagraphSizes>> {
+    resolve_profile_sizes(doc, baseline, Profile::SectionedFontSizes)
+}
+
+fn resolve_profile_sizes(
+    doc: &ImportedDocument,
+    baseline: i32,
+    profile: Profile,
+) -> Result<Vec<ResolvedParagraphSizes>> {
+    let root = doc.package.word(&doc.main)?;
+    let body = verify_document_profile(&root, profile)?;
+    if profile.allows_sections() {
+        sectioned::verify_settings(doc, profile, false)?;
+        stories::verify_references(doc, body)?;
+    }
+    resolve_sizes(doc, body, baseline)
+}
+
+fn resolve_sizes(
+    doc: &ImportedDocument,
+    container: &Node,
+    baseline: i32,
+) -> Result<Vec<ResolvedParagraphSizes>> {
+    let styles = doc.style_part()?;
+    font_sizes::resolve_sizes(styles.as_ref().map(|(_, root)| root), container, baseline)
+}
+
+/// Check the main story's direct markup after the consumer's typed checks.
+///
+/// This does not resolve styles, document settings, or other package parts.
+pub fn verify_plain_flow(doc: &ImportedDocument) -> Result<()> {
+    verify_flow(doc, false)
+}
+
+/// As in [`verify_plain_flow`], additionally allowing direct before/after
+/// spacing and direct twip indents. The consumer checks the resulting geometry.
+pub fn verify_direct_flow(doc: &ImportedDocument) -> Result<()> {
+    verify_flow(doc, true)
+}
+
+/// Read an editable working-text paragraph from its original snapshot.
+/// This applies the native scalar edit checks and excludes split runs.
+pub fn working_text(doc: &ImportedDocument, target: &super::ParagraphAnchor) -> Result<String> {
+    doc.validate_snapshot(&target.snapshot)?;
+    let root = doc.package.word(&doc.main)?;
+    let body = root.child("w:body").ok_or_else(missing_body)?;
+    super::ranges::working_text(body, target.body_index)
+}
+
+/// Check the same single-line XML constraints as native text edit payloads.
+pub fn validate_working_text(text: &str) -> Result<()> {
+    super::text::validate_text(text)
+}
+
+fn verify_flow(doc: &ImportedDocument, allow_direct: bool) -> Result<()> {
+    let root = doc.package.word(&doc.main)?;
+    verify_document(&root, allow_direct)
+}
+
+fn verify_document(root: &Node, allow_direct: bool) -> Result<()> {
+    let profile = if allow_direct {
+        Profile::Direct
+    } else {
+        Profile::Plain
+    };
+    verify_document_profile(root, profile).map(|_| ())
+}
+
+fn verify_document_profile(root: &Node, profile: Profile) -> Result<&Node> {
+    verify_document_markup(root, profile, None, None)
+}
+
+fn verify_document_markup<'a>(
+    root: &'a Node,
+    profile: Profile,
+    mut tables: Option<&mut Vec<tables::GuardedTable<'a>>>,
+    mut images: Option<&mut Vec<inline_images::GuardedImage<'a>>>,
+) -> Result<&'a Node> {
+    let error_at =
+        |location: &str, message| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);
+    // Ignorable only names namespaces: their markup is still checked below.
+    attrs(root, &[IGNORABLE]).map_err(|e| error_at("main document", e))?;
+    content(root, Children::Elements).map_err(|e| error_at("main document", e))?;
+    let mut children = root.elements();
+    let body = children.next().ok_or_else(missing_body)?;
+    if body.name != "w:body" || children.next().is_some() {
+        return Err(error_at("main document", "expected one direct body".into()).into());
+    }
+    attrs(body, &[]).map_err(|e| error_at("body", e))?;
+    content(body, Children::Elements).map_err(|e| error_at("body", e))?;
+    let mut section_seen = false;
+    let terminal_location = if profile.allows_sections() {
+        "terminal section"
+    } else {
+        "section 0"
+    };
+    for (index, block) in body.elements().enumerate() {
+        if section_seen {
+            return Err(error_at(
+                terminal_location,
+                "section properties must be unique and terminal".into(),
+            )
+            .into());
+        }
+        match block.name.as_str() {
+            "w:sectPr" => {
+                section_seen = true;
+                section(block, profile).map_err(|e| error_at(terminal_location, e))?;
+            }
+            "w:p" if images.is_some() && inline_images::has_direct_drawing(block) => {
+                images.as_deref_mut().unwrap().push(
+                    inline_images::verify_shape(block, index)
+                        .map_err(|e| error_at(&format!("body block {index}"), e))?,
+                );
+            }
+            "w:p" => paragraph(block, profile)
+                .map_err(|e| error_at(&format!("body block {index}"), e))?,
+            "w:tbl" if tables.is_some() => {
+                let tables = tables.as_deref_mut().unwrap();
+                tables.push(
+                    tables::table(block, index)
+                        .map_err(|e| error_at(&format!("body block {index}"), e))?,
+                );
+            }
+            _ => {
+                return Err(error_at(
+                    &format!("body block {index}"),
+                    format!("unsupported {}", block.name),
+                )
+                .into());
+            }
+        }
+    }
+    Ok(body)
+}
+
+fn attrs(node: &Node, allowed: &[&str]) -> Check {
+    for (name, _) in &node.attrs {
+        if name.declaration().is_none() && !allowed.contains(&name.as_str()) {
+            return Err(format!("unsupported {} attribute {name}", node.name));
+        }
+    }
+    Ok(())
+}
+
+enum Children {
+    Elements,
+    Text,
+    Empty,
+}
+
+fn content(node: &Node, children: Children) -> Check {
+    let valid = node.children.iter().all(|child| match child {
+        Content::Element(_) => matches!(children, Children::Elements),
+        Content::Text(s) => {
+            matches!(children, Children::Text)
+                || s.bytes().all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
+        }
+        // An XML comment cannot alter the flow. Do not treat arbitrary raw
+        // content or processing instructions as comments.
+        Content::Raw(raw) => raw.starts_with("<!--"),
+    });
+    if valid {
+        Ok(())
+    } else {
+        Err(format!("unsupported content in {}", node.name))
+    }
+}
+
+fn unique_properties(props: &Node) -> Check {
+    let mut names = BTreeSet::new();
+    for item in props.elements() {
+        if !names.insert(item.name.as_str()) {
+            return Err(format!("duplicate {} in {}", item.name, props.name));
+        }
+    }
+    Ok(())
+}
+
+// Revision-session IDs and Word's paragraph/text IDs identify source markup;
+// they do not select formatting. Only these specific attributes are allowed.
+const RUN_IDS: &[&str] = &["w:rsidR", "w:rsidRPr", "w:rsidDel"];
+const SECTION_IDS: &[&str] = &["w:rsidR", "w:rsidRPr", "w:rsidDel", "w:rsidSect"];
+const PARAGRAPH_IDS: &[&str] = &[
+    "w:rsidR",
+    "w:rsidRPr",
+    "w:rsidDel",
+    "w:rsidRDefault",
+    "w:rsidP",
+    "{http://schemas.microsoft.com/office/word/2010/wordml}paraId",
+    "{http://schemas.microsoft.com/office/word/2010/wordml}textId",
+];
+
+fn paragraph(node: &Node, profile: Profile) -> Check {
+    attrs(node, PARAGRAPH_IDS)?;
+    content(node, Children::Elements)?;
+    let mut children = node.elements().peekable();
+    if children.peek().is_some_and(|p| p.name == "w:pPr") {
+        let props = children.next().unwrap();
+        if profile.allows_sections() && props.child("w:numPr").is_some() {
+            numbering::level_zero_reference(
+                super::numbering::paragraph_reference(node).map_err(|e| e.to_string())?,
+            )?;
+        }
+        paragraph_properties(props, profile)?;
+    }
+    for (index, child) in children.enumerate() {
+        match child.name.as_str() {
+            "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
+            "w:r" => run(child, profile).map_err(|e| format!("run {index}: {e}"))?,
+            "w:hyperlink" if matches!(profile, Profile::SectionedTableFlow) => {
+                hyperlinks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            _ => return Err(format!("unsupported {}", child.name)),
+        }
+    }
+    Ok(())
+}
+
+fn paragraph_properties(props: &Node, profile: Profile) -> Check {
+    use LayoutField::*;
+    attrs(props, &[])?;
+    content(props, Children::Elements)?;
+    unique_properties(props)?;
+    let values = layout::inspect(Some(props), false);
+    let mut properties = props.elements().peekable();
+    while let Some(prop) = properties.next() {
+        if matches!(profile, Profile::StoryFontSizes | Profile::CellFontSizes) {
+            let kind = if matches!(profile, Profile::StoryFontSizes) {
+                "story"
+            } else {
+                "cell"
+            };
+            attrs(prop, &["w:val"])?;
+            content(prop, Children::Empty)?;
+            match prop.name.as_str() {
+                "w:pStyle" => (),
+                "w:jc" if prop.get("w:val") == Some("left") => (),
+                "w:jc" => return Err(format!("only explicit left {kind} alignment is supported")),
+                _ => {
+                    return Err(format!(
+                        "unsupported {kind} paragraph property {}",
+                        prop.name
+                    ));
+                }
+            }
+            continue;
+        }
+        let field = match prop.name.as_str() {
+            "w:jc" => Alignment,
+            "w:keepNext" => KeepWithNext,
+            "w:keepLines" => KeepTogether,
+            "w:pageBreakBefore" => PageBreakBefore,
+            "w:widowControl" => WidowControl,
+            "w:suppressLineNumbers" => SuppressLineNumbers,
+            "w:bidi" => ParagraphBidi,
+            "w:snapToGrid" => SnapToGrid,
+            "w:contextualSpacing" => ContextualSpacing,
+            "w:mirrorIndents" => MirrorIndents,
+            "w:spacing" if profile.allows_direct() => {
+                attrs(prop, &["w:before", "w:after", "w:line", "w:lineRule"])?;
+                content(prop, Children::Empty)?;
+                for (attr, field) in [("w:before", SpaceBefore), ("w:after", SpaceAfter)] {
+                    if prop.get(attr).is_some() && !values.contains_key(&field) {
+                        return Err(format!("unreadable w:spacing attribute {attr}"));
+                    }
+                }
+                if (prop.get("w:line").is_some() || prop.get("w:lineRule").is_some())
+                    && (prop.get("w:lineRule") != Some("atLeast")
+                        || !values.contains_key(&LineHeight))
+                {
+                    return Err("expected explicit positive atLeast line spacing".into());
+                }
+                continue;
+            }
+            "w:ind" if profile.allows_direct() => {
+                indents(prop)?;
+                continue;
+            }
+            "w:pStyle" if profile.allows_sizes() => {
+                attrs(prop, &["w:val"])?;
+                content(prop, Children::Empty)?;
+                continue;
+            }
+            // The native paragraph reader checks the reference values and
+            // shape; it does not check the order of the two children.
+            "w:numPr" if profile.allows_sections() => {
+                if prop
+                    .elements()
+                    .map(|child| child.name.as_str())
+                    .eq(["w:ilvl", "w:numId"])
+                {
+                    continue;
+                }
+                return Err("w:numPr requires exactly w:ilvl followed by w:numId".into());
+            }
+            // An empty paragraph-mark formatting container is a no-op.
+            "w:rPr" => {
+                attrs(prop, &[])?;
+                content(prop, Children::Empty)?;
+                continue;
+            }
+            "w:sectPr" if profile.allows_sections() => {
+                if properties.peek().is_some() {
+                    return Err("w:sectPr must be the last property in w:pPr".into());
+                }
+                section(prop, profile)?;
+                continue;
+            }
+            _ => return Err(format!("unsupported paragraph property {}", prop.name)),
+        };
+        attrs(prop, &["w:val"])?;
+        content(prop, Children::Empty)?;
+        if !values.contains_key(&field) {
+            return Err(format!("unreadable paragraph property {}", prop.name));
+        }
+    }
+    Ok(())
+}
+
+fn indents(node: &Node) -> Check {
+    attrs(node, &["w:left", "w:right", "w:firstLine", "w:hanging"])?;
+    content(node, Children::Empty)?;
+    if node.get("w:firstLine").is_some() && node.get("w:hanging").is_some() {
+        return Err("w:ind cannot contain both w:firstLine and w:hanging".into());
+    }
+    // The typed view aliases both first-line attributes into a signed field
+    // (and omits invalid hanging values). Check the original magnitudes here.
+    let twips = |attr| {
+        let Some(raw) = node.get(attr) else {
+            return Ok(0);
+        };
+        let value = raw
+            .parse::<i32>()
+            .map_err(|_| format!("unreadable w:ind attribute {attr}"))?;
+        if value < 0 {
+            return Err(format!("negative w:ind attribute {attr}"));
+        }
+        Ok(value)
+    };
+    let left = twips("w:left")?;
+    twips("w:right")?;
+    twips("w:firstLine")?;
+    if twips("w:hanging")? > left {
+        return Err("paragraph hanging indent crosses the content's left edge".into());
+    }
+    Ok(())
+}
+
+fn run(node: &Node, profile: Profile) -> Check {
+    attrs(node, RUN_IDS)?;
+    content(node, Children::Elements)?;
+    for (index, child) in node.elements().enumerate() {
+        match child.name.as_str() {
+            "w:rPr" if index == 0 => {
+                attrs(child, &[])?;
+                if profile.allows_sizes() {
+                    content(child, Children::Elements)?;
+                    unique_properties(child)?;
+                    for prop in child.elements() {
+                        match prop.name.as_str() {
+                            "w:sz" => {
+                                attrs(prop, &["w:val"])?;
+                                content(prop, Children::Empty)?;
+                            }
+                            "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
+                                direct_rgb(prop)?;
+                            }
+                            _ => return Err(format!("unsupported {}", prop.name)),
+                        }
+                    }
+                } else {
+                    content(child, Children::Empty)?;
+                }
+            }
+            "w:rPr" => return Err("duplicate or misplaced w:rPr".into()),
+            "w:t" => {
+                attrs(child, &["xml:space"])?;
+                content(child, Children::Text)?;
+                if matches!(profile, Profile::StoryFontSizes)
+                    && child.children.iter().any(
+                        |item| matches!(item, Content::Text(s) if s.chars().any(char::is_control)),
+                    )
+                {
+                    return Err("unsupported control character in w:t".into());
+                }
+                match child.get("xml:space") {
+                    Some("preserve") => (),
+                    None | Some("default") => {
+                        let mut pieces = child.children.iter().filter_map(|item| match item {
+                            Content::Text(s) if !s.is_empty() => Some(s.as_str()),
+                            _ => None,
+                        });
+                        let leading = pieces.clone().next().is_some_and(|s| s.starts_with(' '));
+                        let trailing = pieces.next_back().is_some_and(|s| s.ends_with(' '));
+                        if leading || trailing {
+                            return Err("w:t boundary spaces require xml:space=\"preserve\"".into());
+                        }
+                    }
+                    Some(_) => return Err("unsupported w:t xml:space value".into()),
+                }
+            }
+            "w:br" => {
+                attrs(child, &["w:type", "w:clear"])?;
+                content(child, Children::Empty)?;
+                if !matches!(child.get("w:clear"), None | Some("none")) {
+                    return Err("unsupported w:br w:clear value".into());
+                }
+                if matches!(profile, Profile::StoryFontSizes)
+                    && !matches!(child.get("w:type"), None | Some("textWrapping"))
+                {
+                    return Err("only ordinary story line breaks are supported".into());
+                }
+            }
+            "w:cr" => {
+                attrs(child, &[])?;
+                content(child, Children::Empty)?;
+            }
+            _ => return Err(format!("unsupported {}", child.name)),
+        }
+    }
+    Ok(())
+}
+
+fn direct_rgb(prop: &Node) -> Check {
+    attrs(prop, &["w:val"])?;
+    // The typed run-format reader treats any property children as opaque.
+    if !prop.children.is_empty() {
+        return Err("unsupported content in w:color".into());
+    }
+    if !prop
+        .get("w:val")
+        .is_some_and(|value| value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("w:color requires an explicit six-digit RGB value".into());
+    }
+    Ok(())
+}
+
+fn section(props: &Node, profile: Profile) -> Check {
+    use LayoutField::*;
+    attrs(props, SECTION_IDS)?;
+    content(props, Children::Elements)?;
+    let mut slots = BTreeSet::new();
+    for prop in props.elements() {
+        let name = prop.name.as_str();
+        let variant = if profile.allows_story_variants() && stories::reference_kind(prop).is_some()
+        {
+            Some(stories::verify_reference_shape(prop, profile)?)
+        } else {
+            None
+        };
+        if !slots.insert((name, variant)) {
+            return Err(match variant {
+                Some(variant) => {
+                    format!("duplicate {name} of type {:?} in w:sectPr", variant.xml())
+                }
+                None => format!("duplicate {name} in w:sectPr"),
+            });
+        }
+    }
+    // Use the same lexical decoder as the typed view, but verify that it
+    // produced a value for each explicit attribute rather than omitting it.
+    let values = layout::inspect(Some(props), true);
+    for prop in props.elements() {
+        if profile.allows_sections() {
+            if stories::reference_kind(prop).is_some() {
+                if !profile.allows_story_variants() {
+                    stories::verify_reference_shape(prop, profile)?;
+                }
+                continue;
+            }
+            if prop.name == "w:titlePg" {
+                if profile.allows_story_variants() {
+                    sectioned::on_off_switch(prop, "section property")?;
+                } else {
+                    sectioned::inactive_switch(prop, "section property")?;
+                }
+                continue;
+            }
+        }
+        let fields: &[(&str, LayoutField)] = match prop.name.as_str() {
+            "w:pgSz" => &[
+                ("w:w", PageWidth),
+                ("w:h", PageHeight),
+                ("w:orient", Orientation),
+            ],
+            "w:pgMar" => &[
+                ("w:left", MarginLeft),
+                ("w:right", MarginRight),
+                ("w:top", MarginTop),
+                ("w:bottom", MarginBottom),
+                ("w:header", MarginHeader),
+                ("w:footer", MarginFooter),
+                ("w:gutter", MarginGutter),
+            ],
+            "w:cols" => &[
+                ("w:num", ColumnCount),
+                ("w:space", ColumnSpace),
+                ("w:sep", ColumnSeparator),
+            ],
+            "w:docGrid" => &[
+                ("w:type", GridMode),
+                ("w:linePitch", GridPitch),
+                ("w:charSpace", GridCharSpace),
+            ],
+            "w:type" => &[("w:val", SectionType)],
+            "w:vAlign" => &[("w:val", VerticalAlign)],
+            "w:titlePg" => &[("w:val", TitlePage)],
+            "w:bidi" => &[("w:val", Bidi)],
+            "w:rtlGutter" => &[("w:val", RtlGutter)],
+            _ => return Err(format!("unsupported section property {}", prop.name)),
+        };
+        content(prop, Children::Empty)?;
+        for (name, value) in &prop.attrs {
+            if name.declaration().is_some() {
+                continue;
+            }
+            if prop.name == "w:cols"
+                && name == "w:equalWidth"
+                && matches!(value.as_str(), "true" | "on" | "1")
+            {
+                continue;
+            }
+            let Some((_, field)) = fields.iter().find(|(key, _)| name == *key) else {
+                return Err(format!("unsupported {} attribute {name}", prop.name));
+            };
+            if !values.contains_key(field) {
+                return Err(format!("unreadable {} attribute {name}", prop.name));
+            }
+        }
+        if let [("w:val", field)] = fields
+            && !values.contains_key(field)
+        {
+            return Err(format!("unreadable section property {}", prop.name));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check_body(body: &str) -> Result<()> {
+        check_body_for(body, false)
+    }
+
+    fn check_body_for(body: &str, allow_direct: bool) -> Result<()> {
+        let source = format!(
+            "<w:document xmlns:w='{}' \
+                xmlns:w14='http://schemas.microsoft.com/office/word/2010/wordml' \
+                xmlns:mc='http://schemas.openxmlformats.org/markup-compatibility/2006' \
+                mc:Ignorable='w14'><w:body>{body}</w:body></w:document>",
+            crate::xml::W,
+        );
+        verify_document(&Node::parse(source.as_bytes())?, allow_direct)
+    }
+
+    #[test]
+    fn direct_spacing_requires_a_positive_explicit_minimum() {
+        let paragraph = |spacing| {
+            format!("<w:p><w:pPr><w:spacing {spacing}/></w:pPr><w:r><w:t>Body</w:t></w:r></w:p>")
+        };
+        let valid = paragraph("w:line='400' w:lineRule='atLeast'");
+        assert!(check_body_for(&valid, true).is_ok());
+        assert!(check_body_for(&valid, false).is_err());
+        for bad in [
+            "w:line='400'",
+            "w:lineRule='atLeast'",
+            "w:line='0' w:lineRule='atLeast'",
+            "w:line='400' w:lineRule='exact'",
+            "w:line='240' w:lineRule='auto'",
+        ] {
+            assert!(check_body_for(&paragraph(bad), true).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn working_text_reuses_scalar_edit_eligibility_but_refuses_split_runs() {
+        let body = Node::parse(
+            format!(
+                "<w:body xmlns:w='{}'>\
+                 <w:p><w:r><w:t>A😀</w:t></w:r></w:p><w:p/><w:p><w:r><w:t/></w:r></w:p>\
+                 <w:p><w:r><w:t>A</w:t></w:r><w:r><w:t>B</w:t></w:r></w:p>\
+                 <w:p><w:r><w:br/></w:r></w:p><w:p><!-- retained --><w:r><w:t>A</w:t></w:r></w:p>\
+                 </w:body>",
+                crate::xml::W
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(super::super::ranges::working_text(&body, 0).unwrap(), "A😀");
+        for index in [1, 2] {
+            assert_eq!(
+                super::super::ranges::working_text(&body, index).unwrap(),
+                ""
+            );
+        }
+        for index in [3, 4, 5, 6] {
+            assert!(super::super::ranges::working_text(&body, index).is_err());
+        }
+        assert!(validate_working_text("e\u{301} 😀").is_ok());
+        assert!(validate_working_text("").is_ok());
+        for invalid in ["a\tb", "a\nb", "a\rb", "\0"] {
+            assert!(validate_working_text(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn refuses_paragraph_and_run_markup_omitted_from_typed_views() {
+        let cases = [
+            (
+                "<w:pPr><w:ind w:start='100'/></w:pPr>",
+                "unsupported paragraph property w:ind",
+            ),
+            (
+                "<w:pPr><w:spacing w:afterLines='100'/></w:pPr>",
+                "unsupported paragraph property w:spacing",
+            ),
+            (
+                "<w:pPr><w:textDirection w:val='tbRl'/></w:pPr>",
+                "unsupported paragraph property w:textDirection",
+            ),
+            (
+                "<w:pPr><w:rPr><w:sz w:val='36'/></w:rPr></w:pPr>",
+                "unsupported content in w:rPr",
+            ),
+            (
+                "<w:pPr><w:bidi w:val='maybe'/></w:pPr>",
+                "unreadable paragraph property w:bidi",
+            ),
+            (
+                "<w:pPr><w:jc w:val='left'/><w:jc w:val='center'/></w:pPr>",
+                "duplicate w:jc in w:pPr",
+            ),
+            ("<w:pPr/><w:pPr/>", "duplicate or misplaced w:pPr"),
+            ("<w:r w14:unknown='1'/>", "unsupported w:r attribute"),
+            (
+                "<w:r><w:t w:val='extra'>word</w:t></w:r>",
+                "unsupported w:t attribute w:val",
+            ),
+            (
+                "<w:r><w:t> word </w:t></w:r>",
+                "w:t boundary spaces require xml:space",
+            ),
+            (
+                "<w:r><w:br><w:t>hidden</w:t></w:br></w:r>",
+                "unsupported content in w:br",
+            ),
+        ];
+        for (markup, expected) in cases {
+            let err = check_body(&format!("<w:p>{markup}</w:p><w:sectPr/>"))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(expected), "{markup}: {err}");
+        }
+    }
+
+    #[test]
+    fn direct_rgb_is_allowed_only_in_sectioned_body_runs() {
+        let parse_paragraph = |props: &str| {
+            Node::parse(
+                format!(
+                    "<w:p xmlns:w='{}'><w:r><w:rPr>{props}</w:rPr><w:t>A</w:t></w:r></w:p>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let valid = parse_paragraph("<w:color w:val='fF00aB'/>");
+        paragraph(&valid, Profile::SectionedTableFlow).unwrap();
+        let (format, _, opaque) = super::super::run_format::inspect(valid.child("w:r").unwrap());
+        assert_eq!(format.color, Some(crate::Color::Rgb([255, 0, 171])));
+        assert!(!opaque);
+        for profile in [
+            Profile::Plain,
+            Profile::Direct,
+            Profile::FontSizes,
+            Profile::SectionedFontSizes,
+            Profile::StoryFontSizes,
+            Profile::CellFontSizes,
+        ] {
+            assert!(paragraph(&valid, profile).is_err());
+        }
+        for invalid in [
+            "<w:color/>",
+            "<w:color w:val='auto'/>",
+            "<w:color w:val='#112233'/>",
+            "<w:color w:val='11223g'/>",
+            "<w:color w:val='112233' w:themeColor='accent1'/>",
+            "<w:color w:val='112233' w:themeTint='00'/>",
+            "<w:color w:val='112233' w:themeShade='ff'/>",
+            "<w:color w:val='112233' extra='1'/>",
+            "<w:color w:val='112233'> <!-- opaque --> </w:color>",
+            "<w:color w:val='112233'><w:sz/></w:color>",
+            "<w:color w:val='112233'/><w:color w:val='112233'/>",
+        ] {
+            let error =
+                paragraph(&parse_paragraph(invalid), Profile::SectionedTableFlow).unwrap_err();
+            assert!(error.contains("w:color"), "{invalid}: {error}");
+        }
+    }
+
+    #[test]
+    fn refuses_columns_and_section_markup_omitted_from_typed_views() {
+        let cases = [
+            (
+                "<w:cols><w:col w:w='300'/></w:cols>",
+                "unsupported content in w:cols",
+            ),
+            (
+                "<w:cols w:equalWidth='false'/>",
+                "unsupported w:cols attribute w:equalWidth",
+            ),
+            ("<w:cols w:num='0'/>", "unreadable w:cols attribute w:num"),
+            (
+                "<w:cols/><w:cols w:num='2'/>",
+                "duplicate w:cols in w:sectPr",
+            ),
+            (
+                "<w:docGrid w:type='unknown'/>",
+                "unreadable w:docGrid attribute w:type",
+            ),
+            (
+                "<w:pgMar w:gutter='bogus'/>",
+                "unreadable w:pgMar attribute w:gutter",
+            ),
+            (
+                "<w:sectPrChange/>",
+                "unsupported section property w:sectPrChange",
+            ),
+        ];
+        for (markup, expected) in cases {
+            let err = check_body(&format!("<w:sectPr>{markup}</w:sectPr>"))
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(expected), "{markup}: {err}");
+        }
+        let err = check_body("<w:sectPr/><w:sectPr/>")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("section properties must be unique and terminal"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn accepts_known_non_layout_metadata_and_neutral_attributes() {
+        check_body(
+            "<!-- XML comments have no layout -->\
+             <w:p w14:paraId='3ABC34D0' w14:textId='77777777' w:rsidRDefault='00FC693F'>\
+             <w:pPr><w:jc w:val='left'/><w:bidi w:val='false'/><w:rPr/></w:pPr>\
+             <w:r w:rsidRPr='00FC693F'><w:t xml:space='preserve'> words </w:t>\
+             <w:br w:type='textWrapping' w:clear='none'/><w:cr/></w:r></w:p>\
+             <w:sectPr w:rsidSect='00034616'><w:cols w:equalWidth='1'/>\
+             <w:docGrid w:linePitch='360'/></w:sectPr>",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn direct_spacing_allows_only_unambiguous_nonnegative_twips() {
+        let body = |spacing| format!("<w:p><w:pPr>{spacing}</w:pPr></w:p><w:sectPr/>");
+        let direct = body("<w:spacing w:before='0' w:after='13'/>");
+        check_body_for(&direct, true).unwrap();
+        assert!(check_body(&direct).is_err());
+        for (spacing, expected) in [
+            (
+                "<w:spacing w:before='-1'/>",
+                "unreadable w:spacing attribute w:before",
+            ),
+            (
+                "<w:spacing w:after='abc'/>",
+                "unreadable w:spacing attribute w:after",
+            ),
+            (
+                "<w:spacing w:beforeAutospacing='1'/>",
+                "unsupported w:spacing attribute w:beforeAutospacing",
+            ),
+            (
+                "<w:spacing w:before='1'/><w:spacing w:after='2'/>",
+                "duplicate w:spacing",
+            ),
+        ] {
+            let err = check_body_for(&body(spacing), true)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(expected), "{spacing}: {err}");
+        }
+    }
+
+    #[test]
+    fn direct_indent_accepts_only_unambiguous_nonnegative_twip_magnitudes() {
+        let body = |indent: &str| format!("<w:p><w:pPr>{indent}</w:pPr></w:p><w:sectPr/>");
+        for attrs in [
+            "w:left='2' w:hanging='2'",
+            "w:right='5' w:firstLine='4'",
+            "w:hanging='0'",
+        ] {
+            let direct = body(&format!("<w:ind {attrs}/>"));
+            check_body_for(&direct, true).unwrap();
+            assert!(check_body(&direct).is_err());
+        }
+        for (indent, expected) in [
+            (
+                "<w:ind w:left='1' w:hanging='2'/>",
+                "hanging indent crosses",
+            ),
+            (
+                "<w:ind w:left='2' w:hanging='-1'/>",
+                "negative w:ind attribute w:hanging",
+            ),
+            (
+                "<w:ind w:firstLine='-1'/>",
+                "negative w:ind attribute w:firstLine",
+            ),
+            (
+                "<w:ind w:firstLine='0' w:hanging='0'/>",
+                "cannot contain both",
+            ),
+            (
+                "<w:ind w:left='10' w:leftChars='100'/>",
+                "unsupported w:ind attribute w:leftChars",
+            ),
+            (
+                "<w:ind w:start='10'/>",
+                "unsupported w:ind attribute w:start",
+            ),
+            ("<w:ind w:left='1in'/>", "unreadable w:ind attribute w:left"),
+            ("<w:ind w:left='1'/><w:ind w:right='2'/>", "duplicate w:ind"),
+            (
+                "<w:ind w:left='1'><w:pPrChange/></w:ind>",
+                "unsupported content in w:ind",
+            ),
+        ] {
+            let err = check_body_for(&body(indent), true).unwrap_err().to_string();
+            assert!(err.contains(expected), "{indent}: {err}");
+        }
+    }
+}

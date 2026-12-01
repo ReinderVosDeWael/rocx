@@ -1,0 +1,75 @@
+name: Packed JavaScript consumer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consumers:
+    runs-on: docker
+    timeout-minutes: 45
+    env:
+      ROCX_SCHEMA_DIR: ${{ github.workspace }}/.validation-schemas
+      ROCX_INSTALL_BROWSER: "1"
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: https://github.com/actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: uv sync --locked --group test
+      - run: uv run --no-sync python javascript/tests/test_packed_scratch.py
+      - run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
+      - run: bash tools/ci/install_wasm_bindgen.sh
+      - name: Compare experimental layout Wasm against native geometry
+        run: |
+          set -eu
+          scratch=$(mktemp -d "$RUNNER_TEMP/layout.XXXXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          manifest=javascript/experimental-layout/Cargo.toml
+          font=crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf
+          cargo fmt --manifest-path "$manifest" --check
+          cargo clippy --locked --manifest-path "$manifest" --target wasm32-unknown-unknown --target-dir target -- -D warnings
+          cargo build --locked --release --manifest-path "$manifest" --target wasm32-unknown-unknown --target-dir target
+          wasm-bindgen --target web --out-dir "$scratch/pkg" --out-name rocx target/wasm32-unknown-unknown/release/rocx_js_experimental_layout.wasm
+          echo '{"type":"module"}' > "$scratch/package.json"
+          cargo run --locked --quiet --manifest-path "$manifest" --target-dir target --example fixture -- "$font" > "$scratch/fixture.json"
+          node javascript/experimental-layout/test.mjs "$scratch/pkg/rocx.js" "$font" "$scratch/fixture.json"
+          node --test javascript/experimental-layout/demo/protocol.test.mjs
+          cp javascript/experimental-layout/types.mts "$scratch/"
+          npm --prefix "$scratch" exec --yes --package typescript@5.9.3 -- tsc --noEmit --strict --module nodenext --lib esnext,dom "$scratch/types.mts"
+      - name: Exercise the layout worker, page clicks and DOCX downloads in Firefox
+        # PRs already run the worker protocol, Wasm parity and packed Chromium.
+        if: github.event_name != 'pull_request'
+        run: |
+          apt-get update -q
+          apt-get install -y --no-install-recommends firefox-esr
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-linux64.tar.gz \
+            | tar -xz -C "$RUNNER_TEMP" geckodriver
+          PATH="$RUNNER_TEMP:$PATH" FIREFOX_BIN=/usr/bin/firefox-esr \
+            .venv/bin/python tools/serve_layout_demo.py --smoke
+      - run: cargo fmt --manifest-path javascript/Cargo.toml --check
+      - run: cargo clippy --manifest-path javascript/Cargo.toml --locked --target wasm32-unknown-unknown -- -D warnings
+      - id: packed
+        # The toolchain action sets CARGO_INCREMENTAL; verify the shipped source
+        # with Cargo's unmodified release defaults, as local consumers do.
+        run: env -u CARGO_INCREMENTAL bash javascript/tests/check-packed.sh --keep-output
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: rocx-docx-packed
+          path: ${{ steps.packed.outputs.tarball }}
+          if-no-files-found: error

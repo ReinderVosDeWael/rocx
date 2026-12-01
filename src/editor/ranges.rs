@@ -56,6 +56,65 @@ fn tracked_properties(n: &Node) -> bool {
     ) || n.elements().any(tracked_properties)
 }
 
+fn plain_paragraph(p: &Node, state: &BoundaryState) -> Result<(String, Vec<usize>)> {
+    let invalid =
+        || unsupported("range requires a plain direct body paragraph outside fields and ranges");
+    if !state.safe()
+        || p.name != "w:p"
+        || !plain_children(p)
+        || p.elements()
+            .filter(|n| n.name == "w:pPr")
+            .any(tracked_properties)
+    {
+        return Err(invalid());
+    }
+    let mut original = String::new();
+    let mut ends = Vec::new();
+    for run in p.elements().filter(|n| n.name != "w:pPr") {
+        if run.name != "w:r"
+            || !plain_children(run)
+            || run
+                .elements()
+                .filter(|n| n.name == "w:rPr")
+                .any(tracked_properties)
+            || run
+                .elements()
+                .filter(|n| n.name != "w:rPr")
+                .map(|n| n.name.as_str())
+                .ne(["w:t"])
+        {
+            return Err(invalid());
+        }
+        for c in &run.child("w:t").unwrap().children {
+            let Content::Text(s) = c else {
+                return Err(invalid());
+            };
+            if s.contains(['\t', '\r', '\n']) {
+                return Err(invalid());
+            }
+            original.push_str(s);
+        }
+        ends.push(original.len());
+    }
+    Ok((original, ends))
+}
+
+#[cfg(feature = "layout-bridge")]
+pub(super) fn working_text(body: &Node, target: usize) -> Result<String> {
+    let mut state = BoundaryState::default();
+    for (index, block) in body.elements().filter(|n| n.name != "w:sectPr").enumerate() {
+        if index == target {
+            let (text, ends) = plain_paragraph(block, &state)?;
+            if ends.len() > 1 {
+                return Err(unsupported("working text requires at most one direct run"));
+            }
+            return Ok(text);
+        }
+        state.advance(block);
+    }
+    Err(unsupported("range paragraph not found"))
+}
+
 pub(super) fn expand(
     body: &mut Node,
     ranges: &[TextRangeEdit],
@@ -101,48 +160,7 @@ pub(super) fn expand(
             break;
         }
         if let Some(mut edits) = grouped.remove(&index) {
-            let invalid = || {
-                unsupported(
-                    "range requires a plain direct body paragraph outside fields and ranges",
-                )
-            };
-            if !state.safe()
-                || p.name != "w:p"
-                || !plain_children(p)
-                || p.elements()
-                    .filter(|n| n.name == "w:pPr")
-                    .any(tracked_properties)
-            {
-                return Err(invalid());
-            }
-            let mut original = String::new();
-            let mut ends = Vec::new();
-            for run in p.elements().filter(|n| n.name != "w:pPr") {
-                if run.name != "w:r"
-                    || !plain_children(run)
-                    || run
-                        .elements()
-                        .filter(|n| n.name == "w:rPr")
-                        .any(tracked_properties)
-                    || run
-                        .elements()
-                        .filter(|n| n.name != "w:rPr")
-                        .map(|n| n.name.as_str())
-                        .ne(["w:t"])
-                {
-                    return Err(invalid());
-                }
-                for c in &run.child("w:t").unwrap().children {
-                    let Content::Text(s) = c else {
-                        return Err(invalid());
-                    };
-                    if s.contains(['\t', '\r', '\n']) {
-                        return Err(invalid());
-                    }
-                    original.push_str(s);
-                }
-                ends.push(original.len());
-            }
+            let (original, mut ends) = plain_paragraph(p, &state)?;
             if ends.is_empty() {
                 // Materialize an insertion host in the private staging tree.
                 // Bounds and payload validation below still apply.

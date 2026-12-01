@@ -1,0 +1,293 @@
+import init, {
+  ExperimentalLayoutSession,
+  plainSection,
+  type ExperimentalLayoutCaretBox,
+  type ExperimentalLayoutGlyphColorSpan,
+  type ExperimentalLayoutImagePlacement,
+  type ExperimentalLayoutLinkRegion,
+  type ExperimentalLayoutListLabel,
+  type ExperimentalLayoutPageMetrics,
+  type ExperimentalLayoutPageStory,
+  type ExperimentalLayoutSelectionRect,
+  type ExperimentalLayoutTableRow,
+  type ExperimentalLayoutVisualPosition,
+  type ExperimentalSectionedPages,
+  type ExperimentalWorkingPages,
+} from "./pkg/rocx.js";
+
+await init();
+const session = new ExperimentalLayoutSession(new Uint8Array(), 768);
+const bounded = ExperimentalLayoutSession.withCacheBudget(new Uint8Array(), 768, 4096);
+const cacheCharge: number = bounded.cacheStats.estimatedBytes;
+bounded.clearCaches();
+bounded.free();
+void cacheCharge;
+const snapshot = session.layout(["A", ""] as const, 2200, 2);
+const glyphs: Uint32Array | undefined = snapshot.page(0)?.glyphs;
+const offset: number | undefined = snapshot.hitRow(0, 0, 0)?.offset;
+const shapedHits: number = snapshot.reuse.shapedHits;
+const page = snapshot.page(0);
+if (page) {
+  const transfer: Transferable[] = [
+    page.lines.buffer, page.glyphs.buffer, page.glyphSizes.buffer, page.carets.buffer,
+  ];
+  void transfer;
+}
+// @ts-expect-error Page arrays contain numbers, not glyph objects.
+snapshot.page(0)?.glyphs[0]?.advance;
+// @ts-expect-error Layout accepts known string inputs, not arbitrary values.
+session.layout([0], 2200, 2);
+// @ts-expect-error A hit exposes a scalar offset, not a UTF-16 index.
+snapshot.hitRow(0, 0, 0)?.utf16Index;
+// @ts-expect-error The reuse field names use camelCase.
+snapshot.reuse.shaped_hits;
+
+const section = plainSection(new Uint8Array());
+const physical = session.layoutPages(section.paragraphs, section.spec);
+const physicalPage = physical.page(0);
+if (physicalPage) {
+  const rows: Int32Array<ArrayBuffer> = physicalPage.rows;
+  const sizes: Int32Array<ArrayBuffer> = physicalPage.glyphSizes;
+  const transfer: Transferable[] = [rows.buffer, physicalPage.glyphs.buffer, sizes.buffer];
+  void transfer;
+}
+const labels: readonly ExperimentalLayoutListLabel[] | undefined = physical.pageListLabels(0);
+const label = labels?.[0];
+if (label) {
+  const text: string = label.text;
+  const size: number | undefined = label.glyphs[0]?.fontSize;
+  // @ts-expect-error Label fields are read-only.
+  label.baseline = 0;
+  // @ts-expect-error Label glyph arrays are read-only.
+  label.glyphs.pop();
+  // @ts-expect-error Label glyph fields are read-only.
+  label.glyphs[0]!.x = 0;
+  // @ts-expect-error Glyph font size is camelCase.
+  label.glyphs[0]?.font_size;
+  void [text, size];
+}
+// @ts-expect-error The list label array is read-only.
+labels?.pop();
+// @ts-expect-error A missing sheet returns undefined.
+physical.pageListLabels(0).length;
+// @ts-expect-error List labels require a numeric sheet index.
+physical.pageListLabels("0");
+// @ts-expect-error Only physical snapshots have list labels.
+snapshot.pageListLabels(0);
+const tableRows: readonly ExperimentalLayoutTableRow[] | undefined = physical.pageTableRows(0);
+const blank: boolean | undefined = physical.isParityBlank(0);
+void blank;
+// @ts-expect-error The page index is numeric.
+physical.isParityBlank("0");
+const tableRow = tableRows?.[0];
+const cell = tableRow?.cells[0];
+const placement = cell?.rows[0];
+if (tableRow && cell && placement) {
+  const bodyIndex: number = tableRow.body_index;
+  const paragraph: 0 = placement.paragraph;
+  const line = cell.lines[placement.line];
+  const lineSize: number = line.font_size;
+  const glyphSize: number | undefined = line.glyphs[0]?.font_size;
+  const caretOffset: number | undefined = line.carets[0]?.offset;
+  // @ts-expect-error Rust table record keys are not camelCase.
+  tableRow.bodyIndex;
+  // @ts-expect-error Glyph keys are not camelCase either.
+  line.glyphs[0]?.fontSize;
+  // @ts-expect-error Nested table geometry is read-only.
+  line.glyphs[0]!.x = 0;
+  void [bodyIndex, paragraph, lineSize, glyphSize, caretOffset];
+}
+// @ts-expect-error The table row array is read-only.
+tableRows?.pop();
+// @ts-expect-error A missing sheet returns undefined.
+physical.pageTableRows(0).length;
+// @ts-expect-error Table rows require a numeric sheet index.
+physical.pageTableRows("0");
+// @ts-expect-error Only physical snapshots have table rows.
+snapshot.pageTableRows(0);
+const colors: readonly ExperimentalLayoutGlyphColorSpan[] | undefined = physical.pageGlyphColors(0);
+const color = colors?.[0];
+if (color) {
+  const row: number = color.row;
+  const start: number = color.start;
+  const end: number = color.end;
+  const rgb: readonly [number, number, number] = color.rgb;
+  // @ts-expect-error Color span fields are read-only.
+  color.row = 0;
+  // @ts-expect-error The color channels are a read-only RGB tuple.
+  color.rgb[0] = 0;
+  void [row, start, end, rgb];
+}
+// @ts-expect-error The glyph color array is read-only.
+colors?.pop();
+// @ts-expect-error A missing sheet returns undefined.
+physical.pageGlyphColors(0).length;
+// @ts-expect-error Glyph colors require a numeric sheet index.
+physical.pageGlyphColors("0");
+// @ts-expect-error Only physical snapshots have glyph colors.
+snapshot.pageGlyphColors(0);
+const links: readonly ExperimentalLayoutLinkRegion[] | undefined = physical.pageLinks(0);
+const link = links?.[0];
+if (link) {
+  const { paragraph, start, end }: { paragraph: number; start: number; end: number } = link;
+  const target: string = link.target;
+  const rect: ExperimentalLayoutSelectionRect = link.rect;
+  // @ts-expect-error Link fields are read-only.
+  link.target = "";
+  // @ts-expect-error Nested link geometry is read-only.
+  link.rect.left = 0;
+  void [paragraph, start, end, target, rect];
+}
+// @ts-expect-error The link array is read-only.
+links?.pop();
+// @ts-expect-error A missing sheet returns undefined.
+physical.pageLinks(0).length;
+// @ts-expect-error Link regions require a numeric sheet index.
+physical.pageLinks("0");
+// @ts-expect-error Only physical snapshots have link regions.
+snapshot.pageLinks(0);
+const images: readonly ExperimentalLayoutImagePlacement[] | undefined = physical.pageImages(0);
+const image = images?.[0];
+if (image) {
+  const { body_index, x, top, width, height }: Record<"body_index" | "x" | "top" | "width" | "height", number> = image;
+  const png: Uint8Array<ArrayBuffer> | undefined = physical.imagePng(image.part_name);
+  // @ts-expect-error Image placement keys follow Rust, not camelCase.
+  image.partName;
+  // @ts-expect-error Image placements are read-only.
+  image.width = 0;
+  void [body_index, x, top, width, height, png];
+}
+// @ts-expect-error The image placement array is read-only.
+images?.pop();
+// @ts-expect-error A missing sheet returns undefined.
+physical.pageImages(0).length;
+// @ts-expect-error Image placements require a numeric sheet index.
+physical.pageImages("0");
+// @ts-expect-error Image data requires an internal part name.
+physical.imagePng(0);
+// @ts-expect-error A part name may not resolve to PNG bytes.
+physical.imagePng("missing.png").length;
+// @ts-expect-error Only physical snapshots expose image placements and bytes.
+snapshot.pageImages(0);
+// @ts-expect-error Only physical snapshots expose image placements and bytes.
+snapshot.imagePng("missing.png");
+const hit = physical.hitTest(0, 0, 0);
+if (hit) {
+  const caret: ExperimentalLayoutCaretBox | undefined = physical.caretBox(hit, "upstream");
+  const selection: readonly ExperimentalLayoutSelectionRect[] | undefined =
+    physical.selectionRects(hit, { paragraph: 0, offset: 1 });
+  void [caret, selection];
+}
+const visual = physical.hitPosition(0, 0, 0);
+if (visual) {
+  const moved: ExperimentalLayoutVisualPosition | undefined = physical.moveCaret(visual, "lineEnd");
+  const preferred: number | undefined = moved?.preferredX;
+  // @ts-expect-error Directions are a closed set of camelCase spellings.
+  physical.moveCaret(visual, "line-end");
+  // @ts-expect-error A text point alone has no snapshot identity.
+  physical.moveCaret(visual.point, "right");
+  void preferred;
+}
+// @ts-expect-error The physical API uses x/y coordinates, not line indices.
+physical.hitRow(0, 0, 0);
+// @ts-expect-error Only physical pages have page-relative row boxes.
+snapshot.page(0)?.rows;
+// @ts-expect-error The spec requires explicit margins and spacing.
+session.layoutPages(["A"], { width: 1000, height: 2000 });
+// @ts-expect-error Affinity is a closed union.
+physical.caretBox({ paragraph: 0, offset: 0 }, "left");
+// @ts-expect-error The adapter accepts DOCX bytes, not a path.
+plainSection("document.docx");
+const opened = session.openPages(new Uint8Array());
+const openedGeometry = opened.geometry();
+const openedRevision: number = opened.revision;
+const openedWidth: number = opened.spec.width;
+const a = { paragraph: 0, offset: 0 };
+const b = { paragraph: 0, offset: 1 };
+const inserted: Uint8Array = opened.previewInsert(0, 0, 0, "A");
+const replaced: Uint8Array = opened.previewReplace(a, b, "");
+// @ts-expect-error Previews take text, not replacement bytes.
+opened.previewReplace(a, b, new Uint8Array());
+// @ts-expect-error Opening takes a byte buffer, not a parsed spec or number array.
+session.openPages([0]);
+opened.free();
+openedGeometry.free();
+void [openedRevision, openedWidth, inserted, replaced];
+const sized = session.openSizedPages(new Uint8Array());
+const sizedGeometry = sized.geometry();
+const firstSize: number | undefined = sizedGeometry.page(0)?.glyphSizes[0];
+// @ts-expect-error Sized opening also takes a byte buffer.
+session.openSizedPages([0]);
+sizedGeometry.free();
+sized.free();
+void firstSize;
+const sectioned: ExperimentalSectionedPages = session.openSizedSectionPages(new Uint8Array());
+const sectionedRevision: number = sectioned.revision;
+const sectionedGeometry = sectioned.geometry();
+const metrics: ExperimentalLayoutPageMetrics | undefined = sectionedGeometry.pageMetrics(0);
+const sectionIndex: number | undefined = metrics?.section;
+const sectionWidth: number | undefined = metrics?.spec.width;
+const story: ExperimentalLayoutPageStory | undefined = sectionedGeometry.pageStory(0, "header");
+const footerPart: string | undefined = sectionedGeometry.pageStory(1, "footer")?.partName;
+if (story) {
+  const inherited: boolean = story.inherited;
+  const sheet: number = story.geometry.index;
+  const transfer: Transferable[] = [story.geometry.rows.buffer, story.geometry.glyphs.buffer];
+  void [inherited, sheet, transfer];
+}
+// @ts-expect-error Story geometry requires a numeric sheet index.
+sectionedGeometry.pageStory("0", "header");
+// @ts-expect-error Story kind is a closed union.
+sectionedGeometry.pageStory(0, "default");
+// @ts-expect-error Missing stories have no geometry.
+sectionedGeometry.pageStory(0, "header").geometry;
+// @ts-expect-error Only physical snapshots have page stories.
+snapshot.pageStory(0, "header");
+const sectionInserted: Uint8Array = sectioned.previewInsert(0, 0, 0, "A");
+const sectionReplaced: Uint8Array = sectioned.previewReplace(a, b, "");
+// @ts-expect-error Sectioned openings do not have one document-wide spec.
+sectioned.spec;
+// @ts-expect-error Sectioned opening requires DOCX bytes.
+session.openSizedSectionPages([0]);
+// @ts-expect-error Page metrics require a numeric index.
+sectionedGeometry.pageMetrics("0");
+// @ts-expect-error An out-of-range page has no metrics.
+sectionedGeometry.pageMetrics(0).spec;
+// @ts-expect-error Only physical snapshots have page metrics.
+snapshot.pageMetrics(0);
+// @ts-expect-error Previews take text, not bytes.
+sectioned.previewReplace(a, b, new Uint8Array());
+sectioned.free();
+sectionedGeometry.free();
+void [sectionedRevision, sectionIndex, sectionWidth, footerPart, sectionInserted, sectionReplaced];
+const draft: ExperimentalWorkingPages = session.openWorkingPages(new Uint8Array(), 0);
+const current = draft.geometry();
+const paragraph: number = draft.paragraph;
+const draftWidth: number = draft.spec.width;
+const draftCaret = current.hitPosition(0, 0, 0);
+if (draftCaret) {
+  const edited: ExperimentalLayoutVisualPosition | undefined =
+    draft.apply(session, draftCaret, draftCaret, "😀");
+  // @ts-expect-error Edits require snapshot-owned visual positions.
+  draft.apply(session, draftCaret.point, draftCaret, "");
+  // @ts-expect-error Replacement text is a string.
+  draft.apply(session, draftCaret, draftCaret, new Uint8Array());
+  void edited;
+}
+const exported: Uint8Array = draft.exportDocx(current);
+draft.cancel(session, current);
+// @ts-expect-error A revision number is not a geometry handle.
+draft.exportDocx(current.revision);
+// @ts-expect-error A draft requires the zero-based target paragraph.
+session.openWorkingPages(new Uint8Array());
+current.free();
+draft.free();
+const sizedDraft: ExperimentalWorkingPages = session.openSizedWorkingPages(new Uint8Array(), 0);
+// @ts-expect-error A sized draft also requires a target paragraph.
+session.openSizedWorkingPages(new Uint8Array());
+sizedDraft.free();
+void [paragraph, draftWidth, exported];
+physical.free();
+snapshot.free();
+session.free();
+void [glyphs, offset, shapedHits];

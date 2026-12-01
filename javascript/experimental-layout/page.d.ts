@@ -1,0 +1,256 @@
+/** Checkout-only prototype. Each array is an owned, mutable JS copy. */
+export interface ExperimentalLayoutPage {
+  /** Session-local revision, starting at 1. */
+  readonly revision: number;
+  /** Zero-based page index. */
+  readonly index: number;
+  /**
+   * Rows of 9 words: paragraph index, line index within paragraph, scalar
+   * start, scalar end (exclusive), width, first glyph record, glyph count,
+   * first caret record, caret count. Glyph/caret record indices are page-local.
+   */
+  readonly lines: Uint32Array<ArrayBuffer>;
+  /**
+   * Rows of 5 words: glyph ID, x, y, advance, paragraph-relative scalar
+   * cluster. Coordinates are line-relative, in 1/64 pt, with y increasing
+   * down from the baseline. Read signed geometry words with `word | 0`
+   * (including line width and caret x).
+   */
+  readonly glyphs: Uint32Array<ArrayBuffer>;
+  /** One font size in 1/64 pt per glyph record, in `glyphs` order. */
+  readonly glyphSizes: Int32Array<ArrayBuffer>;
+  /** Largest contributing font size for each line, or its empty-line default. */
+  readonly lineSizes: Int32Array<ArrayBuffer>;
+  /** Rows of 2 words: paragraph-relative scalar offset, line-relative x. */
+  readonly carets: Uint32Array<ArrayBuffer>;
+}
+
+/** Physical dimensions, margins, and uniform paragraph spacing in 1/64 pt. */
+export interface ExperimentalLayoutPageSpec {
+  readonly width: number;
+  readonly height: number;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly spaceBefore: number;
+  readonly spaceAfter: number;
+}
+
+/** Physical dimensions and ownership of a page, separate from its packed geometry. */
+export interface ExperimentalLayoutPageMetrics {
+  /** Zero-based section index. */
+  readonly section: number;
+  readonly spec: ExperimentalLayoutPageSpec;
+}
+
+export interface ExperimentalPhysicalLayoutPage extends ExperimentalLayoutPage {
+  /**
+   * Six words per line, in the same order as `lines`: paragraph index, line
+   * index within paragraph, x, top, baseline, bottom. Coordinates are signed
+   * 1/64 pt from the page's upper-left corner, with y increasing down.
+   * Add x and baseline to the line-relative glyph x and y when painting.
+   */
+  readonly rows: Int32Array<ArrayBuffer>;
+}
+
+/** Body glyph paint, separate from geometry and scalar offsets. */
+export interface ExperimentalLayoutGlyphColorSpan {
+  /** Zero-based index into the physical page's rows. */
+  readonly row: number;
+  /** Inclusive glyph offset in this row's line. */
+  readonly start: number;
+  /** Exclusive glyph offset in this row's line. */
+  readonly end: number;
+  /** Red, green and blue channels, 0–255. */
+  readonly rgb: readonly [number, number, number];
+}
+
+export type ExperimentalLayoutStoryKind = "header" | "footer";
+
+/** Read-only geometry for the effective default header or footer on a sheet. */
+export interface ExperimentalLayoutPageStory {
+  /** Physical DOCX part name. */
+  readonly partName: string;
+  /** Whether the current section inherits this part from a preceding section. */
+  readonly inherited: boolean;
+  /**
+   * `index` identifies the physical sheet. Coordinates are page-local, and
+   * paragraph and line indices are local to this story, not the body.
+   */
+  readonly geometry: ExperimentalPhysicalLayoutPage;
+}
+
+/** Read-only label geometry, separate from body rows, caret offsets and stories. */
+export interface ExperimentalLayoutListLabel {
+  /** Zero-based body paragraph index. */
+  readonly paragraph: number;
+  readonly text: string;
+  /** Page-local horizontal origin, in 1/64 pt. */
+  readonly x: number;
+  /** Page-local baseline, in 1/64 pt, increasing down from the top. */
+  readonly baseline: number;
+  readonly glyphs: readonly ExperimentalLayoutListLabelGlyph[];
+}
+
+/** Glyph geometry in 1/64 pt; add the label's x/baseline to paint x/y. */
+export interface ExperimentalLayoutListLabelGlyph {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly advance: number;
+  /** Local to label text, not an offset into the body paragraph. */
+  readonly cluster: number;
+  readonly fontSize: number;
+}
+
+/** Read-only body table geometry in page-local 1/64 pt, separate from body text. */
+export interface ExperimentalLayoutTableRow {
+  readonly repeated_header: boolean;
+  /** Zero-based block index in the DOCX body, including non-paragraph blocks. */
+  readonly body_index: number;
+  /** Zero-based row index within the table. */
+  readonly row: number;
+  readonly x: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly cells: readonly ExperimentalLayoutTableCell[];
+}
+
+/** Cell geometry in 1/64 pt; x is page-local. */
+export interface ExperimentalLayoutTableCell {
+  /** Physical rows covered, or zero for an empty continuation. */
+  readonly row_span: number;
+  readonly x: number;
+  readonly width: number;
+  readonly rows: readonly ExperimentalLayoutTableCellRow[];
+  readonly lines: readonly ExperimentalLayoutTableCellLine[];
+}
+
+/** Page-local cell line placement in 1/64 pt. */
+export interface ExperimentalLayoutTableCellRow {
+  readonly paragraph: 0;
+  /** Index into the cell's `lines`. */
+  readonly line: number;
+  readonly x: number;
+  readonly top: number;
+  readonly baseline: number;
+  readonly bottom: number;
+}
+
+/** Cell line content; scalar offsets are local to the cell paragraph. */
+export interface ExperimentalLayoutTableCellLine {
+  readonly start: number;
+  /** Exclusive scalar end. */
+  readonly end: number;
+  readonly width: number;
+  readonly font_size: number;
+  readonly glyphs: readonly ExperimentalLayoutTableCellGlyph[];
+  readonly carets: readonly ExperimentalLayoutTableCellCaret[];
+}
+
+/** Glyph geometry in 1/64 pt; add the cell row's x/baseline to paint x/y. */
+export interface ExperimentalLayoutTableCellGlyph {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly advance: number;
+  /** Scalar offset within the cell paragraph. */
+  readonly cluster: number;
+  readonly font_size: number;
+}
+
+/** Cell-paragraph scalar offset and line-relative x in 1/64 pt. */
+export interface ExperimentalLayoutTableCellCaret {
+  readonly offset: number;
+  readonly x: number;
+}
+
+/** Inputs extracted from a DOCX in the supported plain-section profile. */
+export interface ExperimentalLayoutSection {
+  readonly paragraphs: readonly string[];
+  readonly spec: ExperimentalLayoutPageSpec;
+}
+
+export interface ExperimentalLayoutTextPoint {
+  /** Zero-based index into the supplied paragraphs. */
+  readonly paragraph: number;
+  /** Unicode scalar offset in that paragraph, not a UTF-16 index. */
+  readonly offset: number;
+}
+
+export interface ExperimentalLayoutHit extends ExperimentalLayoutTextPoint {
+  readonly revision: number;
+}
+
+/** Which row receives the caret at a shared scalar boundary. */
+export type ExperimentalLayoutAffinity = "upstream" | "downstream";
+
+export type ExperimentalLayoutCaretMove = "left" | "right" | "up" | "down" | "lineStart" | "lineEnd";
+
+/** A visual caret belonging to one physical snapshot in the current Wasm instance. */
+export interface ExperimentalLayoutVisualPosition {
+  readonly point: ExperimentalLayoutTextPoint;
+  readonly affinity: ExperimentalLayoutAffinity;
+  readonly revision: number;
+  readonly snapshotId: number;
+  /** Page-local horizontal target in 1/64 pt, retained across vertical moves. */
+  readonly preferredX?: number;
+}
+
+/** Caret bounds in page-local 1/64 pt. Page and row indices are zero-based. */
+export interface ExperimentalLayoutCaretBox {
+  readonly page: number;
+  readonly row: number;
+  readonly x: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** Selection bounds in page-local 1/64 pt. Page and row indices are zero-based. */
+export interface ExperimentalLayoutSelectionRect {
+  readonly page: number;
+  readonly row: number;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** One body hyperlink fragment on a page row, with the full source link's range. */
+export interface ExperimentalLayoutLinkRegion {
+  readonly paragraph: number;
+  /** Inclusive paragraph scalar offset. */
+  readonly start: number;
+  /** Exclusive paragraph scalar offset. */
+  readonly end: number;
+  /** Stored target metadata; this API does not navigate. */
+  readonly target: string;
+  readonly rect: ExperimentalLayoutSelectionRect;
+}
+
+/** One atomically placed body image. Geometry uses page-local 1/64 pt. */
+export interface ExperimentalLayoutImagePlacement {
+  /** Zero-based position in the source body. */
+  readonly body_index: number;
+  /** Internal package part name; pass it to imagePng, not fetch. */
+  readonly part_name: string;
+  readonly x: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ExperimentalLayoutReuse {
+  readonly shapedHits: number;
+  readonly lineHits: number;
+  readonly pageHits: number;
+}
+
+/** Paragraph-cache accounting only; excludes fonts, snapshots and page checkpoints. */
+export interface ExperimentalLayoutCacheStats {
+  readonly paragraphs: number;
+  readonly wrapVariants: number;
+  readonly estimatedBytes: number;
+  readonly budgetBytes: number;
+}

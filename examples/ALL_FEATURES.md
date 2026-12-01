@@ -1,5 +1,52 @@
 # All-features visual inspection catalog
 
+The experimental [layout consumer samples](../crates/rocx-layout/README.md)
+use the standalone, unpublished layout crate. Their output is page geometry;
+the bound editing samples also compare inserted, replaced or deleted text
+and package bytes. The Rust `paint_page` example draws one imported page
+from glyph outlines and baselines. Python and JavaScript consume the same
+physical rows, scalar hits, wrap affinities and selection rectangles.
+The working-text fixture covers an eligible paragraph edited in memory across
+several revisions, then exported from the original source. This sample does
+not claim working-draft support for every catalog feature.
+The separate size-aware layout fixture covers inherited and direct Latin
+sizes and preserves the existing paragraph style when exporting a draft.
+The paragraph-break fixture verifies direct `pageBreakBefore` against
+physical geometry and preserves it when exporting a text edit.
+The NextPage fixture renders two differently sized sheets, keeps global
+body paragraph coordinates, and previews an edit in the later section.
+The default-story fixture repeats shared header and footer text across
+sheets, wrapping the inherited header at each section's width. These
+margin layers are read-only and separate from body editing.
+The first/even story fixture exercises title-page precedence and leaves
+missing inherited variants blank instead of falling back to defaults.
+The odd-section fixture adds a physical blank page without edit positions
+and keeps the later section's source coordinates unchanged.
+The decimal-list fixture paints independent counters for two interleaved
+instances without adding label text to the editable paragraph.
+The keep-with-next fixture moves a fitting paragraph pair to the next
+sheet and tests reflow when the trailing paragraph changes length.
+The widow-control fixture balances four wrapped rows across two sheets
+without changing line wraps or editable offsets.
+The fixed-grid table fixture moves a whole row onto a sheet with no
+editable body text and preserves the table when editing a later paragraph.
+The horizontal-span fixture wraps one physical cell at the combined width
+of two grid columns, without adding body text stops.
+The repeated-header fixture paints the leading row on a continuation
+sheet while retaining the original source row identity.
+The vertical-merge fixture keeps connected table rows on one sheet and
+paints only the restart cell's text.
+The minimum-row-height fixture moves a later paragraph without changing
+the table's cell wrapping.
+The direct-RGB fixtures change body ink colors without changing cached
+shaping, pagination, or scalar hits.
+The hyperlink fixtures preserve body scalar regions and cached placement
+when only the relationship target changes. The demo does not follow it.
+The inline PNG fixtures paint an image-only sheet and reuse its position
+when only the package pixels change.
+The minimum-line-spacing fixture reserves more physical row space
+without changing glyph wraps or caret bounds.
+
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript
 `kind: "contentControl"` report the source tag, alias, and lock. Its contents

@@ -1,0 +1,428 @@
+const pages = document.querySelector("#pages");
+const change = document.querySelector("#change");
+const open = document.querySelector("#open");
+const styled = document.querySelector("#styled");
+const sections = document.querySelector("#sections");
+const stories = document.querySelector("#stories");
+const storyvariants = document.querySelector("#storyvariants");
+const oddsection = document.querySelector("#oddsection");
+const numbered = document.querySelector("#numbered");
+const tabled = document.querySelector("#tabled");
+const spanned = document.querySelector("#spanned");
+const tableheaders = document.querySelector("#tableheaders");
+const verticalmerge = document.querySelector("#verticalmerge");
+const colored = document.querySelector("#colored");
+const linked = document.querySelector("#linked");
+const pictured = document.querySelector("#pictured");
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured];
+const editor = document.querySelector("#editor");
+const replace = document.querySelector("#replacement");
+const apply = document.querySelector("#apply");
+const cancel = document.querySelector("#cancel");
+const download = document.querySelector("#download");
+const status = document.querySelector("#status");
+const diagnostic = document.querySelector("#diagnostic");
+const worker = new Worker(new URL("./layout-worker.mjs", import.meta.url), { type: "module" });
+const svgNS = "http://www.w3.org/2000/svg";
+
+let atlas;
+let views = [];
+let alternate = false;
+let requestId = 0;
+let current;
+let pending;
+let unpaintedLayout;
+let pendingDownload;
+let pointId = 0;
+let picked;
+let pointer;
+
+function svg(tag, attributes = {}) {
+  const node = document.createElementNS(svgNS, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  return node;
+}
+
+function paintGlyph(ink, outline, id, x, y, size, fill) {
+  const name = outline(id);
+  if (!name) return; // e.g. space
+  const scale = size / atlas.unitsPerEm;
+  // Only the font outline needs its y axis flipped.
+  const attrs = {
+    href: `#${name}`, transform: `translate(${x} ${y}) scale(${scale} ${-scale})`,
+  };
+  if (fill !== undefined) attrs.fill = fill;
+  ink.append(svg("use", attrs));
+}
+
+function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline, colors = []) {
+  const lineStride = 9, rowStride = 6, glyphStride = 5;
+  const fills = new Map();
+  for (const { row, start, end, rgb } of colors) {
+    const first = lines[row * lineStride + 5];
+    const fill = `rgb(${rgb.join(",")})`;
+    for (let glyph = first + start; glyph < first + end; glyph++) fills.set(glyph, fill);
+  }
+  for (let i = 0; i < lines.length / lineStride; i++) {
+    const first = lines[i * lineStride + 5];
+    const count = lines[i * lineStride + 6];
+    const x = rows[i * rowStride + 2];
+    const baseline = rows[i * rowStride + 4];
+    for (let glyph = first; glyph < first + count; glyph++) {
+      const j = glyph * glyphStride;
+      // The wire stores signed glyph positions in Uint32Array words.
+      paintGlyph(ink, outline, glyphs[j], x + (glyphs[j + 1] | 0),
+        baseline + (glyphs[j + 2] | 0), glyphSizes[glyph], fills.get(glyph));
+    }
+  }
+}
+
+function paintTableRows(tableRows, outline) {
+  const ink = svg("g", { "pointer-events": "none" });
+  for (const { body_index, row, cells, repeated_header } of tableRows) {
+    const attrs = { "data-table-row": row, "data-body-index": body_index };
+    if (repeated_header) attrs["data-repeated-header"] = "true";
+    const tableRow = svg("g", attrs);
+    for (const [index, { rows, lines, row_span }] of cells.entries()) {
+      const cell = svg("g", { "data-table-cell": index });
+      if (row_span !== undefined && row_span !== 1) cell.setAttribute("data-table-row-span", row_span);
+      // Cell row origins are already page-local, just like body row origins.
+      for (const { line, x, baseline } of rows) {
+        for (const glyph of lines[line].glyphs) {
+          paintGlyph(cell, outline, glyph.id, x + glyph.x, baseline + glyph.y, glyph.font_size);
+        }
+      }
+      tableRow.append(cell);
+    }
+    ink.append(tableRow);
+  }
+  return ink;
+}
+
+function pngDataUrl(bytes) {
+  // The worker supplies only validated internal PNGs. Bound each argument list
+  // and align chunks to three bytes so only the final chunk can have padding.
+  const chunkSize = 12 * 1024;
+  let href = "data:image/png;base64,";
+  for (let start = 0; start < bytes.length; start += chunkSize) {
+    href += btoa(String.fromCharCode(...bytes.subarray(start, start + chunkSize)));
+  }
+  return href;
+}
+
+function renderPage(page, source, imageUrls) {
+  const { index, spec: { width, height } } = page;
+  const root = svg("svg", {
+    class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
+    role: "img", "aria-label": `Layout page ${index + 1}`,
+  });
+  if (page.parityBlank) root.setAttribute("data-parity-blank", "true");
+  const defs = svg("defs");
+  const highlight = svg("g");
+  const ink = svg("g");
+  const cursor = svg("g");
+  root.append(defs);
+  if (page.linkRects.length) {
+    const links = svg("g", { "data-link-regions": "", "pointer-events": "none", "aria-hidden": "true" });
+    for (const { left, right, top, bottom } of page.linkRects) {
+      links.append(svg("rect", {
+        class: "link-region", x: left, y: top, width: right - left, height: bottom - top,
+      }));
+    }
+    root.append(links);
+  }
+  root.append(highlight, ink);
+
+  // Outline paths depend on glyph ID alone; every ink layer shares the page's defs.
+  const defined = new Set();
+  function outline(id) {
+    const path = atlas.paths[id];
+    if (path === undefined) throw new Error(`missing glyph outline ${id}`);
+    if (!path) return;
+    const name = `page-${index}-glyph-${id}`;
+    if (!defined.has(id)) {
+      defs.append(svg("path", { id: name, d: path }));
+      defined.add(id);
+    }
+    return name;
+  }
+
+  paintGlyphs(page, ink, outline, page.glyphColors);
+  for (const kind of ["header", "footer"]) {
+    const story = page[kind];
+    if (!story) continue;
+    const marginInk = svg("g", {
+      "data-story": kind, "data-part-name": story.partName, "data-inherited": story.inherited,
+      "pointer-events": "none",
+    });
+    paintGlyphs(story.geometry, marginInk, outline);
+    root.append(marginInk);
+  }
+  if (page.listLabels.length) {
+    const labelInk = svg("g", { "pointer-events": "none" });
+    for (const { paragraph, text, x, baseline, glyphs } of page.listLabels) {
+      const label = svg("g", { "data-list-label": text, "data-paragraph": paragraph });
+      for (const glyph of glyphs) {
+        paintGlyph(label, outline, glyph.id, x + glyph.x, baseline + glyph.y, glyph.fontSize);
+      }
+      labelInk.append(label);
+    }
+    root.append(labelInk);
+  }
+  if (page.tableRows.length) root.append(paintTableRows(page.tableRows, outline));
+  for (const { body_index, part_name, x, top, width, height } of page.images) {
+    const href = imageUrls.get(part_name);
+    if (!href) throw new Error("missing PNG data for a placed image");
+    root.append(svg("image", {
+      "data-body-index": body_index, "pointer-events": "none",
+      x, y: top, width, height, href, preserveAspectRatio: "none",
+    }));
+  }
+  root.append(cursor);
+  return { root, highlight, cursor };
+}
+
+function sourceStatus() {
+  const { source, editable, edition, revision } = current;
+  const state = editable ? (edition ? `draft ${edition}` : "original") : "read-only";
+  const label = source ? `${source} · ${state} · ` : "";
+  return `${label}Revision ${revision}`;
+}
+
+function syncEditor() {
+  if (current) {
+    for (const button of layoutButtons) button.disabled = !!pending && pending.type !== "layout";
+  }
+  editor.hidden = !current?.editable;
+  apply.disabled = editor.hidden || !!pending || pointer !== undefined || !picked;
+  cancel.disabled = editor.hidden || !!pending || pointer !== undefined;
+  download.disabled = editor.hidden || !!pending || !!pendingDownload;
+}
+
+function showGeometry({ caret, focus, selection }) {
+  for (const { cursor, highlight } of views) {
+    cursor.replaceChildren();
+    highlight.replaceChildren();
+  }
+  for (const { page, left, right, top, bottom } of selection ?? []) {
+    views[page].highlight.append(svg("rect", {
+      class: "selection", x: left, y: top, width: right - left, height: bottom - top,
+    }));
+  }
+  if (caret) {
+    views[caret.page].cursor.append(svg("line", {
+      class: "caret", x1: caret.x, x2: caret.x, y1: caret.top, y2: caret.bottom,
+    }));
+  }
+  picked = focus;
+  status.textContent = focus
+    ? `${sourceStatus()} · paragraph ${focus.paragraph + 1} · scalar offset ${focus.offset}`
+    : `${sourceStatus()} · no text hit`;
+  syncEditor();
+}
+
+function requestLayout({
+  docx = false, sized = false, sectioned = false, pageStories = false, decimalLists = false,
+  fixedGridTables = false,
+  tableSpan = false,
+  repeatedTableHeaders = false,
+  verticalTableMerge = false,
+  runColors = false,
+  hyperlinks = false,
+  inlinePng = false,
+} = {}) {
+  if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
+    pages.releasePointerCapture(pointer);
+  }
+  pointer = undefined;
+  pending = { type: "layout", id: ++requestId };
+  diagnostic.textContent = "";
+  syncEditor();
+  worker.postMessage({
+    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
+    repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, alternate,
+  });
+}
+
+function fail(message) {
+  status.textContent = `Layout demo error: ${message}`;
+  for (const button of layoutButtons) button.disabled = true;
+  current = undefined;
+  unpaintedLayout = pendingDownload = undefined;
+  syncEditor();
+  worker.terminate();
+}
+
+function isCurrent({ layoutId, revision }) {
+  return current?.id === layoutId && current?.revision === revision;
+}
+
+function matchesDownload({ id, layoutId, revision }) {
+  return pendingDownload && pendingDownload.id === id && pendingDownload.layoutId === layoutId &&
+    pendingDownload.revision === revision;
+}
+
+function paintLayout(data) {
+  const imageUrls = new Map();
+  for (const [part, bytes] of data.imageParts) imageUrls.set(part, pngDataUrl(bytes));
+  views = data.pages.map((page) => renderPage(page, data.source, imageUrls));
+  pages.replaceChildren(...views.map(({ root }) => root));
+  const { id, revision, source, editable, edition } = data;
+  current = { id, revision, source, editable, edition };
+  pages.dataset.revision = revision;
+  status.textContent = `${sourceStatus()} · ${views.length} pages`;
+  unpaintedLayout = pending = picked = undefined;
+  replace.value = "";
+  if (data.geometry) showGeometry(data.geometry);
+  else syncEditor();
+}
+
+function showDiagnostic({ source, focus, message }) {
+  const location = focus ? ` · paragraph ${focus.paragraph + 1}, scalar offset ${focus.offset}` : "";
+  diagnostic.textContent = `${source ?? "Fixed sample"}${location} — ${message}`;
+}
+
+function downloadDocx(bytes) {
+  const url = URL.createObjectURL(new Blob([bytes], {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "working-text-draft.docx";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+worker.addEventListener("error", (event) => fail(event.message));
+worker.addEventListener("message", ({ data }) => {
+  try {
+    if (data.type === "ready") {
+      atlas = data.atlas;
+      for (const button of layoutButtons) button.disabled = false;
+      requestLayout();
+    } else if (data.type === "layout") {
+      if (pending?.type === "layout" && data.requestId === undefined) {
+        if (data.id === pending.id) {
+          paintLayout(data);
+        } else if (data.id < pending.id && data.id > (unpaintedLayout?.id ?? current?.id ?? 0)) {
+          // The worker already committed this layout. Keep it hidden while the
+          // newer request is pending, but recover it if that request fails.
+          unpaintedLayout = data;
+        }
+      } else if ((pending?.type === "edit" || pending?.type === "cancel") &&
+                 data.id === current.id && data.requestId === pending.id &&
+                 data.revision > current.revision) {
+        paintLayout(data);
+      }
+    } else if (data.type === "unchanged" && pending?.type === "edit" &&
+               data.id === pending.id && isCurrent(data)) {
+      pending = undefined;
+      diagnostic.textContent = "No text changed.";
+      syncEditor();
+    } else if (data.type === "point" && !pending && isCurrent(data) && data.id === pointId) {
+      showGeometry(data);
+    } else if (data.type === "download" && matchesDownload(data)) {
+      pendingDownload = undefined;
+      syncEditor();
+      downloadDocx(data.bytes);
+    } else if (data.type === "error") {
+      if (!data.request) {
+        fail(data.message);
+      } else if (data.request === "download" && matchesDownload(data)) {
+        pendingDownload = undefined;
+        showDiagnostic(data);
+        syncEditor();
+      } else if ((data.request === pending?.type && data.id === pending.id &&
+                  (data.request === "layout" || isCurrent(data))) ||
+                 (!pending && isCurrent(data) && data.request === "point" && data.id === pointId)) {
+        if (data.request === "layout" && unpaintedLayout) paintLayout(unpaintedLayout);
+        showDiagnostic(data);
+        pending = undefined;
+        syncEditor();
+      }
+    }
+  } catch (error) {
+    fail(error.message);
+  }
+});
+
+change.addEventListener("click", () => {
+  alternate = !alternate;
+  requestLayout();
+});
+open.addEventListener("click", () => requestLayout({ docx: true }));
+styled.addEventListener("click", () => requestLayout({ docx: true, sized: true }));
+sections.addEventListener("click", () => requestLayout({ docx: true, sectioned: true }));
+stories.addEventListener("click", () => requestLayout({ docx: true, pageStories: true }));
+storyvariants.addEventListener("click", () => requestLayout({ docx: true, pageStories: "variants" }));
+oddsection.addEventListener("click", () => requestLayout({ docx: true, pageStories: "odd-section" }));
+numbered.addEventListener("click", () => requestLayout({ docx: true, decimalLists: true }));
+tabled.addEventListener("click", () => requestLayout({ docx: true, fixedGridTables: true }));
+spanned.addEventListener("click", () => requestLayout({ docx: true, tableSpan: true }));
+tableheaders.addEventListener("click", () => requestLayout({ docx: true, repeatedTableHeaders: true }));
+verticalmerge.addEventListener("click", () => requestLayout({ docx: true, verticalTableMerge: true }));
+colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
+linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
+pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
+apply.addEventListener("click", () => {
+  pending = { type: "edit", id: ++requestId };
+  diagnostic.textContent = "";
+  syncEditor();
+  worker.postMessage({
+    ...pending, layoutId: current.id, revision: current.revision, pointId, text: replace.value,
+  });
+});
+cancel.addEventListener("click", () => {
+  pending = { type: "cancel", id: ++requestId };
+  diagnostic.textContent = "";
+  syncEditor();
+  worker.postMessage({ ...pending, layoutId: current.id, revision: current.revision });
+});
+download.addEventListener("click", () => {
+  pendingDownload = {
+    type: "download", id: ++requestId, layoutId: current.id, revision: current.revision,
+  };
+  syncEditor();
+  worker.postMessage(pendingDownload);
+});
+
+function sendPoint(event, begin) {
+  // Pointer capture keeps drag events coming, but elementFromPoint gives the
+  // actual page under the pointer rather than the captured container.
+  const root = document.elementFromPoint(event.clientX, event.clientY)?.closest("svg.page");
+  if (!root || !pages.contains(root) || pending || !current) return false;
+  const matrix = root.getScreenCTM();
+  if (!matrix) return false;
+  const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  worker.postMessage({
+    type: "point", id: ++pointId, layoutId: current.id, revision: current.revision, begin,
+    page: Number(root.dataset.page), x: Math.round(x), y: Math.round(y),
+  });
+  picked = undefined;
+  syncEditor();
+  return true;
+}
+
+pages.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || pointer !== undefined || !sendPoint(event, true)) return;
+  pages.setPointerCapture(event.pointerId);
+  pointer = event.pointerId;
+  syncEditor();
+});
+pages.addEventListener("pointermove", (event) => {
+  if (event.pointerId === pointer) sendPoint(event, false);
+});
+pages.addEventListener("pointerup", (event) => {
+  if (event.pointerId !== pointer) return;
+  sendPoint(event, false);
+  pointer = undefined;
+  syncEditor();
+});
+pages.addEventListener("lostpointercapture", (event) => {
+  if (event.pointerId === pointer) {
+    pointer = undefined;
+    syncEditor();
+  }
+});

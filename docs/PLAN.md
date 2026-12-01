@@ -1,6 +1,186 @@
 # Active plan — editing existing DOCX files
 
+## Forgejo migration
+
+Move Git history and active remote branches to
+`ssh://git@forgejo.home/reinder/rocx.git`, without deleting or rewriting the
+GitHub source. Pause the layout merge queue for cutover. Preserve local
+layout work and historical GitHub issue and PR links.
+
+Run verification, packed JavaScript, installed MCP, documentation builds,
+and release qualification in Forgejo Actions. Import historical tags
+without publication triggers. Verify the new main branch and runner on the
+target before switching the local default remote. Report any remaining
+release credential, platform runner, or static-hosting prerequisites.
+
+Forgejo picked up the first `main` workflow on its Debian Docker runner.
+The initial Rust 1.88 run reached the layout tests but picked system Python
+3.11 for PyO3. Use the managed Python 3.12 executable and library search path.
+All 22 non-main Git refs were verified and Forgejo is the SSH `origin`.
+Imported legacy jobs were canceled before dispatch.
+
+All 20 open issues and 19 open PRs were [copied to Forgejo](FORGEJO-CUTOVER.md).
+Minimum line spacing ([#22](http://forgejo.home/reinder/rocx/pulls/22))
+landed on Forgejo `main` at `12222e2`. Resume the layout queue with #23
+once the CI changes below are on `main`.
+
+## Forgejo verification runtime and cost
+
+Support CPython 3.15 only (CI pins 3.15.2) and Node 26.13.1 only. Keep the
+support declarations, ABI floor and runner pins in sync. Run one Python
+suite with required schemas instead of a matrix and a duplicate standards
+job, and one packed JavaScript run instead of two. Keep a checked Rust
+1.88 build but run the overlapping native and installed MCP behavioral
+suites only once on stable. Use the checksum-pinned upstream Wasm CLI
+instead of compiling it in each run. Keep Firefox and full Rustdoc for
+`main` and manual runs; scope PR documentation builds to their inputs.
+This reduces the maximum automatically triggered job count per PR from
+11 to 6 (5 without a documentation build), excluding manual release
+qualification. Python catalog readback and schema tests share their
+read-only Python-generated package instead of generating it twice; the
+schema test call measured 0.79 s instead of 11.64 s in local runs.
+Land `ci/single-runtime-fast-verification` on Forgejo before updating the
+pending PRs. Verify required-check names against the branch rules and
+measure execution and queue times separately on hosted runs. After the
+CI change lands, bring `main` into the pending independent heads and
+propagate updates from base to dependent head, preserving each PR's scope
+and not reviving `.github/workflows`. Retain the topic worktree until
+hosted verification and any follow-up are done.
+
+PR #22's reviewed tip `cffd198` and its squash `12222e2` have identical
+trees. Record that ancestry on a queue-updated topic, not on `main`;
+a dry-run with that parent removed all content conflicts across the
+remaining imported PR heads except older `AGENTS.md` wording in #32–#39.
+Keep Forgejo canonical when resolving those conflicts.
+
 Documentation pass: publish user guides and API references only. Keep build, architecture, release and verification procedures such as the [viewer observation record](VIEWER-COMPATIBILITY-RECORD.md) in the repository.
+
+Local build hygiene ([#82](https://github.com/ReinderVosDeWael/rocx/issues/82)):
+reuse the checkout's Cargo target for routine checks and clean up isolated
+packed JavaScript runs by default. Hosted artifact jobs explicitly retain
+output without changing the clean Wasm build and replay requirements.
+
+Repository closeout: remove finished worktrees and verified stale topic
+branches as part of completing each task. Follow the cleanup and preservation
+rules in [AGENTS.md](../AGENTS.md).
+
+## Experimental editor foundation: rocx-layout (#95, landed)
+
+The [layout engine plan](LAYOUT-PLAN.md) starts with cached shaping, line
+layout and incremental pagination, qualified with a click-to-edit round
+trip and cold-layout equivalence in native Rust and browser Wasm. Track qualification in
+[#95](https://github.com/ReinderVosDeWael/rocx/issues/95).
+
+First slice: an unpublished fixed-line-grid kernel for caller-supplied text
+and a pinned font. Kernel tests and two native integration tests
+passed on Rust 1.88, including an independent DOCX hit/edit/reflow fixture.
+The installed Python extension matched native geometry, and the kernel
+compiled for Wasm on 1.88. JavaScript/Wasm page buffers, scalar hits and reuse
+matched native fixtures on cold, warm and edited revisions; Firefox exercised
+the module worker and transferable buffers. Physical pagination passes the
+exact-fit gate: increasing the bottom margin one layout unit moves a row
+to the next page without rewrapping. Hits, wrap affinity and cross-page
+selections matched native in Wasm. Source-bound DOCX edit previews retain
+the displayed document and produce new bytes. The installed Python binding
+and native Rust produced an identical replacement DOCX; `python-docx`
+read back the change and all non-main package payloads were identical.
+The [browser demo](../javascript/experimental-layout/demo/README.md) opens
+and edits the sample in a worker and downloads the result. Real Firefox
+pointer and download tests verified insertion, replacement, deletion, and
+rollback after rejected text. Direct alignment, before/after spacing, and
+left/right/first-line/hanging indents are exercised through bound import.
+Keep visual navigation and multi-width cache reuse in the cross-host gates.
+Local qualification: 53 layout tests, ten native/Wasm consumer tests,
+TypeScript declarations and installed Python geometry/package parity. The
+Firefox smoke test also compared downloaded DOCX payloads independently.
+The Python extension is a separate crate; its installed-consumer oracle uses
+one cleaned scratch target to isolate a legacy root rlib collision when
+switching compilers ([#96](https://github.com/ReinderVosDeWael/rocx/issues/96)).
+[PR #97](https://github.com/ReinderVosDeWael/rocx/pull/97) landed on `main`
+after hosted qualification, and #95 is closed. The layout interfaces remain
+experimental and unpublished.
+Browser protocol regressions cover failed resets during fast switching and
+revision-exact downloads during edits. The numbering inspection cache is
+private to the imported document; the compiled editor inventory is unchanged.
+The installed MCP acceptance suite passed locally (298 tests on Rust 1.88).
+
+## Interactive working text (#98, landed)
+
+The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
+interactive working text from package encoding and reopening. Start with
+one eligible plain paragraph and keep the original DOCX immutable. The
+native draft now reflows without package work and exports byte-identically
+to a direct native transaction in the independent fixture. The installed
+Python and Wasm consumers match native geometry and export bytes. Firefox
+verified draft edits, rollback, cancel and click-time export; the worker
+trace distinguishes in-memory apply calls from explicit export calls.
+[PR #100](https://github.com/ReinderVosDeWael/rocx/pull/100) landed on `main`
+after hosted qualification. See the
+[working-text contract](LAYOUT-PLAN.md#working-text-first-slice-98).
+
+Expand the experimental profile using the
+[layout feature coverage order](LAYOUT-PLAN.md#feature-coverage-after-the-working-text-slice).
+Direct and inherited Latin font sizes with one pinned face landed in
+[PR #101](https://github.com/ReinderVosDeWael/rocx/pull/101). The opt-in
+profile passed native, installed Python, Wasm and Firefox checks.
+Direct paragraph page breaks landed in [PR #103](https://github.com/ReinderVosDeWael/rocx/pull/103).
+Direct keep-lines pagination landed in
+[PR #106](https://github.com/ReinderVosDeWael/rocx/pull/106). The
+[NextPage section profile](https://github.com/ReinderVosDeWael/rocx/issues/105)
+adds per-page dimensions and source-bound previews in later sections
+([PR #108](https://github.com/ReinderVosDeWael/rocx/pull/108)).
+[Default header and footer stories](https://github.com/ReinderVosDeWael/rocx/issues/107)
+are separate read-only margin layers with inherited default references
+([PR #110](https://github.com/ReinderVosDeWael/rocx/pull/110)); Firefox
+exercises their repeated placement. Next, [direct decimal list labels
+(#109)](https://github.com/ReinderVosDeWael/rocx/issues/109) add a separate
+paint layer without changing body scalar offsets. PDF is not in scope.
+Decimal labels passed cross-host and Firefox qualification in
+[PR #112](https://github.com/ReinderVosDeWael/rocx/pull/112).
+
+[Direct keep-with-next chains (#111)](https://github.com/ReinderVosDeWael/rocx/issues/111)
+passed local Rust, Python and Wasm qualification. Editing a linked paragraph
+on a later sheet can invalidate an earlier cached sheet; draft cancel restores
+the original placement ([PR #114](https://github.com/ReinderVosDeWael/rocx/pull/114)).
+[Direct widow/orphan control (#113)](https://github.com/ReinderVosDeWael/rocx/issues/113)
+adds balanced splits without rewrapping ([PR #116](https://github.com/ReinderVosDeWael/rocx/pull/116)).
+The pagination stack (#106, #108, #110, #112, #114, #116) landed on `main`
+and its linked issues are closed.
+[Fixed-grid body tables
+(#115)](https://github.com/ReinderVosDeWael/rocx/issues/115) are the next
+layout block. The shared kernel now places whole rows and keeps cell
+paint separate from body caret coordinates, including table-only sheets.
+Firefox verifies the painted cells and body-only selection.
+[PR #118](https://github.com/ReinderVosDeWael/rocx/pull/118) landed on `main`.
+[Horizontal cell spans (#117)](https://github.com/ReinderVosDeWael/rocx/issues/117)
+reuse the same renderer with cell widths taken from the covered grid
+columns ([PR #120](https://github.com/ReinderVosDeWael/rocx/pull/120)).
+[Repeated table headers (#119)](https://github.com/ReinderVosDeWael/rocx/issues/119)
+reserve space for leading header rows on continuation sheets.
+[Vertical table merges (#121)](https://github.com/ReinderVosDeWael/rocx/issues/121)
+keep connected row groups on one sheet ([PR #124](https://github.com/ReinderVosDeWael/rocx/pull/124)).
+[Direct minimum table row heights
+(#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) follow that
+slice. [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
+reuse the same geometry for recolor-only revisions
+([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128)).
+[First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
+select margin paint from the actual sheet after repagination
+([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130)).
+[Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
+add a blank sheet only when a later section requests it
+([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132)).
+[Inline hyperlinks (#131)](https://github.com/ReinderVosDeWael/rocx/issues/131)
+add source-mapped regions without changing shape keys
+([PR #134](https://github.com/ReinderVosDeWael/rocx/pull/134)).
+[Inline PNG images (#133)](https://github.com/ReinderVosDeWael/rocx/issues/133)
+are the first atomic drawing layout slice
+([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136)).
+[Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
+reserves additional row space without rewrapping or enlarging text hit boxes.
+[Single run underlines (#137)](https://github.com/ReinderVosDeWael/rocx/issues/137)
+are the next decoration-only paint layer.
+General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)
 
@@ -16,12 +196,268 @@ including native byte parity, readback, package preservation, and lifecycle
 errors. Rust 1.88 Clippy, the existing CLI tests, the independent Wasm build
 check and the strict 699-page documentation build also passed. See the
 [installed acceptance instructions](../tests/mcp/README.md) for reproduction.
-Keep #52 open until the combined changes and hosted checks reach `main`.
+The hosted checks passed, PR #71 merged to `main`, and #52 is closed.
 
-**Next milestone — [#72](https://github.com/ReinderVosDeWael/rocx/issues/72):**
-follow the [full MCP/Rust editor parity plan](MCP-EDITOR-PARITY.md). Freeze the
-public Rust surface first, then deliver inspection and owner-scoped editing in
-tested slices. Keep full parity separate from the seven-edit #52 baseline.
+Local MCP follow-up [#84](https://github.com/ReinderVosDeWael/rocx/issues/84):
+add `save_in_place` for an explicitly selected preview of an opened file.
+Keep `save_copy` exclusive-create and qualify replacement and stale-source
+refusal through the installed stdio client. This is MCP file handling, not
+a new editor operation in the language bindings.
+Bring [PR #85](https://github.com/ReinderVosDeWael/rocx/pull/85) forward
+from its original base without dropping typed import diagnostics or the
+strict parity check added in #90. Qualify the integrated checkout before
+merging the PR.
+
+**In progress — [#72](https://github.com/ReinderVosDeWael/rocx/issues/72):**
+follow the [full MCP/Rust editor parity plan](MCP-EDITOR-PARITY.md). The first
+increment freezes the compiled editor surface, maps it to coverage obligations,
+and adds original-snapshot scalar range replacement/deletion and point
+insertion in plain body paragraphs. Qualify these edits independently of
+the seven original edit kinds; broad inspection and scoped edits remain open.
+
+Local checks: the compiled snapshot contains 1,908 symbols. The MCP crate's
+13 Rust tests and Clippy passed on Rust 1.88 and stable. Nine installed-client
+tests passed, including native byte parity and rejection/retry for scalar
+edits. A live OpenCode client replaced `😀` and appended a period using
+original offsets in `A😀BC`; independent `python-docx` readback gave `AxBC.`.
+[PR #74](https://github.com/ReinderVosDeWael/rocx/pull/74) merged after hosted
+qualification.
+
+The next #72 increment introduces `inspect_document.view` with bounded entry
+pages, issues snapshot-owned anchors for ordinary footnotes, endnotes and
+comments, and exposes the seven `EntryEdit` variants as a standalone
+`preview_edits.operation`. All 22 installed-client tests passed, including
+108-entry pagination, relocated owners, colliding lexical IDs, cursor lifetime
+and native byte comparisons. All 21 Rust tests and Clippy passed on 1.88 and
+stable. Live OpenCode discovery showed typed ordinary and scoped request
+forms; a saved comment author change affected only `word/comments.xml`.
+The clean checkout CI failure in
+[PR #75](https://github.com/ReinderVosDeWael/rocx/pull/75) was fixed by
+checking in the independent Rust test fixture instead of assuming a locally
+generated example exists.
+
+The next increment adds note-reference lifecycle, scoped revision
+proposals/review, direct paragraph and section layout, per-open import
+budgets and an explicit native empty-batch preview. It reuses snapshot-owned
+pagination for the new views. Fifty installed-client and fourteen parity
+tests passed, plus ten subtests. Live OpenCode discovery remained typed, and
+saved examples verified a first footnote, direct paragraph layout, tracked
+replacement markup and unchanged payloads for a no-op. Continue with physical
+stories, metadata/defaults and the remaining transaction and declaration
+families; this increment does not meet the #72 closure gate.
+
+The physical-story and resource increment adds six-slot header/footer
+inspection and shared/local image previews, scoped reference lifecycle and
+physical text edits for headers, footers, notes and comments. Metadata and
+direct defaults work inside ordinary mixed batches, with independent
+queries for each native read scope. Live OpenCode created an even-page
+footer, edited its run, then saved a title edit that changed only
+`docProps/core.xml`. The installed MCP and parity suites passed 90 tests
+and ten subtests, including native byte comparisons for all six image
+slots in both modes.
+
+Next: build the reusable resolved paragraph/inline/block transport for
+body and story splices. Extend the existing owner model to physical run
+formatting and tables. Keep rich story creation, linking eligible but
+unreferenced story parts, numbering/style edits and remaining slices open
+in the ledger until there is installed-client evidence.
+
+The block increment wires rich declarations into ordinary
+paragraph insertion, block edits, story creation and story splicing. Section
+inspection exposes original body ranges for split/merge. All nine native block
+variants passed installed-client checks, including native byte parity and
+block change reports. The combined suite passed 99 tests and ten subtests;
+35 Rust tests and Clippy passed on Rust 1.88 and stable. Live OpenCode saved a
+formatted hyperlink paragraph and a section split. Continue extending the same
+declarations for rich tables, fields, controls and physical run edits.
+
+The next increment implements field readback and ordinary field/body-inline
+edits, plus single-owner transactions for physical run formatting and
+nested/direct tables. Reuse a rich, recursive table declaration for insertion,
+cell contents and eligible donor properties. Direct-body table geometry and
+whole-node edits run in the ordinary batch; physical owners retain native
+scope restrictions. [PR #80](https://github.com/ReinderVosDeWael/rocx/pull/80)
+merged after hosted qualification.
+
+The paired-range increment adds paged bookmark/comment marker discovery and
+ordinary create/move/remove edits using two original body-inline anchors.
+Comment ranges operate on existing definitions without modifying them.
+The saved lifecycle outputs match direct Rust bytes, and a live OpenCode
+client saved and paged through a cross-paragraph bookmark.
+
+The content-control increment adds paged main-story controls and wrapping
+sites, read-only physical story controls, and ordinary patch, wrap, unwrap,
+definition, choice and content replacement edits. The Rust 1.88 installed
+binary passed 139 MCP and parity tests plus ten subtests. Saved previews
+matched direct Rust output for all four wrapping contexts and a mixed
+control batch; independent checks validated the packages and confirmed that
+only the main document part changed.
+
+The body-object increment exposes drawing and fraction readback, chart-series
+queries, direct-body drawing patches, image asset redirection, and object
+removal. Inline declarations now include modeled shapes, column charts, and
+picture transformation and accessibility. The Rust 1.88 installed binary
+passed 141 MCP and parity tests plus ten subtests. Native byte comparisons
+covered all ten property groups, shared chart forking, and occurrence-local
+image replacement.
+
+The entry-inline increment pages original note and comment inlines and
+previews native edits scoped to one physical part, including pictures,
+external hyperlinks, and direct formatting. Saved picture lifecycles and
+hyperlinks matched direct Rust bytes for comments and relocated footnotes and
+endnotes. Reference runs and unrelated parts were preserved. The Rust 1.88
+installed binary passed 145 MCP and parity tests plus ten subtests.
+
+The style increment adds paged catalog readback and the seven native style
+variants in ordinary previews, including missing catalog creation, conditional
+table regions, and guarded reference migration. Saved previews matched
+direct Rust bytes for mixed edits, catalog creation, clears, and retargeting.
+The Rust 1.88 installed binary passed 148 MCP and parity tests plus ten
+subtests.
+
+The numbering increment pages abstract and concrete catalogs, exposes their
+independent read scopes, and supports global definition and override edits
+with direct body assignments in the ordinary batch. Relocated-catalog
+lifecycle previews and first-part creation with a staged numbering style
+matched direct Rust bytes. The Rust 1.88 installed binary passed 152 MCP and
+parity tests plus ten subtests.
+
+The physical-numbering increment pages direct paragraphs in shared
+header/footer parts, note/comment entries, and direct body cells. Ordinary
+previews can target these paragraphs alongside staged lists. Assignment and
+cleanup batches matched direct Rust bytes, including a cell in a later table
+after removing an earlier one. Continue with typed inline discovery in
+header/footer and table-cell paragraphs, then reconcile remaining payload and
+owner coverage against the compiled ledger.
+
+Continue #72 in parallel: qualify typed inline discovery for physical
+stories and cells. The first audit found mappings for all 18 batch slices and
+all public `ImportedDocument` methods; it did not establish parity. Prioritize
+resolved declaration fields, independently discoverable body and table
+targets, empty relocated note owners, and relinking eligible story parts
+after their last slot reference is removed. Then qualify full typed readback,
+native diagnostics, and reports. Compare each increment with direct Rust
+through the installed stdio client. Reconcile the ledger before declaring
+parity; a transport mapping alone is not qualification.
+The [parity closure gate](MCP-EDITOR-PARITY.md#delivery-slices) still
+requires the integrated evidence on `main`.
+
+The paired-range increment merged in [PR #81](https://github.com/ReinderVosDeWael/rocx/pull/81).
+The controls, drawings, entry-inline, style and numbering increments merged in
+[PR #87](https://github.com/ReinderVosDeWael/rocx/pull/87) after hosted checks.
+The [#88](https://github.com/ReinderVosDeWael/rocx/pull/88) checkpoint merged
+after hosted checks. It adds physical inline views, richer declaration
+inputs, relinking unused story parts and selecting relocated empty note
+owners. It also expands direct-Rust evidence for layout, styles, resources,
+entry edits and the nine mixed-preview report arrays. On `11a3d2f`, 39 MCP
+Rust tests and Clippy passed on Rust 1.88 and stable; 232 installed-client
+and ledger tests plus ten subtests passed with schemas enabled. The strict
+docs build checked 700 pages. A live OpenCode client retrieved a bold
+header run via `inline-at` and saved a centered body paragraph; independent
+`python-docx` readback verified both. Continue with logical slot isolation,
+scoped diagnostics, guarded edit evidence, and symbol-by-symbol reconciliation.
+
+The follow-up issues logical story slot anchors from `sections` without
+reading story bodies, adds paragraph-only layout discovery, and uses the
+independent default-header reader for run, image, splice and link targets.
+Native diagnostics are retained for the scoped preview operations. Flat
+field declarations carry deep native field trees without increasing JSON
+parser depth; installed debug previews at depths 64, 200 and 248 matched
+Rust and reopened using a bounded worker stack. Focused acceptance
+exercises every modeled default/metadata
+write and table property donor key, plus protected entry guards. The
+coverage validator can group explicit symbol lists with shared evidence;
+partial and unexplained symbols must still block #72 closure.
+A live OpenCode client set a paragraph's outline level through the
+paragraph-only view, and independent readback confirmed both original
+section-type elements were retained.
+
+Continue past [PR #89](https://github.com/ReinderVosDeWael/rocx/pull/89),
+which merged after hosted checks. The GitHub issue state is not the
+technical parity gate. The follow-up adds rich deep field caches,
+format-only entry hyperlink children and direct shape/chart runs, structured
+inspection diagnostics, point field readback, and a flat rich-table form for
+native depths beyond the JSON parser limit. The installed table comparisons
+matched native bytes at 83 body and 84 header table levels. Continue auditing
+operation boundaries and qualifying declaration, style/numbering, typed
+readback, lifecycle and report leaves. Do not claim full parity until the
+strict ledger passes.
+
+Integrated verification: 313 installed-client and ledger tests plus 23
+subtests passed with OOXML validation. The 43 MCP and 19 bridge-enabled
+core Rust tests and strict Clippy passed on Rust 1.88 and stable.
+The compiled inventory still matches
+all 1,908 symbols. Live OpenCode read the stored `" PAGE "` instruction at
+its original inline position and saved a dirty-flag edit; the package
+comparison found only `word/document.xml` changed. The strict closure
+check remains red.
+Follow-up fixtures matched direct Rust for adjacent floating-point chart
+values, a deep field cache with hundreds of sibling fields, and a deep
+table with wide spanning cells. Story discovery no longer depends on
+unrelated section layout; link sources can include referenced parts even
+when an unrelated story is malformed. Flat tables now qualify 48 levels
+with 1,024 grid columns per level. Keep zero-column fragments rejected:
+Word documents cellless rows as corrupt
+([#91](https://github.com/ReinderVosDeWael/rocx/issues/91)).
+Validate the column count recursively in the native fragment renderer, not
+when resolving a property donor. Verify native and MCP rejection and compare
+saved previews for a nested table whose nonempty grid pads an empty row.
+Continue qualifying exact payload and helper equivalences,
+keeping native restrictions and resolving wire mismatches before
+promoting their ledger rows.
+
+[Draft PR #90](https://github.com/ReinderVosDeWael/rocx/pull/90) carries
+the transport and evidence changes. Keep it separate from the technical
+closure decision; the strict ledger still has unresolved obligations.
+Review fixes preserve specific legacy declaration errors and reject rendered
+previews that would exceed the native XML read depth. The guard checks only
+changed, potentially over-depth Word parts. The 83-level body and 84-level
+header outputs still reopen and match native bytes; an 84-level body output
+and an insertion into an already-deep cell reject before retaining a preview.
+A live OpenCode call rejected the 84-level body edit, then saved and
+reopened the 83-level retry using the same original paragraph anchor.
+The compiled inventory also reaches standalone authoring and binding
+helpers, such as deferred producers, raw note/range constructors, and
+Python spelling helpers. Review those against the accepted editor API
+individually. Do not extend the existing rejected-fragment scope decision
+to unrelated symbols or change the strict gate to make closure pass.
+The engineer approved retaining the documented flat transport budgets
+and verifying parity within them. The [scope decision](https://github.com/ReinderVosDeWael/rocx/issues/72#issuecomment-7223110973)
+records the exact standalone authoring, binding and runtime exclusions.
+#72 remains closed. Reconcile each remaining editor-visible key against
+fixture evidence and run the unchanged strict gate in hosted MCP CI.
+The final diagnostic audit also checks native errors raised while
+resolving rich declarations, before applying an edit. Preserve their
+structured rule, path and detail without changing existing message text.
+The unchanged strict checker passed: 1,824 covered, 84 explicitly
+excluded, and no partial, planned or unverified symbols. PR #90
+merged as `9089bc3`; the inventory and strict ledger passed against
+the merged tree, and the hosted installed MCP jobs passed on `main`.
+
+### Parallel MCP follow-ups
+
+- [#86](https://github.com/ReinderVosDeWael/rocx/issues/86): implement
+  literal search in direct body paragraphs, with bounded snippets, paged
+  results, and installed-client coverage for sparse hits and split runs.
+  The candidate passed 318 fresh installed-client and ledger tests plus
+  23 subtests with OOXML validation; the strict parity ledger still passes.
+- [#84](https://github.com/ReinderVosDeWael/rocx/issues/84): bring
+  [PR #85](https://github.com/ReinderVosDeWael/rocx/pull/85) up to date
+  with `main` and requalify its guarded in-place save. Preserve
+  exclusive-create `save_copy` and reject stale or unsupported sources.
+
+These are separate MCP features; neither reopens the parity milestone.
+
+## 0.5.0 release
+
+Release only after the bounded body search ([#86](https://github.com/ReinderVosDeWael/rocx/issues/86),
+[PR #92](https://github.com/ReinderVosDeWael/rocx/pull/92)) and guarded in-place save
+([#84](https://github.com/ReinderVosDeWael/rocx/issues/84),
+[PR #85](https://github.com/ReinderVosDeWael/rocx/pull/85)) reach `main`.
+Use the existing [release runbook](RELEASING.md): align Rust, Python
+and npm versions, qualify the exact candidate locally and in an untagged
+hosted preflight, verify registry publisher bindings, then push the tag.
+The MCP executable remains installable from the tagged source.
 
 ## 0.4.0 release
 

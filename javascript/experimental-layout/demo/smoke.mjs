@@ -1,0 +1,903 @@
+// Standalone Firefox WebDriver smoke; no npm dependencies.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { copyFile, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const [url, driver = "http://127.0.0.1:4444"] = process.argv.slice(2);
+if (!url) throw new Error("usage: node smoke.mjs DEMO_URL [WEBDRIVER_URL]");
+
+async function command(path, method = "GET", body) {
+  const response = await fetch(`${driver}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const { value } = await response.json();
+  if (!response.ok) throw new Error(`${path}: ${value.message}`);
+  return value;
+}
+
+// Firefox Snap has a private /tmp; use a non-hidden directory in HOME for
+// actual WebDriver downloads, and remove it even if the smoke fails.
+const scratch = await mkdtemp(join(process.env.HOME, "rocx-layout-download-"));
+const options = {
+  args: ["-headless"],
+  prefs: {
+    "browser.download.folderList": 2,
+    "browser.download.dir": scratch,
+    "browser.download.useDownloadDir": true,
+    "browser.download.always_ask_before_handling_new_types": false,
+  },
+};
+if (process.env.FIREFOX_BIN) options.binary = process.env.FIREFOX_BIN;
+let sessionId;
+const session = (path, method, body) => command(`/session/${sessionId}${path}`, method, body);
+const evaluate = (fn, ...args) => session("/execute/sync", "POST", {
+  script: `return (${fn})(...arguments);`, args,
+});
+
+async function waitFor(check, label) {
+  for (let i = 0; i < 100; i++) {
+    if (await evaluate(check)) return;
+    const status = await evaluate(() => document.querySelector("#status")?.textContent);
+    if (status?.includes("error:")) throw new Error(status);
+    await delay(50);
+  }
+  assert.fail(`Timed out: ${label}`);
+}
+
+function pagePoint(page, x, y) {
+  const svg = document.querySelector(`svg[data-page="${page}"]`);
+  const point = new DOMPoint(x * 64, y * 64).matrixTransform(svg.getScreenCTM());
+  return { x: Math.round(point.x), y: Math.round(point.y), duration: 50 };
+}
+
+const move = (point) => ({ type: "pointerMove", origin: "viewport", ...point });
+const down = { type: "pointerDown", button: 0 };
+const up = { type: "pointerUp", button: 0 };
+const mouse = (...actions) => session("/actions", "POST", {
+  actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }],
+});
+
+const click = (selector) => evaluate((selector) => document.querySelector(selector).click(), selector);
+const choose = async (from, to = from) => {
+  await mouse(move(from), down, move(to), up);
+  await waitFor(() => !document.querySelector("#apply").disabled, "DOCX caret or selection");
+};
+
+async function applyText(text) {
+  await evaluate((text) => {
+    document.querySelector("#replacement").value = text;
+    document.querySelector("#apply").click();
+  }, text);
+}
+
+async function saveDownload(name) {
+  const filename = "working-text-draft.docx";
+  await click("#download");
+  for (let i = 0; i < 100; i++) {
+    const files = await readdir(scratch);
+    if (files.includes(filename) && !files.some((file) => file.endsWith(".part"))) {
+      await copyFile(join(scratch, filename), join(scratch, `${name}.docx`));
+      await rm(join(scratch, filename));
+      return;
+    }
+    await delay(50);
+  }
+  assert.fail(`Timed out waiting for browser download: ${name}`);
+}
+
+// Instrument the real worker's public Wasm calls without changing the demo.
+async function traceDraftCalls(base) {
+  const api = await import(new URL("pkg/rocx.js", base));
+  for (const [type, methods] of [
+    [api.ExperimentalLayoutSession, ["openWorkingPages", "openPages"]],
+    [api.ExperimentalOpenedPages, ["previewInsert", "previewReplace"]],
+    [api.ExperimentalWorkingPages, ["apply", "exportDocx"]],
+  ]) {
+    for (const name of methods) {
+      const method = type.prototype[name];
+      type.prototype[name] = function (...args) {
+        const start = performance.now();
+        try {
+          return method.apply(this, args);
+        } finally {
+          self.postMessage({ type: "trace", name, ms: performance.now() - start });
+        }
+      };
+    }
+  }
+  await import(new URL("layout-worker.mjs", base));
+}
+
+try {
+  ({ sessionId } = await command("/session", "POST", {
+    capabilities: { alwaysMatch: { browserName: "firefox", "moz:firefoxOptions": options } },
+  }));
+  // A narrow viewport also exercises the screen-to-page scale transform.
+  await session("/window/rect", "POST", { width: 435, height: 1000 });
+  await session("/url", "POST", { url });
+  await waitFor(() => document.querySelector("#pages")?.dataset.revision === "1", "first layout");
+  assert.ok(await evaluate(() => {
+    const pages = document.querySelectorAll("svg.page");
+    const glyph = pages[0].querySelector("use");
+    const outline = document.querySelector(glyph.getAttribute("href"));
+    return pages.length >= 2 && outline.getAttribute("d").startsWith("M") &&
+      glyph.getBoundingClientRect().width > 0 && !pages[0].querySelector("text, canvas");
+  }), "positioned outline glyphs across physical pages");
+
+  const start = await evaluate(pagePoint, 0, 31, 30);
+  const end = await evaluate(pagePoint, 1, 130, 30);
+  await mouse(move(start), down, up);
+  await waitFor(() => document.querySelector(".caret")?.getAttribute("x1") === "1920", "caret");
+  assert.match(await evaluate(() => document.querySelector("#status").textContent),
+    /paragraph 1 · scalar offset 0$/);
+
+  await mouse(move(start), down, move(end), up);
+  await waitFor(() => [0, 1].every((page) =>
+    document.querySelector(`svg[data-page="${page}"] .selection`)), "cross-page selection");
+  assert.ok(await evaluate(() => document.querySelector('svg[data-page="1"] .caret')));
+
+  const margin = await evaluate(pagePoint, 0, 30, 12);
+  await mouse(move(margin), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection"), "click in margin clears selection");
+
+  // Put a caret back so the reflow must clear painted geometry.
+  await mouse(move(start), down, up);
+  await waitFor(() => document.querySelector(".caret"), "caret before reflow");
+  const firstPageInk = () => Array.from(
+    document.querySelectorAll('svg[data-page="0"] use'), (glyph) => glyph.outerHTML,
+  ).join("");
+  const originalInk = await evaluate(firstPageInk);
+
+  // Queue several layouts in one event turn: only the last may paint.
+  await evaluate(() => {
+    const pages = document.querySelector("#pages");
+    const change = document.querySelector("#change");
+    window.painted = [];
+    const observer = new MutationObserver(() => {
+      if (pages.dataset.revision) window.painted.push(pages.dataset.revision);
+    });
+    observer.observe(pages, { attributes: true, attributeFilter: ["data-revision"] });
+    change.click();
+    change.click();
+    change.click();
+  });
+  await waitFor(() => document.querySelector("#pages").dataset.revision === "4", "latest layout");
+  assert.deepEqual(await evaluate(() => window.painted), ["4"]);
+  assert.equal(await evaluate(() => !!document.querySelector(".caret, .selection")), false);
+  assert.notEqual(await evaluate(firstPageInk), originalInk, "latest sample has different glyphs");
+
+  const result = await session("/execute/async", "POST", {
+    args: [],
+    script: `
+      const done = arguments[0];
+      const worker = new Worker("./layout-worker.mjs", { type: "module" });
+      const seen = [];
+      let wrapRow;
+      const finish = (value) => { worker.terminate(); done(value); };
+      worker.onerror = (event) => finish(event.message);
+      worker.onmessage = ({ data }) => {
+        if (data.type === "error") return finish(data.message);
+        if (data.type === "ready") worker.postMessage({ type: "layout", id: 1 });
+        if (data.type === "layout") {
+          const { lines, rows } = data.pages[0];
+          // Click the trailing edge of a wrapped row. Downstream affinity
+          // at that scalar stop would incorrectly paint on the next row.
+          for (let i = 0; i + 9 < lines.length; i += 9) {
+            if (lines[i] === lines[i + 9] && lines[i + 3] === lines[i + 11]) {
+              wrapRow = i / 9;
+              break;
+            }
+          }
+          if (wrapRow === undefined) return finish("sample lacks a soft wrap");
+          const point = {
+            type: "point", page: 0, begin: true,
+            x: rows[wrapRow * 6 + 2] + (lines[wrapRow * 9 + 4] | 0),
+            y: rows[wrapRow * 6 + 3],
+          };
+          worker.postMessage({ ...point, id: 1, layoutId: 0, revision: data.revision });
+          worker.postMessage({ ...point, id: 2, layoutId: 1, revision: data.revision - 1 });
+          worker.postMessage({ ...point, id: 3, layoutId: 1, revision: data.revision });
+        }
+        if (data.type === "point") {
+          seen.push(data.id);
+          if (data.id === 3) finish({ seen, caretOnHitRow: data.caret?.row === wrapRow });
+        }
+      };
+    `,
+  });
+  assert.deepEqual(result, { seen: [3], caretOnHitRow: true },
+    "worker ignores stale requests and keeps the caret on the hit row at a soft wrap");
+  console.log("Firefox smoke: positioned glyphs, click caret, cross-page selection, stale messages");
+
+  await click("#open");
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original"),
+    "opened DOCX");
+  assert.equal(await evaluate(() => document.querySelector("svg.docx").getAttribute("viewBox")),
+    "0 0 4163 4608");
+  await saveDownload("original");
+
+  // These physical coordinates target the fixture at its pinned 12 pt.
+  const insertPoint = await evaluate(pagePoint, 0, 38, 12);
+  await choose(insertPoint);
+  assert.match(await evaluate(() => document.querySelector("#status").textContent),
+    /paragraph 1 · scalar offset 4$/);
+  await applyText(" small words");
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 1"),
+    "insert reflows");
+  assert.match(await evaluate(() => document.querySelector("#status").textContent),
+    /paragraph 1 · scalar offset 16$/);
+  assert.ok(await evaluate(() => document.querySelector(".caret") && !document.querySelector(".selection")));
+  await saveDownload("insert");
+
+  const accentStart = await evaluate(pagePoint, 0, 18, 12);
+  const accentEnd = await evaluate(pagePoint, 0, 26, 12);
+  await choose(accentEnd, accentStart); // Reversed drag across the whole combining cluster.
+  assert.match(await evaluate(() => document.querySelector("#status").textContent),
+    /paragraph 1 · scalar offset 1$/);
+  assert.ok(await evaluate(() => !!document.querySelector(".selection")));
+  await applyText("o\u0301");
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 2"),
+    "replacement reflows");
+  await saveDownload("replace");
+
+  const deleteStart = await evaluate(pagePoint, 0, 46, 40);
+  // The terminal caret is at 54.03 pt. Aim inside its hit region rather
+  // than at the edge, where rounding to a screen pixel can miss the row.
+  const deleteEnd = await evaluate(pagePoint, 0, 52, 40);
+  await choose(deleteStart, deleteEnd);
+  assert.match(await evaluate(() => document.querySelector("#status").textContent),
+    /paragraph 1 · scalar offset 17$/);
+  await applyText("");
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 3"),
+    "deletion reflows");
+  await saveDownload("delete");
+
+  const beforeFailure = await evaluate(() => document.querySelector("#pages").dataset.revision);
+  await applyText("");
+  await waitFor(() => document.querySelector("#diagnostic").textContent === "No text changed.",
+    "no-op retains the draft");
+  assert.equal(await evaluate(() => document.querySelector("#pages").dataset.revision), beforeFailure);
+
+  await applyText("א");
+  await waitFor(() => document.querySelector("#diagnostic").textContent.includes("U+05D0"),
+    "unsupported insertion fails reflow");
+  assert.match(await evaluate(() => document.querySelector("#diagnostic").textContent),
+    /working-text\.docx · paragraph 1, scalar offset 16.*U\+05D0/);
+  assert.equal(await evaluate(() => document.querySelector("#pages").dataset.revision), beforeFailure);
+  assert.ok(await evaluate(() => !document.querySelector("#apply").disabled &&
+    !!document.querySelector(".caret")));
+  await saveDownload("after-rejection");
+
+  await click("#cancel");
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original"),
+    "cancel restores original text");
+  assert.notEqual(await evaluate(() => document.querySelector("#pages").dataset.revision), beforeFailure);
+  assert.ok(await evaluate(() => document.querySelector("#apply").disabled &&
+    !document.querySelector(".caret, .selection")));
+  await saveDownload("after-cancel");
+
+  const checker = fileURLToPath(new URL("./check-downloads.py", import.meta.url));
+  const { stdout } = await promisify(execFile)(process.env.PYTHON ?? "python3", [checker, scratch]);
+  console.log(stdout.trim());
+
+  const trace = await session("/execute/async", "POST", {
+    args: [traceDraftCalls.toString()],
+    script: `
+      const [instrument, done] = arguments;
+      const url = URL.createObjectURL(new Blob([
+        '(' + instrument + ')(' + JSON.stringify(location.href) + ')',
+      ], { type: "text/javascript" }));
+      const worker = new Worker(url, { type: "module" });
+      const calls = [];
+      let firstExport;
+      const finish = (value) => { worker.terminate(); URL.revokeObjectURL(url); done(value); };
+      worker.onerror = (event) => finish(event.message);
+      worker.onmessage = ({ data }) => {
+        if (data.type === "error") return finish(data.message);
+        if (data.type === "trace") calls.push([data.name, data.ms]);
+        if (data.type === "ready") worker.postMessage({ type: "layout", id: 1, docx: true });
+        if (data.type === "layout" && !data.requestId) {
+          const { rows } = data.pages[0];
+          worker.postMessage({ type: "point", id: 1, layoutId: 1, revision: data.revision,
+            page: 0, begin: true, x: rows[2], y: rows[3] });
+        }
+        if (data.type === "point") {
+          const edit = { type: "edit", id: 2, layoutId: 1, revision: data.revision,
+            pointId: 1, text: "Z" };
+          worker.postMessage({ ...edit, layoutId: 0 });
+          worker.postMessage({ ...edit, revision: data.revision - 1 });
+          worker.postMessage(edit);
+        }
+        if (data.type === "layout" && data.requestId) {
+          const download = { type: "download", id: data.requestId + 1, layoutId: 1,
+            revision: data.revision };
+          if (data.requestId === 2) {
+            worker.postMessage({ ...download, revision: data.revision - 1 });
+            worker.postMessage(download);
+            worker.postMessage({ ...download, type: "edit", id: 4, pointId: 1, text: "Q" });
+          } else {
+            worker.postMessage(download);
+          }
+        }
+        if (data.type === "download") {
+          if (data.id === 3) firstExport = data.bytes;
+          else if (data.id === 5) finish({ calls, different: !!firstExport &&
+            (firstExport.length !== data.bytes.length ||
+              firstExport.some((byte, i) => byte !== data.bytes[i])) });
+        }
+      };
+    `,
+  });
+  assert.deepEqual(trace?.calls?.map(([name]) => name),
+    ["openWorkingPages", "apply", "exportDocx", "apply", "exportDocx"], JSON.stringify(trace));
+  assert.equal(trace.different, true, "exports capture the two different click-time revisions");
+  console.log(`Firefox worker API trace (ms): ${trace.calls.map(([name, ms]) => `${name}=${ms}`).join(", ")}`);
+
+  await click("#styled");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-font-sizes.docx · original"),
+    "opened mixed-size DOCX");
+  assert.equal(await evaluate(() => document.querySelector("svg.docx").getAttribute("viewBox")),
+    "0 0 4611 5376");
+  assert.deepEqual(await evaluate(() => [...new Set(
+    Array.from(document.querySelectorAll("svg.docx use"), (ink) =>
+      Number(ink.getAttribute("transform").match(/scale\(([^ ]+)/)[1])),
+  )].sort((a, b) => a - b)), [672 / 2048, 1248 / 2048]);
+  console.log("Firefox styled DOCX: inherited and direct font sizes painted from Wasm glyphs");
+
+  await click("#sections");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-next-page-sections.docx · read-only"),
+    "opened multi-section DOCX");
+  // Fixture sizes in twips: 1600 × 1800, then 2480 × 2200; viewBoxes use 1/64 pt.
+  assert.deepEqual(await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => {
+    const ink = page.querySelector("use")?.getBoundingClientRect();
+    return ink?.width > 0 && ink.height > 0 ? page.getAttribute("viewBox") : null;
+  })), ["0 0 5120 5760", "0 0 7936 7040"]);
+
+  await evaluate(() => document.querySelector('svg[data-page="1"]').scrollIntoView({ block: "center" }));
+  // Paragraph 3 ("Alpha Delta") starts at (12 pt, 14 pt) on this page.
+  const afterA = await evaluate(pagePoint, 1, 20, 20);
+  await mouse(move(afterA), down, up);
+  await waitFor(() => document.querySelector('svg[data-page="1"] .caret') &&
+    document.querySelector("#status").textContent.endsWith("paragraph 3 · scalar offset 1"),
+    "scalar hit on later section");
+  const insideWord = await evaluate(pagePoint, 1, 38, 20);
+  await mouse(move(afterA), down, move(insideWord), up);
+  await waitFor(() => document.querySelector('svg[data-page="1"] .selection'),
+    "selection on later section");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+  await click("#open");
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original") &&
+    !document.querySelector("#editor").hidden && !document.querySelector(".caret, .selection"),
+    "switch from read-only section pages back to working draft");
+  console.log("Firefox multi-section DOCX: different visible page sizes, later-page scalar hit and selection");
+
+  await click("#stories");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-default-page-stories.docx · read-only"),
+    "opened default header and footer DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+  const marginStories = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page, index) => {
+    const bodyTop = [3200, 3200, 3328][index];
+    const bodyBottom = [7552, 7552, 8320][index];
+    const height = page.viewBox.baseVal.height;
+    return Array.from(page.querySelectorAll("g[data-story]"), (group) => {
+      const { y, width, height: inkHeight } = group.getBBox();
+      const { story, partName, inherited } = group.dataset;
+      return {
+        story, partName, inherited,
+        insideMargin: width > 0 && inkHeight > 0 &&
+          (story === "header" ? y >= 0 && y + inkHeight <= bodyTop : y >= bodyBottom && y + inkHeight <= height),
+        transforms: Array.from(group.querySelectorAll("use"), (glyph) => glyph.getAttribute("transform")),
+      };
+    });
+  }));
+  const identity = (groups) => groups.map(({ transforms, ...story }) => story);
+  const local = [
+    { story: "header", partName: "word/header1.xml", inherited: "false", insideMargin: true },
+    { story: "footer", partName: "word/footer1.xml", inherited: "false", insideMargin: true },
+  ];
+  assert.deepEqual(marginStories.map(identity), [
+    local, local, local.map((story) => ({ ...story, inherited: "true" })),
+  ]);
+  assert.deepEqual(marginStories[0], marginStories[1], "stories repeat on the first section's continuation page");
+  assert.notDeepEqual(marginStories[0][0].transforms, marginStories[2][0].transforms,
+    "inherited header uses the later page's geometry");
+  assert.ok(await evaluate(() => {
+    const ids = Array.from(document.querySelectorAll("svg.docx defs path"), (outline) => outline.id);
+    return new Set(ids).size === ids.length && Array.from(document.querySelectorAll("svg.docx use"), (glyph) =>
+      document.getElementById(glyph.getAttribute("href").slice(1))?.ownerSVGElement === glyph.ownerSVGElement,
+    ).every(Boolean);
+  }), "every layer references unique, page-local outline definitions");
+
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  const bodyStart = await evaluate(pagePoint, 0, 12, 55);
+  const bodyEnd = await evaluate(pagePoint, 0, 35, 55);
+  for (const kind of ["header", "footer"]) {
+    await mouse(move(bodyStart), down, move(bodyEnd), up);
+    await waitFor(() => document.querySelector('svg[data-page="0"] .selection') &&
+      document.querySelector("#status").textContent.includes("paragraph 1 · scalar offset"),
+    "body selection with visible margin stories");
+    const marginGlyph = await evaluate((kind) => {
+      const { x, y, width, height } = document.querySelector(`svg[data-page="0"] [data-story="${kind}"] use`)
+        .getBoundingClientRect();
+      return { x: Math.round(x + width / 2), y: Math.round(y + height / 2), duration: 50 };
+    }, kind);
+    await mouse(move(marginGlyph), down, up);
+    await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+      !document.querySelector(".caret, .selection"), `click on ${kind} ink clears body selection without a hit`);
+  }
+  console.log("Firefox header and footer DOCX: direct and inherited stories repeat without body hits");
+
+  const numberedFixture = "physical-decimal-lists.docx";
+  const response = await fetch(new URL(numberedFixture, url));
+  assert.equal(response.ok, true, `GET ${numberedFixture}: ${response.status}`);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(new URL(
+    `../../../crates/rocx-layout/tests/fixtures/${numberedFixture}`, import.meta.url,
+  )), "the served numbered DOCX matches the source fixture byte for byte");
+  await click("#numbered");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-decimal-lists.docx · read-only"),
+    "opened directly numbered DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+  // Match fixtures/decimal-lists.md exactly, including independent list instances
+  // and the single label on the wrapping fourth paragraph.
+  const listLabels = await evaluate(() => Array.from(document.querySelectorAll("[data-list-label]"), (label) => {
+    const page = label.ownerSVGElement;
+    const glyphs = [...label.querySelectorAll("use")];
+    const firstGlyph = glyphs[0]?.transform.baseVal.getItem(0).matrix;
+    return {
+      paragraph: Number(label.dataset.paragraph), text: label.dataset.listLabel,
+      pageSpec: page.getAttribute("viewBox"), x: firstGlyph?.e, baseline: firstGlyph?.f,
+      glyphCount: glyphs.length,
+      visible: glyphs.every((glyph) => {
+        const { width, height } = glyph.getBBox();
+        return width > 0 && height > 0 && getComputedStyle(glyph).pointerEvents === "none" &&
+          glyph.transform.baseVal.getItem(1).matrix.a === 768 / 2048 &&
+          document.getElementById(glyph.getAttribute("href").slice(1))?.ownerSVGElement === page;
+      }),
+    };
+  }));
+  assert.deepEqual(listLabels.map(({ paragraph, text }) => [paragraph, text]), [
+    [1, "1."], [3, "2."], [4, "1."], [5, "3."], [6, "2."],
+  ]);
+  assert.ok(listLabels.every(({ pageSpec, x, glyphCount, visible }) =>
+    pageSpec === "0 0 7040 14080" && x === 16 * 64 && glyphCount === 2 && visible),
+  "12 pt outline glyphs start 6 pt into the body and cannot receive pointer events");
+
+  const firstLabelPage = await evaluate(() => {
+    const page = document.querySelector('[data-paragraph="1"][data-list-label]').ownerSVGElement;
+    page.scrollIntoView({ block: "center" });
+    return Number(page.dataset.page);
+  });
+  // The fixture's explicit tab stop puts "First" at 40 pt. Use the
+  // label baseline to aim inside the first row regardless of line height.
+  const y = listLabels[0].baseline / 64 - 4;
+  const listBodyStart = await evaluate(pagePoint, firstLabelPage, 41, y);
+  const listBodyEnd = await evaluate(pagePoint, firstLabelPage, 56, y);
+  const labelGlyph = await evaluate(() => {
+    const { x, y, width, height } = document.querySelector('[data-paragraph="1"][data-list-label] use')
+      .getBoundingClientRect();
+    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2), duration: 50 };
+  });
+  const tabGap = await evaluate(pagePoint, firstLabelPage, 35, y);
+  const leftMargin = await evaluate(pagePoint, firstLabelPage, 5, y);
+  await mouse(move(listBodyStart), down, up);
+  await waitFor(() => document.querySelector(".caret")?.getAttribute("x1") === "2560" &&
+    document.querySelector("#status").textContent.endsWith("paragraph 2 · scalar offset 0"),
+  "body starts at the tab stop with no synthetic scalar prefix");
+  for (const [area, point] of [["label ink", labelGlyph], ["tab gap", tabGap], ["left margin", leftMargin]]) {
+    await mouse(move(listBodyStart), down, move(listBodyEnd), up);
+    await waitFor(() => document.querySelector(".selection"), "selection in numbered body text");
+    await mouse(move(point), down, up);
+    await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+      !document.querySelector(".caret, .selection"), `click on ${area} clears body selection without a hit`);
+  }
+  console.log("Firefox numbered DOCX: exact decimal labels, selectable body and no margin hits");
+
+  const tableFixture = "physical-fixed-grid-table.docx";
+  const tableResponse = await fetch(new URL(tableFixture, url));
+  assert.equal(tableResponse.ok, true, `GET ${tableFixture}: ${tableResponse.status}`);
+  assert.deepEqual(Buffer.from(await tableResponse.arrayBuffer()), await readFile(new URL(
+    `../../../crates/rocx-layout/tests/fixtures/${tableFixture}`, import.meta.url,
+  )), "the served fixed-grid DOCX matches the source fixture byte for byte");
+  await click("#tabled");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-fixed-grid-table.docx · read-only"),
+    "opened fixed-grid table DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+  const tablePages = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => ({
+    spec: page.getAttribute("viewBox"),
+    bodyInk: !!page.querySelector(":scope > g > use"),
+    tableRows: Array.from(page.querySelectorAll("[data-table-row]"), (row) => ({
+      row: Number(row.dataset.tableRow), bodyIndex: Number(row.dataset.bodyIndex),
+      cells: Array.from(row.querySelectorAll("[data-table-cell]"), (cell) => {
+        const glyphs = [...cell.querySelectorAll("use")];
+        return {
+          baselines: new Set(glyphs.map((glyph) => glyph.transform.baseVal.getItem(0).matrix.f)).size,
+          visible: glyphs.length > 0 && glyphs.every((glyph) => {
+            const { width, height } = glyph.getBBox();
+            return width > 0 && height > 0 && getComputedStyle(glyph).pointerEvents === "none" &&
+              glyph.transform.baseVal.getItem(1).matrix.a === 768 / 2048 &&
+              document.getElementById(glyph.getAttribute("href").slice(1))?.ownerSVGElement === page;
+          }),
+        };
+      }),
+    })),
+  })));
+  const cell = (baselines) => ({ baselines, visible: true });
+  assert.deepEqual(tablePages.map(({ bodyInk, tableRows }) => ({ bodyInk, tableRows })), [
+    { bodyInk: true, tableRows: [] },
+    { bodyInk: false, tableRows: [{ row: 0, bodyIndex: 1, cells: [cell(2), cell(1)] }] },
+    { bodyInk: true, tableRows: [{ row: 1, bodyIndex: 1, cells: [cell(1), cell(1)] }] },
+  ], "the first table row wraps on a table-only sheet; the second shares a sheet with body text");
+  assert.ok(tablePages.every(({ spec }) => spec === "0 0 7040 4000"), "table-only sheets retain physical bounds");
+
+  const tablePoint = (selector, last = false) => evaluate((selector, last) => {
+    const glyph = [...document.querySelectorAll(selector)].at(last ? -1 : 0);
+    glyph.ownerSVGElement.scrollIntoView({ block: "center" });
+    const { x, y, width, height } = glyph.getBoundingClientRect();
+    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2), duration: 50 };
+  }, selector, last);
+  const tableOnlyCell = await tablePoint('[data-table-row="0"] use');
+  await mouse(move(tableOnlyCell), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection"), "no hit on the table-only sheet");
+
+  const afterTable = 'svg[data-page="2"] > g > use';
+  const afterTableStart = await tablePoint(afterTable);
+  const afterTableEnd = await tablePoint(afterTable, true);
+  await mouse(move(afterTableStart), down, move(afterTableEnd), up);
+  await waitFor(() => document.querySelector('svg[data-page="2"] .selection') &&
+    document.querySelector("#status").textContent.includes("paragraph 3 · scalar offset"),
+  "body selection after the table retains its original body slot");
+  const mixedCell = await tablePoint('[data-table-row="1"] use');
+  await mouse(move(mixedCell), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection"), "click on table ink clears body selection without a hit");
+  console.log("Firefox fixed-grid DOCX: wrapped cell outlines, table-only sheet and body-only selection");
+
+  await click("#spanned");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-horizontal-table-span.docx · read-only"),
+    "opened horizontal table span DOCX");
+  const spanPages = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) =>
+    Array.from(page.querySelectorAll("[data-table-cell]"), (cell) =>
+      new Set([...cell.querySelectorAll("use")].map((glyph) => glyph.transform.baseVal.getItem(0).matrix.f)).size)));
+  assert.deepEqual(spanPages, [[1], [1, 1]], "the first physical cell uses its full span without repagination artifacts");
+  const spanCell = await tablePoint('[data-table-row="0"] use');
+  await mouse(move(spanCell), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no hit on merged cell ink");
+  console.log("Firefox table spans: one merged cell before two ordinary cells, on two sheets");
+
+  await click("#tableheaders");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-repeated-table-headers.docx · read-only"),
+    "opened repeated table headers DOCX");
+  const headerRows = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) =>
+    Array.from(page.querySelectorAll("[data-table-row]"), (row) =>
+      [Number(row.dataset.tableRow), row.hasAttribute("data-repeated-header"), row.querySelectorAll("use").length > 0])));
+  assert.deepEqual(headerRows, [[], [[0, false, true], [1, false, true]], [[0, true, true], [2, false, true]], []]);
+  const repeated = await tablePoint("[data-repeated-header] use");
+  await mouse(move(repeated), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no body hit on repeated header ink");
+  console.log("Firefox repeated headers: paint repeats on the continuation sheet without text stops");
+
+  await click("#verticalmerge");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-vertical-table-merge.docx · read-only"),
+    "opened vertical merge DOCX");
+  const verticalRows = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) =>
+    Array.from(page.querySelectorAll("[data-table-row-span]"), (cell) =>
+      [Number(cell.dataset.tableRowSpan),
+        new Set([...cell.querySelectorAll("use")].map((glyph) => glyph.transform.baseVal.getItem(0).matrix.f)).size])));
+  assert.deepEqual(verticalRows, [[], [[2, 3], [0, 0]], []]);
+  const merged = await tablePoint('[data-table-row-span="2"] use', true);
+  await mouse(move(merged), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no body hit on vertically merged text");
+  console.log("Firefox vertical table merge: both rows stay together and the empty continuation adds no ink");
+
+  const minimumRow = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes("physical-minimum-table-row-height.docx"));
+    const geometry = opened.geometry();
+    try {
+      const [row] = geometry.pageTableRows(2);
+      const text = geometry.caretBox({ paragraph: 2, offset: 0 }, "downstream");
+      return [geometry.pageCount, row.bottom - row.top, text.page];
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  });
+  assert.deepEqual(minimumRow, [4, 2240, 3], "Firefox's Wasm keeps the row at its explicit minimum height");
+  const lineSpacing = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedPages(await bytes("physical-minimum-line-spacing.docx"));
+    const geometry = opened.geometry();
+    try {
+      const beta = geometry.caretBox({ paragraph: 1, offset: 6 }, "downstream");
+      const after = geometry.caretBox({ paragraph: 2, offset: 0 }, "downstream");
+      return [geometry.pageCount, beta.page, beta.bottom - beta.top, after.top - beta.top,
+        geometry.hitTest(1, beta.x, beta.bottom + 1) === undefined];
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  });
+  assert.deepEqual(lineSpacing, [2, 1, 894, 1280, true],
+    "Firefox's Wasm distinguishes reserved line space from text hits");
+
+  const colorFixture = "physical-direct-run-colors.docx";
+  const colorResponse = await fetch(new URL(colorFixture, url));
+  assert.equal(colorResponse.ok, true, `GET ${colorFixture}: ${colorResponse.status}`);
+  assert.deepEqual(Buffer.from(await colorResponse.arrayBuffer()), await readFile(new URL(
+    `../../../crates/rocx-layout/tests/fixtures/${colorFixture}`, import.meta.url,
+  )), "the served run color DOCX matches the source fixture byte for byte");
+  await click("#colored");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-run-colors.docx · read-only"),
+    "opened run color DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+
+  const { actual, expected, uniqueOutlines, missing, start: colorDragStart, end: colorDragEnd } = await evaluate(async (fixture) => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const load = (name) => fetch(new URL(name, location.href));
+    const bytes = async (name) => new Uint8Array(await (await load(name)).arrayBuffer());
+    const atlas = await (await load("font-atlas.json")).json();
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes(fixture));
+    const geometry = opened.geometry();
+    try {
+      let start, end;
+      const expected = Array.from({ length: geometry.pageCount }, (_, index) => {
+        const { lines, glyphs, glyphSizes, rows } = geometry.page(index);
+        const spans = geometry.pageGlyphColors(index);
+        const visible = [];
+        for (let row = 0; row < lines.length / 9; row++) {
+          const [first, count] = lines.subarray(row * 9 + 5, row * 9 + 7);
+          const [x, top, baseline, bottom] = rows.subarray(row * 6 + 2, row * 6 + 6);
+          const firstVisible = visible.length;
+          for (let offset = 0; offset < count; offset++) {
+            const glyph = first + offset;
+            const id = glyphs[glyph * 5];
+            if (!atlas.paths[id]) continue;
+            const span = spans.find((span) => span.row === row && span.start <= offset && offset < span.end);
+            const scale = glyphSizes[glyph] / atlas.unitsPerEm;
+            const gx = x + (glyphs[glyph * 5 + 1] | 0);
+            const gy = baseline + (glyphs[glyph * 5 + 2] | 0);
+            visible.push([`#page-${index}-glyph-${id}`, `translate(${gx} ${gy}) scale(${scale} ${-scale})`,
+              span ? `rgb(${span.rgb.join(", ")})` : "rgb(0, 0, 0)", !!span]);
+          }
+          if (!start && visible.length - firstVisible > 1 && visible.slice(firstVisible).some((glyph) => glyph[3])) {
+            const width = lines[row * 9 + 4] | 0;
+            start = [index, (x + width / 4) / 64, (top + bottom) / 128];
+            end = [index, (x + width * 3 / 4) / 64, (top + bottom) / 128];
+          }
+        }
+        return visible;
+      });
+      const pages = [...document.querySelectorAll("svg.docx")];
+      return {
+        expected, start, end,
+        actual: pages.map((page) => [...page.querySelectorAll(":scope > g > use")].map((use) => [
+          use.getAttribute("href"), use.getAttribute("transform"), getComputedStyle(use).fill, use.hasAttribute("fill"),
+        ])),
+        uniqueOutlines: pages.every((page) => {
+          const paths = [...page.querySelectorAll("defs path")];
+          return paths.length === new Set(paths.map((path) => path.id)).size &&
+            paths.every((path) => path.getAttribute("d") === atlas.paths[Number(path.id.split("-").at(-1))] &&
+              !path.hasAttribute("fill"));
+        }),
+        missing: geometry.pageGlyphColors(geometry.pageCount) === undefined,
+      };
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  }, colorFixture);
+  assert.ok(uniqueOutlines && missing, "uncolored shared outlines and undefined for a missing sheet");
+  assert.deepEqual(new Set(actual.flat().map((glyph) => glyph[2])),
+    new Set(["rgb(192, 32, 48)", "rgb(32, 80, 176)", "rgb(0, 0, 0)"]),
+    "both fixture colors and default black appear on visible glyphs");
+  assert.deepEqual(actual, expected, "only the specified row-local glyphs receive fills, without changing geometry");
+
+  assert.ok(colorDragStart && colorDragEnd, "fixture has a selectable colored row with multiple glyphs");
+  await evaluate((index) => document.querySelector(`svg[data-page="${index}"]`).scrollIntoView({ block: "center" }), colorDragStart[0]);
+  const colorStart = await evaluate(pagePoint, ...colorDragStart);
+  const colorEnd = await evaluate(pagePoint, ...colorDragEnd);
+  await mouse(move(colorStart), down, move(colorEnd), up);
+  await waitFor(() => document.querySelector(".selection") && document.querySelector(".caret") &&
+    document.querySelector("#status").textContent.includes("scalar offset"), "colored body text remains selectable");
+
+  const linkFixture = "physical-direct-hyperlink.docx";
+  const linkResponse = await fetch(new URL(linkFixture, url));
+  assert.equal(linkResponse.ok, true, `GET ${linkFixture}: ${linkResponse.status}`);
+  assert.deepEqual(Buffer.from(await linkResponse.arrayBuffer()), await readFile(new URL(
+    `../../../crates/rocx-layout/tests/fixtures/${linkFixture}`, import.meta.url,
+  )), "the served hyperlink DOCX matches the source fixture byte for byte");
+  const pageUrl = await session("/url");
+  const windows = await session("/window/handles");
+  await click("#linked");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-hyperlink.docx · read-only"),
+    "opened hyperlink DOCX");
+  assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
+    ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
+
+  const linkGeometry = await evaluate(async (fixture) => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(name)).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes(fixture));
+    const geometry = opened.geometry();
+    try {
+      const links = Array.from({ length: geometry.pageCount }, (_, i) => geometry.pageLinks(i)).flat();
+      const actual = [...document.querySelectorAll("svg.docx rect.link-region")].map((rect) => [
+        Number(rect.closest("svg").dataset.page),
+        ...["x", "y", "width", "height"].map((attr) => Number(rect.getAttribute(attr))),
+        getComputedStyle(rect).pointerEvents, getComputedStyle(rect).fill,
+      ]);
+      return {
+        links, actual, missing: geometry.pageLinks(geometry.pageCount) === undefined,
+        selection: geometry.selectionRects({ paragraph: 0, offset: 4 }, { paragraph: 0, offset: 15 }),
+      };
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  }, linkFixture);
+  const target = "https://example.invalid/original";
+  assert.deepEqual(linkGeometry.links.map(({ paragraph, start, end, target }) => [paragraph, start, end, target]), [
+    [0, 4, 15, target], [0, 4, 15, target],
+  ], "each wrapped fragment retains the stored target and full source scalar range");
+  assert.equal(linkGeometry.missing, true);
+  assert.deepEqual(linkGeometry.links.map(({ rect }) => rect), linkGeometry.selection,
+    "the wrapped link occupies the same rectangles as its scalar selection");
+  assert.deepEqual(linkGeometry.actual, linkGeometry.selection.map(({ page, left, right, top, bottom }) => [
+    page, left, top, right - left, bottom - top, "none", "rgb(188, 233, 235)",
+  ]), "the demo visibly paints inert rectangles over the link's source range");
+
+  const { page, left, right, top, bottom } = linkGeometry.links[0].rect;
+  await evaluate((index) => document.querySelector(`svg[data-page="${index}"]`).scrollIntoView({ block: "center" }), page);
+  const linkStart = await evaluate(pagePoint, page, (left * 3 + right) / 256, (top + bottom) / 128);
+  const linkEnd = await evaluate(pagePoint, page, (left + right * 3) / 256, (top + bottom) / 128);
+  await mouse(move(linkStart), down, up);
+  await waitFor(() => document.querySelector(".caret") && /paragraph 1 · scalar offset [5-9]$/.test(
+    document.querySelector("#status").textContent), "genuine click inside hyperlink yields a body caret");
+  await mouse(move(linkStart), down, move(linkEnd), up);
+  await waitFor(() => document.querySelector(".selection") && document.querySelector(".caret") &&
+    /paragraph 1 · scalar offset (?:[6-9]|10)$/.test(document.querySelector("#status").textContent),
+  "genuine drag within hyperlink yields a body selection");
+  assert.equal(await session("/url"), pageUrl);
+  assert.deepEqual(await session("/window/handles"), windows);
+  assert.ok(await evaluate((target) => !document.querySelector("svg.docx a") &&
+    !document.querySelector("#pages").innerHTML.includes(target) && !performance.getEntriesByName(target).length,
+  target), "hyperlink target is not emitted as DOM or requested by the page");
+  console.log("Firefox hyperlinks: wrapped link regions, real scalar hit and selection, no navigation");
+
+  const pngFixture = "physical-inline-png.docx";
+  const pngSource = new URL(`../../../crates/rocx-layout/tests/fixtures/${pngFixture}`, import.meta.url);
+  const pngResponse = await fetch(new URL(pngFixture, url));
+  assert.equal(pngResponse.ok, true, `GET ${pngFixture}: ${pngResponse.status}`);
+  assert.deepEqual(Buffer.from(await pngResponse.arrayBuffer()), await readFile(pngSource),
+    "served image DOCX matches the source fixture");
+  const { stdout: pngBytes } = await promisify(execFile)(process.env.PYTHON ?? "python3", [
+    "-c", "import base64, sys, zipfile; print(base64.b64encode(zipfile.ZipFile(sys.argv[1]).read('word/media/image1.png')).decode())",
+    fileURLToPath(pngSource),
+  ]);
+  await click("#pictured");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-inline-png.docx · read-only"),
+    "opened inline PNG DOCX");
+  const imagePages = await evaluate(async () => {
+    const result = [];
+    for (const page of document.querySelectorAll("svg.docx")) {
+      const images = [];
+      for (const image of page.querySelectorAll("image")) {
+        const href = image.getAttribute("href");
+        if (!href.startsWith("data:image/png;base64,")) throw new Error("non-PNG image URL");
+        const bitmap = new Image();
+        bitmap.src = href;
+        await bitmap.decode();
+        const rect = ["x", "y", "width", "height"].map((key) => Number(image.getAttribute(key)));
+        // Rasterize just the placed image at 1 pixel per point. With SVG's
+        // default aspect ratio, the square bitmap would leave 3 pt blank at either side.
+        const crop = page.cloneNode(false);
+        crop.setAttribute("viewBox", rect.join(" "));
+        crop.setAttribute("width", "40");
+        crop.setAttribute("height", "34");
+        crop.append(image.cloneNode(true));
+        const raster = new Image();
+        raster.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(crop))}`;
+        await raster.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = 40;
+        canvas.height = 34;
+        const context = canvas.getContext("2d");
+        context.drawImage(raster, 0, 0);
+        images.push({
+          bodyIndex: Number(image.dataset.bodyIndex),
+          rect,
+          pointerEvents: getComputedStyle(image).pointerEvents,
+          bitmap: [bitmap.naturalWidth, bitmap.naturalHeight],
+          leftEdgePixels: [1, 32].map((y) => [...context.getImageData(1, y, 1, 1).data]),
+          href,
+        });
+      }
+      result.push({ text: Boolean(page.querySelector("use")), images });
+    }
+    return result;
+  });
+  assert.deepEqual(imagePages, [
+    { text: true, images: [] },
+    { text: false, images: [{
+      bodyIndex: 1, rect: [640, 640, 2560, 2176], pointerEvents: "none", bitmap: [2, 2],
+      leftEdgePixels: [[255, 0, 0, 255], [0, 0, 255, 255]],
+      href: `data:image/png;base64,${pngBytes.trim()}`,
+    }] },
+    { text: true, images: [] },
+  ], "the image-only sheet stretches the original square bitmap to its declared extent");
+  await evaluate(() => document.querySelector('svg[data-page="1"]').scrollIntoView({ block: "center" }));
+  const imageStart = await evaluate(pagePoint, 1, 20, 20);
+  const imageEnd = await evaluate(pagePoint, 1, 40, 35);
+  await mouse(move(imageStart), down, move(imageEnd), up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection") && document.querySelector("#editor").hidden,
+  "image-only sheet has no caret or selection");
+  console.log("Firefox inline PNG: original bytes, image-only sheet and inert paint");
+
+  await click("#storyvariants");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-variant-page-stories.docx · read-only"),
+    "opened first/even story DOCX");
+  const variants = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => ({
+    header: page.querySelector('[data-story="header"]').dataset.partName,
+    inherited: page.querySelector('[data-story="header"]').dataset.inherited,
+    footer: Boolean(page.querySelector('[data-story="footer"] use')),
+  })));
+  assert.equal(variants.length, 4);
+  assert.equal(new Set(variants.slice(0, 3).map((page) => page.header)).size, 3);
+  assert.equal(variants[0].header, variants[3].header);
+  assert.equal(variants[3].inherited, "true");
+  assert.deepEqual(variants.map((page) => page.footer), [false, false, true, false]);
+  console.log("Firefox page variants: title precedence and deliberate blank footers");
+  await click("#oddsection");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-odd-page-section.docx · read-only"),
+    "opened odd-start section DOCX");
+  const paritySheets = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => ({
+    blank: page.hasAttribute("data-parity-blank"),
+    hasInk: Boolean(page.querySelector("use")),
+    spec: page.getAttribute("viewBox"),
+    header: page.querySelector('[data-story="header"]')?.dataset.partName ?? null,
+  })));
+  assert.equal(paritySheets.length, 5);
+  assert.deepEqual(paritySheets.map((s) => s.blank), [false, false, false, true, false]);
+  assert.deepEqual(paritySheets[3], { blank: true, hasInk: false, spec: paritySheets[2].spec, header: null });
+  assert.equal(paritySheets[4].header, paritySheets[0].header);
+  await evaluate(() => document.querySelector("svg[data-parity-blank]").scrollIntoView({ block: "center" }));
+  const blankPoint = await evaluate(pagePoint, 3, 12, 55);
+  await mouse(move(blankPoint), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "parity blank does not admit a caret");
+  console.log("Firefox odd section start: a fully blank fourth sheet precedes the authored fifth sheet");
+  console.log("Firefox run colors: per-glyph RGB fills, shared outlines and scalar selection");
+} finally {
+  try {
+    if (sessionId) await session("", "DELETE");
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}

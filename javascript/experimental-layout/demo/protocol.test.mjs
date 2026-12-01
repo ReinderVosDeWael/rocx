@@ -1,0 +1,532 @@
+// Run the real main module with a minimal DOM and deterministic worker delivery.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+function element() {
+  const listeners = new Map();
+  return {
+    dataset: {},
+    attributes: {},
+    children: [],
+    addEventListener(type, listener) { listeners.set(type, listener); },
+    emit(type, event) { listeners.get(type)?.(event); },
+    click() { if (!this.disabled) this.emit("click"); },
+    append(...nodes) { this.children.push(...nodes); },
+    remove() {},
+    replaceChildren(...nodes) { this.children = nodes; },
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    hasPointerCapture() { return false; },
+    setPointerCapture() {},
+  };
+}
+
+async function setup(t) {
+  const controls = Object.fromEntries([
+    "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
+    "colored", "linked", "pictured", "storyvariants", "oddsection",
+    "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
+  ].map((id) => [id, element()]));
+  const root = {
+    dataset: { page: "0" },
+    closest() { return this; },
+    getScreenCTM() { return { inverse() {} }; },
+  };
+  controls.pages.contains = (node) => node === root;
+  const requests = [];
+  const downloads = [];
+  const worker = element();
+  worker.postMessage = (message) => requests.push(message);
+  worker.terminate = () => assert.fail(controls.status.textContent);
+  const fakeGlobals = {
+    document: {
+      body: element(),
+      querySelector: (selector) => controls[selector.slice(1)],
+      elementFromPoint: () => root,
+      createElementNS: (_namespace, tag) => ({ ...element(), tag }),
+      createElement: () => ({
+        click() { downloads.push(this.href); },
+        remove() {},
+      }),
+    },
+    Worker: class { constructor() { return worker; } },
+    DOMPoint: class { matrixTransform() { return { x: 643, y: 640 }; } },
+  };
+  for (const [key, value] of Object.entries(fakeGlobals)) globalThis[key] = value;
+  t.after(() => {
+    for (const key of Object.keys(fakeGlobals)) delete globalThis[key];
+  });
+  const blobs = [];
+  t.mock.method(URL, "createObjectURL", (blob) => {
+    blobs.push(blob);
+    return `blob:test-${blobs.length}`;
+  });
+  t.mock.method(globalThis, "setTimeout", () => {});
+
+  await import(`./main.mjs?case=${encodeURIComponent(t.name)}`);
+  const reply = (data) => worker.emit("message", {
+    data: data.type === "layout" ? { imageParts: new Map(), ...data } : data,
+  });
+  const emptyPage = {
+    index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
+    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [], linkRects: [],
+    images: [], spec: { width: 3203, height: 4608 },
+  };
+  const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
+    type: "layout", id: request.id, revision: request.revision ?? request.id, requestId, geometry,
+    pages: [{ ...emptyPage, ...page }], editable: !!docx,
+    source: docx ? "working-text.docx" : undefined, edition: requestId ? 1 : 0,
+  });
+  reply({ type: "ready", atlas: { unitsPerEm: 2048, paths: ["M0 0L1 1Z"] } });
+  layout(requests.at(-1));
+  controls.open.click();
+  const opened = requests.at(-1);
+  assert.equal(opened.docx, true);
+  layout(opened, true);
+
+  const pick = () => {
+    const pointer = { button: 0, pointerId: 1 };
+    controls.pages.emit("pointerdown", pointer);
+    controls.pages.emit("pointerup", pointer);
+    const point = requests.at(-1);
+    assert.equal(point.type, "point");
+    reply({ ...point, focus: { paragraph: 0, offset: 0 } });
+    assert.equal(controls.apply.disabled, false);
+  };
+  return { controls, downloads, requests, blobs, reply, layout, pick, opened, emptyPage, root };
+}
+
+test("the same outline is painted at each glyph's resolved size", async (t) => {
+  const { controls, requests, layout } = await setup(t);
+  controls.open.click();
+  layout(requests.at(-1), true, undefined, undefined, {
+    index: 0,
+    lines: Uint32Array.of(0, 0, 0, 2, 600, 0, 2, 0, 0),
+    glyphs: Uint32Array.of(0, 0, 0, 200, 0, 0, 200, -20, 400, 1),
+    glyphSizes: Int32Array.of(512, 1024),
+    rows: Int32Array.of(0, 0, 100, 0, 800, 900),
+  });
+  const [page] = controls.pages.children;
+  const uses = page.children.flatMap(({ children }) => children.filter(({ tag }) => tag === "use"));
+  assert.deepEqual(uses.map(({ attributes }) => attributes), [
+    { href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)" },
+    { href: "#page-0-glyph-0", transform: "translate(300 780) scale(0.5 -0.5)" },
+  ]);
+});
+
+test("row-local glyph colors affect only body uses, not shared paths or selection", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.colored.click();
+  const request = requests.at(-1);
+  assert.equal(request.runColors, true);
+  const line = (first, count) => [0, 0, 0, 0, 0, first, count, 0, 0];
+  const glyph = (x) => [0, x, 0, 200, 0];
+  const row = (baseline) => [0, 0, 100, baseline - 200, baseline, baseline + 100];
+  const story = {
+    lines: Uint32Array.of(...line(0, 1)), rows: Int32Array.of(...row(600)),
+    glyphs: Uint32Array.of(...glyph(0)), glyphSizes: Int32Array.of(512),
+  };
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-direct-run-colors.docx",
+    editable: false,
+    pages: [{
+      ...emptyPage,
+      lines: Uint32Array.of(...line(0, 1), ...line(1, 3)),
+      rows: Int32Array.of(...row(800), ...row(1600)),
+      glyphs: Uint32Array.of(...glyph(0), ...glyph(0), ...glyph(200), ...glyph(400)),
+      glyphSizes: Int32Array.of(512, 512, 512, 512),
+      glyphColors: [
+        { row: 0, start: 0, end: 1, rgb: [0, 0, 0] },
+        { row: 1, start: 1, end: 2, rgb: [15, 100, 200] },
+      ],
+      header: { partName: "word/header1.xml", inherited: false, geometry: story },
+      listLabels: [{
+        paragraph: 0, text: "1.", x: 50, baseline: 800,
+        glyphs: [{ id: 0, x: 0, y: 0, fontSize: 512 }],
+      }],
+      tableRows: [{
+        body_index: 1, row: 0, cells: [{
+          rows: [{ line: 0, x: 100, baseline: 2300 }],
+          lines: [{ glyphs: [{ id: 0, x: 0, y: 0, font_size: 512 }] }],
+        }],
+      }],
+    }],
+  });
+  const [defs, highlight, body, header, labels, tables, cursor] = controls.pages.children[0].children;
+  assert.deepEqual(defs.children.map(({ attributes }) => attributes), [
+    { id: "page-0-glyph-0", d: "M0 0L1 1Z" },
+  ]);
+  assert.deepEqual(body.children.map(({ attributes }) => [attributes.href, attributes.fill]), [
+    ["#page-0-glyph-0", "rgb(0,0,0)"], ["#page-0-glyph-0", undefined],
+    ["#page-0-glyph-0", "rgb(15,100,200)"], ["#page-0-glyph-0", undefined],
+  ]);
+  for (const glyph of [header.children[0], labels.children[0].children[0],
+    tables.children[0].children[0].children[0]]) {
+    assert.equal(glyph.attributes.href, "#page-0-glyph-0");
+    assert.equal(glyph.attributes.fill, undefined);
+  }
+  assert.equal(controls.editor.hidden, true);
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.layoutId, point.revision], ["point", request.id, 4]);
+  reply({
+    ...point, focus: { paragraph: 0, offset: 2 },
+    caret: { page: 0, x: 300, top: 1400, bottom: 1700 },
+    selection: [{ page: 0, left: 100, right: 300, top: 1400, bottom: 1700 }],
+  });
+  assert.equal(cursor.children[0].attributes.class, "caret");
+  assert.equal(highlight.children[0].attributes.class, "selection");
+  assert.equal(body.children[2].attributes.fill, "rgb(15,100,200)");
+  assert.match(controls.status.textContent, /read-only.*scalar offset 2$/);
+});
+
+test("link rectangles are inert paint beneath ordinary body selection", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.linked.click();
+  const request = requests.at(-1);
+  assert.equal(request.hyperlinks, true);
+  const rect = { page: 0, row: 0, left: 100, right: 300, top: 450, bottom: 750 };
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-direct-hyperlink.docx",
+    editable: false, pages: [{ ...emptyPage, linkRects: [rect] }],
+  });
+  const [defs, links, highlight] = controls.pages.children[0].children;
+  assert.equal(defs.tag, "defs");
+  assert.equal(links.attributes["pointer-events"], "none");
+  assert.deepEqual(links.children.map(({ tag, attributes }) => [tag, attributes]), [
+    ["rect", { class: "link-region", x: "100", y: "450", width: "200", height: "300" }],
+  ]);
+  assert.equal(controls.editor.hidden, true);
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointermove", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.layoutId, point.revision], ["point", request.id, 4]);
+  reply({ ...point, focus: { paragraph: 0, offset: 8 }, selection: [rect] });
+  assert.equal(highlight.children[0].attributes.class, "selection");
+  assert.equal(links.children[0].attributes.class, "link-region");
+  assert.match(controls.status.textContent, /read-only.*scalar offset 8$/);
+});
+
+test("an image-only sheet paints internal bytes at the placement without a text hit", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.pictured.click();
+  const request = requests.at(-1);
+  assert.equal(request.inlinePng, true);
+  const part = "word/media/image1.png";
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQI12NgYGD4DwABBAEAgLvRWwAAAABJRU5ErkJggg==";
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-inline-png.docx", editable: false,
+    imageParts: new Map([[part, Buffer.from(png, "base64")]]),
+    pages: [{
+      ...emptyPage,
+      images: [{ body_index: 1, part_name: part, x: 64, top: 128, width: 2560, height: 2176 }],
+    }],
+  });
+  const [page] = controls.pages.children;
+  const [image] = page.children.filter(({ tag }) => tag === "image");
+  assert.deepEqual(image.attributes, {
+    "data-body-index": "1", "pointer-events": "none", x: "64", y: "128",
+    width: "2560", height: "2176", href: `data:image/png;base64,${png}`, preserveAspectRatio: "none",
+  });
+  assert.equal(controls.editor.hidden, true);
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.layoutId, point.revision, point.page], ["point", request.id, 4, 0]);
+  reply({ ...point, selection: [] });
+  assert.match(controls.status.textContent, /read-only.*no text hit$/);
+  assert.ok(page.children.filter(({ tag }) => tag === "g").every(({ children }) => !children.length));
+});
+
+test("margin stories share outlines with body ink without sharing selection layers", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.stories.click();
+  const request = requests.at(-1);
+  assert.equal(request.pageStories, true);
+  const ink = (baseline, size) => ({
+    lines: Uint32Array.of(0, 0, 0, 1, 600, 0, 1, 0, 0),
+    glyphs: Uint32Array.of(0, 0, 0, 200, 0),
+    glyphSizes: Int32Array.of(size),
+    rows: Int32Array.of(0, 0, 100, 0, baseline, 900),
+  });
+  reply({
+    type: "layout", id: request.id, revision: 1, source: "physical-default-page-stories.docx",
+    editable: false,
+    pages: [{
+      ...emptyPage, ...ink(1600, 768),
+      header: { partName: "word/header1.xml", inherited: false, geometry: ink(800, 512) },
+      footer: { partName: "word/footer1.xml", inherited: false, geometry: ink(4000, 1024) },
+    }],
+    geometry: {
+      selection: [{ page: 0, left: 100, right: 300, top: 800, bottom: 1700 }],
+      caret: { page: 0, x: 100, top: 800, bottom: 1700 },
+    },
+  });
+  const [defs, highlight, body, header, footer, cursor] = controls.pages.children[0].children;
+  assert.equal(defs.children.length, 1);
+  assert.equal(defs.children[0].attributes.id, "page-0-glyph-0");
+  assert.deepEqual([body, header, footer].map((layer) => layer.children.map(({ attributes }) => attributes)), [
+    [{ href: "#page-0-glyph-0", transform: "translate(100 1600) scale(0.375 -0.375)" }],
+    [{ href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)" }],
+    [{ href: "#page-0-glyph-0", transform: "translate(100 4000) scale(0.5 -0.5)" }],
+  ]);
+  assert.deepEqual([header, footer].map(({ attributes }) => attributes["data-story"]), ["header", "footer"]);
+  assert.equal(highlight.children[0].attributes.class, "selection");
+  assert.equal(cursor.children[0].attributes.class, "caret");
+  assert.equal(controls.editor.hidden, true);
+});
+
+test("copied list labels share outlines without adding selectable text", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.numbered.click();
+  const request = requests.at(-1);
+  assert.equal(request.decimalLists, true);
+  reply({
+    type: "layout", id: request.id, revision: 5, source: "physical-decimal-lists.docx",
+    editable: false,
+    pages: [{
+      ...emptyPage,
+      lines: Uint32Array.of(0, 0, 0, 1, 200, 0, 1, 0, 0),
+      glyphs: Uint32Array.of(0, 0, 0, 200, 0),
+      glyphSizes: Int32Array.of(1024),
+      rows: Int32Array.of(0, 0, 1000, 600, 800, 900),
+      listLabels: [{
+        paragraph: 0, text: "1.", x: 650, baseline: 800,
+        glyphs: [{ id: 0, x: -7, y: -11, advance: 100, cluster: 0, fontSize: 512 }],
+      }],
+    }, { ...emptyPage, index: 1 }],
+    geometry: {
+      focus: { paragraph: 0, offset: 1 },
+      caret: { page: 0, x: 1200, top: 600, bottom: 900 },
+      selection: [{ page: 0, left: 1000, right: 1200, top: 600, bottom: 900 }],
+    },
+  });
+  const [first, second] = controls.pages.children;
+  const [defs, highlight, body, labelInk, cursor] = first.children;
+  const [label] = labelInk.children;
+  assert.deepEqual(label.attributes, { "data-list-label": "1.", "data-paragraph": "0" });
+  assert.equal(labelInk.attributes["pointer-events"], "none");
+  assert.equal(defs.children.length, 1);
+  assert.equal(body.children[0].attributes.href, "#page-0-glyph-0");
+  assert.deepEqual(label.children.map(({ attributes }) => attributes), [
+    { href: "#page-0-glyph-0", transform: "translate(643 789) scale(0.25 -0.25)" },
+  ]);
+  assert.equal(second.children.length, 4, "empty list-label arrays add no layer");
+  assert.equal(controls.editor.hidden, true);
+  assert.ok(["apply", "cancel", "download"].every((id) => controls[id].disabled));
+  assert.equal(cursor.children.length, 1);
+  assert.equal(highlight.children.length, 1);
+
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  assert.deepEqual(requests.at(-1), {
+    type: "point", id: 1, layoutId: request.id, revision: 5, begin: true,
+    page: 0, x: 643, y: 640,
+  });
+  controls.pages.emit("pointerup", pointer);
+  reply({ ...requests.at(-1), selection: [] });
+  assert.equal(cursor.children.length, 0);
+  assert.equal(highlight.children.length, 0);
+  assert.match(controls.status.textContent, /^physical-decimal-lists\.docx · read-only.*no text hit$/);
+});
+
+test("fixed-grid cells paint page-local outlines on a sheet without body rows", async (t) => {
+  const { controls, requests, reply, emptyPage, root } = await setup(t);
+  controls.tabled.click();
+  const request = requests.at(-1);
+  assert.equal(request.fixedGridTables, true);
+  const glyph = (x, y, font_size) => ({ id: 0, x, y, advance: 100, cluster: 0, font_size });
+  reply({
+    type: "layout", id: request.id, revision: 7, source: "physical-fixed-grid-table.docx",
+    editable: false,
+    pages: [emptyPage, {
+      ...emptyPage, index: 1, tableRows: [{
+        body_index: 1, row: 0, x: 500, top: 500, bottom: 1900,
+        cells: [{
+          x: 500, width: 1000,
+          rows: [{ line: 1, x: 618, baseline: 800 }, { line: 0, x: 620, baseline: 1600 }],
+          lines: [{ glyphs: [glyph(50, 0, 1024)] }, { glyphs: [glyph(-7, -11, 512)] }],
+        }, {
+          x: 1500, width: 1000,
+          rows: [{ line: 0, x: 1618, baseline: 800 }],
+          lines: [{ glyphs: [glyph(0, 0, 768)] }],
+        }],
+      }],
+    }],
+  });
+  const [first, second] = controls.pages.children;
+  assert.equal(first.children.length, 4, "an empty table array adds no layer");
+  assert.equal(second.attributes["data-page"], "1");
+  const [defs, highlight, body, tableInk, cursor] = second.children;
+  assert.equal(defs.children.length, 1, "all cells reuse the same page-local outline");
+  assert.equal(body.children.length, 0, "cell glyphs do not create body ink");
+  assert.equal(tableInk.attributes["pointer-events"], "none");
+  const [row] = tableInk.children;
+  assert.deepEqual(row.attributes, { "data-table-row": "0", "data-body-index": "1" });
+  assert.deepEqual(row.children.map((cell) => cell.attributes["data-table-cell"]), ["0", "1"]);
+  assert.deepEqual(row.children.flatMap((cell) => cell.children.map(({ attributes }) => attributes)), [
+    { href: "#page-1-glyph-0", transform: "translate(611 789) scale(0.25 -0.25)" },
+    { href: "#page-1-glyph-0", transform: "translate(670 1600) scale(0.5 -0.5)" },
+    { href: "#page-1-glyph-0", transform: "translate(1618 800) scale(0.375 -0.375)" },
+  ]);
+  assert.equal(controls.editor.hidden, true);
+
+  root.dataset.page = "1";
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.layoutId, point.revision, point.page], ["point", request.id, 7, 1]);
+  reply({ ...point, selection: [] });
+  assert.equal(highlight.children.length, 0);
+  assert.equal(cursor.children.length, 0);
+  assert.match(controls.status.textContent, /^physical-fixed-grid-table\.docx · read-only.*no text hit$/);
+});
+
+test("a failed reset paints the latest worker commit skipped during fast switching", async (t) => {
+  const { controls, requests, reply, layout, opened } = await setup(t);
+  controls.change.click();
+  const fixed = requests.at(-1);
+  controls.open.click();
+  const committed = requests.at(-1);
+  controls.open.click();
+  const newest = requests.at(-1);
+  layout(fixed);
+  layout(committed, true);
+  assert.equal(controls.pages.dataset.revision, opened.id, "do not paint while newest is pending");
+  reply({
+    type: "error", id: newest.id, request: "layout", source: "working-text.docx", message: "load failed",
+  });
+  assert.match(controls.diagnostic.textContent, /working-text\.docx.*load failed/);
+  assert.equal(controls.pages.dataset.revision, committed.id);
+  controls.download.click();
+  assert.deepEqual(requests.at(-1), {
+    type: "download", id: newest.id + 1, layoutId: committed.id, revision: committed.id,
+  });
+});
+
+test("a failed reset without a new commit keeps the current DOCX and caret", async (t) => {
+  const { controls, requests, reply, pick, opened } = await setup(t);
+  pick();
+  controls.open.click();
+  const failed = requests.at(-1);
+  reply({ type: "error", id: failed.id, request: "layout", message: "load failed" });
+  assert.equal(controls.pages.dataset.revision, opened.id);
+  controls.apply.click();
+  assert.equal(requests.at(-1).type, "edit");
+  assert.equal(requests.at(-1).revision, opened.id);
+});
+
+test("a skipped sectioned layout recovered after a failed switch stays read-only and selectable", async (t) => {
+  const { controls, requests, reply, opened, emptyPage, root } = await setup(t);
+  controls.sections.click();
+  const sectioned = requests.at(-1);
+  assert.equal(sectioned.sectioned, true);
+  controls.styled.click();
+  const newest = requests.at(-1);
+  reply({
+    type: "layout", id: sectioned.id, revision: 1, source: "physical-next-page-sections.docx",
+    editable: false, pages: [emptyPage, { ...emptyPage, index: 1, spec: { width: 7936, height: 7040 } }],
+  });
+  assert.equal(controls.pages.dataset.revision, opened.id);
+  reply({
+    type: "error", id: newest.id, request: "layout", source: "physical-font-sizes.docx",
+    message: "load failed",
+  });
+  assert.match(controls.diagnostic.textContent, /^physical-font-sizes\.docx/);
+  assert.match(controls.status.textContent, /^physical-next-page-sections\.docx · read-only/);
+  assert.deepEqual(controls.pages.children.map((page) => page.attributes.viewBox), [
+    "0 0 3203 4608", "0 0 7936 7040",
+  ]);
+
+  root.dataset.page = "1";
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.page, point.layoutId, point.revision], ["point", 1, sectioned.id, 1]);
+  reply({
+    ...point, focus: { paragraph: 2, offset: 1 },
+    caret: { page: 1, x: 640, top: 600, bottom: 1400 },
+    selection: [{ page: 1, left: 600, right: 640, top: 600, bottom: 1400 }],
+  });
+  const [, second] = controls.pages.children;
+  assert.equal(second.children[1].children[0].attributes.class, "selection");
+  assert.equal(second.children[3].children[0].attributes.class, "caret");
+  assert.match(controls.status.textContent, /paragraph 3 · scalar offset 1$/);
+  assert.equal(controls.editor.hidden, true);
+  assert.ok(["apply", "cancel", "download"].every((id) => controls[id].disabled));
+});
+
+test("no-op and rejected edits keep the revision and selection for retry", async (t) => {
+  const { controls, requests, reply, layout, pick, opened } = await setup(t);
+  pick();
+  controls.apply.click();
+  const noop = requests.at(-1);
+  reply({ ...noop, type: "unchanged", revision: noop.revision + 1 });
+  assert.equal(controls.apply.disabled, true);
+  reply({ ...noop, type: "unchanged" });
+  assert.equal(controls.apply.disabled, false);
+  assert.equal(controls.pages.dataset.revision, opened.id);
+
+  controls.replacement.value = "invalid";
+  controls.apply.click();
+  const rejected = requests.at(-1);
+  reply({ ...rejected, type: "error", request: "edit", message: "unsupported text" });
+  assert.match(controls.diagnostic.textContent, /unsupported text/);
+  assert.equal(controls.apply.disabled, false);
+  assert.equal(controls.pages.dataset.revision, opened.id);
+
+  controls.replacement.value = "A";
+  controls.apply.click();
+  const accepted = requests.at(-1);
+  assert.equal(accepted.revision, noop.revision);
+  assert.equal(accepted.pointId, noop.pointId);
+  const geometry = { focus: { paragraph: 0, offset: 1 } };
+  layout(opened, true, accepted.id, geometry);
+  assert.equal(controls.apply.disabled, true, "same-revision mutation reply cannot repaint");
+  layout({ ...opened, revision: opened.id + 1 }, true, accepted.id, geometry);
+  assert.equal(controls.apply.disabled, false, "new draft caret can be edited without another hit");
+  assert.match(controls.status.textContent, /scalar offset 1$/);
+
+  controls.cancel.click();
+  const cancel = requests.at(-1);
+  assert.equal(cancel.type, "cancel");
+  assert.equal(cancel.revision, opened.id + 1);
+  layout({ ...opened, revision: opened.id + 2 }, true, cancel.id);
+  assert.equal(controls.apply.disabled, true, "cancel clears the caret");
+});
+
+for (const afterEditReply of [false, true]) {
+  const phase = afterEditReply ? "after the new revision paints" : "while the edit is pending";
+  test(`download honors its original revision ${phase}`, async (t) => {
+    const { controls, requests, downloads, blobs, reply, layout, pick, opened } = await setup(t);
+    pick();
+    controls.download.click();
+    const requested = requests.at(-1);
+    assert.equal(requested.type, "download");
+    controls.replacement.value = "A";
+    controls.apply.click();
+    const edit = requests.at(-1);
+    assert.equal(edit.type, "edit");
+    const finishEdit = () => layout({ id: opened.id, revision: opened.id + 1 }, true, edit.id);
+    if (afterEditReply) finishEdit();
+
+    controls.download.click();
+    assert.equal(requests.at(-1), edit, "do not send a second in-flight download");
+    const bytes = Uint8Array.of(7, 11, 42);
+    reply({ ...requested, revision: requested.revision + 1, bytes });
+    reply({ ...requested, layoutId: requested.layoutId + 1, bytes });
+    assert.deepEqual(downloads, [], "wrong-revision and wrong-layout replies cannot download");
+    reply({ ...requested, bytes });
+    reply({ ...requested, bytes });
+    assert.deepEqual(downloads, ["blob:test-1"], "the matching response downloads exactly once");
+    assert.deepEqual(new Uint8Array(await blobs[0].arrayBuffer()), bytes);
+    if (!afterEditReply) finishEdit();
+    assert.equal(controls.download.disabled, false);
+  });
+}

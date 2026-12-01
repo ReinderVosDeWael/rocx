@@ -1,0 +1,234 @@
+# Physical layout browser demo
+
+Checkout-only example, not an npm export. It lays out a fixed text sample in a
+module worker using the experimental Wasm API. Click a row for a scalar caret,
+drag across rows and pages for selection, or switch the title to reflow in the
+same session.
+
+To try editing, choose **Open or reset DOCX sample**. Click the first paragraph,
+enter a string, and choose **Apply edit** to insert. Drag within that paragraph
+to replace; leave the field empty to delete a nonempty selection. **Discard
+draft edits** restores the original text in the current opening. **Download
+current DOCX** exports the draft for the revision visible at click time.
+Reopening the sample starts again from the original fixture. There is no
+arbitrary upload, keyboard editing on the page, or text copying.
+
+Choose **Open styled DOCX sample** to see inherited 10.5 pt and direct
+19.5 pt runs on the same pages. Paragraph 3 is the draft target; mixed-size
+split runs are rendered but not editable. The painter uses the size attached
+to each shaped glyph rather than estimating it from browser text.
+
+Choose **Open multi-section DOCX sample** to see two NextPage sections
+with different page sizes and margins. Click or drag to inspect scalar carets
+and selections. This sample is read-only; it has no draft or download controls.
+
+Choose **Open header and footer DOCX sample** to see both margin stories repeat
+on successive pages, including the later section that inherits them. This
+sample is also read-only. Only body text participates in hits and selections.
+
+Choose **Open numbered DOCX sample** to see two independent decimal lists
+interleaved with ordinary paragraphs. Only the stored paragraph text is
+selectable: the labels and tab gaps do not yield scalar hits. This sample is
+read-only.
+
+Choose **Open fixed-grid table DOCX sample** to see a borderless two-column
+table with wrapped cell text. Rows stay together when moving to another sheet,
+including one sheet that contains only a table row. The sample is read-only,
+and only the body paragraphs outside the table participate in hits and selections.
+
+Choose **Open run color DOCX sample** to see direct RGB run colors in body
+text. This sample is read-only; click or drag across colored and uncolored
+text to inspect the same scalar carets and selections. Colors are not applied
+to margin stories, list labels, or table cells.
+
+Choose **Open hyperlink DOCX sample** to see the rectangles of a direct link
+that wraps across body rows. The sample is read-only. Click and drag place
+ordinary body carets and selections; the demo never visits or fetches targets.
+
+Choose **Open inline PNG DOCX sample** to see a 40 × 34 pt picture on its
+own sheet between two text sheets. The sample is read-only; the picture
+does not yield body carets or selections.
+
+## Build and serve
+
+From the checkout root in Bash, with the `wasm32-unknown-unknown` Rust target,
+`wasm-bindgen-cli` 0.2.130, and Python 3 on your system:
+
+```sh
+python3 tools/serve_layout_demo.py --port 8000
+```
+
+Use `python3 tools/serve_layout_demo.py --check` to build and stage without
+serving. For a manual build equivalent:
+
+```sh
+(
+set -eu
+scratch=$(mktemp -d /tmp/opencode/rocx-layout-demo.XXXXXXXX)
+trap 'rm -r -- "$scratch"' EXIT
+demo=javascript/experimental-layout/demo
+font=crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf
+printf '%s  %s\n' ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4 \
+  "$font" | sha256sum -c -
+cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs} "$scratch/"
+cp "$font" "$scratch/font.ttf"
+cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
+cp crates/rocx-layout/tests/fixtures/physical-font-sizes.docx "$scratch/physical-font-sizes.docx"
+cp crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx "$scratch/physical-next-page-sections.docx"
+cp crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx "$scratch/physical-default-page-stories.docx"
+cp crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx "$scratch/physical-decimal-lists.docx"
+cp crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx "$scratch/physical-fixed-grid-table.docx"
+cp crates/rocx-layout/tests/fixtures/physical-direct-run-colors.docx "$scratch/physical-direct-run-colors.docx"
+cp crates/rocx-layout/tests/fixtures/physical-direct-hyperlink.docx "$scratch/physical-direct-hyperlink.docx"
+cp crates/rocx-layout/tests/fixtures/physical-inline-png.docx "$scratch/physical-inline-png.docx"
+cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
+cargo run --locked --quiet -p rocx-layout --example font_atlas \
+  -- "$scratch/font.ttf" > "$scratch/font-atlas.json"
+cargo build --locked --release \
+  --manifest-path javascript/experimental-layout/Cargo.toml \
+  --target wasm32-unknown-unknown --target-dir target
+wasm-bindgen --target web --out-dir "$scratch/pkg" --out-name rocx \
+  target/wasm32-unknown-unknown/release/rocx_js_experimental_layout.wasm
+python3 -m http.server 8000 --bind 127.0.0.1 --directory "$scratch"
+)
+```
+
+Open <http://127.0.0.1:8000/>. Stop the server to clean up the staging
+directory. Wasm, the font copy, and the outline atlas
+are generated or staged locally; no generated assets are checked in. See
+the [pinned font's provenance](../../../crates/rocx-layout/tests/fonts/README.md).
+
+## Browser smoke
+
+Run the deterministic main-thread protocol regressions with Node 22 or newer:
+
+```sh
+node --test javascript/experimental-layout/demo/protocol.test.mjs
+```
+
+They exercise failed switches, stale replies, draft-edit rollback and no-op
+behavior, downloads that overlap an edit, and shared outlines for body,
+margin, list label, and table cell ink. Body glyph colors are checked without
+changing those outlines or selection. The link-paint regression checks that
+link rectangles do not replace body selection. The image regression checks
+PNG-only URLs and hit handling on an image-only sheet. No browser or server
+is needed.
+
+From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
+test Python environment installed, run the whole check (including build,
+temporary server, pointer actions and downloaded package inspection):
+
+```sh
+.venv/bin/python tools/serve_layout_demo.py --smoke
+```
+
+With the demo server running, start `geckodriver --port 4444` in another
+terminal. Run the smoke from the checkout root with Node 22 or newer and a
+Python environment containing `python-docx`:
+
+```sh
+PYTHON=.venv/bin/python node javascript/experimental-layout/demo/smoke.mjs http://127.0.0.1:8000/
+```
+
+Optionally set `FIREFOX_BIN` to the Firefox binary if GeckoDriver cannot find
+it. `PYTHON` defaults to `python3`. The smoke checks real pointer actions,
+positioned outlines, cross-page selection, soft-wrap affinity, and stale
+messages in the fixed sample. It opens the [working-text fixture](../../../crates/rocx-layout/tests/fixtures/working-text.md),
+inserts after an emoji, replaces a combining cluster, deletes text, and checks
+no-op, rejection, and cancel. It downloads each state from Firefox and
+independently checks text with `python-docx`, exact source and rollback
+bytes, unchanged XML outside the edited paragraph, and unchanged non-main ZIP
+payloads. Firefox downloads to a run-owned directory in `$HOME` so Firefox
+Snap can see it; the smoke removes it on completion or failure.
+It also checks the multi-section fixture's distinct visible SVG page bounds
+and uses a real pointer to hit and select text on the later section's page.
+For the [header and footer fixture](../../../crates/rocx-layout/tests/fixtures/default-page-stories.md),
+it checks direct and inherited story repetition and clicks on both margins to
+verify they don't yield body hits.
+For the [decimal list fixture](../../../crates/rocx-layout/tests/fixtures/decimal-lists.md),
+it compares the served bytes and exact labels, selects the numbered body text,
+and verifies that clicks on the label ink, tab gap and left margin produce no
+body hit.
+For the [fixed-grid table fixture](../../../crates/rocx-layout/tests/fixtures/fixed-grid-table.md),
+it compares the served bytes, checks wrapped cell outlines on a table-only
+sheet, and verifies that clicks in table cells do not yield body hits.
+For the [direct run colors fixture](../../../crates/rocx-layout/tests/fixtures/direct-run-colors.md),
+it compares the served bytes, checks colored and uncolored glyphs against the
+row-local spans, and drags across colored text to verify scalar selection.
+For the [direct hyperlink fixture](../../../crates/rocx-layout/tests/fixtures/direct-hyperlinks.md),
+it compares link regions with both the painted rectangles and scalar selection
+geometry, and clicks and drags inside the link without navigating.
+For the [inline PNG fixture](../../../crates/rocx-layout/tests/fixtures/inline-png.md),
+it checks the decoded image, exact embedded bytes, and edge pixels that
+distinguish the declared stretch from aspect-preserving letterboxing. It
+drags across the image-only sheet without yielding a text hit.
+
+The smoke also traces calls from the real worker to the Wasm API. It checks
+that stale requests do not mutate or export, edits call `apply` rather than
+the package APIs, and consecutive downloads capture distinct revisions.
+It logs `apply` and `exportDocx` timings separately; the tiny fixture and
+browser clock granularity make these observations, not performance limits.
+
+## Geometry flow
+
+The worker owns `ExperimentalLayoutSession` and its current physical
+snapshot. `layoutPages` provides packed positioned glyphs and row geometry;
+the worker transfers their buffers. The main thread positions SVG outline
+instances with the row origin and baseline plus the glyph offsets. It scales
+font units into 1/64 pt and flips the outlines' y axis, not the glyph
+positions. The atlas is generated by glyph ID from the exact same font,
+including glyphs selected only by OpenType shaping. No browser text
+measurement, browser shaping, or Canvas text rendering is involved.
+
+An inverse SVG transform maps pointer coordinates to page-local 1/64 pt.
+The worker calls `hitPosition`, which carries snapshot ownership and the
+caret affinity at a soft wrap. It passes the position's scalar point to
+`caretBox` and `selectionRects`. A drag across a gap keeps the last valid
+selection. Layout IDs, snapshot revisions, and
+pointer request IDs keep old geometry from repainting after a reflow.
+During fast switching, an intermediate worker commit stays hidden unless
+the newest switch fails. In that case the demo paints the worker's last
+committed layout so the displayed page and its edit targets stay aligned.
+
+For DOCX, `openWorkingPages` opens an immutable source and a draft scoped to
+its first paragraph. The worker submits both visual positions to
+`draft.apply`. Accepted changes only reflow the working text; they do not
+preview, encode, or reopen a DOCX. The worker publishes new geometry and
+collapses the selection to the returned caret. A no-op or rejection retains
+the existing selection and revision; a rejection reports the source and scalar
+location. Only **Download current DOCX** calls `draft.exportDocx`, against the
+geometry that was visible when clicked. Cancel uses `draft.cancel` and
+publishes a fresh revision with no selection.
+
+The read-only samples use `openSizedSectionPages` and transfer each page's
+dimensions from its geometry's `pageMetrics(index)`. The painter uses those
+dimensions for the SVG `viewBox`, including the pointer transform.
+The worker transfers `pageStory(index, kind)` buffers separately from the
+packed body buffers. Header and footer groups use the same glyph painter
+and page-local outline definitions, but don't contain body hit, caret, or
+selection geometry.
+`pageListLabels(index)` returns copied JS objects with label origins, baselines
+and shaped glyphs. The worker posts them alongside the page buffers, without
+adding them to the transfer list. Labels use the same glyph outlines as the
+body and stories in a separate, nonselectable layer.
+`pageTableRows(index)` provides copied table row and cell geometry without
+adding body rows. The painter combines each cell row's page-local origin and
+baseline with its shaped glyph offsets and sizes. The separate table layer
+shares the page's outline definitions but does not participate in body navigation.
+`pageGlyphColors(index)` returns body paint spans `{ row, start, end, rgb }`
+(`page_glyph_colors` in Rust; `page_glyph_colors_json` in Python). The offsets
+are a half-open glyph range local to the indexed row's line, not scalar
+offsets. The worker posts these spans separately from the geometry buffers;
+each painted glyph sets its own SVG fill without changing its shared outline.
+`pageLinks(index)` (`page_links` in Rust; `page_links_json` in Python) returns
+`{ paragraph, start, end, target, rect }` records. Each fragment keeps the
+full link's half-open body scalar range; its rectangle uses page-local
+1/64 pt. The worker sends only rectangles to the painter, which marks them
+in a separate, pointer-inert layer.
+`pageImages(index)` (`page_images` in Rust; `page_images_json` in Python)
+returns `{ body_index, part_name, x, top, width, height }` in page-local
+1/64 pt. `imagePng(part_name)` (`image_png` in Rust and Python) looks up
+validated internal PNG bytes; JavaScript and Python receive copies.
+The worker transfers one byte buffer per part. The renderer supplies a
+`data:image/png;base64,` URL to each SVG image; it never fetches a part name
+or uses it as a URL.

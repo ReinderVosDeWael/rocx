@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rocx physical layout demo</title>
+<link rel="stylesheet" href="./style.css">
+<main>
+  <h1>rocx physical layout</h1>
+  <p>Click body text to place a caret. Drag across rows or pages to select text.</p>
+  <button id="change" disabled>Switch sample title</button>
+  <button id="open" disabled>Open or reset DOCX sample</button>
+  <button id="styled" disabled>Open styled DOCX sample</button>
+  <button id="sections" disabled>Open multi-section DOCX sample</button>
+  <button id="stories" disabled>Open header and footer DOCX sample</button>
+  <button id="storyvariants" disabled>Open first/even page stories DOCX sample</button>
+  <button id="oddsection" disabled>Open odd-page section DOCX sample</button>
+  <button id="numbered" disabled>Open numbered DOCX sample</button>
+  <button id="tabled" disabled>Open fixed-grid table DOCX sample</button>
+  <button id="spanned" disabled>Open horizontally spanned table DOCX sample</button>
+  <button id="tableheaders" disabled>Open repeated table header DOCX sample</button>
+  <button id="verticalmerge" disabled>Open vertically merged table DOCX sample</button>
+  <button id="colored" disabled>Open run color DOCX sample</button>
+  <button id="linked" disabled>Open hyperlink DOCX sample</button>
+  <button id="pictured" disabled>Open inline PNG DOCX sample</button>
+  <fieldset id="editor" hidden>
+    <legend>DOCX working draft</legend>
+    <label for="replacement">Edit text</label>
+    <input id="replacement" type="text" aria-describedby="edit-help">
+    <button id="apply" disabled>Apply edit</button>
+    <button id="cancel" disabled>Discard draft edits</button>
+    <button id="download" disabled>Download current DOCX</button>
+    <p id="edit-help">Edit paragraph 1 in the plain sample or paragraph 3 in the styled sample.
+      Click to insert, or drag to replace.
+      Leave the field empty to delete the selection.</p>
+  </fieldset>
+  <p id="diagnostic" role="status"></p>
+  <p id="status" role="status">Loading layout worker…</p>
+  <div id="pages"></div>
+</main>
+<script type="module" src="./main.mjs"></script>
+</html>
