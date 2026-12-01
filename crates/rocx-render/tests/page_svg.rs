@@ -664,13 +664,76 @@ fn generated_labels_paint_once_per_item_in_the_layout_gutter() {
 }
 
 #[test]
+fn footnote_markers_and_stories_paint_without_becoming_body_hits() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let face = ttf_parser::Face::parse(FONT, 0).unwrap();
+    for bytes in [
+        fixture!("physical-direct-footnote-long").as_slice(),
+        fixture!("physical-multiple-footnotes"),
+        fixture!("physical-multiple-footnotes-spill"),
+        fixture!("physical-footnote-numbering-upper-roman"),
+    ] {
+        let opened = layout.open_sized_section_pages(bytes).unwrap();
+        let geometry = opened.geometry();
+        let mut counted = 0;
+        for page in 0..geometry.rows.len() {
+            let notes = geometry.page_footnotes(page).unwrap();
+            let svg = painter.paint_page_svg(&layout, geometry, page).unwrap();
+            let doc = Document::parse(&svg).unwrap();
+            let mut groups = elements(&doc, "g").filter(|g| g.has_attribute("data-footnote"));
+            for note in notes {
+                let group = groups.next().expect("paint one group per placed note");
+                assert_eq!(
+                    group.attribute("data-footnote"),
+                    Some(note.number.to_string().as_str())
+                );
+                assert_eq!(group.attribute("fill"), Some("black"));
+                assert_eq!(
+                    geometry.hit_test(page, note.marker_x, note.marker_baseline),
+                    None
+                );
+                let mut ink = group.children().filter(|node| node.has_tag_name("use"));
+                let mut check_line = |left, baseline, glyphs: &[rocx_layout::Glyph]| {
+                    for glyph in glyphs {
+                        let id = glyph.id.try_into().unwrap();
+                        if face.glyph_bounding_box(ttf_parser::GlyphId(id)).is_none() {
+                            continue;
+                        }
+                        let node = ink.next().expect("note glyph should have ink");
+                        let scale = f64::from(glyph.font_size) / f64::from(face.units_per_em());
+                        let href = format!("#f0g{id}");
+                        let transform = format!(
+                            "translate({} {}) scale({scale} -{scale})",
+                            left + glyph.x,
+                            baseline + glyph.y
+                        );
+                        assert_eq!(node.attribute("href"), Some(href.as_str()));
+                        assert_eq!(node.attribute("transform"), Some(transform.as_str()));
+                    }
+                };
+                check_line(note.marker_x, note.marker_baseline, &note.marker[0].glyphs);
+                for row in &*note.story.rows {
+                    assert_eq!(geometry.hit_test(page, row.x, row.top), None);
+                    let line = &note.story.layout.paragraphs[row.paragraph][row.line];
+                    check_line(row.x, row.baseline, &line.glyphs);
+                }
+                assert!(ink.next().is_none());
+            }
+            assert!(groups.next().is_none());
+            counted += notes.len();
+        }
+        assert!(counted > 0);
+    }
+}
+
+#[test]
 fn rejects_unqualified_layers_instead_of_silently_exporting_partial_ink() {
     let mut layout = session();
     let mut painter = PagePainter::default();
     let fixtures: &[(Layer, &[u8])] = &[
         (Layer::Tables, fixture!("physical-fixed-grid-table")),
         (Layer::Links, fixture!("physical-direct-hyperlink")),
-        (Layer::Footnotes, fixture!("physical-direct-footnote")),
     ];
     for &(layer, bytes) in fixtures {
         let opened = layout.open_sized_section_pages(bytes).unwrap();
@@ -678,8 +741,11 @@ fn rejects_unqualified_layers_instead_of_silently_exporting_partial_ink() {
         let check = |snapshot: &PhysicalSnapshot, page| match layer {
             Layer::Tables => !snapshot.page_table_rows(page).unwrap().is_empty(),
             Layer::Links => !snapshot.page_links(page).unwrap().is_empty(),
-            Layer::Header | Layer::Footer | Layer::Images | Layer::ListLabels => unreachable!(),
-            Layer::Footnotes => !snapshot.page_footnotes(page).unwrap().is_empty(),
+            Layer::Header
+            | Layer::Footer
+            | Layer::Images
+            | Layer::ListLabels
+            | Layer::Footnotes => unreachable!(),
         };
         let page = (0..geometry.rows.len())
             .find(|&page| check(geometry, page))

@@ -6,7 +6,8 @@ import { pathToFileURL } from "node:url";
 const [glue, fontPath, fixtureDir, svgPath, firstSectionSvg, secondSectionSvg, colorsSvg,
   underlinesSvg, firstMixedSvg, secondMixedSvg, backBorderSvg, frontBorderSvg, pngSvg, jpegSvg,
   firstStorySvg, evenStorySvg, defaultStorySvg, parityBlankSvg,
-  firstColumnRuleSvg, lastColumnRuleSvg, listLabelsSvg] = process.argv.slice(2);
+  firstColumnRuleSvg, lastColumnRuleSvg, listLabelsSvg, stackedNotesSvg,
+  firstSpilledNotesSvg, secondSpilledNotesSvg] = process.argv.slice(2);
 const glueUrl = pathToFileURL(resolve(glue));
 const { default: init, ExperimentalLayoutSession } = await import(glueUrl);
 await init({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
@@ -28,6 +29,8 @@ const variants = session.openSizedSectionPages(await load("physical-variant-page
 const oddSection = session.openSizedSectionPages(await load("physical-odd-page-section"));
 const ruled = session.openSizedSectionPages(await load("physical-equal-columns-separator"));
 const listed = session.openSizedSectionPages(await load("physical-decimal-lists"));
+const stacked = session.openSizedSectionPages(await load("physical-multiple-footnotes"));
+const spilled = session.openSizedSectionPages(await load("physical-multiple-footnotes-spill"));
 const page = source.geometry();
 const sectionPages = sections.geometry();
 const mixedPages = mixed.geometry();
@@ -41,6 +44,8 @@ const variantPages = variants.geometry();
 const oddPages = oddSection.geometry();
 const ruledPages = ruled.geometry();
 const listPages = listed.geometry();
+const stackedPages = stacked.geometry();
+const spilledPages = spilled.geometry();
 try {
   assert.match(native, /<path id="f0g\d+" d="M[\d -]+[LQ]/);
   assert.match(native, /scale\(0\.328125 -0\.328125\)/);
@@ -112,9 +117,25 @@ try {
     [1, 3, 4, 5, 6],
   );
   assert.equal(session.paintPageSvg(listPages, 0), listSvg);
+  for (const [pages, index, path, numbers] of [
+    [stackedPages, 0, stackedNotesSvg, [1, 2]],
+    [spilledPages, 0, firstSpilledNotesSvg, [1]],
+    [spilledPages, 1, secondSpilledNotesSvg, [2]],
+  ]) {
+    const noteSvg = await readFile(path, "utf8");
+    assert.deepEqual(
+      [...noteSvg.matchAll(/<g data-footnote="(\d+)" fill="black">\n<use /g)].map(([, n]) => Number(n)),
+      numbers,
+    );
+    assert.equal(session.paintPageSvg(pages, index), noteSvg);
+  }
   session.clearCaches();
   assert.equal(session.paintPageSvg(page, 0), native);
 } finally {
+  spilledPages.free();
+  stackedPages.free();
+  spilled.free();
+  stacked.free();
   listPages.free();
   listed.free();
   ruledPages.free();

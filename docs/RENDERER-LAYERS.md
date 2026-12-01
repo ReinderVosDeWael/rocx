@@ -22,6 +22,8 @@ The shared painter also draws qualified generated list labels at the
 first body baseline. They do not create editable source offsets. The
 browser list fixture uses shared SVG; Firefox verifies decoded gutter
 ink, body selection, and no body caret when clicking the label.
+The shared painter emits raised footnote markers and laid-out note rows.
+The browser still uses the reference painter for its note fixtures.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |

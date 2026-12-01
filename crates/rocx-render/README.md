@@ -28,7 +28,10 @@ Missing embedded bytes report `MissingImage`.
 The painter uses layout's selected header and footer, including inherited
 variants, and draws generated column separators and list labels from
 physical coordinates without adding source offsets.
-If a page has tables, links, or footnotes, it returns
+Footnote markers and note stories use their separate layout geometry,
+including stacked notes and notes that move to another sheet with
+their references.
+If a page has tables or links, it returns
 `UnsupportedLayer` instead of exporting partial ink. The renderer does
 not open DOCX files, shape, wrap, edit, or calculate selection and caret
 overlays.
