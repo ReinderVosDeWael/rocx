@@ -198,17 +198,16 @@ passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
 admit explicitly disabled form protection and horizontal left-to-right
 section direction. The original single-column Writer fixture now reaches
 the `w:suppressAutoHyphens` style guard; two columns still reject.
+Rust, installed Python and 41 native/Wasm parity tests passed locally
+([PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)).
 [Writer hyphenation suppression (#168)](https://github.com/ReinderVosDeWael/rocx/issues/168)
 accepts explicit suppression in sectioned document defaults. Active
 dictionary hyphenation without suppression remains rejected. The next
 single-column Writer rejection is inherited `w:rFonts`.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
-is the next typography slice: an opt-in caller-supplied catalog, one
-effective face per paragraph, no system font discovery, and face-aware
-cache and outline identity. Second-face fixture work is in
-`/tmp/opencode/rocx-direct-fonts.LNN05KsU`. Mixed faces, fallback and bidi
-are later gates. Retain these worktrees until their changes are verified
-and committed, then remove them once no session is using them.
+is locally qualified ([PR #166](https://github.com/ReinderVosDeWael/rocx/pull/166)).
+It resolves direct paragraph-uniform faces from a caller-supplied catalog.
+Inherited faces, mixed-face lines, fallback, and bidi remain separate gates.
 
 ## Active interface milestone: local MCP server (#52)
 
