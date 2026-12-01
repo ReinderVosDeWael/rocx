@@ -2,7 +2,7 @@
 use super::{
     Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, content,
     font_sizes::SizeResolver, hyperlinks, inline_images, missing_body, paragraph, sectioned,
-    stories, unique_properties, verify_document_markup,
+    size_resolver, stories, unique_properties, verify_document_markup,
 };
 use crate::{
     Diagnostic, Result, Rule, editor::resource_fields::unsigned_decimal, ooxml::WordParts,
@@ -81,7 +81,7 @@ pub fn resolve_sectioned_table_flow(
     stories::verify_references(doc, body)?;
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
-    let mut resolver = SizeResolver::new(styles, baseline)?;
+    let mut resolver = size_resolver(doc, styles, baseline, Profile::SectionedTableFlow)?;
     if !images.is_empty() {
         resolver.verify_image_defaults(styles)?;
     }

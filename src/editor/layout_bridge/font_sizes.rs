@@ -2,37 +2,30 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::ResolvedParagraphSizes;
+use super::{Profile, ResolvedParagraphSizes};
 use crate::{
     Diagnostic, Result, Rule,
     xml::{Content, Node},
 };
 
-/// Read sizes from a relationship-selected styles root and the main body.
-/// Direct paragraph/run geometry and other body markup are checked by the caller.
-pub(super) fn resolve_sizes<'a>(
-    styles: Option<&'a Node>,
-    body: &'a Node,
-    baseline: i32,
-) -> Result<Vec<ResolvedParagraphSizes>> {
-    SizeResolver::new(styles, baseline)?.body(body)
-}
-
 pub(super) struct SizeResolver<'a> {
     catalog: Catalog<'a>,
     document_size: i32,
+    pub(super) suppresses_auto_hyphens: bool,
 }
 
 impl<'a> SizeResolver<'a> {
-    pub(super) fn new(styles: Option<&'a Node>, baseline: i32) -> Result<Self> {
+    pub(super) fn new(styles: Option<&'a Node>, baseline: i32, profile: Profile) -> Result<Self> {
         if baseline <= 0 {
             return Err(unsupported("font size baseline", "expected a positive size").into());
         }
-        let (catalog, document_size) =
-            Catalog::read(styles, baseline).map_err(|message| unsupported("styles", message))?;
+        let (catalog, document_size, suppresses_auto_hyphens) =
+            Catalog::read(styles, baseline, profile)
+                .map_err(|message| unsupported("styles", message))?;
         Ok(Self {
             catalog,
             document_size,
+            suppresses_auto_hyphens,
         })
     }
 
@@ -208,10 +201,10 @@ struct Catalog<'a> {
 }
 
 impl<'a> Catalog<'a> {
-    fn read(root: Option<&'a Node>, baseline: i32) -> Check<(Self, i32)> {
+    fn read(root: Option<&'a Node>, baseline: i32, profile: Profile) -> Check<(Self, i32, bool)> {
         let mut catalog = Self::default();
         let Some(root) = root else {
-            return Ok((catalog, baseline));
+            return Ok((catalog, baseline, false));
         };
         if root.name != "w:styles" {
             return Err(format!("expected w:styles, found {}", root.name));
@@ -242,10 +235,9 @@ impl<'a> Catalog<'a> {
                 _ => return Err(format!("unsupported {} in w:styles", child.name)),
             }
         }
-        let size = defaults
-            .map_or(Ok(None), document_default_size)?
-            .unwrap_or(baseline);
-        Ok((catalog, size))
+        let (size, suppresses_auto_hyphens) =
+            defaults.map_or(Ok((None, false)), |node| document_defaults(node, profile))?;
+        Ok((catalog, size.unwrap_or(baseline), suppresses_auto_hyphens))
     }
 
     fn default_paragraph(&mut self) -> Check<Option<&'a str>> {
@@ -344,7 +336,7 @@ fn paragraph_style_data(style: &Node) -> Check<(Option<&str>, Option<i32>)> {
     Ok((base, size))
 }
 
-fn document_default_size(defaults: &Node) -> Check<Option<i32>> {
+fn document_defaults(defaults: &Node, profile: Profile) -> Check<(Option<i32>, bool)> {
     shape(defaults, &[], true)?;
     let run = one(defaults, "w:rPrDefault")?;
     let paragraph = one(defaults, "w:pPrDefault")?;
@@ -361,13 +353,31 @@ fn document_default_size(defaults: &Node) -> Check<Option<i32>> {
             }
         }
     }
+    let mut suppresses_auto_hyphens = false;
     if let Some(props) = paragraph.map(|p| one(p, "w:pPr")).transpose()?.flatten() {
-        shape(props, &[], false)?;
+        shape(props, &[], profile.allows_sections())?;
+        for prop in props.elements() {
+            if prop.name != "w:suppressAutoHyphens" {
+                return Err(format!("unsupported {} in w:pPr", prop.name));
+            }
+            if suppresses_auto_hyphens {
+                return Err("duplicate w:suppressAutoHyphens in w:pPr".into());
+            }
+            shape(prop, &["w:val"], false)?;
+            if !prop.children.is_empty() {
+                return Err("unsupported content in w:suppressAutoHyphens".into());
+            }
+            if !matches!(prop.get("w:val"), Some("1" | "true" | "on")) {
+                return Err("w:suppressAutoHyphens requires an explicit true w:val".into());
+            }
+            suppresses_auto_hyphens = true;
+        }
     }
-    match run {
+    let size = match run {
         Some(run) => one(run, "w:rPr")?.map_or(Ok(None), inherited_run_size),
         None => Ok(None),
-    }
+    }?;
+    Ok((size, suppresses_auto_hyphens))
 }
 
 fn inherited_run_size(props: &Node) -> Check<Option<i32>> {
@@ -453,6 +463,14 @@ mod tests {
     use super::ResolvedParagraphSizes as ParagraphSizes;
     use super::*;
     use crate::xml::W;
+
+    fn resolve_sizes(
+        styles: Option<&Node>,
+        body: &Node,
+        baseline: i32,
+    ) -> Result<Vec<ParagraphSizes>> {
+        SizeResolver::new(styles, baseline, Profile::FontSizes)?.body(body)
+    }
 
     fn parse(root: &str, contents: &str) -> Node {
         Node::parse(format!(r#"<w:{root} xmlns:w="{W}">{contents}</w:{root}>"#).as_bytes()).unwrap()

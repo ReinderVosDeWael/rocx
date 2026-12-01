@@ -198,6 +198,10 @@ passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
 admit explicitly disabled form protection and horizontal left-to-right
 section direction. The original single-column Writer fixture now reaches
 the `w:suppressAutoHyphens` style guard; two columns still reject.
+[Writer hyphenation suppression (#168)](https://github.com/ReinderVosDeWael/rocx/issues/168)
+accepts explicit suppression in sectioned document defaults. Active
+dictionary hyphenation without suppression remains rejected. The next
+single-column Writer rejection is inherited `w:rFonts`.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
 is the next typography slice: an opt-in caller-supplied catalog, one
 effective face per paragraph, no system font discovery, and face-aware

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{ImportedDocument, LayoutField, layout, missing_body};
+use super::{ImportedDocument, LayoutField, layout, missing_body, resource_fields::Part};
 use crate::{
     Diagnostic, Result, Rule,
     ooxml::WordParts,
@@ -10,6 +10,8 @@ use crate::{
 };
 
 type Check = std::result::Result<(), String>;
+
+use font_sizes::SizeResolver;
 
 mod final_revisions;
 mod font_sizes;
@@ -99,7 +101,9 @@ pub fn resolve_font_sizes(
 /// Reject active mirrored margins, top gutter, book-fold printing, and
 /// two-pages-per-sheet printing in the relationship-selected settings part,
 /// as well as different first-page or even-page story selection.
-/// Other settings (such as layout compatibility, hyphenation, and printer
+/// Automatic hyphenation must be off or explicitly suppressed in document
+/// paragraph defaults; the engine does not insert dictionary hyphens.
+/// Other settings (such as layout compatibility and printer
 /// metrics), alternate style catalogs, and other parts are not inspected.
 pub fn resolve_sectioned_font_sizes(
     doc: &ImportedDocument,
@@ -119,7 +123,14 @@ fn resolve_profile_sizes(
         sectioned::verify_settings(doc, profile, false)?;
         stories::verify_references(doc, body)?;
     }
-    resolve_sizes(doc, body, baseline)
+    let styles = doc.style_part()?;
+    size_resolver(
+        doc,
+        styles.as_ref().map(|(_, root)| root),
+        baseline,
+        profile,
+    )?
+    .body(body)
 }
 
 fn resolve_sizes(
@@ -128,7 +139,45 @@ fn resolve_sizes(
     baseline: i32,
 ) -> Result<Vec<ResolvedParagraphSizes>> {
     let styles = doc.style_part()?;
-    font_sizes::resolve_sizes(styles.as_ref().map(|(_, root)| root), container, baseline)
+    SizeResolver::new(
+        styles.as_ref().map(|(_, root)| root),
+        baseline,
+        Profile::StoryFontSizes,
+    )?
+    .body(container)
+}
+
+fn size_resolver<'a>(
+    doc: &ImportedDocument,
+    styles: Option<&'a Node>,
+    baseline: i32,
+    profile: Profile,
+) -> Result<SizeResolver<'a>> {
+    let resolver = SizeResolver::new(styles, baseline, profile)?;
+    if profile.allows_sections()
+        && let Some((path, settings)) = Part::Settings.load(&doc.package, &doc.main)?
+    {
+        let check = || -> Check {
+            let mut switches = settings
+                .elements()
+                .filter(|node| node.name == "w:autoHyphenation");
+            let Some(switch) = switches.next() else {
+                return Ok(());
+            };
+            if switches.next().is_some() {
+                return Err("duplicate w:autoHyphenation in w:settings".into());
+            }
+            // The sectioned paragraph and active style guards do not allow
+            // overriding suppression. Never accept unsuppressed dictionary
+            // hyphenation as if this engine laid it out.
+            if sectioned::on_off_switch(switch, "setting")? && !resolver.suppresses_auto_hyphens {
+                return Err("unsupported active setting w:autoHyphenation without explicit document-default w:suppressAutoHyphens".into());
+            }
+            Ok(())
+        };
+        check().map_err(|message| Diagnostic::new(Rule::UnsupportedProfile, message).at(path))?;
+    }
+    Ok(resolver)
 }
 
 /// Check the main story's direct markup after the consumer's typed checks.
@@ -727,6 +776,159 @@ fn section(props: &Node, profile: Profile) -> Check {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hyphenation_document(body: &str, styles: &str, settings: &str) -> ImportedDocument {
+        let mut package = ImportedDocument::open(include_bytes!("../../assets/default.docx"))
+            .unwrap()
+            .package;
+        for (part, root, inner) in [
+            ("word/document.xml", "document", body),
+            ("word/styles.xml", "styles", styles),
+            ("word/settings.xml", "settings", settings),
+        ] {
+            let xml = format!("<w:{root} xmlns:w='{}'>{inner}</w:{root}>", crate::xml::W);
+            package
+                .put(part, Node::parse(xml.as_bytes()).unwrap())
+                .unwrap();
+        }
+        let bytes = crate::opc::PackagePlan::new(package)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+        ImportedDocument::open(&bytes).unwrap()
+    }
+
+    const HYPHENATION_BODY: &str = "<w:body><w:p><w:r><w:t>Hyphenation</w:t></w:r>\
+        <w:r><w:rPr><w:sz w:val='27'/></w:rPr><w:t xml:space='preserve'> unchanged</w:t></w:r></w:p>\
+        <w:sectPr/></w:body>";
+
+    fn hyphenation_defaults(props: &str) -> String {
+        format!(
+            "<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val='21'/></w:rPr></w:rPrDefault>\
+             <w:pPrDefault><w:pPr>{props}</w:pPr></w:pPrDefault></w:docDefaults>"
+        )
+    }
+
+    fn sectioned_size_results(doc: &ImportedDocument) -> [Result<Vec<ResolvedParagraphSizes>>; 2] {
+        [
+            resolve_sectioned_font_sizes(doc, 640),
+            resolve_sectioned_table_flow(doc, 640).map(|flow| flow.paragraphs),
+        ]
+    }
+
+    fn expect_hyphenation_error(doc: &ImportedDocument, expected: &str) {
+        for result in sectioned_size_results(doc) {
+            let error = result.unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn explicit_document_default_suppression_preserves_sectioned_sizes() {
+        let body = HYPHENATION_BODY;
+        let control = hyphenation_document(body, &hyphenation_defaults(""), "");
+        let expected = resolve_font_sizes(&control, 640).unwrap();
+        assert_eq!(expected[0].default_size, 672);
+        assert_eq!(expected[0].run_sizes, [672, 864]);
+        for result in sectioned_size_results(&control) {
+            assert_eq!(result.unwrap(), expected);
+        }
+        for value in ["1", "true", "on"] {
+            let styles = hyphenation_defaults(&format!("<w:suppressAutoHyphens w:val='{value}'/>"));
+            for settings in [
+                "",
+                "<w:autoHyphenation/>",
+                "<w:autoHyphenation w:val='true'/>",
+            ] {
+                let doc = hyphenation_document(body, &styles, settings);
+                for result in sectioned_size_results(&doc) {
+                    assert_eq!(result.unwrap(), expected);
+                }
+                let legacy = resolve_font_sizes(&doc, 640).unwrap_err();
+                assert_eq!(legacy.rule(), Some(Rule::UnsupportedProfile));
+                assert_eq!(
+                    legacy.to_string(),
+                    "styles: unsupported w:suppressAutoHyphens in w:pPr"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn suppression_rejects_invalid_values_content_and_scope() {
+        for prop in [
+            "<w:suppressAutoHyphens/>",
+            "<w:suppressAutoHyphens w:val='0'/>",
+            "<w:suppressAutoHyphens w:val='false'/>",
+            "<w:suppressAutoHyphens w:val='off'/>",
+            "<w:suppressAutoHyphens w:val='True'/>",
+            "<w:suppressAutoHyphens val='1'/>",
+            "<w:suppressAutoHyphens w:val='1' w:extra='1'/>",
+            "<w:suppressAutoHyphens w:val='1'><w:p/></w:suppressAutoHyphens>",
+            "<w:suppressAutoHyphens w:val='1'> </w:suppressAutoHyphens>",
+            "<w:suppressAutoHyphens w:val='1'><!-- opaque --></w:suppressAutoHyphens>",
+            "<w:suppressAutoHyphens w:val='1'/><w:suppressAutoHyphens w:val='on'/>",
+        ] {
+            let doc = hyphenation_document(HYPHENATION_BODY, &hyphenation_defaults(prop), "");
+            expect_hyphenation_error(&doc, "w:suppressAutoHyphens");
+        }
+        let prop = "<w:suppressAutoHyphens w:val='1'/>";
+        let styles = hyphenation_defaults(prop);
+        for (styles, expected) in [
+            (
+                hyphenation_defaults(&format!("{prop}<w:keepLines w:val='0'/>")),
+                "styles: unsupported w:keepLines in w:pPr",
+            ),
+            (
+                format!(
+                    "{styles}<w:style w:type='paragraph' w:styleId='Normal' w:default='1'>\
+                    <w:pPr>{prop}</w:pPr></w:style>"
+                ),
+                "paragraph style \"Normal\": unsupported w:suppressAutoHyphens in w:pPr",
+            ),
+        ] {
+            let doc = hyphenation_document(HYPHENATION_BODY, &styles, "");
+            expect_hyphenation_error(&doc, expected);
+        }
+        for body in [
+            format!("<w:body><w:p><w:pPr>{prop}</w:pPr></w:p><w:sectPr/></w:body>"),
+            format!("<w:body><w:p/><w:sectPr>{prop}</w:sectPr></w:body>"),
+            format!("<w:body><w:p><w:pPr><w:sectPr>{prop}</w:sectPr></w:pPr></w:p><w:p/></w:body>"),
+        ] {
+            let doc = hyphenation_document(&body, &styles, "");
+            expect_hyphenation_error(&doc, "w:suppressAutoHyphens");
+        }
+    }
+
+    #[test]
+    fn auto_hyphenation_cannot_be_enabled_without_document_default_suppression() {
+        let body = HYPHENATION_BODY;
+        for value in ["", " w:val='1'", " w:val='true'", " w:val='on'"] {
+            let doc = hyphenation_document(body, "", &format!("<w:autoHyphenation{value}/>"));
+            expect_hyphenation_error(
+                &doc,
+                "word/settings.xml: unsupported active setting w:autoHyphenation",
+            );
+        }
+        for value in ["0", "false", "off"] {
+            let doc =
+                hyphenation_document(body, "", &format!("<w:autoHyphenation w:val='{value}'/>"));
+            for result in sectioned_size_results(&doc) {
+                assert!(result.is_ok());
+            }
+        }
+        let styles = hyphenation_defaults("<w:suppressAutoHyphens w:val='on'/>");
+        for settings in [
+            "<w:autoHyphenation w:val='True'/>",
+            "<w:autoHyphenation w:val='off' w:extra='1'/>",
+            "<w:autoHyphenation w:val='off'><w:p/></w:autoHyphenation>",
+            "<w:autoHyphenation w:val='off'/><w:autoHyphenation w:val='off'/>",
+        ] {
+            let doc = hyphenation_document(body, &styles, settings);
+            expect_hyphenation_error(&doc, "w:autoHyphenation");
+        }
+    }
 
     fn check_body(body: &str) -> Result<()> {
         check_body_for(body, false)
