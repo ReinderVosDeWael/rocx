@@ -27,7 +27,7 @@ const bordered = "physical-page-borders.docx";
 const directFaces = "physical-direct-faces-alt.docx";
 // Opt in fixtures whose complete ink is supported. Keep the other rich
 // layers on the reference painter instead of displaying partial SVG ink.
-const svgSources = new Set([undefined, sample, styled, sections, colored, underlined, bordered]);
+const svgSources = new Set([undefined, sample, styled, sections, colored, underlined, bordered, pictured, jpeg]);
 const lineStride = 9;
 const spec = {
   width: 350 * pt, height: 190 * pt,

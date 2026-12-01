@@ -1004,42 +1004,40 @@ try {
   await click("#pictured");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-inline-png.docx · read-only"),
     "opened inline PNG DOCX");
+  await waitForInk();
   const readImagePages = (mime) => evaluate(async (mime) => {
     const result = [];
-    for (const page of document.querySelectorAll("svg.docx")) {
+    for (const ink of document.querySelectorAll("#pages img.page-ink")) {
+      const page = new DOMParser().parseFromString(await (await fetch(ink.src)).text(), "image/svg+xml");
+      const [, , pageWidth, pageHeight] = page.documentElement.getAttribute("viewBox").split(" ").map(Number);
       const images = [];
-      for (const image of page.querySelectorAll("image")) {
+      for (const image of page.querySelectorAll("defs image")) {
         const href = image.getAttribute("href");
         if (!href.startsWith(`data:${mime};base64,`)) throw new Error("incorrect image URL MIME");
         const bitmap = new Image();
         bitmap.src = href;
         await bitmap.decode();
-        const rect = ["x", "y", "width", "height"].map((key) => Number(image.getAttribute(key)));
-        // Rasterize just the placed image at 1 pixel per point. With SVG's
-        // default aspect ratio, the square bitmap would leave 3 pt blank at either side.
-        const crop = page.cloneNode(false);
-        crop.setAttribute("viewBox", rect.join(" "));
-        crop.setAttribute("width", "40");
-        crop.setAttribute("height", "34");
-        crop.append(image.cloneNode(true));
-        const raster = new Image();
-        raster.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(crop))}`;
-        await raster.decode();
+        const transform = page.querySelector(`use[href="#${image.id}"]`).getAttribute("transform");
+        const rect = transform.match(/^translate\((-?\d+) (-?\d+)\) scale\((\d+) (\d+)\)$/).slice(1).map(Number);
+        const [left, top] = rect;
+        // Sample the actual presented image, not a separately constructed crop.
+        // Letterboxing a square would leave these left-edge samples white.
         const canvas = document.createElement("canvas");
-        canvas.width = 40;
-        canvas.height = 34;
+        canvas.width = ink.naturalWidth * 4;
+        canvas.height = ink.naturalHeight * 4;
         const context = canvas.getContext("2d");
-        context.drawImage(raster, 0, 0);
+        context.drawImage(ink, 0, 0, canvas.width, canvas.height);
+        const sample = (x, y) => [...context.getImageData(
+          Math.floor(x * canvas.width / pageWidth), Math.floor(y * canvas.height / pageHeight), 1, 1,
+        ).data];
         images.push({
-          bodyIndex: Number(image.dataset.bodyIndex),
-          rect,
-          pointerEvents: getComputedStyle(image).pointerEvents,
+          rect, preserveAspectRatio: image.getAttribute("preserveAspectRatio"),
           bitmap: [bitmap.naturalWidth, bitmap.naturalHeight],
-          leftEdgePixels: [1, 32].map((y) => [...context.getImageData(1, y, 1, 1).data]),
+          leftEdgePixels: [1, 32].map((y) => sample(left + 64, top + y * 64)),
           href,
         });
       }
-      result.push({ text: Boolean(page.querySelector("use")), images });
+      result.push({ text: Boolean(page.querySelector('use[href^="#f"]')), images });
     }
     return result;
   }, mime);
@@ -1047,12 +1045,14 @@ try {
   assert.deepEqual(imagePages, [
     { text: true, images: [] },
     { text: false, images: [{
-      bodyIndex: 1, rect: [640, 640, 2560, 2176], pointerEvents: "none", bitmap: [2, 2],
+      rect: [640, 640, 2560, 2176], preserveAspectRatio: "none", bitmap: [2, 2],
       leftEdgePixels: [[255, 0, 0, 255], [0, 0, 255, 255]],
       href: `data:image/png;base64,${pngBytes}`,
     }] },
     { text: true, images: [] },
   ], "the image-only sheet stretches the original square bitmap to its declared extent");
+  const presentedMedia = () => document.querySelector('svg[data-page="1"]').previousElementSibling.src;
+  const pngInk = await evaluate(presentedMedia);
   await evaluate(() => document.querySelector('svg[data-page="1"]').scrollIntoView({ block: "center" }));
   const imageStart = await evaluate(pagePoint, 1, 20, 20);
   const imageEnd = await evaluate(pagePoint, 1, 40, 35);
@@ -1060,7 +1060,8 @@ try {
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
     !document.querySelector(".caret, .selection") && document.querySelector("#editor").hidden,
   "image-only sheet has no caret or selection");
-  console.log("Firefox inline PNG: original bytes, image-only sheet and inert paint");
+  assert.equal(await evaluate(presentedMedia), pngInk);
+  console.log("Firefox SVG inline PNG: original bytes, decoded edges, and no text hit");
 
   const jpegFixture = "physical-inline-jpeg.docx";
   const jpegSource = new URL(`../../../crates/rocx-layout/tests/fixtures/${jpegFixture}`, import.meta.url);
@@ -1070,19 +1071,20 @@ try {
   await click("#jpeg");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-inline-jpeg.docx · read-only"),
     "opened inline JPEG DOCX");
+  await waitForInk();
   const jpegPages = await readImagePages("image/jpeg");
   const [jpegImage] = jpegPages[1].images;
   assert.deepEqual(jpegPages.map(({ text, images }) => [text, images.length]), [[true, 0], [false, 1], [true, 0]]);
   const { leftEdgePixels, ...jpegPaint } = jpegImage;
   assert.deepEqual(jpegPaint, {
-    bodyIndex: 1, rect: [640, 640, 2560, 2176], pointerEvents: "none", bitmap: [16, 16],
+    rect: [640, 640, 2560, 2176], preserveAspectRatio: "none", bitmap: [16, 16],
     href: `data:image/jpeg;base64,${await embeddedBytes(jpegSource, "word/media/image1.jpg")}`,
   });
   for (const pixel of leftEdgePixels) {
     assert.ok(pixel.every((value, channel) => Math.abs(value - [24, 96, 180, 255][channel]) <= 2),
       `stretched JPEG ink should reach its left edge: ${pixel}`);
   }
-  console.log("Firefox inline JPEG: original bytes, exact extent and decoded edge pixels");
+  console.log("Firefox SVG inline JPEG: original bytes, exact extent and decoded edge pixels");
 
   await click("#storyvariants");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-variant-page-stories.docx · read-only"),

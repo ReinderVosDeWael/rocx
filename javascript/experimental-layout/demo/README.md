@@ -7,7 +7,8 @@ same session.
 
 The fixed text, working-text, styled, and multi-section fixtures display
 SVG images painted by Wasm in the worker, including direct run colors and
-solid underlines, and guarded page borders. The other rich fixtures
+solid underlines, guarded page borders, and validated inline PNG/JPEG.
+The other rich fixtures
 explicitly use the JavaScript reference painter so their layers are not
 silently omitted. A Rust painter failure on the image path is reported rather
 than installing partial ink. The image and the interactive SVG overlay are
@@ -206,7 +207,7 @@ For the [direct hyperlink fixture](../../../crates/rocx-layout/tests/fixtures/di
 it compares link regions with both the painted rectangles and scalar selection
 geometry, and clicks and drags inside the link without navigating.
 For the [inline PNG fixture](../../../crates/rocx-layout/tests/fixtures/inline-png.md),
-it checks the decoded image, exact embedded bytes, and edge pixels that
+it checks the presented SVG image, exact embedded bytes, and edge pixels that
 distinguish the declared stretch from aspect-preserving letterboxing. It
 drags across the image-only sheet without yielding a text hit.
 For the [inline JPEG fixture](../../../crates/rocx-layout/tests/fixtures/inline-jpeg.md),
