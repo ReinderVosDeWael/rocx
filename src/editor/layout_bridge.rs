@@ -358,12 +358,18 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
             "w:contextualSpacing" => ContextualSpacing,
             "w:mirrorIndents" => MirrorIndents,
             "w:spacing" if profile.allows_direct() => {
-                attrs(prop, &["w:before", "w:after"])?;
+                attrs(prop, &["w:before", "w:after", "w:line", "w:lineRule"])?;
                 content(prop, Children::Empty)?;
                 for (attr, field) in [("w:before", SpaceBefore), ("w:after", SpaceAfter)] {
                     if prop.get(attr).is_some() && !values.contains_key(&field) {
                         return Err(format!("unreadable w:spacing attribute {attr}"));
                     }
+                }
+                if (prop.get("w:line").is_some() || prop.get("w:lineRule").is_some())
+                    && (prop.get("w:lineRule") != Some("atLeast")
+                        || !values.contains_key(&LineHeight))
+                {
+                    return Err("expected explicit positive atLeast line spacing".into());
                 }
                 continue;
             }
@@ -649,6 +655,25 @@ mod tests {
             crate::xml::W,
         );
         verify_document(&Node::parse(source.as_bytes())?, allow_direct)
+    }
+
+    #[test]
+    fn direct_spacing_requires_a_positive_explicit_minimum() {
+        let paragraph = |spacing| {
+            format!("<w:p><w:pPr><w:spacing {spacing}/></w:pPr><w:r><w:t>Body</w:t></w:r></w:p>")
+        };
+        let valid = paragraph("w:line='400' w:lineRule='atLeast'");
+        assert!(check_body_for(&valid, true).is_ok());
+        assert!(check_body_for(&valid, false).is_err());
+        for bad in [
+            "w:line='400'",
+            "w:lineRule='atLeast'",
+            "w:line='0' w:lineRule='atLeast'",
+            "w:line='400' w:lineRule='exact'",
+            "w:line='240' w:lineRule='auto'",
+        ] {
+            assert!(check_body_for(&paragraph(bad), true).is_err(), "{bad}");
+        }
     }
 
     #[test]

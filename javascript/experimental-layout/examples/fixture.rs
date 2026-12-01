@@ -108,6 +108,7 @@ fn main() {
     let colors = color_fixture(font.clone(), font_size);
     let hyperlinks = hyperlink_fixture(font.clone(), font_size);
     let images = image_fixture(font.clone(), font_size);
+    let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -171,6 +172,7 @@ fn main() {
             "colors": colors,
             "hyperlinks": hyperlinks,
             "images": images,
+            "lineSpacing": line_spacing,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -180,6 +182,28 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn line_spacing_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-minimum-line-spacing.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_pages(input).unwrap();
+    let geometry = source.geometry();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = source
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"snapshot": physical_result(geometry), "export": export})
 }
 
 fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {

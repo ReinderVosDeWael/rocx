@@ -463,6 +463,29 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("minimum line spacing reserves space but not extra caret height", async () => {
+  const docx = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-minimum-line-spacing.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedPages(docx);
+  const geometry = source.geometry();
+  try {
+    const native = fixture.lineSpacing;
+    checkPhysical(geometry, native.snapshot, 1);
+    const beta = geometry.caretBox({ paragraph: 1, offset: 6 }, "downstream");
+    const after = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    assert.equal(beta.page, 1);
+    assert.equal(beta.bottom - beta.top, 894);
+    assert.equal(after.top - beta.top, 1280);
+    assert.equal(geometry.hitTest(1, beta.x, beta.bottom + 1), undefined);
+    assert.deepEqual([...source.previewInsert(after.page, after.x, after.top, "!")], native.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("inline PNG paint uses package bytes without invalidating unchanged placement", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

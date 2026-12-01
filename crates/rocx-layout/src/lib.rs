@@ -49,6 +49,7 @@ pub(crate) struct FlowStyle {
     pub right: i32,
     pub first_line: i32,
     pub first_line_min_size: i32,
+    pub line_minimum: i32,
 }
 
 impl FlowStyle {
