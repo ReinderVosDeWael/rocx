@@ -30,7 +30,7 @@ const directFaces = "physical-direct-faces-alt.docx";
 // layers on the reference painter instead of displaying partial SVG ink.
 const svgSources = new Set([
   undefined, sample, styled, sections, columns, stories, storyvariants, oddsection,
-  numbered, colored, underlined, bordered, pictured, jpeg,
+  numbered, colored, underlined, bordered, pictured, jpeg, footnoted, stackedNotes,
 ]);
 const lineStride = 9;
 const spec = {

@@ -1354,18 +1354,77 @@ try {
   await click("#footnoted");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-footnote-long.docx · read-only"),
     "footnote sample");
-  const note = await evaluate(() => {
-    const region = document.querySelector("[data-footnote='1']");
-    return [region.closest("svg").getAttribute("data-page"), region.children.length > 3, getComputedStyle(region).pointerEvents];
+  await waitForInk();
+  const readNoteInk = () => evaluate(async () => {
+    const pages = await Promise.all([...document.querySelectorAll("img.page-ink")].map(async (image) => {
+      const page = Number(image.nextElementSibling.dataset.page);
+      const doc = new DOMParser().parseFromString(await (await fetch(image.src)).text(), "image/svg+xml");
+      const [,, width, height] = doc.documentElement.getAttribute("viewBox").split(" ").map(Number);
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth * 2;
+      canvas.height = image.naturalHeight * 2;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      const inkAt = (glyph, glyphSize) => {
+        const [, x, y, scale] = glyph.getAttribute("transform")
+          .match(/^translate\((-?\d+) (-?\d+)\) scale\(([\d.]+) -[\d.]+\)$/).map(Number);
+        const top = Math.max(0, Math.floor((y - glyphSize) * canvas.height / height));
+        const bottom = Math.min(canvas.height, Math.ceil(y * canvas.height / height));
+        const left = Math.max(0, Math.floor(x * canvas.width / width));
+        const right = Math.min(canvas.width, Math.ceil((x + glyphSize) * canvas.width / width));
+        for (let py = top; py < bottom; py++) {
+          for (let px = left; px < right; px++) {
+            if (data[4 * (py * canvas.width + px)] < 100) {
+              return { scale, baseline: y, point: [
+                (px + 0.5) * width / canvas.width / 64, (py + 0.5) * height / canvas.height / 64,
+              ] };
+            }
+          }
+        }
+        return { scale, baseline: y, point: null };
+      };
+      return [...doc.querySelectorAll("g[data-footnote]")].map((region) => {
+        const [marker, firstStory, ...rest] = region.querySelectorAll("use");
+        return { page, number: Number(region.getAttribute("data-footnote")), glyphs: rest.length + 2,
+          marker: inkAt(marker, 512), story: inkAt(firstStory, 768) };
+      });
+    }));
+    return pages.flat();
   });
-  assert.deepEqual(note, ["1", true, "none"]);
-  console.log("Firefox footnotes: marker and note paint stay on the reference sheet");
+  const notes = await readNoteInk();
+  assert.deepEqual(notes.map(({ page, number }) => [page, number]), [[1, 1]]);
+  const [note] = notes;
+  assert.ok(note.glyphs > 3 && note.marker.point && note.story.point);
+  assert.deepEqual([note.marker.scale, note.story.scale], [0.25, 0.375]);
+  assert.ok(note.marker.baseline < note.story.baseline);
+  const noteImage = () => document.querySelector('svg[data-page="1"]').previousElementSibling.src;
+  const displayedNote = await evaluate(noteImage);
+  for (const { point } of [note.marker, note.story]) {
+    await evaluate(([x, y]) => {
+      const page = document.querySelector('svg[data-page="1"]');
+      page.scrollIntoView({ block: "center" });
+      const ctm = page.getScreenCTM();
+      const projected = new DOMPoint(x * 64, y * 64).matrixTransform(ctm);
+      if (projected.y < 180 || projected.y > innerHeight - 100) {
+        scrollBy(0, projected.y - innerHeight / 2);
+      }
+    }, point);
+    const target = await evaluate(pagePoint, note.page, ...point);
+    await mouse(move(target), down, up);
+    await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+      !document.querySelector(".caret, .selection"), "note ink is not a body text hit");
+  }
+  assert.equal(await evaluate(noteImage), displayedNote);
+  console.log("Firefox footnotes: decoded marker and note ink do not create a body caret");
   await click("#footnoted");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-multiple-footnotes.docx · read-only"),
     "stacked footnote sample");
-  const stacked = await evaluate(() => Array.from(document.querySelectorAll("[data-footnote]"), (region) =>
-    [region.closest("svg").getAttribute("data-page"), region.getAttribute("data-footnote"), getComputedStyle(region).pointerEvents]));
-  assert.deepEqual(stacked, [["0", "9", "none"], ["0", "2", "none"]]);
+  await waitForInk();
+  const stacked = await readNoteInk();
+  assert.deepEqual(stacked.map(({ page, number }) => [page, number]), [[0, 1], [0, 2]]);
+  assert.ok(stacked.every(({ marker, story }) => marker.point && story.point));
+  assert.ok(stacked[0].story.baseline < stacked[1].story.baseline);
   console.log("Firefox stacked footnotes: both note bands paint on the first sheet in reference order");
   await click("#bordered");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-page-borders.docx · read-only"),

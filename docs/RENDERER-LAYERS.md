@@ -23,7 +23,9 @@ first body baseline. They do not create editable source offsets. The
 browser list fixture uses shared SVG; Firefox verifies decoded gutter
 ink, body selection, and no body caret when clicking the label.
 The shared painter emits raised footnote markers and laid-out note rows.
-The browser still uses the reference painter for its note fixtures.
+The demo uses shared SVG for the single and stacked note fixtures.
+Firefox checks decoded body marker and note ink, verifies note order,
+and confirms that clicks on either generated layer create no body caret.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |
