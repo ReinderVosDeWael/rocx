@@ -64,19 +64,23 @@ def stage(dest):
         "physical-direct-run-colors.docx",
         "physical-direct-hyperlink.docx",
         "physical-inline-png.docx",
+        "physical-inline-jpeg.docx",
         "physical-minimum-line-spacing.docx",
         "physical-direct-underlines.docx",
         "physical-direct-left-tabs.docx",
         "physical-stored-simple-field.docx",
+        "physical-stored-complex-field.docx",
         "physical-final-text-revisions.docx",
         "physical-inline-plain-text-control.docx",
         "physical-direct-footnote.docx",
         "physical-direct-footnote-long.docx",
         "physical-multiple-footnotes.docx",
         "physical-roman-lists.docx",
+        "physical-letter-lists.docx",
         "physical-two-level-lists.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
+        "physical-page-borders.docx",
     ):
         shutil.copyfile(FIXTURES / "fixtures" / name, dest / name)
     subprocess.run(

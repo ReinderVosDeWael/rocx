@@ -7,20 +7,26 @@ one that produced the existing snapshot; the page index is zero-based.
 The checkout-only browser Wasm adapter exposes the same operation as
 `session.paintPageSvg(snapshot, pageIndex)`.
 
-The SVG has white paper and black body ink, including mixed glyph sizes
-and the snapshot's resolved per-paragraph faces. Page width and height
-are in points; the viewBox and positioned baselines are in 1/64 point.
+The SVG has white paper and black body ink with the snapshot's direct RGB
+overrides, solid underlines, mixed glyph sizes and resolved per-paragraph
+faces. Page width and height are in points; the viewBox and positioned
+baselines are in 1/64 point.
 An outline uses its own face's units per em, with y flipped at its baseline.
-Local path definitions contain all ink; there are no font, text, or external
+Glyph ink uses local path definitions; there are no font, text, or external
 resource dependencies. Blank physical sheets and empty outlines such as
 spaces paint no ink. A painter can reuse its unscaled outlines across pages
 and revisions of the same face; `clear_cache` releases its cache.
 
 This slice accepts static TrueType outline faces at index zero. Other face
 formats and any face advertising color/bitmap/SVG glyphs are unsupported.
-If a page has headers, footers, labels, tables, direct glyph colors, links,
-inline images, underlines, or footnotes, it returns `UnsupportedLayer`
-instead of exporting partial ink. The renderer does not open DOCX files,
+The painter draws supported solid and dashed section borders in their
+page-local bands, before or after the body according to layout's paint order.
+Embedded PNG and JPEG use the original validated bytes and their declared
+placement and extent. Identical package parts share one data URI per sheet;
+the renderer does not fetch media or derive geometry from the pixels.
+Missing embedded bytes report `MissingImage`.
+If a page has headers, footers, labels, tables, links, or footnotes, it returns
+`UnsupportedLayer` instead of exporting partial ink. The renderer does not open DOCX files,
 shape, wrap, edit, or calculate selection and caret overlays.
 
 From the repository root, draw page two of the independent fixture (the
@@ -32,3 +38,8 @@ cargo run --locked --quiet -p rocx-render --example paint_page -- \
   crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx 1 > page-two.svg
 cargo test --locked -p rocx-render --all-targets
 ```
+
+`physical-renderer-mixed-sections.docx` is independently generated with
+`python-docx`. Its two differently sized sheets each have 12 pt and
+19.5 pt runs on the same baseline. The renderer tests check both sheets'
+SVG transforms and compare their bytes between native Rust and Wasm.

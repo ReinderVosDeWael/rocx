@@ -1,9 +1,14 @@
-//! Guard the measured, image-only body paragraph profile.
+//! Guard standalone body drawings. Only embedded PNGs proceed to layout.
+
+mod ellipse;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    io::Cursor,
     sync::Arc,
 };
+
+use jpeg_decoder::{CodingProcess, Decoder, PixelFormat};
 
 use super::{Children, ImportedDocument, PARAGRAPH_IDS, RUN_IDS, attrs, content};
 use crate::{
@@ -13,8 +18,25 @@ use crate::{
 };
 
 const PICTURE: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
-const MAX_PNG_BYTES: usize = 8 * 1024 * 1024;
-const MAX_PNG_DIMENSION: u32 = 4096;
+const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_IMAGE_DIMENSION: u32 = 4096;
+// Bound validation work even for distinct, highly compressed media parts.
+const MAX_JPEG_PIXELS: usize = 32 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+}
+
+impl ImageFormat {
+    pub fn mime_type(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+        }
+    }
+}
 
 /// A direct body image backed by the physical main part's embedded relationship.
 #[derive(Debug)]
@@ -24,7 +46,8 @@ pub struct ResolvedBodyImage {
     pub width: i32,
     pub height: i32,
     pub part_name: Arc<str>,
-    pub png: Arc<[u8]>,
+    pub format: ImageFormat,
+    pub bytes: Arc<[u8]>,
 }
 
 pub(super) struct GuardedImage<'a> {
@@ -101,7 +124,13 @@ fn extent(node: &Node, name: &str) -> Check<(i64, i64)> {
     Ok((dimension("cx")?, dimension("cy")?))
 }
 
-pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<GuardedImage<'_>> {
+struct InlineData<'a> {
+    extent: (i64, i64),
+    doc_properties: &'a Node,
+    graphic_data: &'a Node,
+}
+
+fn inline_data(paragraph: &Node) -> Check<InlineData<'_>> {
     shape(paragraph, "w:p", PARAGRAPH_IDS, Children::Elements)?;
     let run = without_empty_properties(paragraph, "w:pPr")?;
     shape(run, "w:r", RUN_IDS, Children::Elements)?;
@@ -136,6 +165,25 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
     shape(graphic, "a:graphic", &[], Children::Elements)?;
     let [data] = exact(graphic)?;
     shape(data, "a:graphicData", &["uri"], Children::Elements)?;
+    Ok(InlineData {
+        extent: (width_emu, height_emu),
+        doc_properties,
+        graphic_data: data,
+    })
+}
+
+pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<GuardedImage<'_>> {
+    let InlineData {
+        extent: (width_emu, height_emu),
+        doc_properties,
+        graphic_data: data,
+    } = inline_data(paragraph)?;
+    if data.get("uri") == Some(ellipse::CANVAS) {
+        // Admission and measurement do not make this drawable yet. In
+        // particular, never project it as an empty editable paragraph.
+        let ellipse = ellipse::measure(data, (width_emu, height_emu))?;
+        return Err(ellipse.unsupported_paint());
+    }
     if data.get("uri") != Some(PICTURE) {
         return Err("expected DrawingML picture data".into());
     }
@@ -228,16 +276,16 @@ impl GuardedImage<'_> {
     }
 }
 
-fn layout_extent(emu: i64) -> Check<i32> {
+fn layout_extent(emu: i64, drawing: &str) -> Check<i32> {
     emu.checked_mul(64)
         .and_then(|scaled| scaled.checked_add(6350))
         .and_then(|rounded| i32::try_from(rounded / 12700).ok())
         .filter(|&value| value > 0)
-        .ok_or_else(|| "image extent is outside the positive layout range".into())
+        .ok_or_else(|| format!("{drawing} extent is outside the positive layout range"))
 }
 
 fn verify_png(bytes: &[u8]) -> Check<()> {
-    if bytes.len() > MAX_PNG_BYTES {
+    if bytes.len() > MAX_IMAGE_BYTES {
         return Err("PNG exceeds the image byte limit".into());
     }
     // Read only the mandatory first chunk. Rendering/decoding is separate.
@@ -246,11 +294,48 @@ fn verify_png(bytes: &[u8]) -> Check<()> {
     }
     let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
     let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
-    if !(1..=MAX_PNG_DIMENSION).contains(&width) || !(1..=MAX_PNG_DIMENSION).contains(&height) {
+    if !(1..=MAX_IMAGE_DIMENSION).contains(&width) || !(1..=MAX_IMAGE_DIMENSION).contains(&height) {
         return Err("PNG dimensions exceed the supported pixel range".into());
     }
     Ok(())
 }
+
+fn verify_jpeg(bytes: &[u8], pixels_left: &mut usize) -> Check<()> {
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err("JPEG exceeds the image byte limit".into());
+    }
+    let invalid = |_| "invalid JPEG data".to_owned();
+    let mut source = Cursor::new(bytes);
+    let mut decoder = Decoder::new(&mut source);
+    decoder.read_info().map_err(invalid)?;
+    let info = decoder.info().ok_or("invalid JPEG data")?;
+    if !matches!(info.pixel_format, PixelFormat::L8 | PixelFormat::RGB24)
+        || info.coding_process != CodingProcess::DctSequential
+    {
+        return Err("JPEG requires a sequential grayscale or RGB frame".into());
+    }
+    if [info.width, info.height]
+        .into_iter()
+        .any(|n| !(1..=MAX_IMAGE_DIMENSION).contains(&u32::from(n)))
+    {
+        return Err("JPEG dimensions exceed the supported pixel range".into());
+    }
+    let pixels = usize::from(info.width) * usize::from(info.height);
+    *pixels_left = pixels_left
+        .checked_sub(pixels)
+        .ok_or("embedded JPEGs exceed the total pixel budget")?;
+    decoder.set_max_decoding_buffer_size(pixels * info.pixel_format.pixel_bytes());
+    // Validate the scan as well as the header. Paint uses the untouched original
+    // media, not these decoded pixels.
+    decoder.decode().map_err(invalid)?;
+    drop(decoder);
+    if source.position() != bytes.len() as u64 || !bytes.ends_with(b"\xff\xd9") {
+        return Err("invalid JPEG data: expected a final EOI marker".into());
+    }
+    Ok(())
+}
+
+type Asset = (Arc<str>, ImageFormat, Arc<[u8]>);
 
 pub(super) fn resolve(
     doc: &ImportedDocument,
@@ -265,7 +350,8 @@ pub(super) fn resolve(
         .into_iter()
         .map(|(id, _)| id)
         .collect();
-    let mut assets = BTreeMap::<&str, (Arc<str>, Arc<[u8]>)>::new();
+    let mut assets = BTreeMap::<String, Asset>::new();
+    let mut jpeg_pixels_left = MAX_JPEG_PIXELS;
     images
         .into_iter()
         .map(|image| {
@@ -274,41 +360,46 @@ pub(super) fn resolve(
                     .at(format!("body block {}", image.body_index))
             };
             image.verify_typed(doc).map_err(error)?;
-            let width = layout_extent(image.width_emu).map_err(error)?;
-            let height = layout_extent(image.height_emu).map_err(error)?;
+            let width = layout_extent(image.width_emu, "image").map_err(error)?;
+            let height = layout_extent(image.height_emu, "image").map_err(error)?;
             let id = image.relationship_id;
-            let (part_name, png) = if let Some(asset) = assets.get(id) {
+            if !ids.contains(id) {
+                return Err(error(format!("missing image relationship {id:?}")).into());
+            }
+            let (_, part) = doc
+                .package
+                .related(&doc.main, &format!("#{id}"))
+                .map_err(|_| {
+                    error(format!(
+                        "image relationship {id:?} must select internal media"
+                    ))
+                })?
+                .ok_or_else(|| error(format!("missing image relationship {id:?}")))?;
+            let (part_name, format, bytes) = if let Some(asset) = assets.get(&part) {
                 asset.clone()
             } else {
-                if !ids.contains(id) {
-                    return Err(error(format!("missing image relationship {id:?}")).into());
-                }
-                let (_, part) = doc
-                    .package
-                    .related(&doc.main, &format!("#{id}"))
-                    .map_err(|_| {
-                        error(format!(
-                            "image relationship {id:?} must select internal media"
-                        ))
-                    })?
-                    .ok_or_else(|| error(format!("missing image relationship {id:?}")))?;
-                if !doc
-                    .package
-                    .content_type_for(&part)?
-                    .is_some_and(|mime| mime.eq_ignore_ascii_case("image/png"))
-                {
-                    return Err(
-                        error("embedded image requires image/png content type".into()).into(),
-                    );
-                }
-                let png = doc
+                let mime = doc.package.content_type_for(&part)?;
+                let format = [ImageFormat::Png, ImageFormat::Jpeg]
+                    .into_iter()
+                    .find(|format| {
+                        mime.as_ref()
+                            .is_some_and(|mime| mime.eq_ignore_ascii_case(format.mime_type()))
+                    })
+                    .ok_or_else(|| {
+                        error("embedded image requires image/png or image/jpeg content type".into())
+                    })?;
+                let bytes = doc
                     .package
                     .parts
                     .get(&part)
                     .ok_or_else(|| error(format!("missing embedded image part {part:?}")))?;
-                verify_png(png).map_err(error)?;
-                let asset = (Arc::from(part), Arc::clone(png));
-                assets.insert(id, asset.clone());
+                match format {
+                    ImageFormat::Png => verify_png(bytes),
+                    ImageFormat::Jpeg => verify_jpeg(bytes, &mut jpeg_pixels_left),
+                }
+                .map_err(error)?;
+                let asset = (Arc::from(part.as_str()), format, Arc::clone(bytes));
+                assets.insert(part, asset.clone());
                 asset
             };
             Ok(ResolvedBodyImage {
@@ -316,7 +407,8 @@ pub(super) fn resolve(
                 width,
                 height,
                 part_name,
-                png,
+                format,
+                bytes,
             })
         })
         .collect()
@@ -333,6 +425,45 @@ mod tests {
 
     const MAIN_RELS: &str = "word/_rels/document.xml.rels";
     const PNG: &str = "word/media/image1.png";
+    const JPEG: &[u8] = include_bytes!("../../../tests/fixtures/images/sample.jpg");
+
+    #[test]
+    fn jpeg_checks_format_and_pixel_budgets_before_decoding() {
+        let mut pixels_left = 24 * 12;
+        verify_jpeg(JPEG, &mut pixels_left).unwrap();
+        assert_eq!(pixels_left, 0);
+        assert!(
+            verify_jpeg(JPEG, &mut pixels_left)
+                .unwrap_err()
+                .contains("total pixel budget")
+        );
+        assert!(
+            verify_jpeg(&vec![0; MAX_IMAGE_BYTES + 1], &mut pixels_left)
+                .unwrap_err()
+                .contains("byte limit")
+        );
+        let frame = JPEG.windows(2).position(|b| b == b"\xff\xc0").unwrap();
+        let mut modified = JPEG.to_vec();
+        modified[frame + 5..frame + 7].copy_from_slice(&4097_u16.to_be_bytes());
+        assert!(
+            verify_jpeg(&modified, &mut pixels_left)
+                .unwrap_err()
+                .contains("pixel range")
+        );
+        modified[frame + 1] = 0xc2;
+        assert!(
+            verify_jpeg(&modified, &mut pixels_left)
+                .unwrap_err()
+                .contains("sequential")
+        );
+        modified = JPEG.to_vec();
+        modified.extend_from_slice(b"\xff\xd9");
+        assert!(
+            verify_jpeg(&modified, &mut (24 * 12))
+                .unwrap_err()
+                .contains("final EOI")
+        );
+    }
 
     fn fixture() -> ImportedDocument {
         let doc = ImportedDocument::open(include_bytes!("../../../assets/default.docx")).unwrap();
@@ -501,7 +632,8 @@ mod tests {
         package.put(relocated_rels, relationships.clone()).unwrap();
         let flow = resolve_sectioned_table_flow(&reopen(package.clone()), 640).unwrap();
         assert_eq!(flow.images[0].part_name.as_ref(), alternate);
-        assert_eq!(flow.images[0].png, png);
+        assert_eq!(flow.images[0].format, ImageFormat::Png);
+        assert_eq!(flow.images[0].bytes, png);
 
         let mut wrong_kind = relationships.clone();
         wrong_kind
@@ -524,8 +656,25 @@ mod tests {
         assert_rejected(&reopen(external), "must select internal media");
 
         let mut wrong_type = package.clone();
-        wrong_type.content_type(alternate, "image/jpeg").unwrap();
-        assert_rejected(&reopen(wrong_type), "requires image/png");
+        wrong_type.content_type(alternate, "image/gif").unwrap();
+        assert_rejected(&reopen(wrong_type), "requires image/png or image/jpeg");
+
+        let mut png_as_jpeg = package.clone();
+        png_as_jpeg.content_type(alternate, "image/jpeg").unwrap();
+        assert_rejected(&reopen(png_as_jpeg), "invalid JPEG data");
+
+        // The declared content type and actual bytes, not the part suffix,
+        // determine how this image is validated and painted.
+        let mut jpeg_with_png_name = package.clone();
+        jpeg_with_png_name
+            .content_type(alternate, "image/jpeg")
+            .unwrap();
+        jpeg_with_png_name
+            .parts
+            .insert(alternate.into(), Arc::from(JPEG));
+        let flow = resolve_sectioned_table_flow(&reopen(jpeg_with_png_name), 640).unwrap();
+        assert_eq!(flow.images[0].format, ImageFormat::Jpeg);
+        assert_eq!(flow.images[0].bytes.as_ref(), JPEG);
 
         let mut wrong_signature = package.clone();
         wrong_signature
@@ -533,7 +682,7 @@ mod tests {
             .insert(alternate.into(), Arc::from(&b"not PNG"[..]));
         assert_rejected(&reopen(wrong_signature), "PNG signature");
 
-        for invalid_width in [0, MAX_PNG_DIMENSION + 1] {
+        for invalid_width in [0, MAX_IMAGE_DIMENSION + 1] {
             let mut payload = png.to_vec();
             payload[16..20].copy_from_slice(&invalid_width.to_be_bytes());
             let mut oversized = package.clone();
@@ -541,7 +690,7 @@ mod tests {
             assert_rejected(&reopen(oversized), "supported pixel range");
         }
         assert!(
-            verify_png(&vec![0; MAX_PNG_BYTES + 1])
+            verify_png(&vec![0; MAX_IMAGE_BYTES + 1])
                 .unwrap_err()
                 .contains("byte limit")
         );
@@ -577,11 +726,11 @@ mod tests {
 
     #[test]
     fn image_extent_rounds_and_rejects_zero_and_overflow() {
-        assert_eq!(layout_extent(12700).unwrap(), 64);
-        assert_eq!(layout_extent(198).unwrap(), 1);
-        assert_eq!(layout_extent(298).unwrap(), 2);
+        assert_eq!(layout_extent(12700, "image").unwrap(), 64);
+        assert_eq!(layout_extent(198, "image").unwrap(), 1);
+        assert_eq!(layout_extent(298, "image").unwrap(), 2);
         for invalid in [0, 99, i64::MAX, 426_141_286_400] {
-            assert!(layout_extent(invalid).is_err(), "{invalid}");
+            assert!(layout_extent(invalid, "image").is_err(), "{invalid}");
         }
     }
 }

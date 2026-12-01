@@ -225,6 +225,12 @@ add source-mapped regions without changing shape keys
 [Inline PNG images (#133)](https://github.com/ReinderVosDeWael/rocx/issues/133)
 are the first atomic drawing layout slice
 ([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136), landed).
+[Guarded inline JPEG (#55)](http://forgejo.home/reinder/rocx/issues/55)
+reuses the PNG geometry for a single embedded image in a body paragraph.
+Validate matching MIME and bounded sequential grayscale/RGB JPEGs, publish
+original bytes as separate paint, and preserve media through neighboring
+text edits. Floating positions, progressive/CMYK JPEGs and additional
+formats are outside this slice.
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
 reserves additional row space without rewrapping or enlarging text hit boxes
 ([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).
@@ -233,6 +239,14 @@ add decoration-only paint ([PR #139](https://github.com/ReinderVosDeWael/rocx/pu
 [Explicit left tabs (#140)](https://github.com/ReinderVosDeWael/rocx/issues/140)
 add selectable advances without glyphs
 ([PR #142](https://github.com/ReinderVosDeWael/rocx/pull/142)).
+[Authored tabs (#46)](http://forgejo.home/reinder/rocx/issues/46) extend the
+same guarded profile to direct center and right stops. The alignment-only
+fixture pair exercises scalar hits, shape reuse, and wrap/page invalidation
+across Rust, Python and Wasm. All 161 native layout tests, 45 native/Wasm
+parity cases, TypeScript declarations, and the installed Python 3.15
+consumer passed locally. Python verified byte-identical previews, retained
+tab markup and unchanged non-main payloads. Unsupported tab modes remain
+guarded.
 [Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
 display stored text without evaluation or preview edits in the field paragraph
 ([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).
@@ -263,6 +277,12 @@ stack distinct notes in body reference order and spill only with their
 own reference rows. Exact fit, warm/cold placement, 38 native/Wasm
 parity cases, installed Python, and Firefox passed locally
 ([PR #153](https://github.com/ReinderVosDeWael/rocx/pull/153)).
+[Guarded note layout (#53)](http://forgejo.home/reinder/rocx/issues/53)
+starts with authored continuous footnote starts and decimal/Roman labels
+in existing page-bottom bands. Settings-only fixtures cover a changed
+reservation that moves the second note and its reference, and a case
+change that reuses both pages. Endnote flow and other restart modes remain
+open.
 [Direct Roman list labels (#150)](https://github.com/ReinderVosDeWael/rocx/issues/150)
 extend the fixed-gutter list profile without changing body scalar positions.
 Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed
@@ -278,6 +298,15 @@ under each new parent; existing single-level decimal and Roman lists remain
 unchanged. Rust, 40 native/Wasm parity cases, installed Python, and Firefox
 passed locally ([PR #157](https://github.com/ReinderVosDeWael/rocx/pull/157)).
 Overrides and explicit restart settings are deferred.
+[Direct alphabetic labels (Forgejo #49)](http://forgejo.home/reinder/rocx/issues/49)
+extend only the single-level fixed-gutter profile. Uppercase and lowercase
+roll over from Z to AA to BB while concrete instances count independently.
+The fixture pair changes only the number format and tests paint-only reuse,
+body scalar hits, and source-preserving previews across the experimental hosts.
+Both fixtures passed schema and relationship validation; 160 layout tests,
+seven numbering bridge tests, and 45 native/Wasm parity tests passed locally.
+Follow with a guarded literal Unicode bullet, then scope start overrides and
+restart rules separately from effective style and multilevel numbering.
 [Application-authored corpus (#158)](https://github.com/ReinderVosDeWael/rocx/issues/158)
 has a verified Writer admission baseline
 ([PR #160](https://github.com/ReinderVosDeWael/rocx/pull/160)).
@@ -336,6 +365,29 @@ passed, including preservation of the page-break paragraph markup.
 now resolve validated document defaults and paragraph-style ancestors,
 including empty-row metrics. Native integration passed. This slice does
 not add script routing or independently admit the original Writer file.
+Sectioned ordinary body faces ([#45](http://forgejo.home/reinder/rocx/issues/45))
+compose that cascade with `NextPage` page geometry in an explicit two-face
+opening. Keep stories, tables, lists, other rich inlines, mixed faces within
+a paragraph, theme/script routing, and fallback outside this slice.
+
+[Direct bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51)
+start with nonempty, disjoint pairs in one sectioned body paragraph.
+Ranges use the same Unicode-scalar offsets and selection as unmarked text
+without adding paint or invalidating cached placement. Bookmark paragraphs
+are read-only in layout previews. Qualify source ordering, invalid-pair
+rejection, and unrelated edit preservation across native, installed Python,
+and Wasm. The native integration test passes, including byte equality with
+the direct editor, and the independent fixtures pass OOXML/OPC validation.
+Internal links and comment ranges remain separate slices.
+
+[Guarded page borders (#47)](http://forgejo.home/reinder/rocx/issues/47)
+address the #57 catalog probe's initial `section 0: unsupported borderOffset`.
+Project explicit RGB single and dashed edges into a separate physical
+paint layer with page- or text-relative inset, section-local display, and
+front/back ordering. Five focused Rust tests passed on a clean target;
+four independent DOCX fixtures passed schema/OPC checks. Do not admit
+columns or claim that the full sections catalog is supported; those are
+separate admission gates.
 
 ## Experimental physical-page renderer (Forgejo #61)
 
@@ -353,6 +405,23 @@ the native mixed-size SVG byte for byte; all 44 existing layout parity
 cases, strict TypeScript, native/Wasm Clippy, and the Rust 1.88 renderer
 check passed. Independent librsvg rasters confirmed black ink on white
 paper in the mixed-size and later-section SVGs. Hosted runs are pending.
+
+[Guarded complex-field caches (Forgejo #52)](http://forgejo.home/reinder/rocx/issues/52)
+extend the sectioned profile to display stored plain text for direct clean
+`DATE` or `TIME` fields. Instructions are never evaluated; field paragraphs
+remain read-only and dirty, nested or malformed fields stay rejected.
+The full native layout suite, the installed Python consumer, and 46
+native/Wasm parity tests passed locally. Independent OOXML/OPC and readback
+checks confirm that an edit to the next paragraph preserves field markup
+and all non-main package payloads.
+
+[Standalone inline ellipse (#56)](http://forgejo.home/reinder/rocx/issues/56):
+the sectioned opener checks the locked-canvas form used by shape authoring
+and measures its intrinsic extent and solid RGB fill. It still rejects the
+paragraph until atomic pagination, separate paint in all three hosts, and
+the [no-body-hit policy](LAYOUT-PLAN.md#standalone-inline-ellipse-56) are
+qualified. The raw guard tests pass on Rust 1.88, and the independent
+fixture passes reproducibility, python-docx readback, schema and OPC checks.
 
 ## Active interface milestone: local MCP server (#52)
 

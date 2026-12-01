@@ -1,6 +1,6 @@
 //! Narrow fixed-grid table discovery for the workspace layout engine.
 use super::{
-    Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, content,
+    Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, bookmarks, content,
     font_sizes::SizeResolver, hyperlinks, inline_images, inline_page_breaks, missing_body,
     paragraph, sectioned, size_resolver, stories, unique_properties, verify_document_markup,
 };
@@ -49,11 +49,15 @@ pub struct ResolvedSectionedFlow {
     pub paragraphs: Vec<ResolvedParagraphSizes>,
     /// Guarded hyperlinks in physical inline order, one vector per paragraph.
     pub hyperlinks: Vec<Vec<hyperlinks::ResolvedBodyHyperlink>>,
+    /// Guarded bookmark pairs in physical body and inline order.
+    pub bookmarks: Vec<super::ResolvedBodyBookmark>,
     /// Guarded cached field and control text in physical inline order.
     pub stored_inlines: Vec<Vec<super::ResolvedStoredInline>>,
     pub tables: Vec<ResolvedFixedGridTable>,
     pub images: Vec<inline_images::ResolvedBodyImage>,
     pub footnotes: Vec<super::ResolvedFootnote>,
+    /// Direct, paintable borders in section order, including an implicit final section.
+    pub page_borders: Vec<Option<crate::PageBorders>>,
     /// Guarded standalone page-break runs in body order: original body block
     /// and final raw inline index (excluding pPr). Their run sizes are retained.
     pub trailing_page_breaks: Vec<(usize, usize)>,
@@ -63,7 +67,7 @@ pub struct ResolvedSectionedFlow {
 
 /// Check sectioned markup with fixed-grid tables, direct RGB body runs, and
 /// ordinary text hyperlinks to external HTTP(S) targets and image-only
-/// paragraphs with one embedded PNG in the body. A standalone trailing inline
+/// paragraphs with one embedded PNG or JPEG in the body. A standalone trailing inline
 /// page break may separate two ordinary text paragraphs in the same section.
 ///
 /// Allows default, first- and even-page header and footer references.
@@ -82,7 +86,9 @@ pub fn resolve_sectioned_table_flow(
         Some(&mut tables),
         Some(&mut images),
     )?;
+    let bookmarks = bookmarks::collect(body)?;
     let trailing_page_breaks = inline_page_breaks::collect(body)?;
+    let page_borders = super::page_borders::resolve(body)?;
     let even_page_stories = sectioned::verify_settings(
         doc,
         Profile::SectionedTableFlow,
@@ -114,10 +120,12 @@ pub fn resolve_sectioned_table_flow(
     Ok(ResolvedSectionedFlow {
         paragraphs,
         hyperlinks,
+        bookmarks,
         stored_inlines,
         tables,
         images,
         footnotes,
+        page_borders,
         trailing_page_breaks,
         even_page_stories,
     })

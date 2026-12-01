@@ -219,24 +219,23 @@ impl ExperimentalLayoutSession {
     }
 
     /// Open a DOCX with resolved font sizes and NextPage sections.
+    /// Eligible body rows support direct left, center, and right tab stops
+    /// without leaders, fallback stops, or soft wrapping.
     #[wasm_bindgen(js_name = openSizedSectionPages)]
     pub fn open_sized_section_pages(
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
     ) -> Result<ExperimentalSectionedPages, JsError> {
-        let bytes = docx_bytes(bytes)?;
-        let revision = self.next_revision()?;
-        let opened = self
-            .session
-            .open_sized_section_pages(&bytes.to_vec())
-            .map_err(js_error)?;
-        let snapshot_id = next_physical_snapshot_id()?;
-        self.revision = revision;
-        Ok(ExperimentalSectionedPages {
-            opened,
-            revision,
-            snapshot_id,
-        })
+        self.open_section_pages_with(bytes, LayoutSession::open_sized_section_pages)
+    }
+
+    /// Open ordinary body paragraphs across NextPage sections with the session's named faces.
+    #[wasm_bindgen(js_name = openDirectFontSectionPages)]
+    pub fn open_direct_font_section_pages(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
+    ) -> Result<ExperimentalSectionedPages, JsError> {
+        self.open_section_pages_with(bytes, LayoutSession::open_direct_font_section_pages)
     }
 
     /// Open a working-text draft for one zero-based editable paragraph.
@@ -261,6 +260,23 @@ impl ExperimentalLayoutSession {
 }
 
 impl ExperimentalLayoutSession {
+    fn open_section_pages_with(
+        &mut self,
+        bytes: JsValue,
+        open: fn(&mut LayoutSession, &[u8]) -> Result<SectionedPages, String>,
+    ) -> Result<ExperimentalSectionedPages, JsError> {
+        let bytes = docx_bytes(bytes)?;
+        let revision = self.next_revision()?;
+        let opened = open(&mut self.session, &bytes.to_vec()).map_err(js_error)?;
+        let snapshot_id = next_physical_snapshot_id()?;
+        self.revision = revision;
+        Ok(ExperimentalSectionedPages {
+            opened,
+            revision,
+            snapshot_id,
+        })
+    }
+
     fn open_pages_with(
         &mut self,
         bytes: JsValue,
@@ -500,6 +516,12 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&links)
     }
 
+    /// Copy read-only source bookmark ranges in body order, or [].
+    #[wasm_bindgen(unchecked_return_type = "readonly ExperimentalLayoutBookmarkRange[]")]
+    pub fn bookmarks(&self) -> Result<JsValue, JsError> {
+        to_js(&self.snapshot.bookmarks())
+    }
+
     /// Copy body underline paint: [] if empty, undefined if the sheet is missing.
     #[wasm_bindgen(js_name = pageUnderlines, unchecked_return_type = "readonly ExperimentalLayoutUnderlineSegment[] | undefined")]
     pub fn page_underlines(
@@ -543,6 +565,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// Copy page border paint: [] if unpainted, undefined if the sheet is missing.
+    #[wasm_bindgen(js_name = pageBorders, unchecked_return_type = "readonly ExperimentalLayoutPageBorderPaint[] | undefined")]
+    pub fn page_borders(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(borders) = self.snapshot.page_borders(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&borders)
+    }
+
     /// Copy body image placements for a zero-based sheet: [] if empty, undefined if missing.
     #[wasm_bindgen(js_name = pageImages, unchecked_return_type = "readonly ExperimentalLayoutImagePlacement[] | undefined")]
     pub fn page_images(
@@ -562,6 +597,14 @@ impl ExperimentalPhysicalLayoutSnapshot {
         self.snapshot
             .image_png(part_name)
             .map_or(JsValue::UNDEFINED, |png| Uint8Array::from(png).into())
+    }
+
+    /// Copy the original bytes of a supported image, or return undefined if absent.
+    #[wasm_bindgen(js_name = imageBytes, unchecked_return_type = "Uint8Array<ArrayBuffer> | undefined")]
+    pub fn image_bytes(&self, part_name: &str) -> JsValue {
+        self.snapshot
+            .image_bytes(part_name)
+            .map_or(JsValue::UNDEFINED, |bytes| Uint8Array::from(bytes).into())
     }
 
     /// True if a sheet exists only to satisfy section-start parity, or undefined if missing.

@@ -23,6 +23,7 @@ export function formattingBlocks() {
     p("First-line indent=18 pt; keep lines/next, page-break-before and widow control explicitly false.",
       { firstLineIndent: 18, keepTogether: false, keepWithNext: false, pageBreakBefore: false, widowControl: false, bidi: false }),
   );
+  // Authoring gallery; the guarded layout samples are physical-aligned-tabs.
   for (const alignment of ["left", "center", "right", "decimal", "bar", "clear", "start", "end"]) {
     blocks.push(para([text(`Tab ${alignment}`), tab, text("123.45")], { tabStops: [tabStop(216, alignment)] }));
   }

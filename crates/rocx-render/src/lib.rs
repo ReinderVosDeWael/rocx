@@ -6,7 +6,11 @@ use std::{
     sync::Arc,
 };
 
-use rocx_layout::{LayoutSession, PhysicalSnapshot, StoryKind, outline};
+use base64::{display::Base64Display, engine::general_purpose::STANDARD};
+use rocx_layout::{
+    ImagePlacement, LayoutSession, PageBorderPaint, PageBorderSide, PageBorderStyle,
+    PhysicalSnapshot, StoryKind, outline,
+};
 use ttf_parser::{Face, Tag, head::IndexToLocationFormat};
 
 /// A page feature outside the body-ink profile.
@@ -16,10 +20,8 @@ pub enum Layer {
     Footer,
     ListLabels,
     Tables,
-    GlyphColors,
     Links,
     Images,
-    Underlines,
     Footnotes,
 }
 
@@ -32,6 +34,7 @@ pub enum RenderError {
     MissingFace { slot: u8 },
     UnsupportedFace { slot: u8 },
     InvalidGlyph { slot: u8, glyph: u32 },
+    MissingImage { page: usize, body_index: usize },
 }
 
 impl RenderError {
@@ -45,6 +48,7 @@ impl RenderError {
             Self::MissingFace { .. } => "MissingFace",
             Self::UnsupportedFace { .. } => "UnsupportedFace",
             Self::InvalidGlyph { .. } => "InvalidGlyph",
+            Self::MissingImage { .. } => "MissingImage",
         }
     }
 }
@@ -62,6 +66,12 @@ impl fmt::Display for RenderError {
             Self::UnsupportedFace { slot } => write!(f, "unsupported font face in slot {slot}"),
             Self::InvalidGlyph { slot, glyph } => {
                 write!(f, "invalid glyph {glyph} in face slot {slot}")
+            }
+            Self::MissingImage { page, body_index } => {
+                write!(
+                    f,
+                    "missing embedded image at body block {body_index} on page {page}"
+                )
             }
         }
     }
@@ -92,6 +102,7 @@ impl PagePainter {
 
     /// Serialize a self-contained, white-paper SVG from an existing snapshot.
     /// Dimensions are in points; the viewBox and positions use 1/64 point.
+    /// Direct body glyph colors and solid underlines use snapshot paint data.
     /// Unsupported layers and non-static/non-TrueType resources fail closed.
     pub fn paint_page_svg(
         &mut self,
@@ -134,7 +145,10 @@ impl PagePainter {
         let mut parsed_faces = [None, None];
         let mut used = BTreeSet::new();
         let mut body = String::new();
-        for (row, placement) in rows.iter().zip(placements.iter()) {
+        let mut colors = snapshot
+            .page_glyph_colors(page)
+            .ok_or_else(|| invalid.clone())?;
+        for (row_index, (row, placement)) in rows.iter().zip(placements.iter()).enumerate() {
             if (row.paragraph, row.line) != (placement.paragraph, placement.line) {
                 return Err(invalid);
             }
@@ -147,6 +161,19 @@ impl PagePainter {
             let slot = snapshot
                 .paragraph_font_slot(row.paragraph)
                 .ok_or_else(|| invalid.clone())?;
+            let (row_colors, rest) =
+                colors.split_at(colors.partition_point(|span| span.row == row_index));
+            colors = rest;
+            let mut previous_end = 0;
+            for span in row_colors {
+                if span.start < previous_end
+                    || span.end <= span.start
+                    || span.end > line.glyphs.len()
+                {
+                    return Err(invalid);
+                }
+                previous_end = span.end;
+            }
             if line.glyphs.is_empty() {
                 continue;
             }
@@ -160,7 +187,8 @@ impl PagePainter {
                     Some(parse_face(bytes).ok_or(RenderError::UnsupportedFace { slot })?);
             }
             let face = parsed_faces[i].as_ref().unwrap();
-            for g in &line.glyphs {
+            let mut row_colors = row_colors.iter().peekable();
+            for (glyph_index, g) in line.glyphs.iter().enumerate() {
                 if g.font_size <= 0 {
                     return Err(invalid);
                 }
@@ -187,12 +215,45 @@ impl PagePainter {
                 let x = i64::from(row.x) + i64::from(g.x);
                 let y = i64::from(row.baseline) + i64::from(g.y);
                 used.insert((slot, id));
-                writeln!(
+                while row_colors
+                    .peek()
+                    .is_some_and(|span| span.end <= glyph_index)
+                {
+                    row_colors.next();
+                }
+                write!(
                     body,
-                    r##"<use href="#f{slot}g{id}" transform="translate({x} {y}) scale({scale} -{scale})"/>"##
+                    r##"<use href="#f{slot}g{id}" transform="translate({x} {y}) scale({scale} -{scale})""##
                 )
                 .unwrap();
+                if let Some(span) = row_colors.peek().filter(|span| span.start <= glyph_index) {
+                    write_fill(&mut body, span.rgb);
+                }
+                body.push_str("/>\n");
             }
+        }
+        if !colors.is_empty() {
+            return Err(invalid);
+        }
+        // Match the reference painter: decoration goes over the body glyphs.
+        for span in snapshot
+            .page_underlines(page)
+            .ok_or_else(|| invalid.clone())?
+        {
+            let width = i64::from(span.right) - i64::from(span.left);
+            if width <= 0 || span.thickness <= 0 {
+                return Err(invalid);
+            }
+            write!(
+                body,
+                r#"<rect x="{}" y="{}" width="{width}" height="{}""#,
+                span.left, span.top, span.thickness,
+            )
+            .unwrap();
+            if let Some(rgb) = span.rgb {
+                write_fill(&mut body, rgb);
+            }
+            body.push_str("/>\n");
         }
         let (w, h) = (spec.width, spec.height);
         let mut svg = format!(
@@ -206,13 +267,129 @@ impl PagePainter {
                 .unwrap();
             writeln!(svg, r#"<path id="f{slot}g{id}" d="{path}"/>"#).unwrap();
         }
-        svg.push_str(
-            "</defs>\n<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n<g fill=\"black\">\n",
-        );
+        let images = snapshot.page_images(page).ok_or_else(|| invalid.clone())?;
+        let image_ink = write_images(&mut svg, images, |part| snapshot.image_bytes(part), page)?;
+        svg.push_str("</defs>\n<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n");
+        let borders = snapshot.page_borders(page).ok_or_else(|| invalid.clone())?;
+        write_page_borders(&mut svg, borders, true, page)?;
+        svg.push_str("<g fill=\"black\">\n");
         svg.push_str(&body);
-        svg.push_str("</g>\n</svg>\n");
+        svg.push_str("</g>\n");
+        svg.push_str(&image_ink);
+        write_page_borders(&mut svg, borders, false, page)?;
+        svg.push_str("</svg>\n");
         Ok(svg)
     }
+}
+
+fn write_images<'a>(
+    defs: &mut String,
+    images: &[ImagePlacement],
+    image_bytes: impl Fn(&str) -> Option<&'a [u8]>,
+    page: usize,
+) -> Result<String, RenderError> {
+    let invalid = RenderError::InvalidPageGeometry { page };
+    let mut parts = BTreeMap::new();
+    let mut placed = String::new();
+    for image in images {
+        let (x, y, w, h) = (image.x, image.top, image.width, image.height);
+        if w <= 0 || h <= 0 {
+            return Err(invalid);
+        }
+        let mime = match image.mime_type {
+            "image/png" => "image/png",
+            "image/jpeg" => "image/jpeg",
+            _ => {
+                return Err(RenderError::UnsupportedLayer {
+                    page,
+                    layer: Layer::Images,
+                });
+            }
+        };
+        let next_id = parts.len();
+        let id = match parts.entry(image.part_name.as_ref()) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                let bytes =
+                    image_bytes(image.part_name.as_ref()).ok_or(RenderError::MissingImage {
+                        page,
+                        body_index: image.body_index,
+                    })?;
+                let payload = Base64Display::new(bytes, &STANDARD);
+                writeln!(
+                    defs,
+                    r#"<image id="m{next_id}" width="1" height="1" preserveAspectRatio="none" href="data:{mime};base64,{payload}"/>"#
+                )
+                .unwrap();
+                *entry.insert(next_id)
+            }
+        };
+        writeln!(
+            placed,
+            r##"<use href="#m{id}" transform="translate({x} {y}) scale({w} {h})"/>"##
+        )
+        .unwrap();
+    }
+    Ok(placed)
+}
+
+fn write_fill(svg: &mut String, [r, g, b]: [u8; 3]) {
+    write!(svg, r##" fill="#{r:02x}{g:02x}{b:02x}""##).unwrap();
+}
+
+fn write_page_borders(
+    svg: &mut String,
+    borders: &[PageBorderPaint],
+    behind: bool,
+    page: usize,
+) -> Result<(), RenderError> {
+    for border in borders.iter().filter(|border| border.behind == behind) {
+        let PageBorderPaint {
+            side,
+            style,
+            rgb,
+            left,
+            top,
+            right,
+            bottom,
+            ..
+        } = *border;
+        let width = i64::from(right) - i64::from(left);
+        let height = i64::from(bottom) - i64::from(top);
+        if width <= 0 || height <= 0 {
+            return Err(RenderError::InvalidPageGeometry { page });
+        }
+        match style {
+            PageBorderStyle::Single => {
+                write!(
+                    svg,
+                    r#"<rect x="{left}" y="{top}" width="{width}" height="{height}""#
+                )
+                .unwrap();
+                write_fill(svg, rgb);
+                svg.push_str("/>\n");
+            }
+            PageBorderStyle::Dashed => {
+                let vertical = matches!(side, PageBorderSide::Left | PageBorderSide::Right);
+                let (thickness, x1, y1, x2, y2) = if vertical {
+                    let x = (f64::from(left) + f64::from(right)) / 2.0;
+                    (width, x, f64::from(top), x, f64::from(bottom))
+                } else {
+                    let y = (f64::from(top) + f64::from(bottom)) / 2.0;
+                    (height, f64::from(left), y, f64::from(right), y)
+                };
+                let [r, g, b] = rgb;
+                let dash = 3 * thickness;
+                let gap = 2 * thickness;
+                writeln!(
+                    svg,
+                    r##"<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="#{r:02x}{g:02x}{b:02x}" stroke-width="{thickness}" stroke-linecap="butt" stroke-dasharray="{dash} {gap}"/>"##
+                )
+                .unwrap();
+            }
+        }
+    }
+    Ok(())
 }
 
 fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> {
@@ -227,13 +404,7 @@ fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> 
         ),
         (Layer::ListLabels, nonempty(snapshot.page_list_labels(page))),
         (Layer::Tables, nonempty(snapshot.page_table_rows(page))),
-        (Layer::Underlines, nonempty(snapshot.page_underlines(page))),
-        (
-            Layer::GlyphColors,
-            nonempty(snapshot.page_glyph_colors(page)),
-        ),
         (Layer::Links, nonempty(snapshot.page_links(page))),
-        (Layer::Images, nonempty(snapshot.page_images(page))),
         (Layer::Footnotes, nonempty(snapshot.page_footnotes(page))),
     ]
     .into_iter()
@@ -292,5 +463,41 @@ fn is_empty_outline(face: &Face<'_>, id: u16) -> bool {
             .get(start..end)
             .is_some_and(|data| data.len() >= 10 && data.starts_with(&[0, 0])),
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_image_parts_share_one_definition() {
+        let first = ImagePlacement {
+            body_index: 1,
+            part_name: Arc::from("word/media/image1.png"),
+            mime_type: "image/png",
+            x: 1,
+            top: 2,
+            width: 3,
+            height: 4,
+        };
+        let second = ImagePlacement {
+            body_index: 2,
+            width: 5,
+            ..first.clone()
+        };
+        let mut defs = String::new();
+        let ink =
+            write_images(&mut defs, &[first.clone(), second], |_| Some(b"fixture"), 0).unwrap();
+        assert_eq!(defs.matches("<image ").count(), 1);
+        assert_eq!(ink.matches(r##"href="#m0""##).count(), 2);
+        assert!(ink.contains("scale(3 4)") && ink.contains("scale(5 4)"));
+        assert_eq!(
+            write_images(&mut defs, &[first], |_| None, 3),
+            Err(RenderError::MissingImage {
+                page: 3,
+                body_index: 1
+            }),
+        );
     }
 }

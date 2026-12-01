@@ -233,12 +233,23 @@ export interface ExperimentalLayoutLinkRegion {
   readonly rect: ExperimentalLayoutSelectionRect;
 }
 
+/** One nonempty, read-only bookmark range in an original body paragraph. */
+export interface ExperimentalLayoutBookmarkRange {
+  readonly name: string;
+  readonly paragraph: number;
+  /** Inclusive paragraph scalar offset. */
+  readonly start: number;
+  /** Exclusive paragraph scalar offset. */
+  readonly end: number;
+}
+
 /** One atomically placed body image. Geometry uses page-local 1/64 pt. */
 export interface ExperimentalLayoutImagePlacement {
   /** Zero-based position in the source body. */
   readonly body_index: number;
-  /** Internal package part name; pass it to imagePng, not fetch. */
+  /** Internal package part name; pass it to imageBytes, not fetch. */
   readonly part_name: string;
+  readonly mime_type: "image/png" | "image/jpeg";
   readonly x: number;
   readonly top: number;
   readonly width: number;
@@ -246,6 +257,18 @@ export interface ExperimentalLayoutImagePlacement {
 }
 
 /** Solid underline paint in page-local 1/64 pt, with a half-open scalar range. */
+/** Page-local border stroke band in 1/64 pt, outside the hit layer. */
+export interface ExperimentalLayoutPageBorderPaint {
+  readonly side: "left" | "right" | "top" | "bottom";
+  readonly style: "single" | "dashed";
+  readonly rgb: readonly [number, number, number];
+  readonly behind: boolean;
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
 export interface ExperimentalLayoutUnderlineSegment {
   readonly paragraph: number;
   readonly start: number;

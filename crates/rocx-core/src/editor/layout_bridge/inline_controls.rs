@@ -211,6 +211,6 @@ mod tests {
         };
         assert_eq!(stored.inline_index, 1);
         assert_eq!(stored.text, "Saved & ready");
-        assert!(stored.control);
+        assert_eq!(stored.kind, stored_fields::StoredInlineKind::Control);
     }
 }

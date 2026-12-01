@@ -267,6 +267,8 @@ pub async fn generate(output: &Path) -> Result<()> {
     blocks.push(p(
         "Page borders: navy single top/bottom and gray dashed left/right; first page, offset from page, behind text.",
     ));
+    // The experimental layout page-border fixture isolates these edge styles
+    // and placement settings from the catalog's other section features.
     let horizontal = PageBorder {
         style: BorderLine::Single,
         size: Some(12),
