@@ -66,22 +66,9 @@ UV_PROJECT_ENVIRONMENT=.venv-opencode uv run --no-sync pytest -q tests/python_bi
 
 ## CI and deployment
 
-`.github/workflows/docs.yml` builds and uploads a downloadable preview artifact
-for pull requests, main-branch pushes and manual runs. Every push to `main`
-automatically deploys the successfully built site to GitHub Pages. Manual runs
-on `main` also redeploy; pull requests and manual runs on other branches never
-deploy. Failed builds prevent deployment.
-
-Repository setup:
-
-1. Configure GitHub Pages to use GitHub Actions. Ensure the `github-pages`
-   environment permits main-branch deployment without manual approval if fully
-   automatic publication is required.
-2. Confirm `site_url` matches the intended Pages project path.
-
-No deployment input or repository-variable opt-in is needed. Main-branch runs
-are not canceled while deploying; newer pull-request preview builds can cancel
-older previews. The deploy job uses the Pages artifact and deployment actions
-with job-scoped `pages:write` / `id-token:write` permissions. The workflow does
-not itself configure repository Pages settings. No hosted CI or deployment
-success is implied by a local build.
+[Forgejo Actions](../.forgejo/workflows/docs.yml) builds and uploads
+`documentation-preview` for pull requests, `main` pushes, and manual runs.
+The artifact contains the generated `target/docs-website` site. Forgejo
+does not deploy this artifact as a public Pages site. GitHub Pages on
+the historical repository is unchanged; choose and configure a separate
+static hosting destination before automating deployment from Forgejo.
