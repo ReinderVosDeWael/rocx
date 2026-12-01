@@ -43,7 +43,7 @@ mcp-bridge = []
 layout-bridge = []
 
 [dependencies]
-pyo3 = { version = "0.30", optional = true, features = ["abi3-py312"] }
+pyo3 = { version = "0.30", optional = true, features = ["abi3-py315"] }
 # ZIP 9.8 raises the minimum Rust version to 1.89.
 zip = { version = "~9.7.3", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
