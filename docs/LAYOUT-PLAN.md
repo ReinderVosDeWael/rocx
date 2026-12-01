@@ -332,6 +332,12 @@ media through a separate renderer layer. Holding dimensions fixed,
 changing PNG contents should not invalidate body placement. Defer mixed
 text/image rows, cropping, transforms, external media and floating objects.
 
+For [#135](https://github.com/ReinderVosDeWael/rocx/issues/135), support an
+explicit `atLeast` paragraph line height. Reserve the greater of the
+direct minimum and the font row's natural height. Retain baseline and
+caret bounds from the font; use the reserved height throughout page fit,
+keep rules, widow/orphan checks, and cache lookahead.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

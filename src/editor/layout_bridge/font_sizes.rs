@@ -74,6 +74,68 @@ impl<'a> SizeResolver<'a> {
         result.map_err(|message| unsupported("styles", message).into())
     }
 
+    pub(super) fn verify_image_defaults(&mut self, styles: Option<&Node>) -> Result<()> {
+        let check: Check<()> = (|| {
+            if let Some(id) = self.catalog.default_paragraph()? {
+                if id != "Normal" {
+                    return Err(
+                        "image paragraphs require the default Normal style or no default".into(),
+                    );
+                }
+                if self
+                    .catalog
+                    .by_id
+                    .get(id)
+                    .and_then(|style| *style)
+                    .is_some_and(|style| style.child("w:basedOn").is_some())
+                {
+                    return Err("image paragraphs do not support a base style for Normal".into());
+                }
+            }
+            let mut active = false;
+            for style in styles
+                .into_iter()
+                .flat_map(Node::elements)
+                .filter(|style| style.name == "w:style" && style.get("w:type") == Some("character"))
+            {
+                if !style_default(style)? {
+                    continue;
+                }
+                if active {
+                    return Err("duplicate default character styles".into());
+                }
+                active = true;
+                let id = required_id(style, "w:styleId")?;
+                if !matches!(self.catalog.by_id.get(id), Some(Some(_))) {
+                    return Err(format!("duplicate active style ID {id:?}"));
+                }
+                shape(
+                    style,
+                    &["w:type", "w:styleId", "w:default", "w:customStyle"],
+                    true,
+                )?;
+                super::unique_properties(style)?;
+                for child in style.elements() {
+                    match child.name.as_str() {
+                        "w:name" | "w:aliases" | "w:uiPriority" | "w:semiHidden"
+                        | "w:unhideWhenUsed" | "w:qFormat" | "w:rsid" => {
+                            shape(child, &["w:val"], false)?
+                        }
+                        "w:rPr" => shape(child, &[], false)?,
+                        _ => {
+                            return Err(format!(
+                                "unsupported {} in default character style",
+                                child.name
+                            ));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })();
+        check.map_err(|message| unsupported("styles", message).into())
+    }
+
     pub(super) fn paragraph(
         &mut self,
         paragraph: &'a Node,

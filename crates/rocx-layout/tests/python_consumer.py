@@ -147,6 +147,7 @@ def check(args, target):
         check_minimum_table_row_height(session, target)
         check_direct_run_colors(session, target)
         check_direct_hyperlinks(session, target)
+        check_inline_png(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -643,6 +644,35 @@ def check_direct_hyperlinks(session, target):
             assert set(before.namelist()) == set(after.namelist())
             changed = {n for n in before.namelist() if before.read(n) != after.read(n)}
             assert changed == {"word/document.xml"}
+
+
+def check_inline_png(session, target):
+    from docx import Document
+
+    for suffix in ("", "-alternate"):
+        path = TESTS / "fixtures" / f"physical-inline-png{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == 3
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_images_json(page)) == output["images"]
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+        image, = native[1]["images"]
+        assert snapshot.page_images_json(3) is None
+        assert snapshot.image_png("word/media/absent.png") is None
+        assert snapshot.hit_test(1, image["x"], image["top"]) is None
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--image-edit")
+        doc = Document(BytesIO(edited))
+        assert doc.paragraphs[2].text == "Af!ter"
+        assert len(doc.inline_shapes) == 1
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert set(before.namelist()) == set(after.namelist())
+            assert snapshot.image_png(image["part_name"]) == before.read(image["part_name"])
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@ import init, {
   plainSection,
   type ExperimentalLayoutCaretBox,
   type ExperimentalLayoutGlyphColorSpan,
+  type ExperimentalLayoutImagePlacement,
   type ExperimentalLayoutLinkRegion,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
@@ -145,6 +146,31 @@ physical.pageLinks(0).length;
 physical.pageLinks("0");
 // @ts-expect-error Only physical snapshots have link regions.
 snapshot.pageLinks(0);
+const images: readonly ExperimentalLayoutImagePlacement[] | undefined = physical.pageImages(0);
+const image = images?.[0];
+if (image) {
+  const { body_index, x, top, width, height }: Record<"body_index" | "x" | "top" | "width" | "height", number> = image;
+  const png: Uint8Array<ArrayBuffer> | undefined = physical.imagePng(image.part_name);
+  // @ts-expect-error Image placement keys follow Rust, not camelCase.
+  image.partName;
+  // @ts-expect-error Image placements are read-only.
+  image.width = 0;
+  void [body_index, x, top, width, height, png];
+}
+// @ts-expect-error The image placement array is read-only.
+images?.pop();
+// @ts-expect-error A missing sheet returns undefined.
+physical.pageImages(0).length;
+// @ts-expect-error Image placements require a numeric sheet index.
+physical.pageImages("0");
+// @ts-expect-error Image data requires an internal part name.
+physical.imagePng(0);
+// @ts-expect-error A part name may not resolve to PNG bytes.
+physical.imagePng("missing.png").length;
+// @ts-expect-error Only physical snapshots expose image placements and bytes.
+snapshot.pageImages(0);
+// @ts-expect-error Only physical snapshots expose image placements and bytes.
+snapshot.imagePng("missing.png");
 const hit = physical.hitTest(0, 0, 0);
 if (hit) {
   const caret: ExperimentalLayoutCaretBox | undefined = physical.caretBox(hit, "upstream");

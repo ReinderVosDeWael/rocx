@@ -13,6 +13,7 @@ use crate::{
 use crate::{
     glyph_colors::{self, GlyphColorSpan},
     hyperlinks::{self, BodyPaint, PageLinks},
+    inline_images::{self, ImageInput, PageImages, PlacedImage, PreparedImages},
 };
 
 /// Page dimensions, margin insets and paragraph spacing, all in 1/64 point.
@@ -68,6 +69,8 @@ pub struct PhysicalSnapshot {
     parity_blanks: Vec<usize>,
     #[serde(skip)]
     pub(crate) links: PageLinks,
+    #[serde(skip)]
+    pub(crate) images: PageImages,
 }
 
 impl PhysicalSnapshot {
@@ -109,6 +112,7 @@ struct CachedParagraph {
     lines: Weak<Vec<Line>>,
     style: FlowStyle,
     table: Option<Arc<PreparedTable>>,
+    image_extent: Option<(i32, i32)>,
 }
 
 #[derive(Clone, Copy)]
@@ -231,12 +235,20 @@ type Cursor = (usize, usize);
 struct FlowLines<'a> {
     paragraphs: &'a [Arc<Vec<Line>>],
     tables: Option<&'a PreparedTables>,
+    images: Option<&'a PreparedImages<'a>>,
 }
 
 #[derive(Default)]
 struct Layers<'a> {
     tables: Option<&'a PreparedTables>,
+    images: Option<&'a PreparedImages<'a>>,
     paint: BodyPaint<'a>,
+}
+
+pub(crate) struct SectionAssets<'a> {
+    pub(crate) tables: &'a [TableInput],
+    pub(crate) images: &'a [ImageInput],
+    pub(crate) paint: BodyPaint<'a>,
 }
 
 impl<'a> FlowLines<'a> {
@@ -244,11 +256,18 @@ impl<'a> FlowLines<'a> {
         self.tables?.get(&block)
     }
 
+    fn image(self, block: usize) -> Option<&'a ImageInput> {
+        self.images?.get(&block).copied()
+    }
+
     fn next(self, (mut block, mut line): Cursor) -> Option<Cursor> {
         while let Some(text) = self.paragraphs.get(block) {
-            let count = self
-                .table(block)
-                .map_or(text.len(), |table| table.rows.len());
+            let count = if self.image(block).is_some() {
+                1
+            } else {
+                self.table(block)
+                    .map_or(text.len(), |table| table.rows.len())
+            };
             if line < count {
                 return Some((block, line));
             }
@@ -264,13 +283,14 @@ struct FlowTail {
     cursor: Cursor,
     bottom: i32,
     gap: i64,
-    table: bool,
+    non_text: bool,
 }
 
 #[derive(Clone, Debug)]
 struct ComposedPage {
     rows: Arc<Vec<Row>>,
     tables: Arc<Vec<TableRow>>,
+    images: Option<Arc<Vec<PlacedImage>>>,
     layout: Page,
     start: Cursor,
     tail: FlowTail,
@@ -464,6 +484,47 @@ impl LayoutSession {
             Layers {
                 tables: tables.as_ref(),
                 paint,
+                ..Layers::default()
+            },
+        )
+    }
+
+    pub(crate) fn layout_sectioned_asset_pages(
+        &mut self,
+        text: &[String],
+        sections: &[crate::SectionPages],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        SectionAssets {
+            tables,
+            images,
+            paint,
+        }: SectionAssets<'_>,
+    ) -> Result<PhysicalSnapshot, String> {
+        if images.is_empty() {
+            return self
+                .layout_sectioned_painted_pages(text, sections, styles, sizes, tables, paint);
+        }
+        let images = inline_images::prepare(images, sections)?;
+        let tables = (!tables.is_empty())
+            .then(|| self.prepare_tables(tables, sections))
+            .transpose()?;
+        if tables
+            .as_ref()
+            .is_some_and(|tables| images.keys().any(|index| tables.contains_key(index)))
+        {
+            return Err("image and table projections overlap".into());
+        }
+        self.layout_page_plan(
+            text,
+            sections,
+            Styles::Explicit(styles),
+            Some(sizes),
+            true,
+            Layers {
+                tables: tables.as_ref(),
+                images: Some(&images),
+                paint,
             },
         )
     }
@@ -492,6 +553,7 @@ impl LayoutSession {
         let flow = FlowLines {
             paragraphs: &paragraphs,
             tables: None,
+            images: None,
         };
         let start = flow.next((0, 0)).ok_or("story band has no rows")?;
         let font = self
@@ -548,7 +610,11 @@ impl LayoutSession {
         styles: Styles<'_>,
         sizes: Option<&[ParagraphSize]>,
         sectioned: bool,
-        Layers { tables, paint }: Layers<'_>,
+        Layers {
+            tables,
+            images,
+            paint,
+        }: Layers<'_>,
     ) -> Result<PhysicalSnapshot, String> {
         if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
             return Err("expected one flow style per paragraph".into());
@@ -597,6 +663,7 @@ impl LayoutSession {
             Some(sizes) => {
                 self.paragraph_geometry_filtered(paragraphs, width_for, sizes, |index| {
                     tables.is_some_and(|t| t.contains_key(&index))
+                        || images.is_some_and(|i| i.contains_key(&index))
                 })?
             }
             None => {
@@ -620,6 +687,7 @@ impl LayoutSession {
             FlowLines {
                 paragraphs: &geometry,
                 tables,
+                images,
             },
             styles,
             &plan,
@@ -632,6 +700,7 @@ impl LayoutSession {
         let mut page_metrics = Vec::with_capacity(count);
         let mut table_rows = Vec::new();
         let mut parity_blanks = Vec::new();
+        let mut page_images = PageImages::default();
         for (section, (geometry, cached)) in plan.iter().zip(&self.physical.sections).enumerate() {
             let next_is_odd = rows.len().is_multiple_of(2);
             let needs_blank = match sections[section].start {
@@ -648,6 +717,9 @@ impl LayoutSession {
                 if tables.is_some() {
                     table_rows.push(Arc::new(Vec::new()));
                 }
+                if let Some(images) = images {
+                    page_images.push_page(&[], images);
+                }
                 page_metrics.push(PageMetrics {
                     section: section - 1,
                     spec: plan[section - 1].spec,
@@ -658,6 +730,10 @@ impl LayoutSession {
                 rows.push(Arc::clone(&page.rows));
                 if tables.is_some() {
                     table_rows.push(Arc::clone(&page.tables));
+                }
+                if let Some(images) = images {
+                    page_images
+                        .push_page(page.images.as_deref().map_or(&[], Vec::as_slice), images);
                 }
                 page_metrics.push(PageMetrics {
                     section,
@@ -688,6 +764,7 @@ impl LayoutSession {
             glyph_colors,
             parity_blanks,
             links: PageLinks::default(),
+            images: page_images,
         };
         snapshot.links = hyperlinks::paint(&snapshot, paint.links);
         Ok(snapshot)
@@ -815,6 +892,7 @@ impl PhysicalCache {
                 lines: Arc::downgrade(lines),
                 style: styles.get(index),
                 table: flow.table(index).cloned(),
+                image_extent: flow.image(index).map(|image| (image.width, image.height)),
             })
             .collect();
         self.sections = sections;
@@ -850,6 +928,10 @@ impl ComposedPage {
             .enumerate()
             .any(|(index, (lines, old))| {
                 let block = first + index;
+                if let Some(image) = flow.image(block) {
+                    return old.image_extent != Some((image.width, image.height))
+                        || old.style != styles.get(block);
+                }
                 if let Some(table) = flow.table(block) {
                     let begin = if block == first { self.start.1 } else { 0 };
                     let end = if block == last_block {
@@ -880,6 +962,7 @@ impl ComposedPage {
                 // their placement via a break-before flag. Conservatively
                 // invalidate all pages consuming a changed keep-lines flag.
                 old.table.is_some()
+                    || old.image_extent.is_some()
                     || Arc::as_ptr(lines) != old.lines.as_ptr()
                     || placement != old.style
                     || (index != 0 && !lines.is_empty() && style.page_break_before)
@@ -898,6 +981,10 @@ impl ComposedPage {
             // above, so its wrap and the entire placed segment are unchanged.
             return Ok(true);
         }
+        if let Some(image) = flow.image(paragraph) {
+            let top = following_top(last, paragraph, styles, 0);
+            return Ok(top + i64::from(image.height) > i64::from(page.limit));
+        }
         if let Some(table) = flow.table(paragraph) {
             let top = following_top(last, paragraph, styles, 0);
             return Ok(top + table.start_height(line) > i64::from(page.limit));
@@ -911,7 +998,7 @@ impl ComposedPage {
             last,
             paragraph,
             styles,
-            if last.table {
+            if last.non_text {
                 0
             } else {
                 last.gap.max(next_metrics.gap)
@@ -1051,6 +1138,7 @@ fn compose_page(
 ) -> Result<ComposedPage, String> {
     let mut rows: Vec<Row> = Vec::new();
     let mut tables = Vec::new();
+    let mut images = Vec::new();
     let mut next = Some(start);
     let mut tail: Option<FlowTail> = None;
     let mut widow_stop = None;
@@ -1067,12 +1155,39 @@ fn compose_page(
                 cursor: (start.0, header.row),
                 bottom: top,
                 gap: 0,
-                table: true,
+                non_text: true,
             });
             tables.push(placed);
         }
     }
     while let Some((paragraph, line)) = next {
+        if let Some(image) = flow.image(paragraph) {
+            let top = tail.map_or(i64::from(page.top), |previous| {
+                following_top(previous, paragraph, styles, 0)
+            });
+            let bottom = top + i64::from(image.height);
+            if bottom > i64::from(page.limit) {
+                if tail.is_none() {
+                    return Err(format!(
+                        "body block {paragraph}: image does not fit on a page"
+                    ));
+                }
+                break;
+            }
+            images.push(PlacedImage {
+                body_index: paragraph,
+                x: page.left,
+                top: top as i32,
+            });
+            tail = Some(FlowTail {
+                cursor: (paragraph, line),
+                bottom: bottom as i32,
+                gap: 0,
+                non_text: true,
+            });
+            next = flow.next((paragraph, line + 1));
+            continue;
+        }
         if let Some(table) = flow.table(paragraph) {
             let row = &table.rows[line];
             let top = tail.map_or(i64::from(page.top), |previous| {
@@ -1091,7 +1206,7 @@ fn compose_page(
                 cursor: (paragraph, line),
                 bottom: placed.bottom,
                 gap: 0,
-                table: true,
+                non_text: true,
             });
             tables.push(placed);
             next = flow.next((paragraph, line + 1));
@@ -1109,7 +1224,7 @@ fn compose_page(
                 previous,
                 paragraph,
                 styles,
-                if previous.table {
+                if previous.non_text {
                     0
                 } else {
                     previous.gap.max(row_metrics.gap)
@@ -1192,7 +1307,7 @@ fn compose_page(
             cursor: (paragraph, line),
             bottom: bottom as i32,
             gap: row_metrics.gap,
-            table: false,
+            non_text: false,
         });
         next = flow.next((paragraph, line + 1));
     }
@@ -1206,6 +1321,7 @@ fn compose_page(
     Ok(ComposedPage {
         rows: Arc::new(rows),
         tables: Arc::new(tables),
+        images: (!images.is_empty()).then(|| Arc::new(images)),
         layout: Page { lines },
         start,
         tail: tail.expect("a page places at least its first flow item"),

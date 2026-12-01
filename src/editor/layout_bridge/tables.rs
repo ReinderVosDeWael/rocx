@@ -1,8 +1,8 @@
 //! Narrow fixed-grid table discovery for the workspace layout engine.
 use super::{
     Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, content,
-    font_sizes::SizeResolver, hyperlinks, missing_body, paragraph, sectioned, stories,
-    unique_properties, verify_document_markup,
+    font_sizes::SizeResolver, hyperlinks, inline_images, missing_body, paragraph, sectioned,
+    stories, unique_properties, verify_document_markup,
 };
 use crate::{
     Diagnostic, Result, Rule, editor::resource_fields::unsigned_decimal, ooxml::WordParts,
@@ -39,19 +39,21 @@ pub struct ResolvedFixedGridTable {
     pub row_spans: Vec<Vec<usize>>,
 }
 
-/// Body paragraph sizes (paragraphs only), plus tables keyed by body slot.
+/// Body paragraph sizes (including image paragraphs), plus non-text items keyed by body slot.
 #[derive(Debug)]
 pub struct ResolvedSectionedFlow {
     pub paragraphs: Vec<ResolvedParagraphSizes>,
     /// Guarded hyperlinks in physical inline order, one vector per paragraph.
     pub hyperlinks: Vec<Vec<hyperlinks::ResolvedBodyHyperlink>>,
     pub tables: Vec<ResolvedFixedGridTable>,
+    pub images: Vec<inline_images::ResolvedBodyImage>,
     /// Whether the relationship-selected settings enable even-page stories.
     pub even_page_stories: bool,
 }
 
 /// Check sectioned markup with fixed-grid tables, direct RGB body runs, and
-/// ordinary text hyperlinks to external HTTP(S) targets in body paragraphs.
+/// ordinary text hyperlinks to external HTTP(S) targets and image-only
+/// paragraphs with one embedded PNG in the body.
 ///
 /// Allows default, first- and even-page header and footer references.
 /// Callers still check the typed section, story and numbering projections.
@@ -62,13 +64,22 @@ pub fn resolve_sectioned_table_flow(
 ) -> Result<ResolvedSectionedFlow> {
     let root = doc.package.word(&doc.main)?;
     let mut tables = Vec::new();
-    let body = verify_document_markup(&root, Profile::SectionedTableFlow, Some(&mut tables))?;
+    let mut images = Vec::new();
+    let body = verify_document_markup(
+        &root,
+        Profile::SectionedTableFlow,
+        Some(&mut tables),
+        Some(&mut images),
+    )?;
     let even_page_stories =
         sectioned::verify_settings(doc, Profile::SectionedTableFlow, !tables.is_empty())?;
     stories::verify_references(doc, body)?;
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut resolver = SizeResolver::new(styles, baseline)?;
+    if !images.is_empty() {
+        resolver.verify_image_defaults(styles)?;
+    }
     if !tables.is_empty()
         && let Some(style) = resolver.default_table_style()?
     {
@@ -77,6 +88,7 @@ pub fn resolve_sectioned_table_flow(
     }
     let paragraphs = resolver.body_with_links(body, true)?;
     let hyperlinks = hyperlinks::resolve(doc, body)?;
+    let images = inline_images::resolve(doc, images)?;
     let tables = tables
         .into_iter()
         .map(|table| table.resolve(&mut resolver))
@@ -85,6 +97,7 @@ pub fn resolve_sectioned_table_flow(
         paragraphs,
         hyperlinks,
         tables,
+        images,
         even_page_stories,
     })
 }

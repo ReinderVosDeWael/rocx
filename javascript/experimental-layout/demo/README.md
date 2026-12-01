@@ -45,6 +45,10 @@ Choose **Open hyperlink DOCX sample** to see the rectangles of a direct link
 that wraps across body rows. The sample is read-only. Click and drag place
 ordinary body carets and selections; the demo never visits or fetches targets.
 
+Choose **Open inline PNG DOCX sample** to see a 40 × 34 pt picture on its
+own sheet between two text sheets. The sample is read-only; the picture
+does not yield body carets or selections.
+
 ## Build and serve
 
 From the checkout root in Bash, with the `wasm32-unknown-unknown` Rust target,
@@ -76,6 +80,7 @@ cp crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx "$scratch/physi
 cp crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx "$scratch/physical-fixed-grid-table.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-run-colors.docx "$scratch/physical-direct-run-colors.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-hyperlink.docx "$scratch/physical-direct-hyperlink.docx"
+cp crates/rocx-layout/tests/fixtures/physical-inline-png.docx "$scratch/physical-inline-png.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
   -- "$scratch/font.ttf" > "$scratch/font-atlas.json"
@@ -105,7 +110,9 @@ They exercise failed switches, stale replies, draft-edit rollback and no-op
 behavior, downloads that overlap an edit, and shared outlines for body,
 margin, list label, and table cell ink. Body glyph colors are checked without
 changing those outlines or selection. The link-paint regression checks that
-link rectangles do not replace body selection. No browser or server is needed.
+link rectangles do not replace body selection. The image regression checks
+PNG-only URLs and hit handling on an image-only sheet. No browser or server
+is needed.
 
 From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
 test Python environment installed, run the whole check (including build,
@@ -151,6 +158,10 @@ row-local spans, and drags across colored text to verify scalar selection.
 For the [direct hyperlink fixture](../../../crates/rocx-layout/tests/fixtures/direct-hyperlinks.md),
 it compares link regions with both the painted rectangles and scalar selection
 geometry, and clicks and drags inside the link without navigating.
+For the [inline PNG fixture](../../../crates/rocx-layout/tests/fixtures/inline-png.md),
+it checks the decoded image, exact embedded bytes, and edge pixels that
+distinguish the declared stretch from aspect-preserving letterboxing. It
+drags across the image-only sheet without yielding a text hit.
 
 The smoke also traces calls from the real worker to the Wasm API. It checks
 that stale requests do not mutate or export, edits call `apply` rather than
@@ -214,3 +225,10 @@ each painted glyph sets its own SVG fill without changing its shared outline.
 full link's half-open body scalar range; its rectangle uses page-local
 1/64 pt. The worker sends only rectangles to the painter, which marks them
 in a separate, pointer-inert layer.
+`pageImages(index)` (`page_images` in Rust; `page_images_json` in Python)
+returns `{ body_index, part_name, x, top, width, height }` in page-local
+1/64 pt. `imagePng(part_name)` (`image_png` in Rust and Python) looks up
+validated internal PNG bytes; JavaScript and Python receive copies.
+The worker transfers one byte buffer per part. The renderer supplies a
+`data:image/png;base64,` URL to each SVG image; it never fetches a part name
+or uses it as a URL.

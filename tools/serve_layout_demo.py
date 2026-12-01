@@ -46,6 +46,7 @@ def stage(dest):
         "physical-minimum-table-row-height.docx",
         "physical-direct-run-colors.docx",
         "physical-direct-hyperlink.docx",
+        "physical-inline-png.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
     ):

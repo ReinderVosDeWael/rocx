@@ -434,6 +434,27 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&links)
     }
 
+    /// Copy body image placements for a zero-based sheet: [] if empty, undefined if missing.
+    #[wasm_bindgen(js_name = pageImages, unchecked_return_type = "readonly ExperimentalLayoutImagePlacement[] | undefined")]
+    pub fn page_images(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(images) = self.snapshot.page_images(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&images)
+    }
+
+    /// Copy a supported internal PNG part by name, or return undefined if absent.
+    #[wasm_bindgen(js_name = imagePng, unchecked_return_type = "Uint8Array<ArrayBuffer> | undefined")]
+    pub fn image_png(&self, part_name: &str) -> JsValue {
+        self.snapshot
+            .image_png(part_name)
+            .map_or(JsValue::UNDEFINED, |png| Uint8Array::from(png).into())
+    }
+
     /// True if a sheet exists only to satisfy section-start parity, or undefined if missing.
     #[wasm_bindgen(js_name = isParityBlank)]
     pub fn is_parity_blank(

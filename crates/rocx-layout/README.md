@@ -101,6 +101,7 @@ unchanged draft exports the original bytes exactly.
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
+| Read atomic inline PNG paint | `page_images`, `image_png` | `page_images_json`, `image_png` | `pageImages`, `imagePng` |
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,
@@ -179,6 +180,13 @@ external HTTP(S) relationship in the document package. The engine
 does not follow or fetch links. Each wrapped region retains the link's
 source scalar range. A linked paragraph is selectable but read-only in
 this profile; ordinary paragraphs use the existing edit previews.
+
+A body paragraph containing exactly one plain embedded inline PNG can
+occupy its own extent in the sectioned flow. Image-only sheets have no
+text-position rows. The image metadata uses page-local coordinates and
+names an internal PNG payload; pixel-only replacements reuse placement.
+External, floating, cropped, transformed, or mixed text/image content
+is outside this profile.
 
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it

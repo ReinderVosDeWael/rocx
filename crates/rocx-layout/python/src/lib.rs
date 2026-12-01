@@ -434,6 +434,21 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize body image placements in page-local 1/64 pt. Return `"[]"` if
+    /// the zero-based page has no images or None if the page is missing.
+    fn page_images_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_images(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Copy a supported internal PNG part by name, or return None if absent.
+    fn image_png<'py>(&self, py: Python<'py>, part_name: &str) -> Option<Bound<'py, PyBytes>> {
+        self.0.image_png(part_name).map(|png| PyBytes::new(py, png))
+    }
+
     fn hit_test(&self, page: usize, x: i32, y: i32) -> Option<(usize, u32)> {
         self.0.hit_test(page, x, y)
     }
