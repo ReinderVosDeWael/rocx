@@ -13,6 +13,10 @@ without publication triggers. Verify the new main branch and runner on the
 target before switching the local default remote. Report any remaining
 release credential, platform runner, or static-hosting prerequisites.
 
+Forgejo picked up the first `main` workflow on its Debian Docker runner.
+The initial Rust 1.88 run reached the layout tests but picked system Python
+3.11 for PyO3; pin `PYO3_PYTHON` to the workflow's managed Python 3.12.
+
 Documentation pass: publish user guides and API references only. Keep build, architecture, release and verification procedures such as the [viewer observation record](VIEWER-COMPATIBILITY-RECORD.md) in the repository.
 
 Local build hygiene ([#82](https://github.com/ReinderVosDeWael/rocx/issues/82)):

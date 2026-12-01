@@ -12,6 +12,8 @@ permissions:
 jobs:
   rust:
     runs-on: docker
+    env:
+      PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
     strategy:
       matrix:
         rust: ["1.88.0", stable]
