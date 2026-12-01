@@ -1,10 +1,8 @@
 //! Emit glyph-indexed SVG outlines for the checkout-only browser demo.
 use std::io;
 
+use rocx_layout::outline;
 use rustybuzz::ttf_parser::Face;
-
-#[path = "support/outline.rs"]
-mod outline;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
@@ -18,7 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Include every glyph ID, not just characters in cmap: shaping can
     // choose ligatures and other unencoded glyphs. Spaces have empty paths.
     let paths: Vec<_> = (0..face.number_of_glyphs())
-        .map(|id| outline::svg_path(&face, id))
+        .map(|id| outline::svg_path(&face, id).unwrap_or_default())
         .collect();
     // FNV-1a pairs the outline atlas with the bytes passed to Wasm. The
     // preparation instructions separately verify the pinned font's SHA-256.

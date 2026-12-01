@@ -17,7 +17,7 @@ from test_ranges import inspect, saved
 from test_stdio import anyio_backend, call, executable, failure, launch, parts, validate
 
 pytestmark = pytest.mark.anyio
-IMAGES = Path(__file__).resolve().parents[1] / "fixtures" / "images"
+IMAGES = Path(__file__).resolve().parents[2] / "crates/rocx-core/tests/fixtures/images"
 
 
 def inline(anchor, kind, **fields):

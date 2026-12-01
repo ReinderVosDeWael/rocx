@@ -1,3 +1,5 @@
+import { PagePresentation, viewportToPage } from "./page-presentation.mjs";
+
 const pages = document.querySelector("#pages");
 const change = document.querySelector("#change");
 const open = document.querySelector("#open");
@@ -15,10 +17,12 @@ const tablefragments = document.querySelector("#tablefragments");
 const colored = document.querySelector("#colored");
 const linked = document.querySelector("#linked");
 const pictured = document.querySelector("#pictured");
+const jpeg = document.querySelector("#jpeg");
 const underlined = document.querySelector("#underlined");
 const footnoted = document.querySelector("#footnoted");
+const bordered = document.querySelector("#bordered");
 const directfonts = document.querySelector("#directfonts");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, directfonts];
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, jpeg, underlined, footnoted, bordered, directfonts];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -40,6 +44,24 @@ let pendingDownload;
 let pointId = 0;
 let picked;
 let pointer;
+
+const presentation = new PagePresentation({
+  async prepare(markup) {
+    // Use SVG image mode, not inline markup; never insert the painter's nodes.
+    const image = document.createElement("img");
+    image.alt = "";
+    image.className = "page-ink";
+    image.draggable = false;
+    image.src = `data:image/svg+xml,${encodeURIComponent(markup)}`;
+    await image.decode();
+    return image;
+  },
+  present(image, { page }) {
+    const view = views[page];
+    view.frame.prepend(image);
+    view.image = image;
+  },
+});
 
 function svg(tag, attributes = {}) {
   const node = document.createElementNS(svgNS, tag);
@@ -94,22 +116,54 @@ function paintTableRows(tableRows, paintGlyph) {
   return ink;
 }
 
-function pngDataUrl(bytes) {
-  // The worker supplies only validated internal PNGs. Bound each argument list
+function imageDataUrl({ mimeType, bytes }) {
+  if (mimeType !== "image/png" && mimeType !== "image/jpeg") {
+    throw new Error("unexpected inline image media type");
+  }
+  // The worker supplies only validated internal media. Bound each argument list
   // and align chunks to three bytes so only the final chunk can have padding.
   const chunkSize = 12 * 1024;
-  let href = "data:image/png;base64,";
+  let href = `data:${mimeType};base64,`;
   for (let start = 0; start < bytes.length; start += chunkSize) {
     href += btoa(String.fromCharCode(...bytes.subarray(start, start + chunkSize)));
   }
   return href;
 }
 
+function paintPageBorders(root, borders, behind) {
+  const edges = borders?.filter((edge) => edge.behind === behind);
+  if (!edges?.length) return;
+  const layer = svg("g", {
+    "data-page-borders": behind ? "back" : "front", "pointer-events": "none", "aria-hidden": "true",
+  });
+  for (const { side, style, left, right, top, bottom, rgb } of edges) {
+    const color = `rgb(${rgb.join(",")})`;
+    const attrs = { "data-page-border": side };
+    if (style === "single") {
+      layer.append(svg("rect", {
+        ...attrs, x: left, y: top, width: right - left, height: bottom - top, fill: color,
+      }));
+    } else {
+      const vertical = side === "left" || side === "right";
+      const thickness = vertical ? right - left : bottom - top;
+      const center = vertical ? left + thickness / 2 : top + thickness / 2;
+      layer.append(svg("line", {
+        ...attrs,
+        x1: vertical ? center : left, y1: vertical ? top : center,
+        x2: vertical ? center : right, y2: vertical ? bottom : center,
+        stroke: color, "stroke-width": thickness, "stroke-linecap": "butt",
+        "stroke-dasharray": `${3 * thickness} ${2 * thickness}`,
+      }));
+    }
+  }
+  root.append(layer);
+}
+
 function renderPage(page, source, imageUrls, alternateAtlas) {
   const { index, spec: { width, height } } = page;
   const root = svg("svg", {
     class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
-    role: "img", "aria-label": `Layout page ${index + 1}`,
+    role: "img", "aria-label": `Layout page ${index + 1}`, "data-page-renderer": "reference",
   });
   if (page.parityBlank) root.setAttribute("data-parity-blank", "true");
   const defs = svg("defs");
@@ -117,6 +171,7 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
   const ink = svg("g");
   const cursor = svg("g");
   root.append(defs);
+  paintPageBorders(root, page.borders, true);
   if (page.linkRects.length) {
     const links = svg("g", { "data-link-regions": "", "pointer-events": "none", "aria-hidden": "true" });
     for (const { left, right, top, bottom } of page.linkRects) {
@@ -203,8 +258,24 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
       x, y: top, width, height, href, preserveAspectRatio: "none",
     }));
   }
+  paintPageBorders(root, page.borders, false);
   root.append(cursor);
   return { root, highlight, cursor };
+}
+
+function imagePage({ index, spec }, source) {
+  const { width, height } = spec;
+  const frame = document.createElement("div");
+  frame.className = source ? "page-frame docx" : "page-frame";
+  const root = svg("svg", {
+    class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
+    role: "img", "aria-label": `Layout page ${index + 1}`, "data-page-renderer": "svg",
+  });
+  const highlight = svg("g");
+  const cursor = svg("g");
+  root.append(highlight, cursor);
+  frame.append(root);
+  return { root, frame, spec, highlight, cursor };
 }
 
 function sourceStatus() {
@@ -256,8 +327,10 @@ function requestLayout({
   runColors = false,
   hyperlinks = false,
   inlinePng = false,
+  inlineJpeg = false,
   runUnderlines = false,
   footnotes = false,
+  pageBorders = false,
   directFonts = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
@@ -265,12 +338,13 @@ function requestLayout({
   }
   pointer = undefined;
   pending = { type: "layout", id: ++requestId };
+  presentation.setSnapshot();
   diagnostic.textContent = "";
   syncEditor();
   worker.postMessage({
     ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
     repeatedTableHeaders, verticalTableMerge, tableRowFragments,
-    runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts, alternate,
+    runColors, hyperlinks, inlinePng, inlineJpeg, runUnderlines, footnotes, directFonts, pageBorders, alternate,
   });
 }
 
@@ -278,6 +352,7 @@ function fail(message) {
   status.textContent = `Layout demo error: ${message}`;
   for (const button of layoutButtons) button.disabled = true;
   current = undefined;
+  presentation.setSnapshot();
   unpaintedLayout = pendingDownload = undefined;
   syncEditor();
   worker.terminate();
@@ -293,10 +368,16 @@ function matchesDownload({ id, layoutId, revision }) {
 }
 
 function paintLayout(data) {
-  const imageUrls = new Map();
-  for (const [part, bytes] of data.imageParts) imageUrls.set(part, pngDataUrl(bytes));
-  views = data.pages.map((page) => renderPage(page, data.source, imageUrls, data.alternateAtlas));
-  pages.replaceChildren(...views.map(({ root }) => root));
+  if (data.renderer === "svg") {
+    views = data.pages.map((page) => imagePage(page, data.source));
+  } else if (data.renderer === "reference") {
+    const imageUrls = new Map();
+    for (const [part, media] of data.imageParts) imageUrls.set(part, imageDataUrl(media));
+    views = data.pages.map((page) => renderPage(page, data.source, imageUrls, data.alternateAtlas));
+  } else {
+    throw new Error("missing or unknown layout renderer");
+  }
+  pages.replaceChildren(...views.map(({ root, frame }) => frame ?? root));
   const { id, revision, source, editable, edition } = data;
   current = { id, revision, source, editable, edition };
   pages.dataset.revision = revision;
@@ -305,6 +386,14 @@ function paintLayout(data) {
   replace.value = "";
   if (data.geometry) showGeometry(data.geometry);
   else syncEditor();
+  resumePagePresentation();
+}
+
+function resumePagePresentation() {
+  presentation.setSnapshot(current && { layoutId: current.id, revision: current.revision, pageCount: views.length });
+  for (const [index, view] of views.entries()) {
+    if (view.frame && !view.image) worker.postMessage(presentation.request(index));
+  }
 }
 
 function showDiagnostic({ source, focus, message }) {
@@ -351,6 +440,11 @@ worker.addEventListener("message", ({ data }) => {
       pending = undefined;
       diagnostic.textContent = "No text changed.";
       syncEditor();
+      resumePagePresentation();
+    } else if (data.type === "page-svg") {
+      presentation.accept(data).catch((error) => {
+        if (!pending && isCurrent(data)) fail(`SVG page ${data.page + 1}: ${error.message}`);
+      });
     } else if (data.type === "point" && !pending && isCurrent(data) && data.id === pointId) {
       showGeometry(data);
     } else if (data.type === "download" && matchesDownload(data)) {
@@ -367,10 +461,13 @@ worker.addEventListener("message", ({ data }) => {
       } else if ((data.request === pending?.type && data.id === pending.id &&
                   (data.request === "layout" || isCurrent(data))) ||
                  (!pending && isCurrent(data) && data.request === "point" && data.id === pointId)) {
-        if (data.request === "layout" && unpaintedLayout) paintLayout(unpaintedLayout);
+        const restore = data.request === "layout" && unpaintedLayout;
+        const wasPending = !!pending;
+        if (restore) paintLayout(unpaintedLayout);
         showDiagnostic(data);
         pending = undefined;
         syncEditor();
+        if (wasPending && !restore) resumePagePresentation();
       }
     }
   } catch (error) {
@@ -397,8 +494,10 @@ tablefragments.addEventListener("click", () => requestLayout({ docx: true, table
 colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
 linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
 pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
+jpeg.addEventListener("click", () => requestLayout({ docx: true, inlineJpeg: true }));
 underlined.addEventListener("click", () => requestLayout({ docx: true, runUnderlines: true }));
 directfonts.addEventListener("click", () => requestLayout({ docx: true, directFonts: true }));
+bordered.addEventListener("click", () => requestLayout({ docx: true, pageBorders: true }));
 let footnoteSample = true;
 footnoted.addEventListener("click", () => {
   requestLayout({ docx: true, footnotes: footnoteSample });
@@ -406,6 +505,7 @@ footnoted.addEventListener("click", () => {
 });
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
+  presentation.setSnapshot();
   diagnostic.textContent = "";
   syncEditor();
   worker.postMessage({
@@ -414,6 +514,7 @@ apply.addEventListener("click", () => {
 });
 cancel.addEventListener("click", () => {
   pending = { type: "cancel", id: ++requestId };
+  presentation.setSnapshot();
   diagnostic.textContent = "";
   syncEditor();
   worker.postMessage({ ...pending, layoutId: current.id, revision: current.revision });
@@ -429,14 +530,25 @@ download.addEventListener("click", () => {
 function sendPoint(event, begin) {
   // Pointer capture keeps drag events coming, but elementFromPoint gives the
   // actual page under the pointer rather than the captured container.
-  const root = document.elementFromPoint(event.clientX, event.clientY)?.closest("svg.page");
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  const root = target?.closest("svg.page") ?? target?.closest(".page-frame")?.lastElementChild;
   if (!root || !pages.contains(root) || pending || !current) return false;
-  const matrix = root.getScreenCTM();
-  if (!matrix) return false;
-  const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+  const page = Number(root.dataset.page);
+  const view = views[page];
+  let point;
+  if (view?.frame) {
+    if (!view.image) return false;
+    point = viewportToPage(event.clientX, event.clientY, root.getBoundingClientRect(), view.spec);
+    if (!point) return false;
+  } else {
+    const matrix = root.getScreenCTM();
+    if (!matrix) return false;
+    const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    point = { x: Math.round(x), y: Math.round(y) };
+  }
   worker.postMessage({
     type: "point", id: ++pointId, layoutId: current.id, revision: current.revision, begin,
-    page: Number(root.dataset.page), x: Math.round(x), y: Math.round(y),
+    page, ...point,
   });
   picked = undefined;
   syncEditor();

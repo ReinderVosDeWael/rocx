@@ -331,7 +331,7 @@ def verify_controls(directory):
 
 def numbering_fixture():
     from runpy import run_path
-    return run_path(str(Path(__file__).resolve().parents[3] / "tests/fixtures/generate_numbering_catalog.py"))
+    return run_path(str(Path(__file__).resolve().parents[3] / "crates/rocx-core/tests/fixtures/generate_numbering_catalog.py"))
 
 
 def generate_physical_resources(path):

@@ -37,7 +37,7 @@ jobs:
       - uses: https://github.com/actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: bash tools/ci/install_uv.sh
       - run: uv sync --locked --group test
       - run: bash tools/ci/configure_libpython.sh
       - name: Validate the requested release ref
@@ -104,7 +104,7 @@ jobs:
         with:
           name: release-candidate-linux
           path: dist
-      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: bash tools/ci/install_uv.sh
       - name: Stage an unpublished Forgejo release
         env:
           RELEASE_TAG: ${{ inputs.tag }}

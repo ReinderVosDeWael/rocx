@@ -39,6 +39,7 @@ pub(crate) struct TableInput {
     pub(crate) width: i32,
     pub(crate) header_rows: usize,
     pub(crate) row_minimum: Vec<i32>,
+    pub(crate) row_exact: Vec<Option<i32>>,
     pub(crate) row_splittable: Vec<bool>,
     pub(crate) margins: [i32; 4],
     pub(crate) rows: Vec<Vec<CellInput>>,
@@ -254,7 +255,9 @@ impl LayoutSession {
             }
             let mut rows = Vec::with_capacity(input.rows.len());
             let mut spans = Vec::new();
-            if input.rows.len() != input.row_minimum.len() {
+            if input.rows.len() != input.row_minimum.len()
+                || input.rows.len() != input.row_exact.len()
+            {
                 return Err(format!(
                     "body block {block}: table row height count differs from rows"
                 ));
@@ -272,6 +275,15 @@ impl LayoutSession {
             {
                 return Err(format!(
                     "body block {block}: split table rows cannot combine with repeated headers, vertical merges, or nonzero row minimums"
+                ));
+            }
+            if input.row_exact.iter().any(Option::is_some)
+                && (split
+                    || input.header_rows != 0
+                    || input.rows.iter().flatten().any(|cell| cell.row_span != 1))
+            {
+                return Err(format!(
+                    "body block {block}: exact table row heights cannot be combined with splittable rows, repeated headers, or vertical merges"
                 ));
             }
             let mut bands = Vec::with_capacity(input.rows.len());
@@ -298,6 +310,12 @@ impl LayoutSession {
                 let mut cells = Vec::with_capacity(cell_inputs.len());
                 let mut x = 0;
                 let mut deepest = minimum;
+                let exact = input.row_exact[row];
+                if exact.is_some_and(|exact| exact > height) {
+                    return Err(format!(
+                        "body block {block}, table row {row}: exact row height does not fit on a page"
+                    ));
+                }
                 for (index, cell) in cell_inputs.iter().enumerate() {
                     let CellInput {
                         text,
@@ -328,7 +346,13 @@ impl LayoutSession {
                     }
                     let band = PageSpec {
                         width,
-                        height: if splittable { i32::MAX } else { height },
+                        // An exact row is itself the story band, so both
+                        // complete line boxes and actual glyph ink must fit.
+                        height: if splittable {
+                            i32::MAX
+                        } else {
+                            exact.unwrap_or(height)
+                        },
                         left,
                         right,
                         top: if splittable { 0 } else { top },
@@ -348,7 +372,14 @@ impl LayoutSession {
                         )
                     }
                     .map_err(|error| {
-                        format!("body block {block}, table row {row}, cell {index}: {error}")
+                        let context = if exact.is_some() {
+                            "exact row cell does not fit without clipping: "
+                        } else {
+                            ""
+                        };
+                        format!(
+                            "body block {block}, table row {row}, cell {index}: {context}{error}"
+                        )
                     })?;
                     if !splittable {
                         let cell_height = lines.last().unwrap().bottom + bottom;
@@ -405,7 +436,7 @@ impl LayoutSession {
                     fragment_end: bands[row].len().saturating_sub(1).max(1),
                     x: 0,
                     top: 0,
-                    bottom: deepest,
+                    bottom: exact.unwrap_or(deepest),
                     repeated_header: false,
                     cells,
                 });
@@ -640,6 +671,7 @@ mod tests {
             width: 2560,
             header_rows: 1,
             row_minimum: vec![0; 3],
+            row_exact: vec![None; 3],
             row_splittable: vec![false; 3],
             margins: [128; 4],
             rows: ["Head", "First", "Last"]
@@ -734,6 +766,7 @@ mod tests {
             width: 2560,
             header_rows: 0,
             row_minimum: vec![0; 2],
+            row_exact: vec![None; 2],
             row_splittable: vec![false; 2],
             margins: [128; 4],
             rows: vec![
@@ -780,6 +813,73 @@ mod tests {
         assert_eq!(shrunk.page_table_rows(0).unwrap().len(), 1);
     }
 
+    #[test]
+    fn one_more_exact_height_unit_moves_following_text_without_rewrapping() {
+        let sections = [SectionPages::next(
+            3,
+            PageSpec {
+                width: 8000,
+                height: 4000,
+                left: 640,
+                right: 640,
+                top: 640,
+                bottom: 640,
+                space_before: 0,
+                space_after: 0,
+            },
+        )];
+        let sizes = std::array::from_fn::<_, 3, _>(|_| ParagraphSize {
+            default: 768,
+            spans: Vec::new(),
+        });
+        let styles = [FlowStyle::default(); 3];
+        let text = ["Before", "", "After"].map(str::to_string);
+        let layout = |session: &mut LayoutSession, input: &TableInput| {
+            session
+                .layout_sectioned_table_pages(
+                    &text,
+                    &sections,
+                    &styles,
+                    &sizes,
+                    std::slice::from_ref(input),
+                )
+                .unwrap()
+        };
+        let mut input = split_input();
+        input.row_splittable.fill(false);
+        // Two wrapped lines plus 64/128 units of cell margins fit exactly.
+        input.row_exact[0] = Some(2 * 894 + 64 + 128);
+        // One body line (894) fits after the final table row with no
+        // remaining space. The first table row cannot share that sheet.
+        input.row_exact[1] = Some(2720 - 894);
+        let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+        let fit = layout(&mut session, &input);
+        let first = &fit.page_table_rows(1).unwrap()[0];
+        assert_eq!(first.cells[0].rows.len(), 2);
+        assert_eq!(first.cells[0].rows[1].bottom + 128, first.bottom);
+        let last = fit.page_table_rows(2).unwrap().last().unwrap();
+        assert_eq!(last.bottom, fit.rows[2][0].top);
+        assert_eq!(fit.rows[2][0].bottom, 3360);
+        input.row_exact[1] = Some(2720 - 894 + 1);
+        let spill = layout(&mut session, &input);
+        let taller = spill.page_table_rows(2).unwrap().last().unwrap();
+        assert_eq!(taller.bottom, last.bottom + 1);
+        assert_eq!(taller.cells, last.cells);
+        assert!(spill.rows[2].is_empty());
+        assert_eq!(spill.rows[3][0].paragraph, 2);
+        let cold = layout(
+            &mut LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0).unwrap(),
+            &input,
+        );
+        assert_eq!(spill.rows, cold.rows);
+        assert_eq!(spill.table_rows, cold.table_rows);
+        input.row_exact[1] = Some(2721);
+        assert_eq!(
+            session.prepare_tables(&[input], &sections).unwrap_err(),
+            "body block 1, table row 1: exact row height does not fit on a page"
+        );
+    }
+
     fn split_input() -> TableInput {
         let cell = |text: &str| CellInput {
             text: text.into(),
@@ -795,6 +895,7 @@ mod tests {
             width: 6000,
             header_rows: 0,
             row_minimum: vec![0, 0],
+            row_exact: vec![None, None],
             row_splittable: vec![true, false],
             margins: [64, 64, 128, 64],
             rows: vec![

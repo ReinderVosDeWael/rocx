@@ -382,7 +382,7 @@ record; it does not claim that every future DOCX feature listed here is authored
 
 ## Confirmed probe methodology
 
-The probes used the bundled `assets/default.docx` and the existing public
+The probes used the bundled `crates/rocx-core/assets/default.docx` and the existing public
 `await Document([]).to_bytes(DocumentTemplate(path))` API, without changing the
 implementation. They were diagnostic checks during this review, not newly added
 passing regression tests.
@@ -408,5 +408,5 @@ passing regression tests.
 ```
 
 Both confirmed probes now pass as regression tests in the current
-[tests/preservation.rs](../tests/preservation.rs). The earlier diagnostics above
+[tests/preservation.rs](../crates/rocx-core/tests/preservation.rs). The earlier diagnostics above
 record how the original implementation failed.
