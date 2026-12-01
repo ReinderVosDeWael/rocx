@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "rocx-layout"
 version = "0.1.0"
-requires-python = ">=3.12"
+requires-python = ">=3.15,<3.16"
 description = "Checkout-only experimental rocx layout bindings"
 classifiers = ["Private :: Do Not Upload"]
 
