@@ -1,4 +1,4 @@
-//! Direct decimal labels for the sectioned profile, not effective numbering.
+//! Guarded direct list labels for the sectioned profile, not effective numbering.
 use std::collections::BTreeMap;
 
 use super::{
@@ -14,9 +14,18 @@ use crate::{
     ooxml::WordParts,
 };
 
-/// The concrete sequence and geometry of a supported direct decimal item.
+/// Value format for a guarded single-level numbering definition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DecimalListSpec {
+pub enum ListLabelFormat {
+    Decimal,
+    UpperRoman,
+    LowerRoman,
+}
+
+/// The concrete sequence and geometry of a supported direct list item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DirectListSpec {
+    pub format: ListLabelFormat,
     pub num_id: u32,
     pub start: u32,
     pub left_twips: i32,
@@ -36,7 +45,7 @@ pub(super) fn level_zero_reference(reference: Option<NumberingReference>) -> Che
 /// properties). Non-paragraph blocks and unnumbered paragraphs yield `None`;
 /// nested paragraphs and other stories are not inspected. Pair with
 /// [`super::resolve_sectioned_font_sizes`] for the complete raw body and style guard.
-pub fn decimal_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DecimalListSpec>>> {
+pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectListSpec>>> {
     let mut references = Vec::with_capacity(doc.body().len());
     for (index, block) in doc.body().iter().enumerate() {
         let reference = if let BodyBlock::Paragraph(paragraph) = block {
@@ -185,19 +194,27 @@ impl<'a> RawCatalog<'a> {
     }
 }
 
-fn read_spec(num_id: u32, level: &ImportedNumberingLevel, raw: &Node) -> Check<DecimalListSpec> {
+fn read_spec(num_id: u32, level: &ImportedNumberingLevel, raw: &Node) -> Check<DirectListSpec> {
     let start = level
         .start
         .filter(|&v| v > 0)
         .ok_or("expected positive w:start")?;
+    let format = match level.format.as_deref() {
+        Some("decimal") => ListLabelFormat::Decimal,
+        Some("upperRoman") => ListLabelFormat::UpperRoman,
+        Some("lowerRoman") => ListLabelFormat::LowerRoman,
+        _ => return Err("expected an explicit decimal or Roman format".into()),
+    };
+    if format != ListLabelFormat::Decimal && start > 3999 {
+        return Err("Roman list counters must be in 1–3999".into());
+    }
     if level.level != 0
-        || level.format.as_deref() != Some("decimal")
         || level.text.as_deref() != Some("%1.")
         || level.alignment != Some(NumberingAlignment::Left)
         || level.suffix != Some(NumberingSuffix::Tab)
     {
         return Err(
-            "expected level zero with explicit decimal %1., left alignment, and tab suffix".into(),
+            "expected level zero with label template %1., left alignment, and tab suffix".into(),
         );
     }
     // The typed level omits the numbering-only "num" tab and can omit active
@@ -263,7 +280,8 @@ fn read_spec(num_id: u32, level: &ImportedNumberingLevel, raw: &Node) -> Check<D
     {
         return Err("expected a numbering tab at w:left with no leader".into());
     }
-    Ok(DecimalListSpec {
+    Ok(DirectListSpec {
+        format,
         num_id,
         start,
         left_twips,
@@ -271,7 +289,7 @@ fn read_spec(num_id: u32, level: &ImportedNumberingLevel, raw: &Node) -> Check<D
     })
 }
 
-fn verify_body_properties(paragraph: &Node, spec: DecimalListSpec) -> Check<()> {
+fn verify_body_properties(paragraph: &Node, spec: DirectListSpec) -> Check<()> {
     let props = paragraph.child("w:pPr").ok_or("missing numbering w:pPr")?;
     if paragraph
         .elements()
@@ -313,7 +331,8 @@ mod tests {
          <w:pPr><w:tabs><w:tab w:val='num' w:pos='600'/></w:tabs>\
          <w:ind w:left='600' w:hanging='300'/></w:pPr></w:lvl>";
     const INSTANCE: &str = "<w:num w:numId='7'><w:abstractNumId w:val='2'/></w:num>";
-    const SPEC: DecimalListSpec = DecimalListSpec {
+    const SPEC: DirectListSpec = DirectListSpec {
+        format: ListLabelFormat::Decimal,
         num_id: 7,
         start: 3,
         left_twips: 600,
@@ -395,12 +414,12 @@ mod tests {
         let shared = format!("{INSTANCE}{}", INSTANCE.replace("numId='7'", "numId='8'"));
         let doc = document(&body, Some(&catalog(LEVEL, &shared)));
         assert_eq!(
-            decimal_list_specs(&doc).unwrap(),
+            direct_list_specs(&doc).unwrap(),
             [
                 Some(SPEC),
                 None,
                 None,
-                Some(DecimalListSpec { num_id: 8, ..SPEC }),
+                Some(DirectListSpec { num_id: 8, ..SPEC }),
                 Some(SPEC),
             ]
         );
@@ -409,10 +428,10 @@ mod tests {
             paragraph_with(&nested)
         );
         assert_eq!(
-            decimal_list_specs(&document(&nested_only, None)).unwrap(),
+            direct_list_specs(&document(&nested_only, None)).unwrap(),
             [None]
         );
-        assert!(decimal_list_specs(&document(&paragraph_with(NUM_PR), None)).is_err());
+        assert!(direct_list_specs(&document(&paragraph_with(NUM_PR), None)).is_err());
     }
 
     #[test]
@@ -458,7 +477,7 @@ mod tests {
     fn rejects_selected_level_semantics_missing_or_hidden_in_typed_view() {
         let body = paragraph_with(NUM_PR);
         let check = |markup: &str, expected| {
-            let error = decimal_list_specs(&document(&body, Some(markup)))
+            let error = direct_list_specs(&document(&body, Some(markup)))
                 .unwrap_err()
                 .to_string();
             assert!(error.contains(expected), "{markup}: {error}");
@@ -470,8 +489,8 @@ mod tests {
                 "<w:start w:val='0'/>",
                 "positive w:start",
             ),
-            ("val='decimal'", "val='upperRoman'", "explicit decimal %1."),
-            ("val='%1.'", "val='%1)'", "explicit decimal %1."),
+            ("val='decimal'", "val='bullet'", "explicit decimal or Roman"),
+            ("val='%1.'", "val='%1)'", "label template %1."),
             ("<w:suff w:val='tab'/>", "", "tab suffix"),
             ("val='left'", "val='right'", "left alignment"),
             (
@@ -556,7 +575,7 @@ mod tests {
             ),
         ] {
             let body = paragraph_with(&format!("{NUM_PR}{props}"));
-            let error = decimal_list_specs(&document(&body, Some(&catalog)))
+            let error = direct_list_specs(&document(&body, Some(&catalog)))
                 .unwrap_err()
                 .to_string();
             assert!(error.contains(expected), "{props}: {error}");

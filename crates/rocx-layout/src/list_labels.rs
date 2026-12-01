@@ -1,7 +1,10 @@
-//! Direct decimal labels, deliberately outside the editable body text.
+//! Direct list labels, deliberately outside the editable body text.
 use std::collections::BTreeMap;
 
-use rocx::editor::{ImportedDocument, layout_bridge::decimal_list_specs};
+use rocx::editor::{
+    ImportedDocument,
+    layout_bridge::{ListLabelFormat, direct_list_specs},
+};
 use serde::Serialize;
 
 use crate::{FlowAlign, FlowStyle, Glyph, LayoutSession, ParagraphSize, PhysicalSnapshot, Widths};
@@ -31,7 +34,7 @@ impl LayoutSession {
         styles: &mut [FlowStyle],
         sizes: &[ParagraphSize],
     ) -> Result<Vec<Option<PreparedLabel>>, String> {
-        let specs = decimal_list_specs(doc).map_err(|error| error.to_string())?;
+        let specs = direct_list_specs(doc).map_err(|error| error.to_string())?;
         if specs.len() != styles.len() || specs.len() != sizes.len() {
             return Err("numbering and body projections differ".into());
         }
@@ -55,7 +58,7 @@ impl LayoutSession {
                 let number = match counts.get(&spec.num_id) {
                     Some(count) => count
                         .checked_add(1)
-                        .ok_or_else(|| context("decimal list counter overflow".into()))?,
+                        .ok_or_else(|| context("list counter overflow".into()))?,
                     None => spec.start,
                 };
                 counts.insert(spec.num_id, number);
@@ -67,7 +70,7 @@ impl LayoutSession {
                 )
                 .map_err(context)?;
                 let hanging = left - origin;
-                let text = format!("{number}.");
+                let text = label_text(number, spec.format).map_err(context)?;
                 let (shaped, _) = self
                     .paragraph_geometry_sized(
                         std::slice::from_ref(&text),
@@ -84,11 +87,11 @@ impl LayoutSession {
                     )
                     .map_err(context)?;
                 let [line] = shaped[0].as_slice() else {
-                    return Err(context("decimal list label exceeds its gutter".into()));
+                    return Err(context("list label exceeds its gutter".into()));
                 };
                 if line.width >= hanging || !label_fits(&self.font, &line.glyphs, origin, hanging) {
                     return Err(context(
-                        "decimal list label does not fit before its tab stop".into(),
+                        "list label does not fit before its tab stop".into(),
                     ));
                 }
                 style.left = left;
@@ -101,6 +104,51 @@ impl LayoutSession {
             })
             .collect()
     }
+}
+
+fn label_text(mut value: u32, format: ListLabelFormat) -> Result<String, String> {
+    if format == ListLabelFormat::Decimal {
+        return Ok(format!("{value}."));
+    }
+    if !(1..=3999).contains(&value) {
+        return Err("Roman list counters must be in 1–3999".into());
+    }
+    let mut text = String::new();
+    for (unit, glyphs) in [
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ] {
+        while value >= unit {
+            value -= unit;
+            text.push_str(glyphs);
+        }
+    }
+    if format == ListLabelFormat::LowerRoman {
+        text.make_ascii_lowercase();
+    }
+    text.push('.');
+    Ok(text)
+}
+
+#[cfg(test)]
+#[test]
+fn roman_label_uses_subtractive_pairs_and_rejects_out_of_range_values() {
+    use ListLabelFormat::{LowerRoman, UpperRoman};
+    assert_eq!(label_text(944, UpperRoman).unwrap(), "CMXLIV.");
+    assert_eq!(label_text(3999, LowerRoman).unwrap(), "mmmcmxcix.");
+    assert!(label_text(4000, UpperRoman).is_err());
+    assert!(label_text(0, LowerRoman).is_err());
 }
 
 fn label_fits(font: &[u8], glyphs: &[Glyph], origin: i32, hanging: i32) -> bool {

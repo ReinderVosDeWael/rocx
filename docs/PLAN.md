@@ -116,7 +116,7 @@ reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
 [First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
 select margin paint from the actual sheet after repagination
-([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130)).
+([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130), landed).
 [Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
 add a blank sheet only when a later section requests it
 ([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132)).
@@ -148,7 +148,10 @@ are the next page-space reservation milestone. The independent fixture pair
 is schema- and relationship-validated; only the stored note text differs.
 The guarded engine reserves the note band on the reference sheet and paints
 its marker without adding body scalar offsets. Exact-fit, cached reflow,
-36 native/Wasm parity cases, installed Python, and Firefox passed locally.
+36 native/Wasm parity cases, installed Python, and Firefox passed locally
+([PR #149](https://github.com/ReinderVosDeWael/rocx/pull/149)).
+[Direct Roman list labels (#150)](https://github.com/ReinderVosDeWael/rocx/issues/150)
+extend the fixed-gutter list profile without changing body scalar positions.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)

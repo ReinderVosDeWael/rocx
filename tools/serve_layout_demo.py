@@ -55,6 +55,7 @@ def stage(dest):
         "physical-inline-plain-text-control.docx",
         "physical-direct-footnote.docx",
         "physical-direct-footnote-long.docx",
+        "physical-roman-lists.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
     ):

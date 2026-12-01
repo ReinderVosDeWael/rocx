@@ -155,6 +155,7 @@ def check(args, target):
         check_final_text_revisions(session, target)
         check_inline_plain_text_controls(session, target)
         check_direct_footnotes(session, target)
+        check_roman_lists(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -862,6 +863,28 @@ def check_direct_footnotes(session, target):
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_roman_lists(session, target):
+    for suffix, expected in (("", ["IV.", "V.", "IV.", "VI.", "V."]),
+                             ("-lower", ["iv.", "v.", "iv.", "vi.", "v."])):
+        path = TESTS / "fixtures" / f"physical-roman-lists{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native)
+        names = []
+        for page, reference in enumerate(native):
+            labels = json.loads(snapshot.page_list_labels_json(page))
+            assert labels == reference["labels"]
+            names.extend(label["text"] for label in labels)
+        assert names == expected
+        caret = snapshot.caret_box(3, 5, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--list-edit")
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.read("word/numbering.xml") == after.read("word/numbering.xml")
 
 
 if __name__ == "__main__":
