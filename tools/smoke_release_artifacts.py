@@ -99,7 +99,7 @@ def main() -> None:
     group.add_argument("--wheel", type=Path)
     group.add_argument("--crate", type=Path)
     args = parser.parse_args()
-    version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    version = tomllib.loads((ROOT / "crates/rocx-core/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     markdown = DOC.read_text(encoding="utf-8")
     print(f"Testing on {platform.system()} {platform.machine()} (Python {platform.python_version()})", flush=True)
     with tempfile.TemporaryDirectory(prefix="rocx-artifact-") as temp:

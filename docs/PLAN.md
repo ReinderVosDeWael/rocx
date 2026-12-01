@@ -1,5 +1,22 @@
 # Active plan — editing existing DOCX files
 
+## Core crate directory move
+
+Track the [crate move (#58)](http://forgejo.home/reinder/rocx/issues/58)
+separately from layout coverage. Move the Rust package, its Rust tests and
+examples, and bundled assets to `crates/rocx-core/`. Keep the published names
+and root Cargo default unchanged. Before merge, verify the Rust package,
+Python wheel and source distribution, and packed npm/Wasm replay.
+Local checks passed: core Rust tests, Python DOCX readback, layout and MCP
+all-target checks, packaged Rust and wheel quickstarts, wheel rebuild from
+the Python source distribution, and byte-identical offline Wasm replay.
+For [PR #68](http://forgejo.home/reinder/rocx/pulls/68), the first full hosted
+run passed Rust, Python, docs, and MCP. The packed JavaScript check replayed
+Wasm successfully but its Rustdoc inventory command needed an explicit
+`-p rocx` with the virtual workspace manifest. Require all six hosted checks
+to pass on the final head before merging. Remove the local topic worktree
+after the PR lands and any local checks or follow-ups are complete.
+
 ## Forgejo migration
 
 Move Git history and active remote branches to
@@ -104,6 +121,21 @@ revision-exact downloads during edits. The numbering inspection cache is
 private to the imported document; the compiled editor inventory is unchanged.
 The installed MCP acceptance suite passed locally (298 tests on Rust 1.88).
 
+## Shared native and browser renderer
+
+[#62](http://forgejo.home/reinder/rocx/issues/62) uses the #61 Wasm painter
+for the fixed, working-text, styled, and multi-section fixtures. Requests
+and decoded replies must match the opening, revision, page, and request.
+The image view keeps layout hits and overlays separate from ink, and the
+demo explicitly selects the reference painter for other fixtures rather
+than installing SVG that omits a layer. Keep painter coverage for those
+layers, viewport scheduling, and cross-host acceptance in #65–#67.
+Local qualification on `1f10b1b`: 31 demo Node tests, native/Wasm SVG
+parity, and full Firefox 161 smoke from a clean Cargo target. Real pointer
+actions at 100% and 200% page zoom matched both soft-wrap stops and
+cross-page selection without replacing the decoded image. The smoke also
+preserved the rich reference fixtures and working-text download checks.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
@@ -164,12 +196,26 @@ keep connected row groups on one sheet
 [Direct minimum table row heights
 (#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) landed in
 [PR #126](https://github.com/ReinderVosDeWael/rocx/pull/126).
+[Exact fixed-grid row heights (#50)](http://forgejo.home/reinder/rocx/issues/50)
+reserve the direct positive height only when the wrapped cell line boxes,
+ink, and margins fit. Splitting, repeated headers, and vertical merges
+remain excluded from this combination. The independent fitting/clipping
+pair checks physical placement, body-only hits, and a one-unit clipping
+boundary; a separate one-unit pagination test checks warm/cold equality.
+The native layout suite and independent Transitional schema and OPC
+validation of both fixtures passed locally.
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
 [First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
 select margin paint from the actual sheet after repagination
 ([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130), landed).
+The [rich margin story slice (#48)](http://forgejo.home/reinder/rocx/issues/48)
+adds direct left, center and right header/footer paragraph alignment. The
+physical part supplies formatting, while each effective section supplies
+the width. Story selection, body pagination and body hit testing are
+unchanged. Inherited alignment, justification and richer story content
+remain outside this slice.
 [Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
 add a blank sheet only when a later section requests it
 ([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132), landed).
@@ -187,6 +233,14 @@ add decoration-only paint ([PR #139](https://github.com/ReinderVosDeWael/rocx/pu
 [Explicit left tabs (#140)](https://github.com/ReinderVosDeWael/rocx/issues/140)
 add selectable advances without glyphs
 ([PR #142](https://github.com/ReinderVosDeWael/rocx/pull/142)).
+[Authored tabs (#46)](http://forgejo.home/reinder/rocx/issues/46) extend the
+same guarded profile to direct center and right stops. The alignment-only
+fixture pair exercises scalar hits, shape reuse, and wrap/page invalidation
+across Rust, Python and Wasm. All 161 native layout tests, 45 native/Wasm
+parity cases, TypeScript declarations, and the installed Python 3.15
+consumer passed locally. Python verified byte-identical previews, retained
+tab markup and unchanged non-main payloads. Unsupported tab modes remain
+guarded.
 [Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
 display stored text without evaluation or preview edits in the field paragraph
 ([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).
@@ -196,6 +250,15 @@ display inserted text and omit deleted text without changing the package
 [Inline plain-text controls (#145)](https://github.com/ReinderVosDeWael/rocx/issues/145)
 display stored text without resolving bindings or placeholders
 ([PR #148](https://github.com/ReinderVosDeWael/rocx/pull/148)).
+[Authored revisions and controls (#54)](http://forgejo.home/reinder/rocx/issues/54)
+adds a guarded inline drop-down slice: display a single unformatted stored
+run only when it matches the explicit choice. The entire paragraph remains
+read-only in layout, and stale caches reject. An edit to the following
+paragraph retains the control and unrelated package payloads. Rich and
+block controls and additional revision forms are not part of this slice.
+Native Rust tests (including compiler-authored markup), Clippy, and all
+45 Node/Wasm parity cases passed. The three independent packages pass
+Transitional schema/OPC validation.
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
 are the next page-space reservation milestone. The independent fixture pair
 is schema- and relationship-validated; only the stored note text differs.
@@ -290,6 +353,46 @@ passed, including preservation of the page-break paragraph markup.
 now resolve validated document defaults and paragraph-style ancestors,
 including empty-row metrics. Native integration passed. This slice does
 not add script routing or independently admit the original Writer file.
+Sectioned ordinary body faces ([#45](http://forgejo.home/reinder/rocx/issues/45))
+compose that cascade with `NextPage` page geometry in an explicit two-face
+opening. Keep stories, tables, lists, other rich inlines, mixed faces within
+a paragraph, theme/script routing, and fallback outside this slice.
+
+[Direct bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51)
+start with nonempty, disjoint pairs in one sectioned body paragraph.
+Ranges use the same Unicode-scalar offsets and selection as unmarked text
+without adding paint or invalidating cached placement. Bookmark paragraphs
+are read-only in layout previews. Qualify source ordering, invalid-pair
+rejection, and unrelated edit preservation across native, installed Python,
+and Wasm. The native integration test passes, including byte equality with
+the direct editor, and the independent fixtures pass OOXML/OPC validation.
+Internal links and comment ranges remain separate slices.
+
+[Guarded page borders (#47)](http://forgejo.home/reinder/rocx/issues/47)
+address the #57 catalog probe's initial `section 0: unsupported borderOffset`.
+Project explicit RGB single and dashed edges into a separate physical
+paint layer with page- or text-relative inset, section-local display, and
+front/back ordering. Five focused Rust tests passed on a clean target;
+four independent DOCX fixtures passed schema/OPC checks. Do not admit
+columns or claim that the full sections catalog is supported; those are
+separate admission gates.
+
+## Experimental physical-page renderer (Forgejo #61)
+
+The [first renderer slice](../crates/rocx-render/README.md) consumes an
+existing physical layout snapshot and its session's immutable font
+resources. It paints self-contained SVG for body ink only, with typed
+rejection for unsupported page layers and resources. Keep the renderer
+unpublished; the checkout-only Wasm adapter exposes the same painter.
+The browser demo presentation remains separate ([#62](http://forgejo.home/reinder/rocx/issues/62)).
+
+Local qualification: seven renderer tests and the full native layout suite
+passed, including real path ink, mixed sizes, face-slot collisions, page
+units, and fail-closed layer/resource checks. Node's Wasm renderer matched
+the native mixed-size SVG byte for byte; all 44 existing layout parity
+cases, strict TypeScript, native/Wasm Clippy, and the Rust 1.88 renderer
+check passed. Independent librsvg rasters confirmed black ink on white
+paper in the mixed-size and later-section SVGs. Hosted runs are pending.
 
 ## Active interface milestone: local MCP server (#52)
 
@@ -1528,7 +1631,7 @@ Tasks 1–3 passed on the original python-docx fixture. For the coverage of
 tasks 4–9 after #42–#51, see the [current milestone](#current-milestone-implement-the-remaining-editor-capabilities).
 Task 10 requires the combined gate and completion of the feature inventory.
 
-1. Generate the [python-docx editor fixture](../tests/fixtures/README.md#python-docx-editor-fixture)
+1. Generate the [python-docx editor fixture](../crates/rocx-core/tests/fixtures/README.md#python-docx-editor-fixture)
    with formatted body text, an insertion anchor, and two sections sharing a
    default header.
 2. Verify anchored table insertion and paragraph alignment in one batch on

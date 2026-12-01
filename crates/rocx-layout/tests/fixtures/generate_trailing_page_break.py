@@ -9,12 +9,14 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from docx import Document
 from docx.enum.text import WD_BREAK
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, Twips
 
 HERE = Path(__file__).parent
 BREAK = HERE / "physical-trailing-page-break.docx"
 FLAT = HERE / "physical-trailing-page-break-flat.docx"
+LEFT_TO_RIGHT = HERE / "physical-trailing-page-break-start.docx"
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 PAGE = {
     "page_width": 1600,
@@ -28,9 +30,10 @@ PAGE = {
     "gutter": 0,
 }
 BREAK_XML = b'<w:r><w:br w:type="page"/></w:r>'
+START_XML = b'<w:pPr><w:bidi w:val="0"/><w:jc w:val="start"/></w:pPr>'
 
 
-def generate(with_break):
+def generate(with_break, with_start=False):
     doc = Document()
     doc.core_properties.title = "Physical trailing page-break fixture (#169)"
     stamp = datetime(2000, 1, 1, tzinfo=timezone.utc)
@@ -45,7 +48,14 @@ def generate(with_break):
     before = doc.add_paragraph("Before")
     if with_break:
         before.add_run().add_break(WD_BREAK.PAGE)
-    doc.add_paragraph("After")
+    after = doc.add_paragraph("After")
+    if with_start:
+        for paragraph in (before, after):
+            props = paragraph._p.get_or_add_pPr()
+            for name, value in (("bidi", "0"), ("jc", "start")):
+                prop = OxmlElement(f"w:{name}")
+                prop.set(qn("w:val"), value)
+                props.append(prop)
 
     raw, result = BytesIO(), BytesIO()
     doc.save(raw)
@@ -116,7 +126,20 @@ def main():
     if args.generate:
         BREAK.write_bytes(data[0])
         FLAT.write_bytes(data[1])
-    print("Fixture pair OK: independent readback, raw break run, package equality, deterministic ZIP")
+    start = generate(True, with_start=True)
+    if args.generate:
+        LEFT_TO_RIGHT.write_bytes(start)
+    assert LEFT_TO_RIGHT.read_bytes() == start
+    assert [p.text for p in Document(BytesIO(start)).paragraphs] == ["Before", "After"]
+    with ZipFile(BytesIO(start)) as logical, ZipFile(BytesIO(data[0])) as left:
+        assert logical.namelist() == left.namelist()
+        for name in left.namelist():
+            actual = logical.read(name)
+            if name == "word/document.xml":
+                assert actual.count(START_XML) == 2
+                actual = actual.replace(START_XML, b"")
+            assert actual == left.read(name), name
+    print("Fixtures OK: independent readback, raw break run, start alignment, package equality, deterministic ZIP")
 
 
 if __name__ == "__main__":

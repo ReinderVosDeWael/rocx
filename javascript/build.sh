@@ -18,8 +18,9 @@ extra_sources=()
 for source in file-io.js resolution.js; do
     [[ ! -f "$source" ]] || extra_sources+=("javascript/$source")
 done
+# The adapter has its own workspace and lockfile. Leave out the root workspace
+# manifest so replay does not require the unrelated native workspace members.
 tar -czf rocx-source.tar.gz -C .. \
-    LICENSE README.md Cargo.toml Cargo.lock src assets \
-    examples/javascript tests/fixtures/images/sample.png \
+    LICENSE README.md crates/rocx-core examples/javascript \
     javascript/{Cargo.toml,Cargo.lock,build.sh,package.json,README.md,index.d.ts,browser.js,node.js,generate.js,boundary.js,authoring.js,src,types} \
     "${extra_sources[@]}"

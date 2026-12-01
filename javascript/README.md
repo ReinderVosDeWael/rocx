@@ -55,7 +55,7 @@ The Node and browser examples share [one declaration](../examples/javascript/aut
 ```sh
 mkdir /tmp/rocx-js-example
 cp examples/javascript/{author,node,browser,vite.config}.mjs examples/javascript/index.html /tmp/rocx-js-example/
-cp tests/fixtures/images/sample.png /tmp/rocx-js-example/
+cp crates/rocx-core/tests/fixtures/images/sample.png /tmp/rocx-js-example/
 cd /tmp/rocx-js-example
 npm init -y
 npm install /tmp/rocx-docx-0.4.0.tgz

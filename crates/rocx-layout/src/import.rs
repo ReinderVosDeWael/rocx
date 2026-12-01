@@ -1,9 +1,12 @@
 use crate::{
-    FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SectionStart, SizeSpan,
+    BookmarkRange, FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SectionStart,
+    SizeSpan,
+    bookmarks::{BOOKMARK_MISMATCH, BookmarkProjection},
     glyph_colors::ColorSpan,
     hyperlinks::LinkSpan,
     inline_images::ImageInput,
     table_layout::{CellInput, TableInput},
+    text::{TabAlignment, TabStop},
     underlines::UnderlineSpan,
 };
 use rocx::editor::{
@@ -12,7 +15,8 @@ use rocx::editor::{
     layout_bridge::{
         ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes,
         ResolvedStoredInline, resolve_direct_font_faces, resolve_font_sizes,
-        resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
+        resolve_sectioned_direct_font_faces, resolve_sectioned_table_flow, verify_direct_flow,
+        verify_plain_flow,
     },
 };
 use rocx::{BreakType, Color, RunFormat, Underline};
@@ -22,7 +26,12 @@ enum Profile<'a> {
     Plain,
     Direct,
     Sized(i32),
-    DirectFaces(i32, &'a str, &'a str),
+    DirectFaces {
+        baseline: i32,
+        primary: &'a str,
+        alternate: &'a str,
+        sectioned: bool,
+    },
     Sectioned(i32),
 }
 
@@ -30,7 +39,7 @@ impl Profile<'_> {
     fn uses_resolved_sizes(self) -> bool {
         matches!(
             self,
-            Self::Sized(_) | Self::DirectFaces(..) | Self::Sectioned(_)
+            Self::Sized(_) | Self::DirectFaces { .. } | Self::Sectioned(_)
         )
     }
 }
@@ -46,15 +55,17 @@ pub(crate) struct Projection {
     // Sectioned body slots, including an empty entry for each table or image.
     pub(crate) colors: Vec<Vec<ColorSpan>>,
     pub(crate) underlines: Vec<Vec<UnderlineSpan>>,
-    pub(crate) tab_stops: Vec<Vec<i32>>,
+    pub(crate) tab_stops: Vec<Vec<TabStop>>,
     pub(crate) field_paragraphs: Vec<usize>,
     pub(crate) control_paragraphs: Vec<usize>,
     pub(crate) revision_paragraphs: Vec<usize>,
     pub(crate) page_break_paragraphs: Vec<usize>,
     // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
+    pub(crate) bookmarks: Vec<BookmarkRange>,
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
+    pub(crate) page_borders: Vec<Option<rocx::PageBorders>>,
     pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
     pub(crate) even_page_stories: bool,
     pub(crate) tables: Vec<TableInput>,
@@ -117,10 +128,16 @@ pub(crate) fn section_direct_font_flow(
     baseline: i32,
     primary_name: &str,
     alternate_name: &str,
+    sectioned: bool,
 ) -> Result<Projection, String> {
     project_section(
         doc,
-        Profile::DirectFaces(baseline, primary_name, alternate_name),
+        Profile::DirectFaces {
+            baseline,
+            primary: primary_name,
+            alternate: alternate_name,
+            sectioned,
+        },
     )
 }
 
@@ -132,7 +149,16 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let sections = doc.sections().map_err(|e| format!("section layout: {e}"))?;
     let mut page_sections = Vec::new();
     let mut story_margins = Vec::new();
-    let page = if matches!(profile, Profile::Sectioned(_)) {
+    let layered = matches!(profile, Profile::Sectioned(_));
+    let sectioned = layered
+        || matches!(
+            profile,
+            Profile::DirectFaces {
+                sectioned: true,
+                ..
+            }
+        );
+    let page = if sectioned {
         let mut start = 0;
         for (index, section) in sections.iter().enumerate() {
             if section.body_start != start || section.body_end > doc.body().len() {
@@ -146,7 +172,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             page_sections.push(SectionPages {
                 end: section.body_end,
                 spec: page_spec(section, index, true)?,
-                start: section_start(section, index, true)?,
+                start: section_start(section, index, layered)?,
             });
             let distance = |field| match section.layout.get(&field) {
                 Some(LayoutValue::Integer(twips)) => layout_measure(*twips, &field.name())
@@ -178,7 +204,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         section_start(section, 0, false)?;
         page_spec(section, 0, false)?
     };
-    if !matches!(profile, Profile::Sectioned(_))
+    if !sectioned
         && !doc
             .stories()
             .map_err(|e| format!("section 0: {e}"))?
@@ -192,16 +218,29 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let (
         resolved,
         checked_links,
+        checked_bookmarks,
         checked_fields,
         checked_tables,
         checked_images,
         footnotes,
         trailing_page_breaks,
         even_page_stories,
+        page_borders,
     ) = match profile {
-        Profile::Sized(baseline) | Profile::DirectFaces(baseline, ..) => {
-            let resolved = if let Profile::DirectFaces(_, primary, alternate) = profile {
-                resolve_direct_font_faces(doc, baseline, primary)
+        Profile::Sized(baseline) | Profile::DirectFaces { baseline, .. } => {
+            let resolved = if let Profile::DirectFaces {
+                primary,
+                alternate,
+                sectioned,
+                ..
+            } = profile
+            {
+                let resolve = if sectioned {
+                    resolve_sectioned_direct_font_faces
+                } else {
+                    resolve_direct_font_faces
+                };
+                resolve(doc, baseline, primary)
                     .map_err(|e| e.to_string())?
                     .into_iter()
                     .enumerate()
@@ -233,7 +272,9 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
+                Vec::new(),
                 false,
+                Vec::new(),
             )
         }
         Profile::Sectioned(baseline) => {
@@ -248,12 +289,14 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             (
                 resolved.paragraphs,
                 resolved.hyperlinks,
+                resolved.bookmarks,
                 resolved.stored_inlines,
                 resolved.tables,
                 resolved.images,
                 resolved.footnotes,
                 resolved.trailing_page_breaks,
                 resolved.even_page_stories,
+                resolved.page_borders,
             )
         }
         _ => (
@@ -264,7 +307,9 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             Vec::new(),
             Vec::new(),
             Vec::new(),
+            Vec::new(),
             false,
+            Vec::new(),
         ),
     };
     let mut sizes = Vec::with_capacity(resolved.len() + checked_tables.len());
@@ -274,6 +319,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let mut checked_tables = checked_tables.into_iter();
     let mut checked_images = checked_images.into_iter().peekable();
     let mut checked_links = checked_links.iter();
+    let mut checked_bookmarks = checked_bookmarks.as_slice();
+    let mut bookmarks = Vec::new();
     let mut checked_fields = checked_fields.iter();
     let mut field_paragraphs = Vec::new();
     let mut control_paragraphs = Vec::new();
@@ -281,7 +328,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let mut resolved = resolved.iter();
     let mut paragraphs = Vec::with_capacity(body.len());
     let mut links = Vec::with_capacity(body.len());
-    let mut colors = if matches!(profile, Profile::Sectioned(_)) {
+    let mut colors = if layered {
         Vec::with_capacity(body.len())
     } else {
         Vec::new()
@@ -382,7 +429,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             style.page_break_before = true;
         }
         let mut link_spans = Vec::new();
-        let (text, size) = if matches!(profile, Profile::Sectioned(_)) {
+        let (text, size) = if layered {
             // The sectioned opener validates and projects numbering after
             // the guarded text/size projection, before composing geometry.
             let mut spans = Vec::new();
@@ -390,7 +437,18 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             let stops = match paragraph.layout.get(&LayoutField::TabStops) {
                 Some(LayoutValue::Tabs(tabs)) => tabs
                     .iter()
-                    .map(|tab| layout_measure(tab.position, "explicit left tab stop"))
+                    .map(|tab| {
+                        let alignment = match tab.alignment.as_str() {
+                            "left" => TabAlignment::Left,
+                            "center" => TabAlignment::Center,
+                            "right" => TabAlignment::Right,
+                            _ => return Err("unsupported explicit tab alignment".into()),
+                        };
+                        Ok(TabStop {
+                            position: layout_measure(tab.position, "explicit tab stop")?,
+                            alignment,
+                        })
+                    })
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(contextualize)?,
                 _ => Vec::new(),
@@ -398,6 +456,12 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             let guarded = checked_links.next().ok_or_else(|| {
                 contextualize("raw and typed hyperlink projections differ".into())
             })?;
+            if checked_bookmarks.first().is_some_and(|range| range.body_index < index) {
+                return Err(contextualize(BOOKMARK_MISMATCH.into()));
+            }
+            let count = checked_bookmarks.iter().take_while(|range| range.body_index == index).count();
+            let (ranges, remaining) = checked_bookmarks.split_at(count);
+            checked_bookmarks = remaining;
             let fields = checked_fields.next().ok_or_else(|| {
                 contextualize("raw and typed simple field projections differ".into())
             })?;
@@ -463,7 +527,12 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Some(&mut underline_spans),
                 Some((guarded, &mut link_spans)),
                 fields,
-                RunPolicy { allow_tabs: !stops.is_empty(), run_fonts: None },
+                RunPolicy {
+                    allow_tabs: !stops.is_empty(),
+                    bookmarks: (!ranges.is_empty())
+                        .then(|| BookmarkProjection::new(ranges, &mut bookmarks)),
+                    ..RunPolicy::default()
+                },
             );
             if !stops.is_empty()
                 && (style.align != FlowAlign::Left
@@ -510,10 +579,13 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     if checked_images.next().is_some() {
         return Err("raw and typed inline image projections differ".into());
     }
+    if !checked_bookmarks.is_empty() {
+        return Err(BOOKMARK_MISMATCH.into());
+    }
     match profile {
         Profile::Plain => verify_plain_flow(doc),
         Profile::Direct => verify_direct_flow(doc),
-        Profile::Sized(_) | Profile::DirectFaces(..) | Profile::Sectioned(_) => Ok(()),
+        Profile::Sized(_) | Profile::DirectFaces { .. } | Profile::Sectioned(_) => Ok(()),
     }
     .map_err(|e| e.to_string())?;
     Ok(Projection {
@@ -533,8 +605,10 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             .map(|(body, _)| body)
             .collect(),
         links,
+        bookmarks,
         draft_sizes,
         sections: page_sections,
+        page_borders,
         story_margins,
         even_page_stories,
         tables,
@@ -639,6 +713,15 @@ fn project_table(
             .into_iter()
             .map(|value| unsigned_layout_measure(value, "minimum table row height"))
             .collect::<Result<_, _>>()?,
+        row_exact: geometry
+            .row_exact_twips
+            .into_iter()
+            .map(|value| {
+                value
+                    .map(|value| unsigned_layout_measure(value, "exact table row height"))
+                    .transpose()
+            })
+            .collect::<Result<_, _>>()?,
         row_splittable: geometry.row_splittable,
         margins,
         rows,
@@ -722,6 +805,12 @@ fn page_spec(section: &ImportedSection, index: usize, sectioned: bool) -> Result
             (TitlePage, Boolean(true)) => sectioned,
             // The raw gate requires the exact element shape. No page fields are evaluated.
             (PageFormat, Token(token)) => sectioned && token == "decimal",
+            // The sectioned raw bridge checks every edge and carries paint separately.
+            (
+                BorderOffset | BorderDisplay | BorderZOrder | BorderTop | BorderLeft | BorderBottom
+                | BorderRight,
+                _,
+            ) => sectioned,
             (VerticalAlign, Token(token)) => token == "top",
             (GridMode, Token(token)) => token == "default",
             _ => false,
@@ -769,6 +858,11 @@ fn paragraph_style(
     }
     let align = match (profile, paragraph.alignment_xml.as_deref()) {
         (_, None | Some("left")) => FlowAlign::Left,
+        (Profile::Sectioned(_), Some("start"))
+            if paragraph.layout.get(&ParagraphBidi) == Some(&Boolean(false)) =>
+        {
+            FlowAlign::Left
+        }
         (_, Some("center")) if profile != Profile::Plain => FlowAlign::Center,
         (_, Some("right")) if profile != Profile::Plain => FlowAlign::Right,
         (Profile::Plain, _) => return Err("unsupported paragraph alignment (expected left)".into()),
@@ -848,8 +942,8 @@ fn paragraph_text(
         None,
         &[],
         RunPolicy {
-            allow_tabs: false,
             run_fonts,
+            ..RunPolicy::default()
         },
     )?;
     if doc
@@ -886,6 +980,7 @@ enum TextRun<'a> {
 struct RunPolicy<'a> {
     allow_tabs: bool,
     run_fonts: Option<&'a [Option<String>]>,
+    bookmarks: Option<BookmarkProjection<'a>>,
 }
 
 fn project_body_runs(
@@ -895,7 +990,7 @@ fn project_body_runs(
     mut underlines: Option<&mut Vec<UnderlineSpan>>,
     links: Option<(&[ResolvedBodyHyperlink], &mut Vec<LinkSpan>)>,
     fields: &[ResolvedStoredInline],
-    policy: RunPolicy<'_>,
+    mut policy: RunPolicy<'_>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
     let mut spans: Vec<SizeSpan> = Vec::new();
@@ -1021,6 +1116,26 @@ fn project_body_runs(
     };
     for (index, node) in inlines.iter().enumerate() {
         let checked = guarded.next_if(|link| link.inline_index == index);
+        if let Some(bookmarks) = policy
+            .bookmarks
+            .as_mut()
+            .filter(|b| b.expects_marker(index))
+        {
+            let ImportedInlineNode::Opaque(name) = node else {
+                return Err(format!("inline {index}: {BOOKMARK_MISMATCH}"));
+            };
+            if checked.is_some()
+                || fields
+                    .peek()
+                    .is_some_and(|field| field.inline_index == index)
+            {
+                return Err(format!("inline {index}: {BOOKMARK_MISMATCH}"));
+            }
+            bookmarks
+                .marker(index, name, end)
+                .map_err(|error| format!("inline {index}: {error}"))?;
+            continue;
+        }
         if let Some(field) = fields.next_if(|field| field.inline_index == index) {
             let tag = if field.control {
                 "w:sdt"
@@ -1097,6 +1212,9 @@ fn project_body_runs(
     }
     if fields.next().is_some() {
         return Err(FIELD_MISMATCH.into());
+    }
+    if let Some(bookmarks) = policy.bookmarks {
+        bookmarks.finish()?;
     }
     if metrics.is_some_and(|m| m.run_sizes.len() != run_count) {
         return Err(SIZE_MISMATCH.into());

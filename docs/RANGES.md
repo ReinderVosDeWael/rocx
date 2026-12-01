@@ -26,7 +26,7 @@ Use a new name when adding a bookmark to a template. To link to an existing book
 
 Replacement text goes into the first matched run. Markers stay in place, so replacing across a marker can change the text it encloses. Replacement cannot cross hyperlink, field, revision or control boundaries. Newly declared markers cannot pair with imported endpoints.
 
-Runnable overlapping ranges: [Rust](../examples/ranges.rs) · [Python](../examples/ranges.py). See also [structured comments](NOTES.md#structured-comments) and [bookmark fields](FIELDS.md).
+Runnable overlapping ranges: [Rust](../crates/rocx-core/examples/ranges.rs) · [Python](../examples/ranges.py). See also [structured comments](NOTES.md#structured-comments) and [bookmark fields](FIELDS.md).
 
 ## Imported body ranges
 

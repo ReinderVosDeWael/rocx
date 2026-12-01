@@ -64,6 +64,19 @@ struct Tab {
     size: i32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TabAlignment {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TabStop {
+    pub position: i32,
+    pub alignment: TabAlignment,
+}
+
 #[derive(Clone, Debug)]
 struct Break {
     glyph: usize,
@@ -391,7 +404,7 @@ pub(crate) fn wrap_widths(shaped: &Shaped, widths: Widths) -> Result<Vec<Line>, 
 pub(crate) fn wrap_with_tabs(
     shaped: &Shaped,
     widths: Widths,
-    stops: &[i32],
+    stops: &[TabStop],
 ) -> Result<Vec<Line>, String> {
     if widths.first <= 0 || widths.rest <= 0 {
         return Err("wrap width must be positive".into());
@@ -452,14 +465,14 @@ fn materialize_tabbed(
     line: &HardLine,
     scale: &Scale,
     width: i32,
-    stops: &[i32],
+    stops: &[TabStop],
 ) -> Result<Line, String> {
     let mut expanded = line.clone();
     let em = i128::from(scale.em);
     let mut shift = 0;
     let mut glyphs = expanded.glyphs.iter_mut().peekable();
     let mut carets = expanded.carets.iter_mut().peekable();
-    for tab in &line.tabs {
+    for (index, tab) in line.tabs.iter().enumerate() {
         let tab = &tab.caret;
         while glyphs
             .peek()
@@ -475,10 +488,31 @@ fn materialize_tabbed(
         }
         let x = tab.x + shift;
         let stop = stops
-            .get(stops.partition_point(|&stop| i128::from(stop) * em <= x))
-            .filter(|&&stop| stop <= width)
-            .ok_or_else(|| format!("no explicit left tab stop at scalar {}", tab.offset))?;
-        shift += i128::from(*stop) * em - x;
+            .get(stops.partition_point(|stop| i128::from(stop.position) * em <= x))
+            .filter(|stop| stop.position <= width)
+            .ok_or_else(|| format!("no explicit tab stop at scalar {}", tab.offset))?;
+        // The unexpanded caret at the next tab (or row end) is the field's
+        // advance, including spaces and any run-size seams, but no tab gaps.
+        let field_end = line
+            .tabs
+            .get(index + 1)
+            .map_or_else(|| line.carets.last().unwrap().x, |next| next.caret.x);
+        let field_width = field_end - tab.x;
+        let inset = match stop.alignment {
+            TabAlignment::Left => 0,
+            TabAlignment::Center => field_width / 2,
+            TabAlignment::Right => field_width,
+        };
+        let field_start = i128::from(stop.position) * em - inset;
+        if stop.alignment != TabAlignment::Left
+            && scale.to_layout(field_start) <= scale.to_layout(x)
+        {
+            return Err(format!(
+                "center or right tab has no positive selectable advance at scalar {}",
+                tab.offset
+            ));
+        }
+        shift += field_start - x;
     }
     for glyph in glyphs {
         glyph.pen += shift;
@@ -569,6 +603,52 @@ mod tests {
 
     fn layout(text: &str, width: i32) -> Vec<Line> {
         wrap(&shape(text, FONT, SIZE).unwrap(), width).unwrap()
+    }
+
+    #[test]
+    fn aligned_empty_fields_land_on_the_stop_and_centered_overflow_does_not_wrap() {
+        let stops = [
+            TabStop {
+                position: 1200,
+                alignment: TabAlignment::Center,
+            },
+            TabStop {
+                position: 2400,
+                alignment: TabAlignment::Right,
+            },
+            TabStop {
+                position: 3200,
+                alignment: TabAlignment::Right,
+            },
+        ];
+        let shaped = shape_sized_with_tabs("A\t\tB\t", FONT, SIZE, &[], true).unwrap();
+        let lines = wrap_with_tabs(
+            &shaped,
+            Widths {
+                first: 3200,
+                rest: 3200,
+            },
+            &stops,
+        )
+        .unwrap();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].glyphs.len(), 2);
+        for (offset, x) in [(2, 1200), (4, 2400), (5, 3200)] {
+            assert_eq!(lines[0].carets[offset].offset, offset as u32);
+            assert_eq!(lines[0].carets[offset].x, x);
+        }
+
+        let shaped = shape_sized_with_tabs("A\tB", FONT, SIZE, &[], true).unwrap();
+        let error = wrap_with_tabs(
+            &shaped,
+            Widths {
+                first: 1200,
+                rest: 1200,
+            },
+            &stops[..1],
+        )
+        .unwrap_err();
+        assert_eq!(error, "tabbed hard row would require soft wrapping");
     }
 
     #[test]
