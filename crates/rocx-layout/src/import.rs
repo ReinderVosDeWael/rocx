@@ -618,6 +618,7 @@ fn page_spec(
 ) -> Result<PageSpec, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
+    let no_grid = matches!(section.layout.get(&GridMode), Some(Token(mode)) if mode == "default");
     for (&field, value) in &section.layout {
         let supported = match (field, value) {
             (PageWidth | PageHeight | MarginTop | MarginBottom | MarginLeft | MarginRight, _) => {
@@ -630,6 +631,8 @@ fn page_spec(
                 _,
             ) => true,
             (ColumnCount, Integer(1)) | (MarginGutter | GridCharSpace, Integer(0)) => true,
+            // Character spacing has no effect with an explicitly disabled grid.
+            (GridCharSpace, Integer(_)) => no_grid,
             (ColumnSeparator | TitlePage | Bidi | RtlGutter, Boolean(false)) => true,
             (TitlePage, Boolean(true)) => story_variants,
             (VerticalAlign, Token(token)) => token == "top",
@@ -989,6 +992,50 @@ mod tests {
     use super::*;
     use rocx::editor::{EditBatch, InlineAction, InlineEdit};
     use rocx::{HyperlinkProperties, HyperlinkTarget, ResolvedHyperlink, ResolvedInline};
+
+    #[test]
+    fn page_spec_only_ignores_nonzero_character_spacing_with_an_explicitly_disabled_grid() {
+        use LayoutField::{GridCharSpace, GridMode};
+        use LayoutValue::{Integer, Token};
+
+        let doc =
+            ImportedDocument::open(include_bytes!("../tests/fixtures/physical-font-sizes.docx"))
+                .unwrap();
+        let mut section = doc.sections().unwrap().remove(0);
+        section.layout.remove(&GridMode);
+        section.layout.remove(&GridCharSpace);
+        let baseline = page_spec(&section, 0, true).unwrap();
+
+        section.layout.insert(GridCharSpace, Integer(0));
+        assert_eq!(page_spec(&section, 0, true).unwrap(), baseline);
+        section.layout.insert(GridCharSpace, Integer(32768));
+        assert_eq!(
+            page_spec(&section, 0, true),
+            Err("section 0: unsupported gridCharSpace".into())
+        );
+
+        section.layout.insert(GridMode, Token("default".into()));
+        for spacing in [32768, -40] {
+            section.layout.insert(GridCharSpace, Integer(spacing));
+            assert_eq!(page_spec(&section, 0, true).unwrap(), baseline);
+        }
+        section.layout.insert(GridCharSpace, Token("32768".into()));
+        assert_eq!(
+            page_spec(&section, 0, true),
+            Err("section 0: unsupported gridCharSpace".into())
+        );
+
+        for mode in ["lines", "linesAndChars", "snapToChars"] {
+            section.layout.insert(GridMode, Token(mode.into()));
+            for spacing in [0, 32768] {
+                section.layout.insert(GridCharSpace, Integer(spacing));
+                assert_eq!(
+                    page_spec(&section, 0, true),
+                    Err("section 0: unsupported gridMode".into())
+                );
+            }
+        }
+    }
 
     #[test]
     fn sectioned_body_colors_coalesce_in_scalar_space_without_changing_text() {
