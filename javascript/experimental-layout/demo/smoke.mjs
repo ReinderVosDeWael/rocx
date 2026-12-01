@@ -644,24 +644,42 @@ try {
     !document.querySelector(".caret, .selection"), "no body hit on table continuation ink");
   console.log("Firefox split table row: distinct bands on two sheets, no continuation ink in the exhausted cell");
 
-  const minimumRow = await evaluate(async () => {
+  const declaredRows = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();
     const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
     const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
-    const opened = layout.openSizedSectionPages(await bytes("physical-minimum-table-row-height.docx"));
-    const geometry = opened.geometry();
     try {
-      const [row] = geometry.pageTableRows(2);
-      const text = geometry.caretBox({ paragraph: 2, offset: 0 }, "downstream");
-      return [geometry.pageCount, row.bottom - row.top, text.page];
+      const metrics = [];
+      for (const rule of ["minimum", "exact"]) {
+        const opened = layout.openSizedSectionPages(await bytes(`physical-${rule}-table-row-height.docx`));
+        const geometry = opened.geometry();
+        try {
+          const [row] = geometry.pageTableRows(2);
+          const text = geometry.caretBox({ paragraph: 2, offset: 0 }, "downstream");
+          const ink = row.cells[0].rows[0];
+          metrics.push([geometry.pageCount, row.bottom - row.top, text.page,
+            geometry.hitTest(2, ink.x, ink.top) === undefined]);
+        } finally {
+          geometry.free();
+          opened.free();
+        }
+      }
+      const clipping = await bytes("physical-exact-table-row-height-clip.docx");
+      let diagnostic;
+      try {
+        layout.openSizedSectionPages(clipping).free();
+      } catch (error) {
+        diagnostic = String(error);
+      }
+      return { metrics, diagnostic };
     } finally {
-      geometry.free();
-      opened.free();
       layout.free();
     }
   });
-  assert.deepEqual(minimumRow, [4, 2240, 3], "Firefox's Wasm keeps the row at its explicit minimum height");
+  assert.deepEqual(declaredRows.metrics, [[4, 2240, 3, true], [4, 2240, 3, true]],
+    "Firefox's Wasm uses the explicit heights and keeps body hits out of table cells");
+  assert.match(declaredRows.diagnostic, /exact row cell does not fit without clipping/);
   const lineSpacing = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();

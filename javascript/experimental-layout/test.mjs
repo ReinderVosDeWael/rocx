@@ -788,6 +788,34 @@ test("minimum table row height changes only physical row and following text plac
   }
 });
 
+test("exact table row height reserves an atomic row without clipping or adding text hits", async () => {
+  const bytes = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-exact-table-row-height${suffix}.docx`, import.meta.url));
+  const [fitting, clipping] = await Promise.all([bytes(""), bytes("-clip")]);
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const source = session.openSizedSectionPages(fitting);
+  const geometry = source.geometry();
+  try {
+    const { fit: native, clipping: diagnostic } = fixture.exactTableRow;
+    checkPhysical(geometry, native.snapshot, 1);
+    assert.equal(geometry.pageCount, 4);
+    assert.deepEqual(native.pages.map((_, page) => geometry.pageTableRows(page)), native.pages);
+    const [row] = geometry.pageTableRows(2);
+    assert.deepEqual([row.row, row.fragment_start, row.fragment_end, row.top, row.bottom], [1, 0, 1, 640, 2880]);
+    const ink = row.cells[0].rows[0];
+    assert.equal(geometry.hitTest(2, ink.x, ink.top), undefined);
+    assert.throws(() => session.openSizedSectionPages(clipping),
+      (error) => error.message === diagnostic);
+    const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    assert.equal(caret.page, 3);
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+  } finally {
+    geometry.free();
+    source.free();
+    session.free();
+  }
+});
+
 test("vertical continuations preserve cell identities without painting twice", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-vertical-table-merge.docx", import.meta.url));

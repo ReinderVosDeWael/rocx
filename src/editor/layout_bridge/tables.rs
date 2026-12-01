@@ -27,6 +27,8 @@ pub struct FixedGridTable {
     pub header_rows: usize,
     /// Direct minimum heights, with zero for rows without a minimum.
     pub row_minimum_twips: Vec<u32>,
+    /// Direct exact heights in physical row order.
+    pub row_exact_twips: Vec<Option<u32>>,
     /// In physical row order: true only for explicitly splittable rows.
     pub row_splittable: Vec<bool>,
 }
@@ -198,6 +200,7 @@ struct GuardedRow<'a> {
     cells: Vec<GuardedCell<'a>>,
     header: bool,
     minimum: u32,
+    exact: Option<u32>,
     splittable: bool,
 }
 
@@ -270,6 +273,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
     let mut active = vec![None::<MergeOrigin>; columns_twips.len()];
     let mut header_rows = 0;
     let mut row_minimum_twips = Vec::new();
+    let mut row_exact_twips = Vec::new();
     let mut row_splittable = Vec::new();
     for (index, row) in parts.enumerate() {
         if index == 256 {
@@ -279,6 +283,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             cells,
             header,
             minimum,
+            exact,
             splittable,
         } = table_row(row, &columns_twips)
             .map_err(|error| format!("table row {index}: {error}"))?;
@@ -327,6 +332,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
         active = next;
         row_spans.push(spans);
         row_minimum_twips.push(minimum);
+        row_exact_twips.push(exact);
         row_splittable.push(splittable);
         paragraphs.push(row_paragraphs);
     }
@@ -364,6 +370,16 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             return Err("splittable table rows cannot be combined with minimum row heights".into());
         }
     }
+    if row_exact_twips.iter().any(Option::is_some)
+        && (row_splittable.contains(&true)
+            || header_rows > 0
+            || row_spans.iter().flatten().any(|&span| span != 1))
+    {
+        return Err(
+            "exact table row heights cannot be combined with splittable rows, repeated headers, or vertical merges"
+                .into(),
+        );
+    }
     Ok(GuardedTable {
         geometry: FixedGridTable {
             body_index,
@@ -372,6 +388,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             row_count: paragraphs.len(),
             header_rows,
             row_minimum_twips,
+            row_exact_twips,
             row_splittable,
         },
         paragraphs,
@@ -496,6 +513,7 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<GuardedRow<'a>> {
     };
     let mut header = false;
     let mut minimum = 0;
+    let mut exact = None;
     for prop in row_properties {
         content(prop, Children::Empty)?;
         match prop.name.as_str() {
@@ -509,14 +527,19 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<GuardedRow<'a>> {
             }
             "w:trHeight" => {
                 attrs(prop, &["w:val", "w:hRule"])?;
-                if prop.get("w:hRule") != Some("atLeast") {
-                    return Err("expected explicit atLeast row height".into());
-                }
-                minimum = prop
+                let positive = prop
                     .get("w:val")
                     .and_then(unsigned_decimal)
-                    .filter(|&n| n > 0)
-                    .ok_or("expected positive minimum row height")?;
+                    .filter(|&n| n > 0);
+                match prop.get("w:hRule") {
+                    Some("atLeast") => {
+                        minimum = positive.ok_or("expected positive minimum row height")?;
+                    }
+                    Some("exact") => {
+                        exact = Some(positive.ok_or("expected positive exact row height")?);
+                    }
+                    _ => return Err("expected explicit atLeast or exact row height".into()),
+                }
             }
             _ => return Err(format!("unsupported row property {}", prop.name)),
         }
@@ -536,6 +559,7 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<GuardedRow<'a>> {
         cells,
         header,
         minimum,
+        exact,
         splittable,
     })
 }
@@ -608,7 +632,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_explicit_positive_minimum_row_height_is_supported() {
+    fn only_explicit_positive_minimum_and_exact_row_heights_are_supported() {
         let input = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
         );
@@ -616,6 +640,10 @@ mod tests {
         assert_eq!(
             fixed_grid_tables(&doc).unwrap()[0].row_minimum_twips,
             [0, 700]
+        );
+        assert_eq!(
+            fixed_grid_tables(&doc).unwrap()[0].row_exact_twips,
+            [None, None]
         );
         let root = doc.package.word(&doc.main).unwrap();
         let mut raw = root
@@ -634,11 +662,32 @@ mod tests {
             .child_mut("w:trHeight")
             .unwrap();
         height.set("w:hRule", "exact");
-        assert!(
-            table(&raw, 1)
-                .unwrap_err()
-                .contains("explicit atLeast row height")
-        );
+        let geometry = table(&raw, 1).unwrap().geometry;
+        assert_eq!(geometry.row_exact_twips, [None, Some(700)]);
+        assert_eq!(geometry.row_minimum_twips, [0, 0]);
+        for (rule, value, expected) in [
+            (
+                "auto",
+                "700",
+                "expected explicit atLeast or exact row height",
+            ),
+            ("exact", "0", "expected positive exact row height"),
+            ("exact", "-1", "expected positive exact row height"),
+            ("atLeast", "0", "expected positive minimum row height"),
+        ] {
+            let height = raw
+                .elements_mut()
+                .filter(|n| n.name == "w:tr")
+                .nth(1)
+                .unwrap()
+                .child_mut("w:trPr")
+                .unwrap()
+                .child_mut("w:trHeight")
+                .unwrap();
+            height.set("w:hRule", rule);
+            height.set("w:val", value);
+            assert!(table(&raw, 1).unwrap_err().contains(expected));
+        }
     }
     use crate::{opc::PackagePlan, xml::Content};
 
@@ -662,6 +711,7 @@ mod tests {
                 row_count: 2,
                 header_rows: 0,
                 row_minimum_twips: vec![0, 0],
+                row_exact_twips: vec![None, None],
                 row_splittable: vec![false, false],
             }]
         );
@@ -872,6 +922,33 @@ mod tests {
             props.push(prop);
         }
         row
+    }
+
+    #[test]
+    fn exact_height_rejects_incompatible_rows_even_elsewhere_in_the_same_table() {
+        let exact = row_with_properties([
+            Node::new("w:cantSplit"),
+            Node::new("w:trHeight")
+                .attr("w:hRule", "exact")
+                .attr("w:val", 700),
+        ]);
+        let splittable = row_with_properties([Node::new("w:cantSplit").attr("w:val", "0")]);
+        let header = row(true, [cell(2, None)]);
+        for combination in [
+            vec![splittable, exact.clone()],
+            vec![header, exact.clone()],
+            vec![
+                row(false, [restart(2)]),
+                row(false, [continuation(2)]),
+                exact,
+            ],
+        ] {
+            assert!(
+                table(&table_with_rows(combination), 1)
+                    .unwrap_err()
+                    .contains("exact table row heights cannot be combined")
+            );
+        }
     }
 
     #[test]

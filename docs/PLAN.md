@@ -164,6 +164,14 @@ keep connected row groups on one sheet
 [Direct minimum table row heights
 (#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) landed in
 [PR #126](https://github.com/ReinderVosDeWael/rocx/pull/126).
+[Exact fixed-grid row heights (#50)](http://forgejo.home/reinder/rocx/issues/50)
+reserve the direct positive height only when the wrapped cell line boxes,
+ink, and margins fit. Splitting, repeated headers, and vertical merges
+remain excluded from this combination. The independent fitting/clipping
+pair checks physical placement, body-only hits, and a one-unit clipping
+boundary; a separate one-unit pagination test checks warm/cold equality.
+The native layout suite and independent Transitional schema and OPC
+validation of both fixtures passed locally.
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).

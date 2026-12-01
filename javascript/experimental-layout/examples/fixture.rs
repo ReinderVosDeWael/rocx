@@ -107,6 +107,19 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
         ),
     );
+    let exact_table_row = {
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        let fit = table_revision(
+            &mut session,
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-exact-table-row-height.docx"
+            ),
+        );
+        let clipping = session.open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-exact-table-row-height-clip.docx"
+        )).err().expect("exact row must not clip");
+        json!({"fit": fit, "clipping": clipping})
+    };
     let fragmented_table = {
         let original = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-table-row-fragments.docx"
@@ -209,6 +222,7 @@ fn main() {
             "tableHeaders": table_headers,
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
+            "exactTableRow": exact_table_row,
             "fragmentedTable": fragmented_table,
             "colors": colors,
             "hyperlinks": hyperlinks,

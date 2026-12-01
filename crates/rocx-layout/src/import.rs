@@ -639,6 +639,15 @@ fn project_table(
             .into_iter()
             .map(|value| unsigned_layout_measure(value, "minimum table row height"))
             .collect::<Result<_, _>>()?,
+        row_exact: geometry
+            .row_exact_twips
+            .into_iter()
+            .map(|value| {
+                value
+                    .map(|value| unsigned_layout_measure(value, "exact table row height"))
+                    .transpose()
+            })
+            .collect::<Result<_, _>>()?,
         row_splittable: geometry.row_splittable,
         margins,
         rows,

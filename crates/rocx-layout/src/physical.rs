@@ -1907,6 +1907,7 @@ mod tests {
             width: 3000,
             header_rows: 0,
             row_minimum: vec![0],
+            row_exact: vec![None],
             row_splittable: vec![true],
             margins: [0; 4],
             rows: vec![vec![CellInput {
