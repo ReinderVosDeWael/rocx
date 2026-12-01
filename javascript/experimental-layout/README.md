@@ -150,6 +150,9 @@ A guarded final inline page-break run moves the following paragraph without
 adding text offsets. Its source paragraph is selectable but read-only;
 preview edits to the following paragraph preserve the break.
 
+Direct `start` alignment with an explicit false `w:bidi` in the same body
+paragraph maps to physical left alignment, including in guarded break pairs.
+
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.
 Padding has preceding-section metrics but no text, stories or hit regions.
@@ -157,7 +160,9 @@ Padding has preceding-section metrics but no text, stories or hit regions.
 `geometry.pageStory(index, "header" | "footer")` returns an optional
 read-only layer with physical part identity, inheritance, and packed
 geometry. Story rows have page-local coordinates but separate story-local
-paragraph and line indices. Paint them separately from `geometry.page`;
+paragraph and line indices. Their x origins include direct left, center or
+right paragraph alignment within the effective section's margins.
+Paint them separately from `geometry.page`;
 body hit testing and edits do not target them.
 
 `geometry.pageListLabels(index)` returns generated decimal list labels

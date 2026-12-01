@@ -130,20 +130,57 @@ fn story_part(doc: &ImportedDocument, part: &str, kind: SectionStoryKind) -> Res
     Ok(root)
 }
 
-/// Verify a caller-selected physical header/footer part from this document's
-/// [`ImportedDocument::stories`] and resolve one paragraph/run size per direct
-/// block/run. The caller uses the document profile guard for eligible slots and
-/// the typed story view for selection, text and ownership.
+/// Physical alignment of a direct header/footer paragraph.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StoryAlignment {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+pub(super) fn alignment(prop: &Node) -> std::result::Result<StoryAlignment, String> {
+    match prop.get("w:val") {
+        Some("left") => Ok(StoryAlignment::Left),
+        Some("center") => Ok(StoryAlignment::Center),
+        Some("right") => Ok(StoryAlignment::Right),
+        _ => Err("expected explicit left, center, or right story alignment".into()),
+    }
+}
+
+/// Layout properties of one direct paragraph in a physical story part.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedStoryParagraph {
+    pub alignment: StoryAlignment,
+    pub sizes: ResolvedParagraphSizes,
+}
+
+/// Resolve only the sizes from the guarded header/footer paragraph projection.
 pub fn resolve_story_font_sizes(
     doc: &ImportedDocument,
     story: &ImportedStory,
     baseline: i32,
 ) -> Result<Vec<ResolvedParagraphSizes>> {
+    Ok(resolve_story_paragraphs(doc, story, baseline)?
+        .into_iter()
+        .map(|paragraph| paragraph.sizes)
+        .collect())
+}
+
+/// Verify and project the caller-selected physical part from this document's
+/// [`ImportedDocument::stories`]. Use the document profile guard to check
+/// eligible slots and the typed story view for selection, text and ownership.
+pub fn resolve_story_paragraphs(
+    doc: &ImportedDocument,
+    story: &ImportedStory,
+    baseline: i32,
+) -> Result<Vec<ResolvedStoryParagraph>> {
     let part = &story.part_name;
     let root = story_part(doc, part, story.kind)?;
     attrs(&root, &[IGNORABLE])
         .and_then(|()| content(&root, Children::Elements))
         .map_err(|message| unsupported(part, message))?;
+    let mut alignments = Vec::new();
     for (index, block) in root.elements().enumerate() {
         let location = format!("{part} block {index}");
         if block.name != "w:p" {
@@ -151,8 +188,24 @@ pub fn resolve_story_font_sizes(
         }
         paragraph(block, Profile::StoryFontSizes)
             .map_err(|message| unsupported(&location, message))?;
+        let align = block
+            .child("w:pPr")
+            .and_then(|props| props.child("w:jc"))
+            .map(alignment)
+            .transpose()
+            .map_err(|message| unsupported(&location, message))?
+            .unwrap_or_default();
+        alignments.push(align);
     }
-    resolve_sizes(doc, &root, baseline)
+    let sizes = resolve_sizes(doc, &root, baseline)?;
+    if sizes.len() != alignments.len() {
+        return Err(unsupported(part, "story paragraph and size projections differ").into());
+    }
+    Ok(alignments
+        .into_iter()
+        .zip(sizes)
+        .map(|(alignment, sizes)| ResolvedStoryParagraph { alignment, sizes })
+        .collect())
 }
 
 fn unsupported(location: &str, message: impl Into<String>) -> Diagnostic {

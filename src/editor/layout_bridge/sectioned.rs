@@ -860,12 +860,20 @@ mod tests {
                 "w:keepLines",
             ),
             (
-                "<w:p><w:pPr><w:jc w:val='center'/></w:pPr></w:p>",
-                "only explicit left",
+                "<w:p><w:pPr><w:jc w:val='both'/></w:pPr></w:p>",
+                "expected explicit left, center, or right",
             ),
             (
-                "<w:p><w:pPr><w:jc w:val='right'/></w:pPr></w:p>",
-                "only explicit left",
+                "<w:p><w:pPr><w:jc/></w:pPr></w:p>",
+                "expected explicit left, center, or right",
+            ),
+            (
+                "<w:p><w:pPr><w:jc w:val='center'/><w:jc w:val='right'/></w:pPr></w:p>",
+                "duplicate",
+            ),
+            (
+                "<w:p><w:pPr><w:jc w:val='right'><w:r/></w:jc></w:pPr></w:p>",
+                "w:jc",
             ),
             (
                 "<w:p><w:pPr><w:pStyle w:val='Missing'/></w:pPr></w:p>",

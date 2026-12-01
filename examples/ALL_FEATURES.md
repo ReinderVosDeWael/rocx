@@ -13,6 +13,9 @@ several revisions, then exported from the original source. This sample does
 not claim working-draft support for every catalog feature.
 The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
+The trailing page-break fixture also has an explicitly left-to-right `start`
+alignment variant. It uses the same sectioned openers and checks equivalent
+geometry, read-only break text, and exact preview bytes.
 The paragraph-break fixture verifies direct `pageBreakBefore` against
 physical geometry and preserves it when exporting a text edit.
 The NextPage fixture renders two differently sized sheets, keeps global
@@ -20,6 +23,9 @@ body paragraph coordinates, and previews an edit in the later section.
 The default-story fixture repeats shared header and footer text across
 sheets, wrapping the inherited header at each section's width. These
 margin layers are read-only and separate from body editing.
+The aligned-story fixture centers the same shared header and right-aligns
+the same shared footer at each section's width. Rust `page_story`, Python
+`page_story_json`, and JavaScript `pageStory` report the adjusted row origins.
 The first/even story fixture exercises title-page precedence and leaves
 missing inherited variants blank instead of falling back to defaults.
 The odd-section fixture adds a physical blank page without edit positions
