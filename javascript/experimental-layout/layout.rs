@@ -50,7 +50,7 @@ pub fn plain_section(bytes: &[u8]) -> Result<JsValue, JsError> {
     })
 }
 
-/// Layout session for one supplied font face and a default size (in 1/64 pt).
+/// Layout session for caller-supplied fonts and a default size (in 1/64 pt).
 #[wasm_bindgen]
 pub struct ExperimentalLayoutSession {
     session: LayoutSession,
@@ -82,6 +82,30 @@ impl ExperimentalLayoutSession {
         let budget = integer(&budget, "budget", 0, u32::MAX.into())? as usize;
         Ok(Self {
             session: LayoutSession::with_cache_budget(font, size, budget).map_err(js_error)?,
+            revision: 0,
+        })
+    }
+
+    /// Create a session with named primary (slot 0) and alternate (slot 1) faces.
+    #[wasm_bindgen(js_name = withDirectFonts)]
+    pub fn with_direct_fonts(
+        primary_name: String,
+        primary_font: Vec<u8>,
+        alternate_name: String,
+        alternate_font: Vec<u8>,
+        #[wasm_bindgen(unchecked_param_type = "number")] font_size: JsValue,
+    ) -> Result<ExperimentalLayoutSession, JsError> {
+        let size = integer(&font_size, "fontSize", 1, i32::MAX.into())? as i32;
+        let session = LayoutSession::with_direct_fonts(
+            primary_name,
+            primary_font,
+            alternate_name,
+            alternate_font,
+            size,
+        )
+        .map_err(js_error)?;
+        Ok(Self {
+            session,
             revision: 0,
         })
     }
@@ -161,6 +185,15 @@ impl ExperimentalLayoutSession {
         #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
     ) -> Result<ExperimentalOpenedPages, JsError> {
         self.open_pages_with(bytes, LayoutSession::open_sized_pages)
+    }
+
+    /// Open a DOCX in the direct-font profile using the session's named faces.
+    #[wasm_bindgen(js_name = openDirectFontPages)]
+    pub fn open_direct_font_pages(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] docx: JsValue,
+    ) -> Result<ExperimentalOpenedPages, JsError> {
+        self.open_pages_with(docx, LayoutSession::open_direct_font_pages)
     }
 
     /// Open a DOCX with resolved font sizes and NextPage sections.
@@ -330,6 +363,16 @@ impl ExperimentalPhysicalLayoutSnapshot {
     #[wasm_bindgen(getter, unchecked_return_type = "ExperimentalLayoutReuse")]
     pub fn reuse(&self) -> Result<JsValue, JsError> {
         page_reuse(&self.snapshot.layout)
+    }
+
+    /// Return the body paragraph's face slot, or undefined when it has no slot.
+    #[wasm_bindgen(js_name = paragraphFontSlot, unchecked_return_type = "0 | 1 | undefined")]
+    pub fn paragraph_font_slot(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] paragraph: JsValue,
+    ) -> Result<Option<u8>, JsError> {
+        let paragraph = integer(&paragraph, "paragraph", 0, u32::MAX.into())? as usize;
+        Ok(self.snapshot.paragraph_font_slot(paragraph))
     }
 
     /// Copy geometry for one zero-based page. Missing pages return undefined.

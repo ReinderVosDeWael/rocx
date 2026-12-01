@@ -160,6 +160,7 @@ def check(args, target):
         check_roman_lists(session, target)
         check_two_level_lists(session, target)
         check_application_corpus(session, target)
+        check_direct_fonts(target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -889,6 +890,35 @@ def check_roman_lists(session, target):
         assert edited == native_output(target, "next_page_sections", path, "--list-edit")
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.read("word/numbering.xml") == after.read("word/numbering.xml")
+
+
+def check_direct_fonts(target):
+    from docx import Document
+
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        "Layout Primary", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+    for revision, suffix in enumerate(("", "-alt")):
+        path = TESTS / "fixtures" / f"physical-direct-faces{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_direct_font_pages(source)
+        snapshot = opened.geometry
+        assert [snapshot.paragraph_font_slot(p) for p in range(4)] == [0, revision, 1, None]
+        native = json.loads(native_output(target, "direct_font_pages", alternate, path))
+        assert len(native) == snapshot.page_count
+        for page, rows in enumerate(native):
+            assert [row + [snapshot.paragraph_font_slot(row[0]["paragraph"])]
+                    for row in json.loads(snapshot.page_json(page))] == rows
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "direct_font_pages", alternate, path, "--edit")
+        authored = Document(BytesIO(edited)).paragraphs[2]
+        assert authored.text == "Sh!ared word"
+        assert all(run.font.name == "Layout Alternate" for run in authored.runs)
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
 
 
 def check_application_corpus(session, target):

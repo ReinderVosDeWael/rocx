@@ -188,9 +188,11 @@ disabled. Active grid modes and columns remain guarded. The next rejection
 is `pageFormat`; the sectioned profile must handle explicit decimal
 numbering without implying support for active numbering fields or restarts.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
-is the next typography slice: an opt-in caller-supplied catalog, one
+is in progress: an opt-in caller-supplied catalog, one
 effective face per paragraph, no system font discovery, and face-aware
-cache and outline identity. Mixed faces, fallback and bidi are later gates.
+cache and outline identity. Pinned DejaVu and Noto fixture faces have
+different units per em and at least one colliding numeric glyph ID. Mixed
+faces, fallback and bidi are later gates.
 
 ## Active interface milestone: local MCP server (#52)
 

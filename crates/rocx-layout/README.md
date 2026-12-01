@@ -93,6 +93,9 @@ unchanged draft exports the original bytes exactly.
 | Edit or reset draft | `apply`, `cancel` | `apply`, `cancel` | `apply`, `cancel` |
 | Export draft against original source | `export_docx` | `export_docx` | `exportDocx` |
 | Open with resolved Latin sizes | `open_sized_pages`, `open_sized_working_pages` | same spellings | `openSizedPages`, `openSizedWorkingPages` |
+| Set up two caller-supplied named faces | `LayoutSession::with_direct_fonts` | `LayoutSession.with_direct_fonts` | `ExperimentalLayoutSession.withDirectFonts` |
+| Open with direct paragraph-uniform faces | `open_direct_font_pages` | `open_direct_font_pages` | `openDirectFontPages` |
+| Query the paragraph's face slot | `paragraph_font_slot` | `paragraph_font_slot` | `paragraphFontSlot` |
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
 | Identify section-parity padding | `is_parity_blank` | same spelling | `isParityBlank` |
@@ -148,6 +151,16 @@ effective variant stays blank. Objects, fields, and other unsupported
 story formatting are rejected. The profile limits story work
 to 256 effective slots and 32 physical parts, with at most 64 blocks,
 512 runs and 16 KiB of text per part.
+
+The direct-font opening is opt-in for the sized, single-section Latin
+profile. Supply two names and their font bytes up front. A paragraph uses
+one effective face: unqualified text uses slot zero; direct equal `ascii`
+and `hAnsi` declarations must match a supplied name exactly. It rejects
+mixed, unknown, inherited, and theme faces instead of substituting a system
+font. An outline atlas must use both the face slot and the glyph ID; scale
+with that face's units per em. Font declarations remain in the DOCX after
+eligible source-bound preview edits. This opening does not support working
+drafts, margin stories, or tables.
 
 Sectioned openings accept direct single-level decimal or Roman lists with
 an explicit positive start and `%1.`, and two-level decimal lists with

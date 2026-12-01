@@ -124,6 +124,15 @@ geometry handles separately when done; old geometry remains readable.
 and direct Latin-size profile. The session still supplies one pinned face.
 The sized draft keeps the original single run's effective size across edits.
 
+For direct face selection, create a session with
+`ExperimentalLayoutSession.withDirectFonts(primaryName, primaryBytes,
+alternateName, alternateBytes, fontSize)` and call `openDirectFontPages(bytes)`.
+Each paragraph uses one of the supplied faces. `geometry.paragraphFontSlot`
+returns its slot (`0` for primary, `1` for alternate). Glyph IDs are face
+local: index outlines by `(slot, glyph ID)` and scale using that face's
+units per em. Existing page buffers are unchanged. This single-section
+profile does not do fallback, theme resolution, or mixed-face lines.
+
 For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
 returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageMetrics(index)` for each sheet's section ordinal and `spec`.

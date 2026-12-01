@@ -11,6 +11,7 @@ use crate::{
 
 type Check = std::result::Result<(), String>;
 
+mod direct_faces;
 mod final_revisions;
 mod font_sizes;
 mod footnotes;
@@ -23,6 +24,7 @@ mod stored_fields;
 mod stories;
 mod tables;
 
+pub use direct_faces::resolve_direct_font_faces;
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
@@ -41,6 +43,7 @@ enum Profile {
     Plain,
     Direct,
     FontSizes,
+    DirectFontFaces,
     SectionedFontSizes,
     SectionedTableFlow,
     StoryFontSizes,
@@ -51,7 +54,11 @@ impl Profile {
     fn allows_direct(self) -> bool {
         matches!(
             self,
-            Self::Direct | Self::FontSizes | Self::SectionedFontSizes | Self::SectionedTableFlow
+            Self::Direct
+                | Self::FontSizes
+                | Self::DirectFontFaces
+                | Self::SectionedFontSizes
+                | Self::SectionedTableFlow
         )
     }
 
@@ -59,6 +66,7 @@ impl Profile {
         matches!(
             self,
             Self::FontSizes
+                | Self::DirectFontFaces
                 | Self::SectionedFontSizes
                 | Self::SectionedTableFlow
                 | Self::StoryFontSizes
@@ -509,6 +517,9 @@ fn run(node: &Node, profile: Profile) -> Check {
                             "w:sz" => {
                                 attrs(prop, &["w:val"])?;
                                 content(prop, Children::Empty)?;
+                            }
+                            "w:rFonts" if matches!(profile, Profile::DirectFontFaces) => {
+                                direct_faces::verify_declaration(prop)?;
                             }
                             "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
                                 direct_rgb(prop)?;
