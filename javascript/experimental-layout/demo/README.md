@@ -7,7 +7,7 @@ same session.
 
 The fixed text, working-text, styled, and multi-section fixtures display
 SVG images painted by Wasm in the worker, including direct run colors and
-solid underlines. The other rich fixtures
+solid underlines, and guarded page borders. The other rich fixtures
 explicitly use the JavaScript reference painter so their layers are not
 silently omitted. A Rust painter failure on the image path is reported rather
 than installing partial ink. The image and the interactive SVG overlay are

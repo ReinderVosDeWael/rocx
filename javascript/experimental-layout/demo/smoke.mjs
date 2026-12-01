@@ -1309,13 +1309,59 @@ try {
   await click("#bordered");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-page-borders.docx · read-only"),
     "page-border sample");
-  const borders = await evaluate(() => Array.from(document.querySelectorAll("[data-page-borders]"), (layer) => {
-    const edge = layer.querySelector("[data-page-border='left']");
-    return [layer.closest("svg").dataset.page, layer.dataset.pageBorders, layer.children.length,
-      getComputedStyle(layer).pointerEvents, edge.getAttribute("stroke-dasharray")];
-  }));
-  assert.deepEqual(borders, [["0", "back", 4, "none", "192 128"], ["5", "front", 2, "none", "192 128"]]);
-  console.log("Firefox page borders: section-local visibility and solid/dashed paint");
+  await waitForInk();
+  const { edges, pixels, firstInk } = await evaluate(async () => {
+    const images = [...document.querySelectorAll("#pages img.page-ink")];
+    const pages = await Promise.all(images.map(async (image) =>
+      new DOMParser().parseFromString(await (await fetch(image.src)).text(), "image/svg+xml").documentElement));
+    const positions = pages.map((page) => {
+      const children = [...page.children];
+      const ink = children.findIndex((child) => child.localName === "g");
+      return children.flatMap((child, i) => {
+        if (child.localName !== "line" && !(child.localName === "rect" && child.hasAttribute("x"))) return [];
+        return [[i < ink ? "back" : "front", child.localName]];
+      });
+    });
+    const sample = (page, points) => {
+      const image = images[page];
+      const [, , width, height] = pages[page].getAttribute("viewBox").split(" ").map(Number);
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth * 8;
+      canvas.height = image.naturalHeight * 8;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return points.map(([x, y]) => [...context.getImageData(
+        Math.floor(x * canvas.width / width), Math.floor(y * canvas.height / height), 1, 1,
+      ).data].slice(0, 3));
+    };
+    return {
+      edges: positions,
+      pixels: [sample(0, [[288, 520], [288, 640], [512, 432]]), sample(5, [[1184, 1140], [1184, 1312], [1400, 1072]])],
+      firstInk: images[0].src,
+    };
+  });
+  assert.deepEqual(edges, [
+    [["back", "line"], ["back", "line"], ["back", "rect"], ["back", "rect"]],
+    [], [], [], [], [["front", "line"], ["front", "rect"]],
+  ]);
+  const expectedPixels = [
+    [96, 96, 96], [255, 255, 255], [32, 48, 96],
+    [0, 68, 136], [255, 255, 255], [136, 68, 34],
+  ];
+  const actualPixels = pixels.flat();
+  assert.equal(actualPixels.length, expectedPixels.length);
+  for (const [index, expected] of expectedPixels.entries()) {
+    const actual = actualPixels[index];
+    assert.ok(actual.every((channel, i) => Math.abs(channel - expected[i]) <= 20),
+      `decoded border pixel ${actual} should match ${expected}`);
+  }
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  const borderPoint = await evaluate(pagePoint, 0, 288 / 64, 520 / 64);
+  await mouse(move(borderPoint), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection"), "border ink does not admit a text hit");
+  assert.equal(await evaluate(() => document.querySelector("#pages img.page-ink").src), firstInk);
+  console.log("Firefox SVG page borders: section-local front/back ink, decoded dashes and gap, no text hit");
   const [romans, nested, letters] = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();

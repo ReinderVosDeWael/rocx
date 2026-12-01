@@ -7,8 +7,9 @@ These are test inputs for [#65](http://forgejo.home/reinder/rocx/issues/65).
 Native and Wasm agree on body color and underline ink. The demo uses Rust SVG
 for those fixtures and the reference painter for rich sources whose full ink
 is not yet supported.
-The SVG painter also handles the guarded solid and dashed page borders; the
-demo still uses its reference painter for that fixture.
+The guarded solid and dashed page border fixture also uses Rust SVG.
+Firefox checks decoded pixels on both decorated sheets and verifies
+that clicking border ink does not create a body caret.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |
