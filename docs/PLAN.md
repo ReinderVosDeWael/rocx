@@ -20,10 +20,9 @@ All 22 non-main Git refs were verified and Forgejo is the SSH `origin`.
 Imported legacy jobs were canceled before dispatch.
 
 All 20 open issues and 19 open PRs were [copied to Forgejo](FORGEJO-CUTOVER.md).
-Continue layout on Forgejo. The first layout PR to qualify is
-[#22](http://forgejo.home/reinder/rocx/pulls/22). The next implementation is
-inherited Latin face selection
-([#20](http://forgejo.home/reinder/rocx/issues/20)).
+Minimum line spacing ([#22](http://forgejo.home/reinder/rocx/pulls/22))
+landed on Forgejo `main` at `12222e2`. Resume the layout queue with #23
+once the CI changes below are on `main`.
 
 ## Forgejo verification runtime and cost
 
@@ -40,10 +39,13 @@ This reduces the maximum automatically triggered job count per PR from
 qualification. Python catalog readback and schema tests share their
 read-only Python-generated package instead of generating it twice; the
 schema test call measured 0.79 s instead of 11.64 s in local runs.
-Keep this topic independent of the active layout stack.
-After its first hosted run, verify required-check names against the branch
-rules and compare execution and queue times separately. Retain the topic
-worktree until hosted verification and any follow-up are done.
+Land `ci/single-runtime-fast-verification` on Forgejo before updating the
+pending PRs. Verify required-check names against the branch rules and
+measure execution and queue times separately on hosted runs. After the
+CI change lands, bring `main` into the pending independent heads and
+propagate updates from base to dependent head, preserving each PR's scope
+and not reviving `.github/workflows`. Retain the topic worktree until
+hosted verification and any follow-up are done.
 
 Documentation pass: publish user guides and API references only. Keep build, architecture, release and verification procedures such as the [viewer observation record](VIEWER-COMPATIBILITY-RECORD.md) in the repository.
 
