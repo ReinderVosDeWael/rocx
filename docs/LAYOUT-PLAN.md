@@ -242,6 +242,12 @@ metrics, and outline lookup by face identity. Qualify with fonts of
 different units per em and colliding numeric glyph IDs, checking both
 face-only reflow and package-preserving edits.
 
+For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
+break-only run after ordinary text sets the existing physical break
+boundary before the next eligible paragraph in the same section. Do not
+add a glyph, row, scalar, or caret stop. Keep the source paragraph
+read-only and preserve the break markup on an edit to its successor.
+
 For #99, start with an explicit size-aware profile so the legacy uniform
 projection keeps its caller-supplied-size behavior. Resolve physical style
 parts on the `rocx` side; feed scalar ranges and sizes into shaping rather

@@ -161,6 +161,7 @@ def check(args, target):
         check_two_level_lists(session, target)
         check_application_corpus(session, target)
         check_direct_fonts(target)
+        check_trailing_inline_break(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -890,6 +891,44 @@ def check_roman_lists(session, target):
         assert edited == native_output(target, "next_page_sections", path, "--list-edit")
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.read("word/numbering.xml") == after.read("word/numbering.xml")
+
+
+def check_trailing_inline_break(session, target):
+    from docx import Document
+    from lxml import etree
+
+    for suffix in ("-flat", ""):
+        path = TESTS / "fixtures" / f"physical-trailing-page-break{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == (1 if suffix else 2)
+        for page, expected in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == expected["rows"]
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        assert caret.page == (0 if suffix else 1)
+        if not suffix:
+            before = snapshot.caret_box(0, 6, downstream=True)
+            try:
+                opened.preview_insert(before.page, before.x, before.top, "!")
+            except ValueError as error:
+                assert "read-only" in str(error)
+            else:
+                raise AssertionError("page-break source unexpectedly accepted a text preview")
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--inline-break-edit")
+        original = Document(BytesIO(source))
+        updated = Document(BytesIO(edited))
+        assert updated.paragraphs[1].text == "Af!ter"
+        # Compare the paragraph itself, not unused namespace declarations
+        # inherited from the reserialized document root.
+        before_xml = etree.tostring(original.paragraphs[0]._p, method="c14n", exclusive=True)
+        after_xml = etree.tostring(updated.paragraphs[0]._p, method="c14n", exclusive=True)
+        assert before_xml == after_xml
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
 
 
 def check_direct_fonts(target):

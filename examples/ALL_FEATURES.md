@@ -66,6 +66,9 @@ default child restarts, and page reuse after a numbering-only edit.
 The direct-font fixtures change one paragraph's face without changing its
 text. The Rust, installed Python, and Wasm checks compare face slots,
 positioned geometry, and exact source-bound preview bytes.
+The trailing inline page-break fixtures move the successor without
+changing text offsets, preserve the original break during edits to the
+successor, and compare cached layout with a fresh opening.
 The split-row fixtures preserve the original table row identity on
 two sheets while exposing only the cell lines painted in each fragment.
 

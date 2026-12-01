@@ -162,6 +162,12 @@ with that face's units per em. Font declarations remain in the DOCX after
 eligible source-bound preview edits. This opening does not support working
 drafts, margin stories, or tables.
 
+In sectioned openings, a final standalone inline page-break run after
+ordinary text can move the next ordinary paragraph to a fresh sheet.
+The break has no glyph or scalar stop; the source paragraph remains
+selectable but read-only. The next paragraph keeps its original body index
+and can still be edited.
+
 Sectioned openings accept direct single-level decimal or Roman lists with
 an explicit positive start and `%1.`, and two-level decimal lists with
 `%1.` and `%1.%2.`. An item at level one must follow a parent in its own

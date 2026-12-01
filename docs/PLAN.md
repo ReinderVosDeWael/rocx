@@ -178,7 +178,7 @@ add source-mapped regions without changing shape keys
 ([PR #134](https://github.com/ReinderVosDeWael/rocx/pull/134), landed).
 [Inline PNG images (#133)](https://github.com/ReinderVosDeWael/rocx/issues/133)
 are the first atomic drawing layout slice
-([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136)).
+([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136), landed).
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
 reserves additional row space without rewrapping or enlarging text hit boxes
 ([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).
@@ -248,9 +248,12 @@ single-column Writer fixture now reaches `w:formProt`; two columns are
 still rejected. Rust, installed Python, and 41 native/Wasm parity tests
 passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
 [Writer section defaults (#165)](https://github.com/ReinderVosDeWael/rocx/issues/165)
-passed native qualification; [PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)
-is undergoing cross-host verification in
-`/tmp/opencode/rocx-writer-section-defaults.8z6xI5Lk`.
+passed Rust, installed Python and 41 native/Wasm parity tests locally
+([PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)).
+[Writer hyphenation suppression (#168)](https://github.com/ReinderVosDeWael/rocx/issues/168)
+is in progress in `/tmp/opencode/rocx-writer-hyphenation.xA4fB1Xc`. Remove
+that worktree after verification and publication of the branch, once no
+session is using it.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
 implements an opt-in caller-supplied catalog with one effective face per
 paragraph and face-aware caching and outline lookup. Pinned DejaVu and Noto
@@ -260,6 +263,19 @@ byte parity, and Firefox passed locally
 ([PR #166](https://github.com/ReinderVosDeWael/rocx/pull/166)). Mixed faces,
 fallback and bidi are later gates. Remove completed worktrees after checking
 for session use and uncommitted files.
+[Trailing inline page breaks (#169)](https://github.com/ReinderVosDeWael/rocx/issues/169)
+are implemented in [PR #171](https://github.com/ReinderVosDeWael/rocx/pull/171).
+An eligible final standalone break run moves its ordinary
+successor to the next sheet without adding a scalar or glyph. The break
+paragraph is read-only; successor preview edits must preserve the break.
+Native tests, Clippy, 43 native/Wasm parity cases, and installed Python
+passed, including preservation of the page-break paragraph markup.
+[Inherited Latin faces (#172)](https://github.com/ReinderVosDeWael/rocx/issues/172)
+are in progress in `/tmp/opencode/rocx-inherited-faces.D8Qd89i3`. The next
+catalog slice resolves validated document defaults and paragraph-style
+ancestors, including empty-row metrics; it does not add script routing or
+admit the original Writer file by itself. Retain this worktree until the
+branch is verified and pushed and no session is using it.
 
 ## Active interface milestone: local MCP server (#52)
 

@@ -927,6 +927,35 @@ test("list labels match native paint and preserve body edit coordinates", async 
   }
 });
 
+test("trailing inline page breaks move the successor without adding scalar stops", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [revision, suffix] of ["-flat", "", "-flat"].entries()) {
+      const bytes = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(bytes);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.inlineBreak[revision];
+        checkPhysical(geometry, native.snapshot, revision + 1);
+        const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.equal(caret.page, revision === 1 ? 1 : 0);
+        assert.equal(geometry.caretBox({ paragraph: 0, offset: 7 }, "downstream"), undefined);
+        if (revision === 1) {
+          const before = geometry.caretBox({ paragraph: 0, offset: 6 }, "downstream");
+          assert.throws(() => source.previewInsert(before.page, before.x, before.top, "!"), /read-only/);
+        }
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("direct DOCX faces share a page without sharing shape or font identity", async () => {
   const secondFont = await readFile(new URL(
     "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url));

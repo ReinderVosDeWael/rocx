@@ -138,6 +138,9 @@ returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageMetrics(index)` for each sheet's section ordinal and `spec`.
 The handle has the same native one-shot preview methods as `openPages`;
 working drafts remain restricted to one section.
+A guarded final inline page-break run moves the following paragraph without
+adding text offsets. Its source paragraph is selectable but read-only;
+preview edits to the following paragraph preserve the break.
 
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.

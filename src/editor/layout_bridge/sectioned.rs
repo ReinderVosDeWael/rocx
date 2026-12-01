@@ -11,15 +11,43 @@ pub(super) fn verify_settings(
     doc: &ImportedDocument,
     profile: Profile,
     has_tables: bool,
+    has_inline_page_breaks: bool,
 ) -> Result<bool> {
     let Some((path, root)) = Part::Settings.load(&doc.package, &doc.main)? else {
         return Ok(false);
     };
-    page_settings(&root, profile, has_tables).map_err(|message| {
+    let checked = (|| {
+        if has_inline_page_breaks {
+            inline_page_break_settings(&root)?;
+        }
+        page_settings(&root, profile, has_tables)
+    })();
+    checked.map_err(|message| {
         Diagnostic::new(Rule::UnsupportedProfile, message)
             .at(path)
             .into()
     })
+}
+
+fn inline_page_break_settings(root: &Node) -> Check {
+    let mut compatibility = root.elements().filter(|node| node.name == "w:compat");
+    let Some(compat) = compatibility.next() else {
+        return Ok(());
+    };
+    if compatibility.next().is_some() {
+        return Err("duplicate w:compat in w:settings with inline page breaks".into());
+    }
+    content(compat, Children::Elements)?;
+    let mut modes = compat
+        .elements()
+        .filter(|node| node.name == "w:splitPgBreakAndParaMark");
+    if let Some(mode) = modes.next() {
+        if modes.next().is_some() {
+            return Err("duplicate w:splitPgBreakAndParaMark in w:compat".into());
+        }
+        inactive_switch(mode, "inline page break compatibility setting")?;
+    }
+    Ok(())
 }
 
 fn page_settings(
@@ -93,6 +121,29 @@ mod tests {
         resolve_story_font_sizes, verify_direct_flow, verify_document_profile, verify_plain_flow,
     };
     use super::*;
+
+    #[test]
+    fn trailing_break_requires_inactive_paragraph_mark_splitting() {
+        let check = |switch| {
+            inline_page_break_settings(&parse(
+                "settings",
+                &format!("<w:compat>{switch}</w:compat>"),
+            ))
+        };
+        assert!(check(r#"<w:splitPgBreakAndParaMark w:val="false"/>"#).is_ok());
+        assert!(
+            check("<w:splitPgBreakAndParaMark/>")
+                .unwrap_err()
+                .contains("unsupported active")
+        );
+        assert!(check(r#"<w:splitPgBreakAndParaMark w:val="maybe"/>"#).is_err());
+        assert!(
+            check(
+                r#"<w:splitPgBreakAndParaMark w:val="0"/><w:splitPgBreakAndParaMark w:val="0"/>"#
+            )
+            .is_err()
+        );
+    }
     use crate::{
         editor::SectionStoryKind,
         opc::{Package, PackagePlan, RelationshipType, Target},

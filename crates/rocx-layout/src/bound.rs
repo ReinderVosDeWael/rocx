@@ -26,6 +26,7 @@ struct BoundPages {
     field_paragraphs: Vec<usize>,
     control_paragraphs: Vec<usize>,
     revision_paragraphs: Vec<usize>,
+    page_break_paragraphs: Vec<usize>,
     source: ImportedDocument,
     geometry: Arc<PhysicalSnapshot>,
 }
@@ -139,6 +140,7 @@ impl LayoutSession {
                 field_paragraphs: Vec::new(),
                 control_paragraphs: Vec::new(),
                 revision_paragraphs: Vec::new(),
+                page_break_paragraphs: Vec::new(),
             },
         })
     }
@@ -161,6 +163,7 @@ impl LayoutSession {
                 field_paragraphs: Vec::new(),
                 control_paragraphs: Vec::new(),
                 revision_paragraphs: Vec::new(),
+                page_break_paragraphs: Vec::new(),
             },
         })
     }
@@ -184,6 +187,7 @@ impl LayoutSession {
             field_paragraphs,
             control_paragraphs,
             revision_paragraphs,
+            page_break_paragraphs,
             links,
             images,
             footnotes,
@@ -217,6 +221,7 @@ impl LayoutSession {
             field_paragraphs,
             control_paragraphs,
             revision_paragraphs,
+            page_break_paragraphs,
         }))
     }
 
@@ -242,6 +247,7 @@ impl LayoutSession {
                 field_paragraphs: Vec::new(),
                 control_paragraphs: Vec::new(),
                 revision_paragraphs: Vec::new(),
+                page_break_paragraphs: Vec::new(),
                 links: Vec::new(),
                 images: Vec::new(),
                 footnotes: Vec::new(),
@@ -491,6 +497,9 @@ impl SectionedPages {
 
 impl BoundPages {
     fn ensure_editable_paragraph(&self, paragraph: usize) -> Result<(), String> {
+        if self.page_break_paragraphs.binary_search(&paragraph).is_ok() {
+            return Err("inline page-break paragraphs are read-only in this layout profile".into());
+        }
         if self.geometry.has_footnote_reference(paragraph) {
             return Err(
                 "footnote reference paragraphs are read-only in this layout profile".into(),
