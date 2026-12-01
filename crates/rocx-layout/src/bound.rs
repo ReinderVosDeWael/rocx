@@ -23,7 +23,7 @@ pub struct OpenedPages {
 pub struct SectionedPages(BoundPages);
 
 struct BoundPages {
-    field_paragraphs: Vec<usize>,
+    field_paragraphs: Vec<(usize, layout_bridge::StoredInlineKind)>,
     control_paragraphs: Vec<usize>,
     revision_paragraphs: Vec<usize>,
     page_break_paragraphs: Vec<usize>,
@@ -508,8 +508,17 @@ impl BoundPages {
         if self.geometry.has_hyperlink(paragraph) {
             return Err("hyperlink paragraphs are read-only in this layout profile".into());
         }
-        if self.field_paragraphs.binary_search(&paragraph).is_ok() {
-            return Err("simple field paragraphs are read-only in this layout profile".into());
+        if let Ok(slot) = self
+            .field_paragraphs
+            .binary_search_by_key(&paragraph, |&(index, _)| index)
+        {
+            let kind = match self.field_paragraphs[slot].1 {
+                layout_bridge::StoredInlineKind::ComplexField { .. } => "complex",
+                _ => "simple",
+            };
+            return Err(format!(
+                "{kind} field paragraphs are read-only in this layout profile"
+            ));
         }
         if self.control_paragraphs.binary_search(&paragraph).is_ok() {
             return Err("content control paragraphs are read-only in this layout profile".into());

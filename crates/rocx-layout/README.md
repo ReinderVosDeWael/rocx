@@ -243,9 +243,13 @@ openers are `open_sized_section_pages` (Rust and Python) and
 `openSizedSectionPages` (JavaScript).
 
 The same sectioned openers can display unformatted stored result text
-in a direct, clean simple `DATE` or `TIME` field. The layout engine never
-evaluates the instruction. These paragraphs are selectable but not
-editable through layout previews.
+in a direct, clean simple or complex `DATE` or `TIME` field. A complex
+field must fit in one body paragraph and use standalone begin, instruction,
+separator, and end runs, with a nonempty plain-text cache. Nested, dirty,
+and malformed fields and instructions with switches are outside the profile.
+The layout engine never evaluates the instruction. Only the stored text
+contributes to scalar offsets; the entire field paragraph is selectable but
+not editable through layout previews.
 
 For eligible direct text-only tracked revisions the sectioned openers
 show the final text: inserted text is visible, deleted text is not.

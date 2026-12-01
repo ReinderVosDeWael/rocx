@@ -152,6 +152,7 @@ def check(args, target):
         check_direct_underlines(session, target)
         check_direct_left_tabs(session, target)
         check_stored_simple_fields(session, target)
+        check_stored_complex_fields(session, target)
         check_final_text_revisions(session, target)
         check_inline_plain_text_controls(session, target)
         check_direct_footnotes(session, target)
@@ -785,6 +786,50 @@ def check_stored_simple_fields(session, target):
         assert field.get(qn("w:instr")) == instruction
         assert field.find(f"{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
         assert doc.paragraphs[1].text == "Af!ter"
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_stored_complex_fields(session, target):
+    from docx import Document
+    from lxml import etree
+
+    fixtures = TESTS / "fixtures"
+    dirty = fixtures / "physical-stored-complex-field-dirty.docx"
+    with_dirty = dirty.read_bytes()
+    try:
+        session.open_sized_section_pages(with_dirty)
+    except ValueError as error:
+        assert "complex field requires a clean stored result" in str(error)
+        assert str(error) == json.loads(native_output(target, "next_page_sections", dirty, "--diagnostic"))
+    else:
+        raise AssertionError("dirty complex field published layout")
+    for suffix in ("", "-alt"):
+        path = fixtures / f"physical-stored-complex-field{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        geometry = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == geometry.page_count == 2
+        assert [json.loads(geometry.page_json(i)) for i in range(geometry.page_count)] == [
+            page["rows"] for page in native
+        ]
+        assert len(geometry.selection_rects((0, 4), (0, 15))) == 2
+        caret = geometry.caret_box(0, 4, downstream=True)
+        assert geometry.hit_test(caret.page, caret.x, caret.top) == (0, 4)
+        expect_value_error(opened.preview_insert, caret.page, caret.x, caret.top, "!")
+        expect_value_error(opened.preview_replace, (0, 0), (0, 3), "New")
+        after = geometry.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(after.page, after.x, after.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--field-edit")
+        original = Document(BytesIO(data)).paragraphs[0]
+        field, edited_after = Document(BytesIO(edited)).paragraphs
+        assert field.text == "See Alpha Delta now"
+        assert edited_after.text == "Af!ter"
+        assert etree.tostring(original._p, method="c14n", exclusive=True) == etree.tostring(
+            field._p, method="c14n", exclusive=True
+        )
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}

@@ -127,6 +127,18 @@ fn main() {
     let underlines = underline_fixture(font.clone(), font_size);
     let tabs = tab_fixture(font.clone(), font_size);
     let fields = field_fixture(font.clone(), font_size);
+    let complex_fields = read_only_inline_fixture(
+        font.clone(),
+        font_size,
+        [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-stored-complex-field.docx"
+            ),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-stored-complex-field-alt.docx"
+            ),
+        ],
+    );
     let final_text = final_text_fixture(font.clone(), font_size);
     let controls = control_fixture(font.clone(), font_size);
     let notes = footnote_fixture(font.clone(), font_size);
@@ -217,6 +229,7 @@ fn main() {
             "underlines": underlines,
             "tabs": tabs,
             "fields": fields,
+            "complexFields": complex_fields,
             "finalText": final_text,
             "controls": controls,
             "notes": notes,

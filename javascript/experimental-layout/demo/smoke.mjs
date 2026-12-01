@@ -999,6 +999,7 @@ try {
     }
   }, fixture, errorPattern);
   assert.deepEqual(await readOnlyInline("physical-stored-simple-field.docx", "simple field paragraphs are read-only"), [2, 4, true]);
+  assert.deepEqual(await readOnlyInline("physical-stored-complex-field.docx", "complex field paragraphs are read-only"), [2, 4, true]);
   console.log("Firefox stored fields: wrapped scalar text with no edit preview");
   assert.deepEqual(await readOnlyInline("physical-final-text-revisions.docx", "tracked revision paragraphs are read-only"), [2, 4, true]);
   console.log("Firefox final tracked text: inserted scalars select; revision paragraphs are read-only");

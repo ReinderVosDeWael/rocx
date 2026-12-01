@@ -143,6 +143,10 @@ working drafts remain restricted to one section.
 A guarded final inline page-break run moves the following paragraph without
 adding text offsets. Its source paragraph is selectable but read-only;
 preview edits to the following paragraph preserve the break.
+Direct clean `DATE` and `TIME` fields, including the guarded complex form,
+paint their stored plain text without evaluating instructions. Only the
+cache contributes field offsets, and the entire source paragraph stays
+read-only.
 
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.

@@ -523,6 +523,7 @@ test("note height reflows body while note and marker paint match native", async 
 
 for (const [name, file, key, error] of [
   ["simple fields display stored results", "stored-simple-field", "fields", /simple field paragraphs are read-only/],
+  ["complex fields display stored results", "stored-complex-field", "complexFields", /complex field paragraphs are read-only/],
   ["tracked revisions display final text", "final-text-revisions", "finalText", /tracked revision paragraphs are read-only/],
   ["plain-text controls display stored text", "inline-plain-text-control", "controls", /content control paragraphs are read-only/],
 ]) test(`${name} without editing their paragraphs`, async () => {
@@ -541,6 +542,7 @@ for (const [name, file, key, error] of [
         if (index === 1) assert.equal(geometry.reuse.pageHits, 2);
         const field = geometry.caretBox(point(4), "downstream");
         assert.throws(() => source.previewInsert(field.page, field.x, field.top, "!"), error);
+        assert.throws(() => source.previewReplace(point(0), point(3), "New"), error);
         const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
         assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
       } finally {
@@ -548,6 +550,17 @@ for (const [name, file, key, error] of [
         source.free();
       }
     }
+  } finally {
+    session.free();
+  }
+});
+
+test("dirty complex fields reject without publishing layout", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const data = await readFile(new URL(
+      "../../crates/rocx-layout/tests/fixtures/physical-stored-complex-field-dirty.docx", import.meta.url));
+    assert.throws(() => session.openSizedSectionPages(data), /complex field requires a clean stored result/);
   } finally {
     session.free();
   }

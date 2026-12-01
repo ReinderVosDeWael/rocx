@@ -282,6 +282,15 @@ now resolve validated document defaults and paragraph-style ancestors,
 including empty-row metrics. Native integration passed. This slice does
 not add script routing or independently admit the original Writer file.
 
+[Guarded complex-field caches (Forgejo #52)](http://forgejo.home/reinder/rocx/issues/52)
+extend the sectioned profile to display stored plain text for direct clean
+`DATE` or `TIME` fields. Instructions are never evaluated; field paragraphs
+remain read-only and dirty, nested or malformed fields stay rejected.
+The full native layout suite, the installed Python consumer, and 46
+native/Wasm parity tests passed locally. Independent OOXML/OPC and readback
+checks confirm that an edit to the next paragraph preserves field markup
+and all non-main package payloads.
+
 ## Active interface milestone: local MCP server (#52)
 
 Build `crates/rocx-mcp` using the [implementation and acceptance plan](MCP-PLAN.md).

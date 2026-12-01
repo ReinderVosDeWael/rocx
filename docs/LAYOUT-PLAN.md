@@ -402,7 +402,15 @@ For [#141](https://github.com/ReinderVosDeWael/rocx/issues/141), show
 eligible stored results of direct simple `DATE` and `TIME` fields as
 ordinary scalar text without evaluating the instruction. Mark their
 paragraphs read-only and keep instruction-only changes out of layout
-keys. Reject nested, complex, dirty, and out-of-profile fields.
+keys.
+
+For [Forgejo #52](http://forgejo.home/reinder/rocx/issues/52), extend
+the same policy to one guarded complex-field form: direct sibling runs in
+a single body paragraph with a begin marker, one bare `DATE` or `TIME`
+instruction run, a separator, a nonempty unformatted text cache, and an
+end marker. Reject dirty, nested, unbalanced, cross-paragraph, or non-text
+fields. Instruction and marker runs add no scalar offsets. A preview edit
+to an ordinary neighboring paragraph preserves the field markup.
 
 For [#143](https://github.com/ReinderVosDeWael/rocx/issues/143), show
 plain direct insertions and omit direct deletions in the final-text

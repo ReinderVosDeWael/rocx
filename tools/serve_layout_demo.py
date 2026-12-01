@@ -66,6 +66,7 @@ def stage(dest):
         "physical-direct-underlines.docx",
         "physical-direct-left-tabs.docx",
         "physical-stored-simple-field.docx",
+        "physical-stored-complex-field.docx",
         "physical-final-text-revisions.docx",
         "physical-inline-plain-text-control.docx",
         "physical-direct-footnote.docx",

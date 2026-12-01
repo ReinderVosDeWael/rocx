@@ -1,14 +1,23 @@
 //! Display only package-stored text. No instruction is evaluated.
-use super::{Check, Children, Node, Profile, attrs, content, run};
+use super::{Check, Children, Node, Profile, RUN_IDS, attrs, content, run};
 use crate::xml::Content;
 
-/// Guarded stored plain text in a direct simple field or content control.
+/// Guarded stored plain text in a direct field or content control.
 #[derive(Debug)]
 pub struct ResolvedStoredInline {
     pub inline_index: usize,
     pub text: String,
-    /// The stored text is inside a control rather than a simple field.
-    pub control: bool,
+    pub kind: StoredInlineKind,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StoredInlineKind {
+    SimpleField,
+    /// Direct begin, instruction, separator, cached runs, and end.
+    ComplexField {
+        run_count: usize,
+    },
+    Control,
 }
 
 pub(super) fn verify_shape(field: &Node) -> Check {
@@ -17,23 +26,99 @@ pub(super) fn verify_shape(field: &Node) -> Check {
     if !matches!(field.get("w:instr").map(str::trim), Some("DATE" | "TIME")) {
         return Err("w:fldSimple requires a bare DATE or TIME instruction".into());
     }
-    if !matches!(field.get("w:dirty"), None | Some("false" | "0" | "off"))
-        || !matches!(
-            field.get("w:fldLock"),
-            None | Some("true" | "1" | "on" | "false" | "0" | "off")
-        )
-    {
+    if !clean_flags(field) {
         return Err("w:fldSimple requires a clean stored result".into());
     }
     verify_plain_text(field)
 }
 
+fn clean_flags(field: &Node) -> bool {
+    matches!(field.get("w:dirty"), None | Some("false" | "0" | "off"))
+        && matches!(
+            field.get("w:fldLock"),
+            None | Some("true" | "1" | "on" | "false" | "0" | "off")
+        )
+}
+
+pub(super) fn starts_complex(run: &Node) -> bool {
+    run.name == "w:r"
+        && run.child("w:fldChar").and_then(|n| n.get("w:fldCharType")) == Some("begin")
+}
+
+fn standalone_leaf<'a>(node: &'a Node, tag: &str) -> Result<&'a Node, String> {
+    if node.name == "w:r" {
+        attrs(node, RUN_IDS)?;
+        content(node, Children::Elements)?;
+        let mut leaves = node.elements();
+        if let (Some(leaf), None) = (leaves.next(), leaves.next())
+            && leaf.name == tag
+        {
+            return Ok(leaf);
+        }
+    }
+    Err(format!("complex field requires a standalone {tag} run"))
+}
+
+fn marker(node: &Node, kind: &str) -> Check {
+    let leaf = standalone_leaf(node, "w:fldChar")?;
+    let allowed = if kind == "begin" {
+        &["w:fldCharType", "w:dirty", "w:fldLock"][..]
+    } else {
+        &["w:fldCharType"][..]
+    };
+    attrs(leaf, allowed)?;
+    if leaf.get("w:fldCharType") != Some(kind) || !leaf.children.is_empty() {
+        return Err(format!("complex field requires an empty {kind} marker"));
+    }
+    if !clean_flags(leaf) {
+        return Err("complex field requires a clean stored result".into());
+    }
+    Ok(())
+}
+
+pub(super) fn complex<'a>(
+    begin: &Node,
+    mut remaining: impl Iterator<Item = &'a Node>,
+) -> Result<(usize, String), String> {
+    marker(begin, "begin")?;
+    let missing = || "incomplete complex field in body paragraph".to_owned();
+    let code = standalone_leaf(remaining.next().ok_or_else(missing)?, "w:instrText")?;
+    attrs(code, &["xml:space"])?;
+    let instruction = code
+        .children
+        .iter()
+        .map(|child| match child {
+            Content::Text(text) => Ok(text.as_str()),
+            _ => Err("complex field requires a text-only instruction".to_owned()),
+        })
+        .collect::<Result<String, _>>()?;
+    if !matches!(code.get("xml:space"), None | Some("preserve" | "default"))
+        || !matches!(instruction.trim(), "DATE" | "TIME")
+    {
+        return Err("complex field requires a bare DATE or TIME instruction".into());
+    }
+    marker(remaining.next().ok_or_else(missing)?, "separate")?;
+    let mut text = String::new();
+    let mut run_count = 3;
+    for node in remaining {
+        run_count += 1;
+        if node.name == "w:r" && node.child("w:fldChar").is_some() {
+            marker(node, "end")?;
+            return if text.is_empty() {
+                Err("complex field requires nonempty stored text".into())
+            } else {
+                Ok((run_count, text))
+            };
+        }
+        verify_text_run(node)?;
+        text.extend(run_text_parts(node));
+    }
+    Err(missing())
+}
+
 pub(super) fn verify_plain_text(container: &Node) -> Check {
     for result in container.elements() {
-        if result.name != "w:r" || !result.elements().all(|child| child.name == "w:t") {
-            return Err("expected ordinary unformatted stored text".into());
-        }
-        run(result, Profile::Plain)?;
+        verify_text_run(result)?;
     }
     if !text_parts(container).any(|part| !part.is_empty()) {
         return Err("expected nonempty stored text".into());
@@ -41,38 +126,54 @@ pub(super) fn verify_plain_text(container: &Node) -> Check {
     Ok(())
 }
 
+fn verify_text_run(result: &Node) -> Check {
+    if result.name != "w:r" || !result.elements().all(|child| child.name == "w:t") {
+        return Err("expected ordinary unformatted stored text".into());
+    }
+    run(result, Profile::Plain)
+}
+
 pub(super) fn collect(body: &Node) -> Vec<Vec<ResolvedStoredInline>> {
     body.elements()
         .filter(|paragraph| paragraph.name == "w:p")
         .map(|paragraph| {
-            paragraph
+            let mut inlines = paragraph
                 .elements()
                 .filter(|node| node.name != "w:pPr")
-                .enumerate()
-                .filter_map(|(inline_index, node)| {
-                    let (container, control) = match node.name.as_str() {
-                        "w:fldSimple" => (node, false),
-                        "w:sdt" => (
-                            node.child("w:sdtContent").expect("guarded inline control"),
-                            true,
-                        ),
-                        _ => return None,
-                    };
-                    Some(ResolvedStoredInline {
-                        inline_index,
-                        text: text_parts(container).collect(),
-                        control,
-                    })
-                })
-                .collect()
+                .enumerate();
+            let mut stored = Vec::new();
+            while let Some((inline_index, node)) = inlines.next() {
+                let (kind, text) = match node.name.as_str() {
+                    "w:fldSimple" => (StoredInlineKind::SimpleField, text_parts(node).collect()),
+                    "w:sdt" => (
+                        StoredInlineKind::Control,
+                        text_parts(node.child("w:sdtContent").expect("guarded inline control"))
+                            .collect(),
+                    ),
+                    _ if starts_complex(node) => {
+                        let (run_count, text) = complex(node, inlines.by_ref().map(|(_, n)| n))
+                            .expect("guarded complex field");
+                        (StoredInlineKind::ComplexField { run_count }, text)
+                    }
+                    _ => continue,
+                };
+                stored.push(ResolvedStoredInline {
+                    inline_index,
+                    text,
+                    kind,
+                });
+            }
+            stored
         })
         .collect()
 }
 
 fn text_parts(field: &Node) -> impl Iterator<Item = &str> {
-    field
-        .elements()
-        .flat_map(Node::elements)
+    field.elements().flat_map(run_text_parts)
+}
+
+fn run_text_parts(run: &Node) -> impl Iterator<Item = &str> {
+    run.elements()
         .flat_map(|text| text.children.iter())
         .filter_map(|child| match child {
             Content::Text(text) => Some(text.as_str()),
@@ -115,6 +216,54 @@ mod tests {
             assert!(
                 verify_shape(&field("w:instr='DATE'", cached)).is_err(),
                 "{cached}"
+            );
+        }
+    }
+
+    #[test]
+    fn complex_field_requires_one_clean_balanced_flat_span() {
+        use super::super::paragraph;
+        const BEGIN: &str = "<w:r><w:fldChar w:fldCharType='begin' w:dirty='0'/></w:r>";
+        const CODE: &str = "<w:r><w:instrText xml:space='preserve'> DATE </w:instrText></w:r>";
+        const SEP: &str = "<w:r><w:fldChar w:fldCharType='separate'/></w:r>";
+        const TEXT: &str = "<w:r><w:t>Stored</w:t></w:r>";
+        const END: &str = "<w:r><w:fldChar w:fldCharType='end'/></w:r>";
+        let parse = |markup| {
+            Node::parse(format!("<w:p xmlns:w='{}'>{markup}</w:p>", crate::xml::W).as_bytes())
+                .unwrap()
+        };
+        let clean = format!("{BEGIN}{CODE}{SEP}{TEXT}{TEXT}{END}");
+        let node = parse(clean.clone());
+        assert!(paragraph(&node, Profile::SectionedTableFlow).is_ok());
+        assert!(paragraph(&node, Profile::Plain).is_err());
+        assert_eq!(
+            complex(node.elements().next().unwrap(), node.elements().skip(1)),
+            Ok((6, "StoredStored".into()))
+        );
+        for markup in [
+            clean.replace("w:dirty='0'", "w:dirty='1'"),
+            clean.replace("w:dirty='0'", "w:fldLock='unknown'"),
+            clean.replace("DATE", "DATE \\@ YYYY"),
+            clean.replace("DATE", "INCLUDETEXT"),
+            clean.replace(CODE, ""),
+            format!("{BEGIN}{CODE}{CODE}{SEP}{TEXT}{END}"),
+            clean.replace(SEP, ""),
+            clean.replace(END, ""),
+            format!("{clean}{END}"),
+            format!("{BEGIN}{CODE}{SEP}{END}"),
+            format!("{BEGIN}{CODE}{SEP}{clean}{END}"),
+            format!("{BEGIN}{CODE}{SEP}<w:fldSimple w:instr='DATE'>{TEXT}</w:fldSimple>{END}"),
+            clean.replace(TEXT, "<w:r><w:rPr><w:b/></w:rPr><w:t>Cached</w:t></w:r>"),
+            clean.replace(TEXT, "<w:r><w:tab/></w:r>"),
+            clean.replace(TEXT, "<w:r><w:t>A<w:br/>B</w:t></w:r>"),
+            clean.replace(
+                "<w:fldChar w:fldCharType='end'/>",
+                "<w:fldChar w:fldCharType='end'/><w:t>x</w:t>",
+            ),
+        ] {
+            assert!(
+                paragraph(&parse(markup.clone()), Profile::SectionedTableFlow).is_err(),
+                "{markup}"
             );
         }
     }

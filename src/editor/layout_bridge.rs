@@ -32,7 +32,7 @@ pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
-pub use stored_fields::ResolvedStoredInline;
+pub use stored_fields::{ResolvedStoredInline, StoredInlineKind};
 pub use stories::resolve_story_font_sizes;
 pub use tables::{
     FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
@@ -366,9 +366,17 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
         }
         paragraph_properties(props, profile)?;
     }
-    for (index, child) in children.enumerate() {
+    let mut children = children.enumerate();
+    while let Some((index, child)) = children.next() {
         match child.name.as_str() {
             "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
+            "w:r"
+                if matches!(profile, Profile::SectionedTableFlow)
+                    && stored_fields::starts_complex(child) =>
+            {
+                stored_fields::complex(child, children.by_ref().map(|(_, node)| node))
+                    .map_err(|e| format!("inline {index}: {e}"))?;
+            }
             "w:r"
                 if matches!(profile, Profile::SectionedTableFlow)
                     && child.child("w:footnoteReference").is_some() =>

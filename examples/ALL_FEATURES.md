@@ -52,6 +52,10 @@ The explicit left-tab fixtures compare selectable, glyphless advances
 and shape reuse after moving one declared stop.
 The simple-field fixtures render stored text without evaluating the
 instruction and keep the field paragraph read-only.
+The [complex-field fixtures](../crates/rocx-layout/tests/fixtures/stored-complex-fields.md)
+exercise the same stored-text rule in Rust and Python
+`open_sized_section_pages` and JavaScript `openSizedSectionPages`.
+They reject a dirty cache and compare neighbor-edit bytes across hosts.
 The tracked-text fixtures display inserted but not deleted text,
 without accepting or rejecting the package revisions.
 The inline control fixtures render the same stored text when only the

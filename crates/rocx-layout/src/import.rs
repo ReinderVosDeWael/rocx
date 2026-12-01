@@ -11,7 +11,7 @@ use rocx::editor::{
     ImportedRowChild, ImportedSection, ImportedTable, ImportedTableChild, LayoutField, LayoutValue,
     layout_bridge::{
         ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes,
-        ResolvedStoredInline, resolve_direct_font_faces, resolve_font_sizes,
+        ResolvedStoredInline, StoredInlineKind, resolve_direct_font_faces, resolve_font_sizes,
         resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
     },
 };
@@ -47,7 +47,7 @@ pub(crate) struct Projection {
     pub(crate) colors: Vec<Vec<ColorSpan>>,
     pub(crate) underlines: Vec<Vec<UnderlineSpan>>,
     pub(crate) tab_stops: Vec<Vec<i32>>,
-    pub(crate) field_paragraphs: Vec<usize>,
+    pub(crate) field_paragraphs: Vec<(usize, StoredInlineKind)>,
     pub(crate) control_paragraphs: Vec<usize>,
     pub(crate) revision_paragraphs: Vec<usize>,
     pub(crate) page_break_paragraphs: Vec<usize>,
@@ -349,7 +349,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             }
             if !checked_fields.next().is_some_and(Vec::is_empty) {
                 return Err(contextualize(
-                    "image paragraphs cannot contain simple fields".into(),
+                    "image paragraphs cannot contain stored inlines".into(),
                 ));
             }
             images.push(ImageInput {
@@ -399,12 +399,12 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 contextualize("raw and typed hyperlink projections differ".into())
             })?;
             let fields = checked_fields.next().ok_or_else(|| {
-                contextualize("raw and typed simple field projections differ".into())
+                contextualize("raw and typed stored inline projections differ".into())
             })?;
-            if fields.iter().any(|field| !field.control) {
-                field_paragraphs.push(index);
+            if let Some(field) = fields.iter().find(|field| field.kind != StoredInlineKind::Control) {
+                field_paragraphs.push((index, field.kind));
             }
-            if fields.iter().any(|field| field.control) {
+            if fields.iter().any(|field| field.kind == StoredInlineKind::Control) {
                 control_paragraphs.push(index);
             }
             if paragraph
@@ -879,7 +879,7 @@ pub(crate) fn project_runs(
 
 enum TextRun<'a> {
     Ordinary(&'a rocx::editor::ImportedRun),
-    Stored(&'a str),
+    Stored { text: &'a str, direct_runs: usize },
 }
 
 #[derive(Default)]
@@ -913,10 +913,16 @@ fn project_body_runs(
     let mut project_run = |fragment: TextRun<'_>, linked: bool, end: &mut u32| {
         let first_byte = text.len();
         let (size, rgb, underline) = match fragment {
-            TextRun::Stored(stored) => {
+            TextRun::Stored {
+                text: stored,
+                direct_runs,
+            } => {
                 if stored.chars().any(char::is_control) {
                     return Err("unsupported control character in stored inline text".into());
                 }
+                // The size resolver counts all direct field runs. The cache
+                // itself paints using paragraph defaults, like simple fields.
+                run_count += direct_runs;
                 text.push_str(stored);
                 (Some(metrics.ok_or(SIZE_MISMATCH)?.default_size), None, None)
             }
@@ -1019,19 +1025,67 @@ fn project_body_runs(
         }
         Ok(())
     };
-    for (index, node) in inlines.iter().enumerate() {
+    let mut inlines = inlines.iter().enumerate();
+    while let Some((index, node)) = inlines.next() {
         let checked = guarded.next_if(|link| link.inline_index == index);
         if let Some(field) = fields.next_if(|field| field.inline_index == index) {
-            let tag = if field.control {
-                "w:sdt"
-            } else {
-                "w:fldSimple"
-            };
-            if checked.is_some() || !matches!(node, ImportedInlineNode::Opaque(name) if name == tag)
-            {
-                return Err(format!("inline {index}: {FIELD_MISMATCH}"));
+            let mismatch = || format!("inline {index}: {FIELD_MISMATCH}");
+            if checked.is_some() {
+                return Err(mismatch());
             }
-            project_run(TextRun::Stored(&field.text), false, &mut end)?;
+            let direct_runs = match field.kind {
+                StoredInlineKind::ComplexField { run_count } => {
+                    if !opaque_run(node, "w:fldChar")
+                        || !inlines
+                            .next()
+                            .is_some_and(|(_, n)| opaque_run(n, "w:instrText"))
+                        || !inlines
+                            .next()
+                            .is_some_and(|(_, n)| opaque_run(n, "w:fldChar"))
+                    {
+                        return Err(mismatch());
+                    }
+                    let mut stored = String::new();
+                    for _ in 0..run_count - 4 {
+                        let Some((_, ImportedInlineNode::Run(run))) = inlines.next() else {
+                            return Err(mismatch());
+                        };
+                        for item in &run.items {
+                            let ImportedInline::Text(text) = item else {
+                                return Err(mismatch());
+                            };
+                            stored.push_str(text);
+                        }
+                    }
+                    if stored != field.text
+                        || !inlines
+                            .next()
+                            .is_some_and(|(_, n)| opaque_run(n, "w:fldChar"))
+                    {
+                        return Err(mismatch());
+                    }
+                    run_count
+                }
+                kind => {
+                    let tag = if kind == StoredInlineKind::Control {
+                        "w:sdt"
+                    } else {
+                        "w:fldSimple"
+                    };
+                    if !matches!(node, ImportedInlineNode::Opaque(name) if name == tag) {
+                        return Err(mismatch());
+                    }
+                    0
+                }
+            };
+            project_run(
+                TextRun::Stored {
+                    text: &field.text,
+                    direct_runs,
+                },
+                false,
+                &mut end,
+            )?;
             continue;
         }
         match (node, checked) {
@@ -1117,6 +1171,11 @@ fn project_body_runs(
         }
     });
     Ok((text, size))
+}
+
+fn opaque_run(node: &ImportedInlineNode, tag: &str) -> bool {
+    matches!(node, ImportedInlineNode::Run(run)
+        if matches!(run.items.as_slice(), [ImportedInline::Opaque(name)] if name == tag))
 }
 
 #[cfg(test)]
