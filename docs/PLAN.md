@@ -1,5 +1,18 @@
 # Active plan — editing existing DOCX files
 
+## Forgejo migration
+
+Move Git history and active remote branches to
+`ssh://git@forgejo.home/reinder/rocx.git`, without deleting or rewriting the
+GitHub source. Pause the layout merge queue for cutover. Preserve local
+layout work and historical GitHub issue and PR links.
+
+Run verification, packed JavaScript, installed MCP, documentation builds,
+and release qualification in Forgejo Actions. Import historical tags
+without publication triggers. Verify the new main branch and runner on the
+target before switching the local default remote. Report any remaining
+release credential, platform runner, or static-hosting prerequisites.
+
 Documentation pass: publish user guides and API references only. Keep build, architecture, release and verification procedures such as the [viewer observation record](VIEWER-COMPATIBILITY-RECORD.md) in the repository.
 
 Local build hygiene ([#82](https://github.com/ReinderVosDeWael/rocx/issues/82)):

@@ -108,7 +108,7 @@ consumer objects separately with `interop` installed. Temporary environments and
 output are cleaned up; set `TMPDIR` to choose their parent directory.
 
 CI runs Rust 1.88/stable and Python 3.12–3.14 checks without publishing artifacts
-or packages. [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
+or packages. [`.forgejo/workflows/release.yml`](../.forgejo/workflows/release.yml)
 is the separate tag-gated release path: it reruns verification with required
 schemas, builds wheels/sdist, and publishes only from `v*` tags. See
 [releasing](../docs/RELEASING.md) for the one-time trusted-publisher setup and
