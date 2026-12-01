@@ -11,6 +11,7 @@ use crate::{
 
 type Check = std::result::Result<(), String>;
 
+mod final_revisions;
 mod font_sizes;
 mod hyperlinks;
 mod inline_images;
@@ -315,6 +316,9 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
             }
             "w:fldSimple" if matches!(profile, Profile::SectionedTableFlow) => {
                 stored_fields::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            "w:ins" | "w:del" if matches!(profile, Profile::SectionedTableFlow) => {
+                final_revisions::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
             }
             _ => return Err(format!("unsupported {}", child.name)),
         }

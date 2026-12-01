@@ -463,22 +463,25 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
-test("simple fields display only stored results and reject editing their paragraphs", async () => {
+for (const [name, file, key, error] of [
+  ["simple fields display stored results", "stored-simple-field", "fields", /simple field paragraphs are read-only/],
+  ["tracked revisions display final text", "final-text-revisions", "finalText", /tracked revision paragraphs are read-only/],
+]) test(`${name} without editing their paragraphs`, async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
     for (const [index, suffix] of ["", "-alt"].entries()) {
       const data = await readFile(new URL(
-        `../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field${suffix}.docx`, import.meta.url));
+        `../../crates/rocx-layout/tests/fixtures/physical-${file}${suffix}.docx`, import.meta.url));
       const source = session.openSizedSectionPages(data);
       const geometry = source.geometry();
       try {
-        const native = fixture.fields[index];
+        const native = fixture[key][index];
         checkPhysical(geometry, native.snapshot, index + 1);
         const point = (offset) => ({ paragraph: 0, offset });
         assert.deepEqual(geometry.selectionRects(point(4), point(15)), native.regions);
         if (index === 1) assert.equal(geometry.reuse.pageHits, 2);
         const field = geometry.caretBox(point(4), "downstream");
-        assert.throws(() => source.previewInsert(field.page, field.x, field.top, "!"), /simple field paragraphs are read-only/);
+        assert.throws(() => source.previewInsert(field.page, field.x, field.top, "!"), error);
         const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
         assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
       } finally {

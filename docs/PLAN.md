@@ -187,9 +187,12 @@ add decoration-only paint ([PR #139](https://github.com/ReinderVosDeWael/rocx/pu
 add selectable advances without glyphs
 ([PR #142](https://github.com/ReinderVosDeWael/rocx/pull/142)).
 [Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
-display stored text without evaluation or preview edits in the field paragraph.
+display stored text without evaluation or preview edits in the field paragraph
+([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).
 [Direct tracked revisions (#143)](https://github.com/ReinderVosDeWael/rocx/issues/143)
-are the next read-only inline content slice.
+display inserted text and omit deleted text without changing the package.
+[Inline plain-text controls (#145)](https://github.com/ReinderVosDeWael/rocx/issues/145)
+will display stored text without resolving bindings or placeholders.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)
