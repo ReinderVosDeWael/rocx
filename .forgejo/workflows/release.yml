@@ -1,0 +1,111 @@
+name: Release qualification
+
+# Importing or pushing a tag does not run or publish a release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Optional existing version tag at the checked-out commit
+        type: string
+        default: ""
+      stage:
+        description: Create a draft Forgejo release with the qualified artifacts
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    runs-on: docker
+    timeout-minutes: 60
+    env:
+      ROCX_SCHEMA_DIR: ${{ github.workspace }}/.validation-schemas
+      ROCX_REQUIRE_SCHEMAS: "1"
+      ROCX_INSTALL_BROWSER: "1"
+      PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: https://github.com/actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: https://github.com/astral-sh/setup-uv@v6
+      - run: uv sync --locked --group test
+      - run: bash tools/ci/configure_libpython.sh
+      - name: Validate the requested release ref
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          STAGE_RELEASE: ${{ inputs.stage }}
+        run: |
+          if [ -n "$RELEASE_TAG" ] || [ "$STAGE_RELEASE" = true ]; then
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            test "$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")" = "$(git rev-parse HEAD)"
+            uv run --no-sync python tools/check_release.py --tag "$RELEASE_TAG"
+          fi
+          if [ "$STAGE_RELEASE" = true ]; then
+            test "$GITHUB_REF" = refs/heads/main
+          fi
+      - run: cargo fmt --check
+      - run: UV_NO_SYNC=1 cargo test --locked --all-features --all-targets
+      - run: cargo test --locked --all-features --doc
+      - run: cargo clippy --locked --all-features --all-targets -- -D warnings
+      - run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
+      - run: uv run --no-sync pytest
+      - run: cargo run --locked --example feature_parity -- "$RUNNER_TEMP/features.docx"
+      - run: uv run --no-sync python tools/validate_ooxml.py "$RUNNER_TEMP/features.docx"
+      - run: uv run --no-sync python tools/check_wheel.py
+      - name: Build and test native artifacts on this Linux runner
+        run: |
+          mkdir -- dist
+          cargo package --locked
+          cp target/package/rocx-*.crate dist/
+          uvx --python "$(cat .python-version)" --from maturin==1.16.0 maturin build --release --locked --compatibility off --out dist -i .venv/bin/python
+          uvx --python "$(cat .python-version)" --from maturin==1.16.0 maturin sdist --out dist
+          uv run --no-sync python tools/smoke_release_artifacts.py --crate dist/*.crate
+          uv run --no-sync python tools/smoke_release_artifacts.py --wheel dist/*.whl
+      - run: bash tools/ci/install_wasm_bindgen.sh
+      - id: packed
+        run: env -u CARGO_INCREMENTAL bash javascript/tests/check-packed.sh --keep-output
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - name: Collect the qualified npm tarball and report
+        env:
+          TARBALL: ${{ steps.packed.outputs.tarball }}
+          PROVENANCE: ${{ steps.packed.outputs.provenance }}
+        run: |
+          cp -- "$TARBALL" "$PROVENANCE" dist/
+          git diff --exit-code
+      - uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: release-candidate-linux
+          path: dist/
+          if-no-files-found: error
+
+  stage:
+    if: inputs.stage && github.ref == 'refs/heads/main'
+    needs: qualify
+    runs-on: docker
+    permissions:
+      contents: write
+    steps:
+      - uses: https://github.com/actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: https://data.forgejo.org/forgejo/download-artifact@v4
+        with:
+          name: release-candidate-linux
+          path: dist
+      - uses: https://github.com/astral-sh/setup-uv@v6
+      - name: Stage an unpublished Forgejo release
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: uv run --no-project --python "$(cat .python-version)" python tools/stage_forgejo_release.py
