@@ -10,7 +10,7 @@ from rocx import declarative as d
 
 NS = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main",
       "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"}
-PNG = Path(__file__).parents[1] / "fixtures/images/sample.png"
+PNG = Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png"
 
 
 async def test_insets_and_rotation_are_quantized_and_media_are_shared():

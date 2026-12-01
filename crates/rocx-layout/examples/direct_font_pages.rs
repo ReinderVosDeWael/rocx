@@ -1,18 +1,23 @@
-use rocx_layout::{Affinity, LayoutSession, TextPoint};
+use rocx_layout::{Affinity, LayoutSession, PhysicalSnapshot, TextPoint};
 use std::{fs, io, io::Write};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: direct_font_pages PRIMARY ALTERNATE INPUT [--edit|--inherited-edit]";
+    let usage = "usage: direct_font_pages PRIMARY ALTERNATE INPUT [--edit|--inherited-edit|--sectioned|--sectioned-edit]";
     let primary = fs::read(args.next().ok_or(usage)?)?;
     let alternate = fs::read(args.next().ok_or(usage)?)?;
     let input = fs::read(args.next().ok_or(usage)?)?;
-    let edit = match args.next() {
-        None => None,
-        Some(mode) if mode == "--edit" && args.next().is_none() => Some(2),
-        Some(mode) if mode == "--inherited-edit" && args.next().is_none() => Some(1),
+    let (sectioned, edit) = match args.next() {
+        None => (false, None),
+        Some(mode) if mode == "--edit" => (false, Some(2)),
+        Some(mode) if mode == "--inherited-edit" => (false, Some(1)),
+        Some(mode) if mode == "--sectioned" => (true, None),
+        Some(mode) if mode == "--sectioned-edit" => (true, Some(2)),
         _ => return Err(usage.into()),
     };
+    if args.next().is_some() {
+        return Err(usage.into());
+    }
     let mut session = LayoutSession::with_direct_fonts(
         "Layout Primary".into(),
         primary,
@@ -20,8 +25,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         alternate,
         768,
     )?;
-    let opened = session.open_direct_font_pages(&input)?;
-    let geometry = opened.geometry();
+    if sectioned {
+        let opened = session.open_direct_font_section_pages(&input)?;
+        show(opened.geometry(), edit, |page, x, y| {
+            opened.preview_insert(page, x, y, "!")
+        })
+    } else {
+        let opened = session.open_direct_font_pages(&input)?;
+        show(opened.geometry(), edit, |page, x, y| {
+            opened.preview_insert(page, x, y, "!")
+        })
+    }
+}
+
+fn show(
+    geometry: &PhysicalSnapshot,
+    edit: Option<usize>,
+    preview: impl FnOnce(usize, i32, i32) -> Result<Vec<u8>, String>,
+) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(paragraph) = edit {
         let caret = geometry
             .caret_box(
@@ -34,7 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("expected the fixture's selected caret")?;
         io::stdout()
             .lock()
-            .write_all(&opened.preview_insert(caret.page, caret.x, caret.top, "!")?)?;
+            .write_all(&preview(caret.page, caret.x, caret.top)?)?;
     } else {
         let pages: Vec<_> = geometry
             .rows

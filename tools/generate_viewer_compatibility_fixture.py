@@ -25,7 +25,7 @@ def main():
     document.add_paragraph("List item one", style="List Bullet")
     document.add_paragraph("List item two", style="List Bullet")
     document.add_paragraph("Image: synthetic red rectangle")
-    image = Path(__file__).resolve().parents[1] / "tests/fixtures/images/sample.png"
+    image = Path(__file__).resolve().parents[1] / "crates/rocx-core/tests/fixtures/images/sample.png"
     document.add_picture(str(image), width=Inches(1))
     document.save(args.output)
 

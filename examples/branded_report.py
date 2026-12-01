@@ -7,7 +7,7 @@ import rocx
 from rocx import declarative as d
 
 TEMPLATE = Path("docs/website/branded_report_template.docx")
-DATA = Path("examples/branded_report_data.tsv")
+DATA = Path(__file__).resolve().parents[1] / "crates/rocx-core/examples/branded_report_data.tsv"
 
 
 async def main() -> None:

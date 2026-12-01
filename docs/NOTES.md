@@ -43,4 +43,4 @@ These change display requests, not note IDs, bodies or separator references. Rus
 
 `EditScope::SupportedStories` / `scope="supported_stories"` includes related notes and comments. [Replacement rules](RANGES.md#template-edits) apply to imported content before new content is appended. Untouched payloads retain their bytes. Resolved snapshots capture images; rendering does not reread source files.
 
-Runnable examples: [Rust](../examples/notes.rs) · [Python](../examples/notes.py).
+Runnable examples: [Rust](../crates/rocx-core/examples/notes.rs) · [Python](../examples/notes.py).

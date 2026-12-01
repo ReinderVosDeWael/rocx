@@ -146,11 +146,33 @@ impl LayoutSession {
 }
 
 fn label_text(value: u32, format: ListLabelFormat) -> Result<String, String> {
-    if format == ListLabelFormat::Decimal {
-        return Ok(format!("{value}."));
+    use ListLabelFormat::*;
+    match format {
+        Decimal => Ok(format!("{value}.")),
+        UpperRoman | LowerRoman => {
+            let mut text = roman_text(value, format == LowerRoman)
+                .ok_or("Roman list counters must be in 1–3999")?;
+            text.push('.');
+            Ok(text)
+        }
+        UpperLetter => letter_label(value, b'A'),
+        LowerLetter => letter_label(value, b'a'),
     }
-    let mut text = roman_text(value, format == ListLabelFormat::LowerRoman)
-        .ok_or("Roman list counters must be in 1–3999")?;
+}
+
+fn letter_label(value: u32, base: u8) -> Result<String, String> {
+    // Bound the generated label before allocating or shaping, even for a wide gutter.
+    const MAX_LETTERS: u32 = 32;
+    if !(1..=26 * MAX_LETTERS).contains(&value) {
+        return Err(format!(
+            "Latin letter list counters must be in 1–{}",
+            26 * MAX_LETTERS
+        ));
+    }
+    // Word repeats one letter per cycle (Z, AA, BB), not spreadsheet columns.
+    let index = value - 1;
+    let letter = char::from(base + (index % 26) as u8);
+    let mut text = letter.to_string().repeat((index / 26 + 1) as usize);
     text.push('.');
     Ok(text)
 }
@@ -303,5 +325,38 @@ mod tests {
         assert_eq!(label_text(3999, LowerRoman).unwrap(), "mmmcmxcix.");
         assert!(label_text(4000, UpperRoman).is_err());
         assert!(label_text(0, LowerRoman).is_err());
+    }
+
+    #[test]
+    fn letter_labels_repeat_after_z_and_bound_expansion() {
+        use ListLabelFormat::{LowerLetter, UpperLetter};
+        for (value, expected) in [
+            (1, "A."),
+            (26, "Z."),
+            (27, "AA."),
+            (28, "BB."),
+            (53, "AAA."),
+        ] {
+            assert_eq!(label_text(value, UpperLetter).unwrap(), expected);
+            assert_eq!(
+                label_text(value, LowerLetter).unwrap(),
+                expected.to_ascii_lowercase()
+            );
+        }
+        assert_eq!(
+            label_text(832, LowerLetter).unwrap(),
+            format!("{}.", "z".repeat(32))
+        );
+        for value in [0, 833, u32::MAX] {
+            assert!(label_text(value, UpperLetter).is_err());
+        }
+
+        let spec = DirectListSpec {
+            format: UpperLetter,
+            ..decimal(7, 0, 832)
+        };
+        let mut lists = BTreeMap::new();
+        assert!(next_label(&mut lists, spec).is_ok());
+        assert!(next_label(&mut lists, spec).is_err());
     }
 }

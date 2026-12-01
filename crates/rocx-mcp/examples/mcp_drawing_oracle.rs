@@ -11,7 +11,7 @@ use rocx::{
     ShapeProperties, ShapeRun, ShapeTextAlignment, ShapeTextFormat, ShapeTextVerticalAlignment,
 };
 
-const JPEG: &[u8] = include_bytes!("../../../tests/fixtures/images/sample.jpg");
+const JPEG: &[u8] = include_bytes!("../../rocx-core/tests/fixtures/images/sample.jpg");
 
 fn resolved<C: Component>(component: C) -> C::Resolved {
     futures_executor::block_on(component.resolve())

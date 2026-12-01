@@ -30,8 +30,15 @@ tsc --noEmit --strict --module nodenext --lib esnext,dom "$scratch/types.mts"
 ```
 
 Serve `rocx.js`, `rocx_bg.wasm` and the supplied font over HTTP. The generated
-`rocx.d.ts` declares the layout classes and page buffers. For example, from a
-browser module or module worker:
+`rocx.d.ts` declares the layout classes and page buffers.
+`session.paintPageSvg(snapshot, pageIndex)` consumes an existing physical
+snapshot created by that session and returns a self-contained SVG. It throws
+an `Error` with a renderer category in `name` (e.g. `PageOutOfRange`,
+`ForeignSnapshot`, `UnsupportedLayer`). Direct RGB body glyph colors and
+solid underlines are included. See the [body-ink profile and native
+example](../../crates/rocx-render/README.md) for the scope.
+
+For example, from a browser module or module worker:
 
 ```js
 import init, { ExperimentalLayoutSession } from "./pkg/rocx.js";
@@ -135,6 +142,13 @@ profile resolves validated document defaults, paragraph style ancestors,
 and direct run overrides. It does not do fallback, theme resolution, or
 mixed-face lines.
 
+With the same named session, `openDirectFontSectionPages(bytes)` resolves
+ordinary body paragraphs across single-column `NextPage` sections. It
+returns the sectioned handle below; use both `pageMetrics` and
+`paragraphFontSlot`. This narrower sectioned profile rejects stories,
+tables, lists, rich inlines and odd/even starts. Unknown effective faces and
+missing glyphs never fall back to the primary face.
+
 For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
 returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageMetrics(index)` for each sheet's section ordinal and `spec`.
@@ -144,6 +158,15 @@ A guarded final inline page-break run moves the following paragraph without
 adding text offsets. Its source paragraph is selectable but read-only;
 preview edits to the following paragraph preserve the break.
 
+Eligible left-aligned body paragraphs support explicit left, center and right
+tab stops. A tab contributes one selectable scalar and no glyph. Center and
+right stops anchor the following field's shaped midpoint and end. The
+sectioned opener rejects overlaps, fallback, leaders and tabbed soft wraps.
+See the [shared layout contract](../../crates/rocx-layout/README.md).
+
+Direct `start` alignment with an explicit false `w:bidi` in the same body
+paragraph maps to physical left alignment, including in guarded break pairs.
+
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.
 Padding has preceding-section metrics but no text, stories or hit regions.
@@ -151,10 +174,12 @@ Padding has preceding-section metrics but no text, stories or hit regions.
 `geometry.pageStory(index, "header" | "footer")` returns an optional
 read-only layer with physical part identity, inheritance, and packed
 geometry. Story rows have page-local coordinates but separate story-local
-paragraph and line indices. Paint them separately from `geometry.page`;
+paragraph and line indices. Their x origins include direct left, center or
+right paragraph alignment within the effective section's margins.
+Paint them separately from `geometry.page`;
 body hit testing and edits do not target them.
 
-`geometry.pageListLabels(index)` returns generated decimal list labels
+`geometry.pageListLabels(index)` returns generated decimal, Roman, and alphabetic list labels
 with page-local origins and label-relative glyphs. Existing sheets with
 no labels return `[]`; a missing sheet returns `undefined`. These labels
 are separate from body hit testing, selections, and text previews.
@@ -172,6 +197,10 @@ Repeated leading header rows retain the original `row` index and are
 identified by `repeated_header`.
 Each cell's `row_span` is one for an ordinary cell, the covered row count
 for a vertical restart, or zero for an empty continuation.
+Direct positive exact heights set the bounds of an atomic row without
+changing the cell positions. The opening rejects rows that would clip cell
+content or margins, and tables that combine exact heights with splitting,
+repeated headers, or vertical merges.
 
 `geometry.pageGlyphColors(index)` returns direct RGB overrides as
 `{row, start, end, rgb}`. Use the half-open glyph offsets in each
@@ -182,6 +211,12 @@ unmentioned glyphs use the renderer's default color.
 inline hyperlinks with body paragraph and scalar coordinates. A wrapped
 link can return several rectangles. The demo marks the regions without
 creating navigation targets.
+
+`geometry.bookmarks()` copies guarded body bookmarks in source order as
+`{name, paragraph, start, end}`. The half-open scalar ranges can be passed
+to ordinary caret and selection queries even if they wrap onto another sheet.
+The markers are not painted, and bookmark paragraphs are read-only. See
+the [Rust and Python spellings](../../crates/rocx-layout/README.md).
 
 `geometry.pageImages(index)` returns atomic PNG placements with their
 original body slot and declared size. `geometry.imagePng(partName)`
@@ -197,6 +232,11 @@ separately positioned body marker, or `undefined` if the sheet has no
 note. Neither the band nor the marker introduces editable body scalars.
 `geometry.pageFootnotesJson(index)` returns all note bands in body
 reference order (`"[]"` on a sheet with no notes).
+
+`geometry.pageBorders(index)` returns physical single/dashed RGB border
+bands in 1/64 point, with `behind` selecting the background or foreground
+paint layer. Borders do not add hit regions or change body pagination.
+An unpainted sheet returns `[]`; a missing index returns `undefined`.
 
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
