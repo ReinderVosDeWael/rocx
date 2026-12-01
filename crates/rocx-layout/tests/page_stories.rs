@@ -4,6 +4,8 @@ use rocx::editor::{BodyBlock, ImportedDocument, LayoutEdit, LayoutField, LayoutV
 use rocx_layout::{Affinity, LayoutSession, StoryKind, TextPoint};
 
 const INPUT: &[u8] = include_bytes!("fixtures/physical-default-page-stories.docx");
+const ALIGNED: &[u8] = include_bytes!("fixtures/physical-aligned-page-stories.docx");
+const JUSTIFIED: &[u8] = include_bytes!("fixtures/physical-justified-page-stories.docx");
 const VARIANTS: &[u8] = include_bytes!("fixtures/physical-variant-page-stories.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 
@@ -146,6 +148,70 @@ fn inherited_story_uses_each_sections_width_without_changing_body_hits() {
         unreachable!()
     };
     assert_eq!(target.text, "!Row 8");
+}
+
+#[test]
+fn direct_alignment_places_each_story_line_at_the_effective_section_width() {
+    let mut engine = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let plain = engine.open_sized_section_pages(INPUT).unwrap();
+    let aligned = engine.open_sized_section_pages(ALIGNED).unwrap();
+    let geometry = aligned.geometry();
+    assert_eq!(geometry.rows, plain.geometry().rows);
+    assert_eq!(geometry.layout.reuse.page_hits, 3);
+
+    for (page, header_lines) in [2, 2, 1].into_iter().enumerate() {
+        let spec = geometry.page_metrics(page).unwrap().spec;
+        for kind in [StoryKind::Header, StoryKind::Footer] {
+            let story = geometry.page_story(page, kind).unwrap();
+            let plain = plain.geometry().page_story(page, kind).unwrap();
+            assert_eq!(story.part_name, plain.part_name);
+            assert_eq!(story.inherited, page == 2);
+            assert_eq!(story.layout.paragraphs, plain.layout.paragraphs);
+            assert_eq!(
+                story.rows.len(),
+                if kind == StoryKind::Header {
+                    header_lines
+                } else {
+                    1
+                }
+            );
+            for (row, unaligned) in story.rows.iter().zip(plain.rows.iter()) {
+                let line = &story.layout.paragraphs[row.paragraph][row.line];
+                let spare = spec.width - spec.left - spec.right - line.width;
+                let offset = if kind == StoryKind::Header {
+                    spare / 2
+                } else {
+                    spare
+                };
+                assert!(offset > 0);
+                assert_eq!(row.x, spec.left + offset);
+                assert_eq!(
+                    (row.top, row.baseline, row.bottom),
+                    (unaligned.top, unaligned.baseline, unaligned.bottom)
+                );
+                let point = (page, row.x, row.top);
+                assert!(geometry.hit_test(point.0, point.1, point.2).is_none());
+                assert!(
+                    aligned
+                        .preview_insert(point.0, point.1, point.2, "!")
+                        .is_err()
+                );
+            }
+        }
+    }
+
+    let error = engine.open_sized_section_pages(JUSTIFIED).err().unwrap();
+    assert!(
+        error.contains("section 0 footer word/footer1.xml"),
+        "{error}"
+    );
+    assert!(error.contains("word/footer1.xml block 0"), "{error}");
+    assert!(
+        error.contains("expected explicit left, center, or right story alignment"),
+        "{error}"
+    );
+    let warm = engine.open_sized_section_pages(ALIGNED).unwrap();
+    assert_eq!(warm.geometry().layout.reuse.page_hits, 3);
 }
 
 #[test]
