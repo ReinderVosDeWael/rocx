@@ -1,5 +1,58 @@
 # Active plan — editing existing DOCX files
 
+## Forgejo migration
+
+Move Git history and active remote branches to
+`ssh://git@forgejo.home/reinder/rocx.git`, without deleting or rewriting the
+GitHub source. Pause the layout merge queue for cutover. Preserve local
+layout work and historical GitHub issue and PR links.
+
+Run verification, packed JavaScript, installed MCP, documentation builds,
+and release qualification in Forgejo Actions. Import historical tags
+without publication triggers. Verify the new main branch and runner on the
+target before switching the local default remote. Report any remaining
+release credential, platform runner, or static-hosting prerequisites.
+
+Forgejo picked up the first `main` workflow on its Debian Docker runner.
+The initial Rust 1.88 run reached the layout tests but picked system Python
+3.11 for PyO3. Use the managed Python 3.12 executable and library search path.
+All 22 non-main Git refs were verified and Forgejo is the SSH `origin`.
+Imported legacy jobs were canceled before dispatch.
+
+All 20 open issues and 19 open PRs were [copied to Forgejo](FORGEJO-CUTOVER.md).
+Minimum line spacing ([#22](http://forgejo.home/reinder/rocx/pulls/22))
+landed on Forgejo `main` at `12222e2`. Resume the layout queue with #23
+once the CI changes below are on `main`.
+
+## Forgejo verification runtime and cost
+
+Support CPython 3.15 only (CI pins 3.15.2) and Node 26.13.1 only. Keep the
+support declarations, ABI floor and runner pins in sync. Run one Python
+suite with required schemas instead of a matrix and a duplicate standards
+job, and one packed JavaScript run instead of two. Keep a checked Rust
+1.88 build but run the overlapping native and installed MCP behavioral
+suites only once on stable. Use the checksum-pinned upstream Wasm CLI
+instead of compiling it in each run. Keep Firefox and full Rustdoc for
+`main` and manual runs; scope PR documentation builds to their inputs.
+This reduces the maximum automatically triggered job count per PR from
+11 to 6 (5 without a documentation build), excluding manual release
+qualification. Python catalog readback and schema tests share their
+read-only Python-generated package instead of generating it twice; the
+schema test call measured 0.79 s instead of 11.64 s in local runs.
+Land `ci/single-runtime-fast-verification` on Forgejo before updating the
+pending PRs. Verify required-check names against the branch rules and
+measure execution and queue times separately on hosted runs. After the
+CI change lands, bring `main` into the pending independent heads and
+propagate updates from base to dependent head, preserving each PR's scope
+and not reviving `.github/workflows`. Retain the topic worktree until
+hosted verification and any follow-up are done.
+
+PR #22's reviewed tip `cffd198` and its squash `12222e2` have identical
+trees. Record that ancestry on a queue-updated topic, not on `main`;
+a dry-run with that parent removed all content conflicts across the
+remaining imported PR heads except older `AGENTS.md` wording in #32–#39.
+Keep Forgejo canonical when resolving those conflicts.
+
 Documentation pass: publish user guides and API references only. Keep build, architecture, release and verification procedures such as the [viewer observation record](VIEWER-COMPATIBILITY-RECORD.md) in the repository.
 
 Local build hygiene ([#82](https://github.com/ReinderVosDeWael/rocx/issues/82)):
