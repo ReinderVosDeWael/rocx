@@ -171,18 +171,21 @@ unchanged. Rust, 40 native/Wasm parity cases, installed Python, and Firefox
 passed locally ([PR #157](https://github.com/ReinderVosDeWael/rocx/pull/157)).
 Overrides and explicit restart settings are deferred.
 [Application-authored corpus (#158)](https://github.com/ReinderVosDeWael/rocx/issues/158)
-is in progress in `/tmp/opencode/rocx-layout-corpus.0oV5ebaA`. Keep the
-worktree until Writer fixtures and admission checks are committed and
-verified; then remove it once no session is using it. Actual Word-authored
-samples still need verified provenance. The first Writer round-trip probe
+has a verified Writer admission baseline
+([PR #160](https://github.com/ReinderVosDeWael/rocx/pull/160)).
+Actual Word-authored samples still need verified provenance. The first Writer round-trip probe
 rejected `w:pgNumType/@w:fmt` (page-number format, not paper size); don't
 treat that as a pagination result. Capture the exact first rejection per
 fixture before changing a guard, then advance accepted cases one property
 at a time.
 The unmodified Writer baseline now isolates `gridCharSpace` for the
 single-column document and `columnCount` for the two-column counterpart.
-Neither currently publishes geometry; compare the exact located diagnostic
-across hosts before promoting a fixture to the supported corpus.
+Neither publishes geometry at this baseline. The exact diagnostics agree
+in native Rust, installed Python, and Wasm (41 parity tests passed locally).
+[Inactive Writer grid metadata (#161)](https://github.com/ReinderVosDeWael/rocx/issues/161)
+is in progress in `/tmp/opencode/rocx-writer-metadata.bI0kr0yN`. Retain
+that worktree until tests and changes are committed, then remove it once
+no session is using it.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
 is the next typography slice: an opt-in caller-supplied catalog, one
 effective face per paragraph, no system font discovery, and face-aware
