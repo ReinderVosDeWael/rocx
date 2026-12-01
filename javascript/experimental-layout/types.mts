@@ -46,6 +46,12 @@ snapshot.reuse.shaped_hits;
 
 const section = plainSection(new Uint8Array());
 const physical = session.layoutPages(section.paragraphs, section.spec);
+const svg: string = session.paintPageSvg(physical, 0);
+void svg;
+// @ts-expect-error Painting requires a physical, not fixed-grid, snapshot.
+session.paintPageSvg(snapshot, 0);
+// @ts-expect-error The page index must be a number.
+session.paintPageSvg(physical, "0");
 const physicalPage = physical.page(0);
 if (physicalPage) {
   const rows: Int32Array<ArrayBuffer> = physicalPage.rows;

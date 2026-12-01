@@ -282,6 +282,23 @@ now resolve validated document defaults and paragraph-style ancestors,
 including empty-row metrics. Native integration passed. This slice does
 not add script routing or independently admit the original Writer file.
 
+## Experimental physical-page renderer (Forgejo #61)
+
+The [first renderer slice](../crates/rocx-render/README.md) consumes an
+existing physical layout snapshot and its session's immutable font
+resources. It paints self-contained SVG for body ink only, with typed
+rejection for unsupported page layers and resources. Keep the renderer
+unpublished; the checkout-only Wasm adapter exposes the same painter.
+The browser demo presentation remains separate ([#62](http://forgejo.home/reinder/rocx/issues/62)).
+
+Local qualification: seven renderer tests and the full native layout suite
+passed, including real path ink, mixed sizes, face-slot collisions, page
+units, and fail-closed layer/resource checks. Node's Wasm renderer matched
+the native mixed-size SVG byte for byte; all 44 existing layout parity
+cases, strict TypeScript, native/Wasm Clippy, and the Rust 1.88 renderer
+check passed. Independent librsvg rasters confirmed black ink on white
+paper in the mixed-size and later-section SVGs. Hosted runs are pending.
+
 ## Active interface milestone: local MCP server (#52)
 
 Build `crates/rocx-mcp` using the [implementation and acceptance plan](MCP-PLAN.md).

@@ -12,6 +12,7 @@ documentation = "https://reindervosdewael.github.io/rocx/"
 exclude = [
     "/crates/rocx-mcp/",
     "/crates/rocx-layout/",
+    "/crates/rocx-render/",
     "/docs/LAYOUT-PLAN.md",
     "/docs/MCP-PLAN.md",
     "/docs/MCP-EDITOR-PARITY.md",
@@ -25,7 +26,7 @@ exclude = [
 ]
 
 [workspace]
-members = ["crates/rocx-mcp", "crates/rocx-layout", "crates/rocx-layout/python"]
+members = ["crates/rocx-mcp", "crates/rocx-layout", "crates/rocx-layout/python", "crates/rocx-render"]
 default-members = ["."]
 exclude = ["javascript"]
 resolver = "3"

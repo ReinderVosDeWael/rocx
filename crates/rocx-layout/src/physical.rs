@@ -59,6 +59,8 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     pub(crate) owner: Arc<()>,
     #[serde(skip)]
+    pub(crate) session_owner: Arc<()>,
+    #[serde(skip)]
     pub(crate) stories: Vec<crate::PageStories>,
     #[serde(skip)]
     pub(crate) list_labels: Vec<Vec<crate::ListLabel>>,
@@ -947,6 +949,7 @@ impl LayoutSession {
         });
         let mut snapshot = PhysicalSnapshot {
             owner: Arc::new(()),
+            session_owner: Arc::clone(&self.owner),
             layout: LayoutSnapshot {
                 paragraphs: geometry,
                 pages,

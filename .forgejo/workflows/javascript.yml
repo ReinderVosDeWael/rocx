@@ -46,6 +46,9 @@ jobs:
           echo '{"type":"module"}' > "$scratch/package.json"
           cargo run --locked --quiet --manifest-path "$manifest" --target-dir target --example fixture -- "$font" > "$scratch/fixture.json"
           node javascript/experimental-layout/test.mjs "$scratch/pkg/rocx.js" "$font" "$scratch/fixture.json"
+          scenes=crates/rocx-layout/tests/fixtures
+          cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-font-sizes.docx" 0 > "$scratch/page.svg"
+          node javascript/experimental-layout/renderer-test.mjs "$scratch/pkg/rocx.js" "$font" "$scenes" "$scratch/page.svg"
           node --test javascript/experimental-layout/demo/protocol.test.mjs
           cp javascript/experimental-layout/types.mts "$scratch/"
           npm --prefix "$scratch" exec --yes --package typescript@5.9.3 -- tsc --noEmit --strict --module nodenext --lib esnext,dom "$scratch/types.mts"
