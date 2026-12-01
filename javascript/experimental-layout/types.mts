@@ -8,6 +8,7 @@ import init, {
   type ExperimentalLayoutBookmarkRange,
   type ExperimentalLayoutPageBorderPaint,
   type ExperimentalLayoutColumnSeparator,
+  type ExperimentalLayoutPageNumberLabel,
   type ExperimentalLayoutUnderlineSegment,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
@@ -154,6 +155,9 @@ const footnote: string | undefined = physical.pageFootnoteJson(0);
 const footnotes: string | undefined = physical.pageFootnotesJson(0);
 const borders: readonly ExperimentalLayoutPageBorderPaint[] | undefined = physical.pageBorders(0);
 const separator: ExperimentalLayoutColumnSeparator | undefined = physical.pageColumnSeparator(0);
+const label: ExperimentalLayoutPageNumberLabel | undefined = physical.pageNumberLabel(0);
+const labelText: string | undefined = label?.text;
+void labelText;
 const separatorBottom: number | undefined = separator?.bottom;
 void separatorBottom;
 void borders;

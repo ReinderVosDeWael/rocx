@@ -256,6 +256,12 @@ export interface ExperimentalLayoutImagePlacement {
   readonly height: number;
 }
 
+/** Display metadata, independent of zero-based physical sheet indices. */
+export interface ExperimentalLayoutPageNumberLabel {
+  readonly number: number;
+  readonly text: string;
+}
+
 /** A generated vertical gutter rule, in 1/64 point. */
 export interface ExperimentalLayoutColumnSeparator {
   readonly x: number;

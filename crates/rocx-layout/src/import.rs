@@ -65,6 +65,7 @@ pub(crate) struct Projection {
     pub(crate) bookmarks: Vec<BookmarkRange>,
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
+    pub(crate) section_numbering: Vec<crate::page_numbers::SectionNumbering>,
     pub(crate) page_borders: Vec<Option<rocx::PageBorders>>,
     pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
     pub(crate) even_page_stories: bool,
@@ -148,6 +149,7 @@ pub(crate) fn sectioned_flow(doc: &ImportedDocument, baseline: i32) -> Result<Pr
 fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Projection, String> {
     let sections = doc.sections().map_err(|e| format!("section layout: {e}"))?;
     let mut page_sections = Vec::new();
+    let mut section_numbering = Vec::new();
     let mut story_margins = Vec::new();
     let layered = matches!(profile, Profile::Sectioned(_));
     let sectioned = layered
@@ -174,9 +176,12 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             } else {
                 None
             };
+            if layered {
+                section_numbering.push(section_page_numbering(section, index)?);
+            }
             page_sections.push(SectionPages {
                 end: section.body_end,
-                spec: page_spec_with_columns(section, index, true, columns.is_some())?,
+                spec: page_spec_for_profile(section, index, true, columns.is_some(), layered)?,
                 start: section_start(section, index, layered)?,
                 columns,
             });
@@ -198,6 +203,16 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         }
         if start != doc.body().len() {
             return Err("section ranges do not cover the body".into());
+        }
+        if section_numbering
+            .iter()
+            .copied()
+            .any(crate::page_numbers::SectionNumbering::is_custom)
+            && page_sections
+                .iter()
+                .any(|section| section.start != SectionStart::Next)
+        {
+            return Err("logical page numbering with parity section starts is unsupported".into());
         }
         page_sections
             .first()
@@ -661,6 +676,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         bookmarks,
         draft_sizes,
         sections: page_sections,
+        section_numbering,
         page_borders,
         story_margins,
         even_page_stories,
@@ -837,7 +853,30 @@ fn section_start(
 }
 
 fn page_spec(section: &ImportedSection, index: usize, sectioned: bool) -> Result<PageSpec, String> {
-    page_spec_with_columns(section, index, sectioned, false)
+    page_spec_for_profile(section, index, sectioned, false, false)
+}
+
+fn section_page_numbering(
+    section: &ImportedSection,
+    index: usize,
+) -> Result<crate::page_numbers::SectionNumbering, String> {
+    use LayoutField::{PageFormat, PageStart};
+    use LayoutValue::{Integer, Token};
+    let lower_roman = match section.layout.get(&PageFormat) {
+        None => false,
+        Some(Token(format)) if format == "decimal" => false,
+        Some(Token(format)) if format == "lowerRoman" => true,
+        _ => return Err(format!("section {index}: unsupported pageFormat")),
+    };
+    let restart = match section.layout.get(&PageStart) {
+        None => None,
+        Some(Integer(number)) if *number > 0 => Some(*number as u32),
+        _ => return Err(format!("section {index}: unsupported pageStart")),
+    };
+    Ok(crate::page_numbers::SectionNumbering {
+        restart,
+        lower_roman,
+    })
 }
 
 fn equal_columns(
@@ -862,11 +901,12 @@ fn equal_columns(
     }))
 }
 
-fn page_spec_with_columns(
+fn page_spec_for_profile(
     section: &ImportedSection,
     index: usize,
     sectioned: bool,
     two_columns: bool,
+    logical_numbers: bool,
 ) -> Result<PageSpec, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
@@ -890,7 +930,10 @@ fn page_spec_with_columns(
             (ColumnSeparator, Boolean(true)) => two_columns,
             (TitlePage, Boolean(true)) => sectioned,
             // The raw gate requires the exact element shape. No page fields are evaluated.
-            (PageFormat, Token(token)) => sectioned && token == "decimal",
+            (PageFormat, Token(token)) => {
+                sectioned && (token == "decimal" || logical_numbers && token == "lowerRoman")
+            }
+            (PageStart, Integer(start)) => logical_numbers && *start > 0,
             // The sectioned raw bridge checks every edge and carries paint separately.
             (
                 BorderOffset | BorderDisplay | BorderZOrder | BorderTop | BorderLeft | BorderBottom

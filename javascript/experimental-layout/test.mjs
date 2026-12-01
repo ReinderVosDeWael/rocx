@@ -496,6 +496,47 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("logical page numbers and edits match native without changing physical indices", async () => {
+  const read = (kind) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-page-numbering-${kind}.docx`, import.meta.url));
+  const docx = await read("restart");
+  const overflow = await read("overflow");
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const fresh = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openSizedSectionPages(docx);
+  const snapshot = opened.geometry();
+  const labels = (value) => Array.from({ length: value.pageCount }, (_, page) => value.pageNumberLabel(page));
+  try {
+    checkPhysical(snapshot, fixture.pageNumbers.snapshot, 1);
+    assert.deepEqual(labels(snapshot), fixture.pageNumbers.labels);
+    assert.deepEqual(labels(snapshot).map(({ text }) => text), ["1", "2", "vii", "viii", "9"]);
+    assert.equal(snapshot.pageNumberLabel(snapshot.pageCount), undefined);
+    const caret = snapshot.caretBox({ paragraph: 3, offset: 3 }, "downstream");
+    assert.equal(caret.page, 2);
+    const exported = opened.previewInsert(caret.page, caret.x, caret.top, "!");
+    assert.deepEqual([...exported], fixture.pageNumbers.export);
+    const warm = session.openSizedSectionPages(exported);
+    const cold = fresh.openSizedSectionPages(exported);
+    const warmGeometry = warm.geometry();
+    const coldGeometry = cold.geometry();
+    try {
+      assert.deepEqual(labels(warmGeometry), labels(coldGeometry));
+      assert.deepEqual(labels(warmGeometry), labels(snapshot));
+    } finally {
+      coldGeometry.free();
+      warmGeometry.free();
+      cold.free();
+      warm.free();
+    }
+    assert.throws(() => session.openSizedSectionPages(overflow), /lowerRoman page number outside 1\.\.=3999/);
+  } finally {
+    snapshot.free();
+    opened.free();
+    fresh.free();
+    session.free();
+  }
+});
+
 for (const [suffix, native] of [["", fixture.equalColumns], ["-separator", fixture.columnSeparator]]) {
 test(`equal columns${suffix ? " with a rule" : ""} preserve source-order hits, native reflow and export`, async () => {
   const bytes = await readFile(new URL(

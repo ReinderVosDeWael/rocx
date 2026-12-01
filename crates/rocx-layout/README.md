@@ -127,6 +127,7 @@ unchanged draft exports the original bytes exactly.
 | Read all footnotes on a sheet | `page_footnotes` | `page_footnotes_json` | `pageFootnotesJson` |
 | Read physical page border paint | `page_borders` | `page_borders_json` | `pageBorders` |
 | Read the generated column separator | `page_column_separator` | `page_column_separator_json` | `pageColumnSeparator` |
+| Read the logical page number and display label | `page_number_label` | `page_number_label_json` | `pageNumberLabel` |
 
 The sectioned profile exposes direct single and dashed RGB page borders as
 page-local stroke bands in 1/64 point, separate from text flow and hits.
@@ -176,9 +177,17 @@ body, margin stories, or text positions. The profile resolves Latin sizes
 under the same guarded policy. For each sheet, `page_metrics` returns
 its zero-based section ordinal and page specification. Body paragraph
 indices stay global across sheets; a boundary paragraph belongs to the
-section it ends. Actual empty ranges, other transitions, and page
-number restarts are rejected. Sectioned openings offer the existing
+section it ends. Actual empty ranges and other transitions are rejected.
+Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
+
+For ordinary `NextPage` sections, an explicit positive `w:start` restarts
+the logical number. With no restart numbering continues. The profile
+supports explicit `decimal` and `lowerRoman` formats, with `lowerRoman`
+bounded to 1–3999. A section without `w:pgNumType` uses decimal. The number label is
+metadata, not a text position or painted field. Custom numbering combined
+with odd/even section starts and chapter prefixes is unsupported. The label
+query returns no value for synthesized parity blanks and missing sheets.
 
 The same opening admits two equal-width left-to-right columns in ordinary
 `NextPage` sections with an explicit gap. Text rolls from

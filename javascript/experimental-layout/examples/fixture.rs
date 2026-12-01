@@ -53,7 +53,20 @@ fn main() {
     let opened = opened_fixture(font.clone(), font_size);
     let working = working_fixture(font.clone(), font_size);
     let sized = sized_fixture(font.clone(), font_size);
-    let sections = next_page_fixture(font.clone(), font_size);
+    let sections = next_page_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx"
+        ),
+    );
+    let page_numbers = next_page_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-page-numbering-restart.docx"
+        ),
+    );
     let equal_columns = equal_columns_fixture(
         font.clone(),
         font_size,
@@ -332,6 +345,7 @@ fn main() {
             "working": working,
             "sized": sized,
             "sections": sections,
+            "pageNumbers": page_numbers,
             "equalColumns": equal_columns,
             "columnSeparator": column_separator,
             "stories": stories,
@@ -1061,10 +1075,7 @@ fn story_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
     json!({"snapshot": physical_result(geometry), "pages": pages, "export": export})
 }
 
-fn next_page_fixture(font: Vec<u8>, font_size: i32) -> Value {
-    let input = include_bytes!(
-        "../../../crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx"
-    );
+fn next_page_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let opened = session.open_sized_section_pages(input).unwrap();
     let geometry = opened.geometry();
@@ -1086,7 +1097,10 @@ fn next_page_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let export = opened
         .preview_insert(caret.page, caret.x, caret.top, "!")
         .unwrap();
-    json!({"snapshot": physical_result(geometry), "metrics": metrics, "export": export})
+    let labels = (0..geometry.rows.len())
+        .map(|page| geometry.page_number_label(page))
+        .collect::<Vec<_>>();
+    json!({"snapshot": physical_result(geometry), "metrics": metrics, "labels": labels, "export": export})
 }
 
 fn equal_columns_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {

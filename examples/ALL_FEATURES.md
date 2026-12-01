@@ -25,6 +25,10 @@ the optional generated separator in the guarded `NextPage` profile. Read the
 rule with `page_column_separator` (Rust), `page_column_separator_json`
 (Python), or `pageColumnSeparator` (Wasm). The full catalog still needs
 grid and same-sheet section interactions.
+The logical page-number fixtures qualify decimal and lower-Roman
+labels and positive restarts at ordinary `NextPage` boundaries.
+`page_number_label` (Rust), `page_number_label_json` (Python), and
+`pageNumberLabel` (Wasm) return metadata; they do not evaluate fields.
 The NextPage fixture renders two differently sized sheets, keeps global
 body paragraph coordinates, and previews an edit in the later section.
 The separate sectioned face fixture uses the pinned DejaVu/Noto catalog

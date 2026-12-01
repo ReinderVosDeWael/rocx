@@ -193,7 +193,7 @@ impl LayoutSession {
         })
     }
 
-    /// Open guarded single-column NextPage sections with resolved Latin sizes.
+    /// Open guarded sectioned DOCX body flow with resolved Latin sizes.
     /// Guarded fixed-grid body tables and atomic inline pictures are read-only
     /// and retain their body slots.
     /// Eligible body rows support direct left, center, and right tab stops
@@ -204,6 +204,7 @@ impl LayoutSession {
         let Projection {
             text,
             sections,
+            section_numbering,
             page_borders,
             mut styles,
             sizes,
@@ -245,6 +246,7 @@ impl LayoutSession {
             },
         )?;
         geometry.set_bookmarks(bookmarks)?;
+        geometry.set_page_numbering(&section_numbering)?;
         geometry.stories = stories;
         geometry.place_page_borders(&borders);
         geometry.place_list_labels(&list_labels);
@@ -271,6 +273,7 @@ impl LayoutSession {
                 face_slots: Vec::new(),
                 draft_sizes: Vec::new(),
                 sections: Vec::new(),
+                section_numbering: Vec::new(),
                 page_borders: Vec::new(),
                 story_margins: Vec::new(),
                 even_page_stories: false,

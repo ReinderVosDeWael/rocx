@@ -565,6 +565,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// Return display metadata separately from the physical sheet index.
+    #[wasm_bindgen(js_name = pageNumberLabel, unchecked_return_type = "ExperimentalLayoutPageNumberLabel | undefined")]
+    pub fn page_number_label(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        match self.snapshot.page_number_label(index) {
+            Some(label) => to_js(&label),
+            None => Ok(JsValue::UNDEFINED),
+        }
+    }
+
     /// Copy the generated gutter rule, or return undefined if absent.
     #[wasm_bindgen(js_name = pageColumnSeparator, unchecked_return_type = "ExperimentalLayoutColumnSeparator | undefined")]
     pub fn page_column_separator(

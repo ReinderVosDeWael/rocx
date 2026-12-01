@@ -152,6 +152,9 @@ missing glyphs never fall back to the primary face.
 For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
 returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageMetrics(index)` for each sheet's section ordinal and `spec`.
+`geometry.pageNumberLabel(index)` returns the logical number and its
+formatted label without changing the physical page index. It does not
+evaluate `PAGE` fields; parity blanks have no label.
 The handle has the same native one-shot preview methods as `openPages`;
 working drafts remain restricted to one section.
 The guarded equal-width two-column profile returns ordinary sheet geometry

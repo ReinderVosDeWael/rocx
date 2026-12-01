@@ -13,6 +13,7 @@ mod navigation;
 #[doc(hidden)]
 pub mod outline;
 mod page_borders;
+mod page_numbers;
 mod pages;
 mod physical;
 mod selection;
@@ -29,6 +30,7 @@ pub use inline_images::ImagePlacement;
 pub use list_labels::ListLabel;
 pub use navigation::{CaretMove, VisualPosition};
 pub use page_borders::{PageBorderPaint, PageBorderSide, PageBorderStyle};
+pub use page_numbers::PageNumberLabel;
 pub use physical::{ColumnSeparator, PageMetrics, PageSpec, PhysicalSnapshot, Row};
 pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
 pub(crate) use stories::PageStories;

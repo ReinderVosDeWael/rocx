@@ -511,6 +511,15 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize the logical number label, or return None if the sheet has none.
+    fn page_number_label_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_number_label(index)
+            .map(|label| serde_json::to_string(&label))
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// Serialize the generated gutter rule, or return None if absent.
     fn page_column_separator_json(&self, index: usize) -> PyResult<Option<String>> {
         self.0

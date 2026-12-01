@@ -2,7 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use super::{ImportedDocument, LayoutField, layout, missing_body, resource_fields::Part};
+use super::{
+    ImportedDocument, LayoutField, LayoutValue, layout, missing_body, resource_fields::Part,
+};
 use crate::{
     Diagnostic, Result, Rule,
     ooxml::WordParts,
@@ -755,16 +757,30 @@ fn section(props: &Node, profile: Profile) -> Check {
                 continue;
             }
             if prop.name == "w:pgNumType" {
-                // Explicit default numbering is metadata only; no page fields are evaluated.
-                if prop.get("w:fmt") != Some("decimal") {
+                // Only the full sectioned profile exposes logical page numbers.
+                // Neither profile evaluates page fields.
+                let logical = matches!(profile, Profile::SectionedTableFlow);
+                let format = prop.get("w:fmt");
+                if !(format == Some("decimal") || logical && format == Some("lowerRoman")) {
                     return Err(
-                        "unsupported section property w:pgNumType: requires w:fmt=\"decimal\""
-                            .into(),
+                        "unsupported section property w:pgNumType: requires w:fmt supported by the layout profile".into(),
                     );
                 }
-                attrs(prop, &["w:fmt"])?;
+                attrs(
+                    prop,
+                    if logical {
+                        &["w:fmt", "w:start"]
+                    } else {
+                        &["w:fmt"]
+                    },
+                )?;
                 if !prop.children.is_empty() {
                     return Err("unsupported content in w:pgNumType".into());
+                }
+                if prop.get("w:start").is_some()
+                    && !matches!(values.get(&PageStart), Some(LayoutValue::Integer(value)) if *value > 0)
+                {
+                    return Err("w:pgNumType requires positive integer w:start".into());
                 }
                 continue;
             }
@@ -1041,15 +1057,23 @@ mod tests {
                 (decimal, None),
                 ("<w:pgNumType/>", Some("requires w:fmt")),
                 ("<w:pgNumType fmt='decimal'/>", Some("requires w:fmt")),
-                ("<w:pgNumType w:fmt='lowerRoman'/>", Some("requires w:fmt")),
+                (
+                    "<w:pgNumType w:fmt='lowerRoman'/>",
+                    (!matches!(profile, Profile::SectionedTableFlow)).then_some("requires w:fmt"),
+                ),
                 ("<w:pgNumType w:fmt='Decimal'/>", Some("requires w:fmt")),
                 (
                     "<w:pgNumType w:fmt='decimal' w:start='1'/>",
-                    Some("attribute w:start"),
+                    (!matches!(profile, Profile::SectionedTableFlow))
+                        .then_some("attribute w:start"),
                 ),
                 (
                     "<w:pgNumType w:fmt='decimal' w:start='0'/>",
-                    Some("attribute w:start"),
+                    Some(if matches!(profile, Profile::SectionedTableFlow) {
+                        "requires positive integer w:start"
+                    } else {
+                        "attribute w:start"
+                    }),
                 ),
                 (
                     "<w:pgNumType w:fmt='decimal' w:chapStyle='1'/>",

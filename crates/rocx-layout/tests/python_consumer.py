@@ -117,6 +117,7 @@ def check(args, target):
             assert len({row["x"] for page in pages for row, _ in page}) > 1
         check_working_text(target)
         check_equal_columns(target)
+        check_page_numbering(target)
         check_sized_text(session, target)
         path = TESTS / "fixtures" / "physical-page-breaks.docx"
         forced = session.open_pages(path.read_bytes()).geometry
@@ -232,6 +233,34 @@ def check_direct_bookmarks(session, target):
         assert [p for p in before.namelist() if before.read(p) != after.read(p)] == [MAIN]
         assert first_paragraph(before) == first_paragraph(after)
     assert session.open_sized_section_pages(export).geometry.bookmarks_json() == geometry.bookmarks_json()
+
+
+def check_page_numbering(target):
+    fixture = TESTS / "fixtures/physical-page-numbering-restart.docx"
+    font = FONT.read_bytes()
+    session = LayoutSession(font, 768)
+    opened = session.open_sized_section_pages(fixture.read_bytes())
+    geometry = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", fixture))
+
+    def labels(snapshot):
+        return [json.loads(snapshot.page_number_label_json(i)) for i in range(snapshot.page_count)]
+
+    assert labels(geometry) == [page["pageNumberLabel"] for page in native]
+    assert [label["text"] for label in labels(geometry)] == ["1", "2", "vii", "viii", "9"]
+    assert geometry.page_number_label_json(geometry.page_count) is None
+    caret = geometry.caret_box(3, 3, downstream=True)
+    assert caret.page == 2
+    assert geometry.hit_test(caret.page, caret.x, caret.top) == (3, 3)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", fixture, "--edit")
+    warm = session.open_sized_section_pages(edited).geometry
+    cold = LayoutSession(font, 768, cache_budget=0).open_sized_section_pages(edited).geometry
+    assert labels(geometry) == labels(warm) == labels(cold)
+    overflow = fixture.with_name("physical-page-numbering-overflow.docx").read_bytes()
+    assert expect_value_error(session.open_sized_section_pages, overflow) == (
+        "section 1: lowerRoman page number outside 1..=3999"
+    )
 
 
 def check_equal_columns(target):
