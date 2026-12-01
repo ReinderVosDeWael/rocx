@@ -247,6 +247,7 @@ try {
     "replacement reflows");
   await saveDownload("replace");
 
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
   const deleteStart = await evaluate(pagePoint, 0, 46, 40);
   // The terminal caret is at 54.03 pt. Aim inside its hit region rather
   // than at the edge, where rounding to a screen pixel can miss the row.
@@ -518,6 +519,7 @@ try {
     bodyInk: !!page.querySelector(":scope > g > use"),
     tableRows: Array.from(page.querySelectorAll("[data-table-row]"), (row) => ({
       row: Number(row.dataset.tableRow), bodyIndex: Number(row.dataset.bodyIndex),
+      range: [Number(row.dataset.fragmentStart), Number(row.dataset.fragmentEnd)],
       cells: Array.from(row.querySelectorAll("[data-table-cell]"), (cell) => {
         const glyphs = [...cell.querySelectorAll("use")];
         return {
@@ -535,8 +537,8 @@ try {
   const cell = (baselines) => ({ baselines, visible: true });
   assert.deepEqual(tablePages.map(({ bodyInk, tableRows }) => ({ bodyInk, tableRows })), [
     { bodyInk: true, tableRows: [] },
-    { bodyInk: false, tableRows: [{ row: 0, bodyIndex: 1, cells: [cell(2), cell(1)] }] },
-    { bodyInk: true, tableRows: [{ row: 1, bodyIndex: 1, cells: [cell(1), cell(1)] }] },
+    { bodyInk: false, tableRows: [{ row: 0, bodyIndex: 1, range: [0, 1], cells: [cell(2), cell(1)] }] },
+    { bodyInk: true, tableRows: [{ row: 1, bodyIndex: 1, range: [0, 1], cells: [cell(1), cell(1)] }] },
   ], "the first table row wraps on a table-only sheet; the second shares a sheet with body text");
   assert.ok(tablePages.every(({ spec }) => spec === "0 0 7040 4000"), "table-only sheets retain physical bounds");
 
@@ -600,6 +602,47 @@ try {
   await mouse(move(merged), down, up);
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no body hit on vertically merged text");
   console.log("Firefox vertical table merge: both rows stay together and the empty continuation adds no ink");
+
+  await click("#tablefragments");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-table-row-fragments.docx · read-only") ||
+    document.querySelector("#diagnostic").textContent, "opened split table row DOCX");
+  assert.equal(await evaluate(() => document.querySelector("#diagnostic").textContent), "");
+  const fragments = await evaluate(() => {
+    const baseline = (glyph) => glyph.transform.baseVal.getItem(0).matrix.f;
+    return Array.from(document.querySelectorAll("svg.docx"), (page) => ({
+      body: Array.from(page.querySelectorAll(":scope > g > use"), baseline),
+      rows: Array.from(page.querySelectorAll("[data-table-row]"), (row) => ({
+        identity: [Number(row.dataset.bodyIndex), Number(row.dataset.tableRow)],
+        range: [Number(row.dataset.fragmentStart), Number(row.dataset.fragmentEnd)],
+        cells: Array.from(row.querySelectorAll("[data-table-cell]"), (cell) =>
+          Array.from(cell.querySelectorAll("use"), (glyph) => ({
+            id: glyph.getAttribute("href").split("-glyph-")[1],
+            y: baseline(glyph),
+            visible: glyph.getBBox().height > 0 && getComputedStyle(glyph).pointerEvents === "none",
+          }))),
+      })),
+    }));
+  });
+  assert.deepEqual(fragments.map(({ rows }) => rows.map(({ identity, range, cells }) => ({
+    identity, range, counts: cells.map(({ length }) => length),
+  }))), [
+    [{ identity: [1, 0], range: [0, 2], counts: [2, 2] }],
+    [{ identity: [1, 0], range: [2, 4], counts: [2, 0] }],
+  ]);
+  const [firstFragment, secondFragment] = fragments.map(({ rows }) => rows[0].cells.flat());
+  const ink = [...firstFragment, ...secondFragment];
+  assert.ok(ink.every(({ visible }) => visible));
+  assert.equal(new Set(ink.map(({ id }) => id)).size, 6, "each of A/B/C/D and X/Z paints once");
+  assert.ok(fragments.every(({ body }) => body.length > 0));
+  assert.ok(Math.max(...fragments[0].body) < Math.min(...firstFragment.map(({ y }) => y)),
+    "Before paints above the first fragment");
+  assert.ok(Math.min(...fragments[1].body) > Math.max(...secondFragment.map(({ y }) => y)),
+    "After paints below the continuation");
+  const continuationInk = await tablePoint('svg[data-page="1"] [data-table-row] use');
+  await mouse(move(continuationInk), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection"), "no body hit on table continuation ink");
+  console.log("Firefox split table row: distinct bands on two sheets, no continuation ink in the exhausted cell");
 
   const minimumRow = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
@@ -894,6 +937,210 @@ try {
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "parity blank does not admit a caret");
   console.log("Firefox odd section start: a fully blank fourth sheet precedes the authored fifth sheet");
   console.log("Firefox run colors: per-glyph RGB fills, shared outlines and scalar selection");
+
+  await click("#underlined");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-underlines.docx · read-only"),
+    "direct underlines sample");
+  const underlines = await evaluate(() => Array.from(document.querySelectorAll("[data-underline]"), (rect) => [
+    rect.closest("svg").getAttribute("data-page"),
+    rect.getAttribute("fill"),
+    Number(rect.getAttribute("width")) > 0 && Number(rect.getAttribute("height")) > 0,
+    getComputedStyle(rect).pointerEvents,
+  ]));
+  assert.deepEqual(underlines, [
+    ["0", null, true, "none"], ["0", "rgb(37,60,153)", true, "none"], ["0", "rgb(37,60,153)", true, "none"],
+  ]);
+  console.log("Firefox underlines: visible wrapped decoration with the run's color");
+
+  const tabSelection = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes("physical-direct-left-tabs.docx"));
+    const geometry = opened.geometry();
+    try {
+      return [1, 5].map((offset) => {
+        const [rect] = geometry.selectionRects({ paragraph: 0, offset }, { paragraph: 0, offset: offset + 1 });
+        const hit = geometry.hitPosition(rect.page, rect.right - 1, rect.top);
+        return [rect.page, rect.row, rect.right, hit.point.offset];
+      });
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  });
+  assert.deepEqual(tabSelection, [[0, 0, 1920, 2], [0, 1, 1920, 6]]);
+  console.log("Firefox explicit left tabs: selectable blank advances at the declared stop");
+
+  const readOnlyInline = (fixture, errorPattern) => evaluate(async (fixture, errorPattern) => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes(fixture));
+    const geometry = opened.geometry();
+    try {
+      const point = { paragraph: 0, offset: 4 };
+      const caret = geometry.caretBox(point, "downstream");
+      const selected = geometry.selectionRects(point, { paragraph: 0, offset: 15 });
+      let refused = false;
+      try {
+        opened.previewInsert(caret.page, caret.x, caret.top, "!");
+      } catch (error) {
+        refused = String(error).includes(errorPattern);
+      }
+      return [selected.length, geometry.hitPosition(caret.page, caret.x, caret.top).point.offset, refused];
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  }, fixture, errorPattern);
+  assert.deepEqual(await readOnlyInline("physical-stored-simple-field.docx", "simple field paragraphs are read-only"), [2, 4, true]);
+  console.log("Firefox stored fields: wrapped scalar text with no edit preview");
+  assert.deepEqual(await readOnlyInline("physical-final-text-revisions.docx", "tracked revision paragraphs are read-only"), [2, 4, true]);
+  console.log("Firefox final tracked text: inserted scalars select; revision paragraphs are read-only");
+  assert.deepEqual(await readOnlyInline("physical-inline-plain-text-control.docx", "content control paragraphs are read-only"), [2, 4, true]);
+  console.log("Firefox inline controls: stored scalars select; control paragraphs are read-only");
+  const faceFixture = "physical-direct-faces-alt.docx";
+  for (const [served, source] of [
+    [faceFixture, `fixtures/${faceFixture}`],
+    ["font.ttf", "fonts/DejaVuSans-subset.ttf"],
+    ["alternate-font.ttf", "fonts/NotoSans-subset.ttf"],
+  ]) {
+    const response = await fetch(new URL(served, url));
+    assert.equal(response.ok, true, `GET ${served}: ${response.status}`);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(new URL(
+      `../../../crates/rocx-layout/tests/${source}`, import.meta.url,
+    )), `${served} matches the pinned checkout asset`);
+  }
+  await click("#directfonts");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-faces-alt.docx · read-only"),
+    "opened direct font DOCX");
+  const faces = await evaluate(async (fixture) => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const load = (name) => fetch(new URL(name, location.href));
+    const bytes = async (name) => new Uint8Array(await (await load(name)).arrayBuffer());
+    const atlases = await Promise.all(["font-atlas.json", "alternate-font-atlas.json"]
+      .map(async (name) => (await load(name)).json()));
+    const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+      "Layout Primary", await bytes("font.ttf"), "Layout Alternate", await bytes("alternate-font.ttf"), 768,
+    );
+    const opened = session.openDirectFontPages(await bytes(fixture));
+    const geometry = opened.geometry();
+    try {
+      const slots = [0, 1, 2].map((paragraph) => geometry.paragraphFontSlot(paragraph));
+      const seen = [new Map(), new Map()];
+      let drag;
+      const expected = Array.from({ length: geometry.pageCount }, (_, index) => {
+        const { lines, glyphs, glyphSizes, rows } = geometry.page(index);
+        const visible = [];
+        for (let row = 0; row < lines.length / 9; row++) {
+          const paragraph = lines[row * 9];
+          const slot = slots[paragraph];
+          const { paths, unitsPerEm } = atlases[slot];
+          const [width, first, count] = lines.subarray(row * 9 + 4, row * 9 + 7);
+          const [x, top, baseline, bottom] = rows.subarray(row * 6 + 2, row * 6 + 6);
+          if (paragraph === 1 && !drag) {
+            drag = [0.2, 0.8].map((fraction) => [index, (x + width * fraction) / 64, (top + bottom) / 128]);
+          }
+          for (let glyph = first; glyph < first + count; glyph++) {
+            const [id, dx, dy] = glyphs.subarray(glyph * 5, glyph * 5 + 3);
+            if (!paths[id]) continue;
+            seen[slot].set(id, paths[id]);
+            const scale = glyphSizes[glyph] / unitsPerEm;
+            visible.push([slot, paths[id], `translate(${x + (dx | 0)} ${baseline + (dy | 0)}) scale(${scale} ${-scale})`]);
+          }
+        }
+        return visible;
+      });
+      const inherited = session.openDirectFontPages(await bytes("physical-inherited-faces.docx"));
+      const inheritedGeometry = inherited.geometry();
+      let inheritedSlots;
+      try {
+        inheritedSlots = [0, 1, 2, 3].map((p) => inheritedGeometry.paragraphFontSlot(p));
+      } finally {
+        inheritedGeometry.free();
+        inherited.free();
+      }
+      return {
+        slots, drag, expected, inheritedSlots,
+        upem: atlases.map((atlas) => atlas.unitsPerEm),
+        collision: [...seen[0]].some(([id, path]) => seen[1].has(id) && seen[1].get(id) !== path),
+        readOnly: document.querySelector("#editor").hidden &&
+          ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled),
+        actual: [...document.querySelectorAll("svg.docx")].map((page) =>
+          [...page.querySelectorAll(":scope > g > use")].map((use) => {
+            const path = document.getElementById(use.getAttribute("href").slice(1));
+            return [Number(use.getAttribute("data-font-slot")), path?.getAttribute("d"), use.getAttribute("transform")];
+          })),
+      };
+    } finally {
+      geometry.free();
+      opened.free();
+      session.free();
+    }
+  }, faceFixture);
+  assert.deepEqual(faces.slots, [0, 1, 1]);
+  assert.deepEqual(faces.inheritedSlots, [0, 1, 1, 1]);
+  assert.deepEqual(faces.upem, [2048, 1000]);
+  assert.ok(faces.collision, "the sample contains conflicting outlines at the same numeric glyph ID");
+  assert.deepEqual(faces.actual, faces.expected, "Firefox resolves each painted outline and scale against its selected face");
+  assert.ok(faces.readOnly && faces.drag, "alternate text is visible without draft controls");
+  await evaluate((index) => document.querySelector(`svg[data-page="${index}"]`).scrollIntoView({ block: "center" }), faces.drag[0][0]);
+  const faceStart = await evaluate(pagePoint, ...faces.drag[0]);
+  const faceEnd = await evaluate(pagePoint, ...faces.drag[1]);
+  await mouse(move(faceStart), down, move(faceEnd), up);
+  await waitFor(() => document.querySelector(".selection") && document.querySelector(".caret") &&
+    document.querySelector("#status").textContent.includes("paragraph 2 · scalar offset"), "alternate-face body text remains selectable");
+  console.log("Firefox direct fonts: pinned faces paint distinct outlines and scales, with scalar selection");
+
+  await click("#footnoted");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-footnote-long.docx · read-only"),
+    "footnote sample");
+  const note = await evaluate(() => {
+    const region = document.querySelector("[data-footnote='1']");
+    return [region.closest("svg").getAttribute("data-page"), region.children.length > 3, getComputedStyle(region).pointerEvents];
+  });
+  assert.deepEqual(note, ["1", true, "none"]);
+  console.log("Firefox footnotes: marker and note paint stay on the reference sheet");
+  await click("#footnoted");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-multiple-footnotes.docx · read-only"),
+    "stacked footnote sample");
+  const stacked = await evaluate(() => Array.from(document.querySelectorAll("[data-footnote]"), (region) =>
+    [region.closest("svg").getAttribute("data-page"), region.getAttribute("data-footnote"), getComputedStyle(region).pointerEvents]));
+  assert.deepEqual(stacked, [["0", "9", "none"], ["0", "2", "none"]]);
+  console.log("Firefox stacked footnotes: both note bands paint on the first sheet in reference order");
+  const [romans, nested] = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    try {
+      const labels = [];
+      for (const fixture of ["physical-roman-lists.docx", "physical-two-level-lists.docx"]) {
+        const opened = layout.openSizedSectionPages(await bytes(fixture));
+        const geometry = opened.geometry();
+        try {
+          labels.push(Array.from({ length: geometry.pageCount }, (_, page) => geometry.pageListLabels(page))
+            .flat().map((label) => label.text));
+        } finally {
+          geometry.free();
+          opened.free();
+        }
+      }
+      return labels;
+    } finally {
+      layout.free();
+    }
+  });
+  assert.deepEqual(romans, ["IV.", "V.", "IV.", "VI.", "V."]);
+  console.log("Firefox Roman lists: subtractive and ordinary labels keep independent counters");
+  assert.deepEqual(nested, ["2.", "2.3.", "2.", "2.3.", "2.4.", "3.", "3.3."]);
+  console.log("Firefox two-level lists: child counts restart under a new parent");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

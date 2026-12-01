@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{ImportedDocument, LayoutField, layout, missing_body};
+use super::{ImportedDocument, LayoutField, layout, missing_body, resource_fields::Part};
 use crate::{
     Diagnostic, Result, Rule,
     ooxml::WordParts,
@@ -11,17 +11,28 @@ use crate::{
 
 type Check = std::result::Result<(), String>;
 
+use font_sizes::SizeResolver;
+
+mod direct_faces;
+mod final_revisions;
 mod font_sizes;
+mod footnotes;
 mod hyperlinks;
+mod inline_controls;
 mod inline_images;
+mod inline_page_breaks;
 mod numbering;
 mod sectioned;
+mod stored_fields;
 mod stories;
 mod tables;
 
+pub use direct_faces::{ResolvedDirectFontParagraph, resolve_direct_font_faces};
+pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
-pub use numbering::{DecimalListSpec, decimal_list_specs};
+pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
+pub use stored_fields::ResolvedStoredInline;
 pub use stories::resolve_story_font_sizes;
 pub use tables::{
     FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
@@ -35,6 +46,7 @@ enum Profile {
     Plain,
     Direct,
     FontSizes,
+    DirectFontFaces,
     SectionedFontSizes,
     SectionedTableFlow,
     StoryFontSizes,
@@ -45,7 +57,11 @@ impl Profile {
     fn allows_direct(self) -> bool {
         matches!(
             self,
-            Self::Direct | Self::FontSizes | Self::SectionedFontSizes | Self::SectionedTableFlow
+            Self::Direct
+                | Self::FontSizes
+                | Self::DirectFontFaces
+                | Self::SectionedFontSizes
+                | Self::SectionedTableFlow
         )
     }
 
@@ -53,6 +69,7 @@ impl Profile {
         matches!(
             self,
             Self::FontSizes
+                | Self::DirectFontFaces
                 | Self::SectionedFontSizes
                 | Self::SectionedTableFlow
                 | Self::StoryFontSizes
@@ -89,11 +106,13 @@ pub fn resolve_font_sizes(
 ///
 /// Caller must check typed section ranges, transitions, geometry, and story
 /// content (see [`resolve_story_font_sizes`]), and resolve supported
-/// direct numbering with [`decimal_list_specs`].
+/// direct numbering with [`direct_list_specs`].
 /// Reject active mirrored margins, top gutter, book-fold printing, and
 /// two-pages-per-sheet printing in the relationship-selected settings part,
 /// as well as different first-page or even-page story selection.
-/// Other settings (such as layout compatibility, hyphenation, and printer
+/// Automatic hyphenation must be off or explicitly suppressed in document
+/// paragraph defaults; the engine does not insert dictionary hyphens.
+/// Other settings (such as layout compatibility and printer
 /// metrics), alternate style catalogs, and other parts are not inspected.
 pub fn resolve_sectioned_font_sizes(
     doc: &ImportedDocument,
@@ -110,10 +129,17 @@ fn resolve_profile_sizes(
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
     if profile.allows_sections() {
-        sectioned::verify_settings(doc, profile, false)?;
+        sectioned::verify_settings(doc, profile, false, false)?;
         stories::verify_references(doc, body)?;
     }
-    resolve_sizes(doc, body, baseline)
+    let styles = doc.style_part()?;
+    size_resolver(
+        doc,
+        styles.as_ref().map(|(_, root)| root),
+        baseline,
+        profile,
+    )?
+    .body(body)
 }
 
 fn resolve_sizes(
@@ -122,7 +148,45 @@ fn resolve_sizes(
     baseline: i32,
 ) -> Result<Vec<ResolvedParagraphSizes>> {
     let styles = doc.style_part()?;
-    font_sizes::resolve_sizes(styles.as_ref().map(|(_, root)| root), container, baseline)
+    SizeResolver::new(
+        styles.as_ref().map(|(_, root)| root),
+        baseline,
+        Profile::StoryFontSizes,
+    )?
+    .body(container)
+}
+
+fn size_resolver<'a>(
+    doc: &ImportedDocument,
+    styles: Option<&'a Node>,
+    baseline: i32,
+    profile: Profile,
+) -> Result<SizeResolver<'a>> {
+    let resolver = SizeResolver::new(styles, baseline, profile)?;
+    if profile.allows_sections()
+        && let Some((path, settings)) = Part::Settings.load(&doc.package, &doc.main)?
+    {
+        let check = || -> Check {
+            let mut switches = settings
+                .elements()
+                .filter(|node| node.name == "w:autoHyphenation");
+            let Some(switch) = switches.next() else {
+                return Ok(());
+            };
+            if switches.next().is_some() {
+                return Err("duplicate w:autoHyphenation in w:settings".into());
+            }
+            // The sectioned paragraph and active style guards do not allow
+            // overriding suppression. Never accept unsuppressed dictionary
+            // hyphenation as if this engine laid it out.
+            if sectioned::on_off_switch(switch, "setting")? && !resolver.suppresses_auto_hyphens {
+                return Err("unsupported active setting w:autoHyphenation without explicit document-default w:suppressAutoHyphens".into());
+            }
+            Ok(())
+        };
+        check().map_err(|message| Diagnostic::new(Rule::UnsupportedProfile, message).at(path))?;
+    }
+    Ok(resolver)
 }
 
 /// Check the main story's direct markup after the consumer's typed checks.
@@ -298,18 +362,31 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
         let props = children.next().unwrap();
         if profile.allows_sections() && props.child("w:numPr").is_some() {
-            numbering::level_zero_reference(
-                super::numbering::paragraph_reference(node).map_err(|e| e.to_string())?,
-            )?;
+            numbering::direct_reference(node)?;
         }
         paragraph_properties(props, profile)?;
     }
     for (index, child) in children.enumerate() {
         match child.name.as_str() {
             "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
+            "w:r"
+                if matches!(profile, Profile::SectionedTableFlow)
+                    && child.child("w:footnoteReference").is_some() =>
+            {
+                footnotes::reference(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
             "w:r" => run(child, profile).map_err(|e| format!("run {index}: {e}"))?,
             "w:hyperlink" if matches!(profile, Profile::SectionedTableFlow) => {
                 hyperlinks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            "w:fldSimple" if matches!(profile, Profile::SectionedTableFlow) => {
+                stored_fields::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            "w:ins" | "w:del" if matches!(profile, Profile::SectionedTableFlow) => {
+                final_revisions::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            "w:sdt" if matches!(profile, Profile::SectionedTableFlow) => {
+                inline_controls::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
             }
             _ => return Err(format!("unsupported {}", child.name)),
         }
@@ -375,6 +452,34 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
             }
             "w:ind" if profile.allows_direct() => {
                 indents(prop)?;
+                continue;
+            }
+            "w:tabs" if matches!(profile, Profile::SectionedTableFlow) => {
+                attrs(prop, &[])?;
+                content(prop, Children::Elements)?;
+                let Some(crate::editor::LayoutValue::Tabs(typed)) = values.get(&TabStops) else {
+                    return Err("unreadable direct tab stops".into());
+                };
+                if typed.is_empty() || typed.len() > 32 || typed.len() != prop.elements().count() {
+                    return Err("expected one to 32 direct left tab stops".into());
+                }
+                let mut last = 0;
+                for (raw, tab) in prop.elements().zip(typed) {
+                    attrs(raw, &["w:pos", "w:val", "w:leader"])?;
+                    content(raw, Children::Empty)?;
+                    if raw.name != "w:tab"
+                        || tab.alignment != "left"
+                        || raw.get("w:pos").and_then(|value| value.parse::<i32>().ok())
+                            != Some(tab.position)
+                        || tab.position <= last
+                        || !matches!(tab.leader.as_deref(), None | Some("none"))
+                    {
+                        return Err(
+                            "expected increasing positive left tab stops without leaders".into(),
+                        );
+                    }
+                    last = tab.position;
+                }
                 continue;
             }
             "w:pStyle" if profile.allows_sizes() => {
@@ -463,8 +568,18 @@ fn run(node: &Node, profile: Profile) -> Check {
                                 attrs(prop, &["w:val"])?;
                                 content(prop, Children::Empty)?;
                             }
+                            "w:rFonts" if matches!(profile, Profile::DirectFontFaces) => {
+                                direct_faces::declaration(prop)?;
+                            }
                             "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
                                 direct_rgb(prop)?;
+                            }
+                            "w:u" if matches!(profile, Profile::SectionedTableFlow) => {
+                                attrs(prop, &["w:val"])?;
+                                if prop.get("w:val") != Some("single") || !prop.children.is_empty()
+                                {
+                                    return Err("w:u requires an explicit single underline".into());
+                                }
                             }
                             _ => return Err(format!("unsupported {}", prop.name)),
                         }
@@ -513,6 +628,10 @@ fn run(node: &Node, profile: Profile) -> Check {
                 }
             }
             "w:cr" => {
+                attrs(child, &[])?;
+                content(child, Children::Empty)?;
+            }
+            "w:tab" if matches!(profile, Profile::SectionedTableFlow) => {
                 attrs(child, &[])?;
                 content(child, Children::Empty)?;
             }
@@ -575,6 +694,34 @@ fn section(props: &Node, profile: Profile) -> Check {
                     sectioned::on_off_switch(prop, "section property")?;
                 } else {
                     sectioned::inactive_switch(prop, "section property")?;
+                }
+                continue;
+            }
+            if prop.name == "w:pgNumType" {
+                // Explicit default numbering is metadata only; no page fields are evaluated.
+                if prop.get("w:fmt") != Some("decimal") {
+                    return Err(
+                        "unsupported section property w:pgNumType: requires w:fmt=\"decimal\""
+                            .into(),
+                    );
+                }
+                attrs(prop, &["w:fmt"])?;
+                if !prop.children.is_empty() {
+                    return Err("unsupported content in w:pgNumType".into());
+                }
+                continue;
+            }
+            if matches!(prop.name.as_str(), "w:formProt" | "w:textDirection") {
+                // These unmodeled properties are inert only in their explicit default forms.
+                attrs(prop, &["w:val"])?;
+                if !prop.children.is_empty() {
+                    return Err(format!("unsupported content in {}", prop.name));
+                }
+                if !matches!(
+                    (prop.name.as_str(), prop.get("w:val")),
+                    ("w:formProt", Some("0" | "false" | "off")) | ("w:textDirection", Some("lrTb"))
+                ) {
+                    return Err(format!("unsupported section property {}", prop.name));
                 }
                 continue;
             }
@@ -642,6 +789,159 @@ fn section(props: &Node, profile: Profile) -> Check {
 mod tests {
     use super::*;
 
+    fn hyphenation_document(body: &str, styles: &str, settings: &str) -> ImportedDocument {
+        let mut package = ImportedDocument::open(include_bytes!("../../assets/default.docx"))
+            .unwrap()
+            .package;
+        for (part, root, inner) in [
+            ("word/document.xml", "document", body),
+            ("word/styles.xml", "styles", styles),
+            ("word/settings.xml", "settings", settings),
+        ] {
+            let xml = format!("<w:{root} xmlns:w='{}'>{inner}</w:{root}>", crate::xml::W);
+            package
+                .put(part, Node::parse(xml.as_bytes()).unwrap())
+                .unwrap();
+        }
+        let bytes = crate::opc::PackagePlan::new(package)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+        ImportedDocument::open(&bytes).unwrap()
+    }
+
+    const HYPHENATION_BODY: &str = "<w:body><w:p><w:r><w:t>Hyphenation</w:t></w:r>\
+        <w:r><w:rPr><w:sz w:val='27'/></w:rPr><w:t xml:space='preserve'> unchanged</w:t></w:r></w:p>\
+        <w:sectPr/></w:body>";
+
+    fn hyphenation_defaults(props: &str) -> String {
+        format!(
+            "<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val='21'/></w:rPr></w:rPrDefault>\
+             <w:pPrDefault><w:pPr>{props}</w:pPr></w:pPrDefault></w:docDefaults>"
+        )
+    }
+
+    fn sectioned_size_results(doc: &ImportedDocument) -> [Result<Vec<ResolvedParagraphSizes>>; 2] {
+        [
+            resolve_sectioned_font_sizes(doc, 640),
+            resolve_sectioned_table_flow(doc, 640).map(|flow| flow.paragraphs),
+        ]
+    }
+
+    fn expect_hyphenation_error(doc: &ImportedDocument, expected: &str) {
+        for result in sectioned_size_results(doc) {
+            let error = result.unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn explicit_document_default_suppression_preserves_sectioned_sizes() {
+        let body = HYPHENATION_BODY;
+        let control = hyphenation_document(body, &hyphenation_defaults(""), "");
+        let expected = resolve_font_sizes(&control, 640).unwrap();
+        assert_eq!(expected[0].default_size, 672);
+        assert_eq!(expected[0].run_sizes, [672, 864]);
+        for result in sectioned_size_results(&control) {
+            assert_eq!(result.unwrap(), expected);
+        }
+        for value in ["1", "true", "on"] {
+            let styles = hyphenation_defaults(&format!("<w:suppressAutoHyphens w:val='{value}'/>"));
+            for settings in [
+                "",
+                "<w:autoHyphenation/>",
+                "<w:autoHyphenation w:val='true'/>",
+            ] {
+                let doc = hyphenation_document(body, &styles, settings);
+                for result in sectioned_size_results(&doc) {
+                    assert_eq!(result.unwrap(), expected);
+                }
+                let legacy = resolve_font_sizes(&doc, 640).unwrap_err();
+                assert_eq!(legacy.rule(), Some(Rule::UnsupportedProfile));
+                assert_eq!(
+                    legacy.to_string(),
+                    "styles: unsupported w:suppressAutoHyphens in w:pPr"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn suppression_rejects_invalid_values_content_and_scope() {
+        for prop in [
+            "<w:suppressAutoHyphens/>",
+            "<w:suppressAutoHyphens w:val='0'/>",
+            "<w:suppressAutoHyphens w:val='false'/>",
+            "<w:suppressAutoHyphens w:val='off'/>",
+            "<w:suppressAutoHyphens w:val='True'/>",
+            "<w:suppressAutoHyphens val='1'/>",
+            "<w:suppressAutoHyphens w:val='1' w:extra='1'/>",
+            "<w:suppressAutoHyphens w:val='1'><w:p/></w:suppressAutoHyphens>",
+            "<w:suppressAutoHyphens w:val='1'> </w:suppressAutoHyphens>",
+            "<w:suppressAutoHyphens w:val='1'><!-- opaque --></w:suppressAutoHyphens>",
+            "<w:suppressAutoHyphens w:val='1'/><w:suppressAutoHyphens w:val='on'/>",
+        ] {
+            let doc = hyphenation_document(HYPHENATION_BODY, &hyphenation_defaults(prop), "");
+            expect_hyphenation_error(&doc, "w:suppressAutoHyphens");
+        }
+        let prop = "<w:suppressAutoHyphens w:val='1'/>";
+        let styles = hyphenation_defaults(prop);
+        for (styles, expected) in [
+            (
+                hyphenation_defaults(&format!("{prop}<w:keepLines w:val='0'/>")),
+                "styles: unsupported w:keepLines in w:pPr",
+            ),
+            (
+                format!(
+                    "{styles}<w:style w:type='paragraph' w:styleId='Normal' w:default='1'>\
+                    <w:pPr>{prop}</w:pPr></w:style>"
+                ),
+                "paragraph style \"Normal\": unsupported w:suppressAutoHyphens in w:pPr",
+            ),
+        ] {
+            let doc = hyphenation_document(HYPHENATION_BODY, &styles, "");
+            expect_hyphenation_error(&doc, expected);
+        }
+        for body in [
+            format!("<w:body><w:p><w:pPr>{prop}</w:pPr></w:p><w:sectPr/></w:body>"),
+            format!("<w:body><w:p/><w:sectPr>{prop}</w:sectPr></w:body>"),
+            format!("<w:body><w:p><w:pPr><w:sectPr>{prop}</w:sectPr></w:pPr></w:p><w:p/></w:body>"),
+        ] {
+            let doc = hyphenation_document(&body, &styles, "");
+            expect_hyphenation_error(&doc, "w:suppressAutoHyphens");
+        }
+    }
+
+    #[test]
+    fn auto_hyphenation_cannot_be_enabled_without_document_default_suppression() {
+        let body = HYPHENATION_BODY;
+        for value in ["", " w:val='1'", " w:val='true'", " w:val='on'"] {
+            let doc = hyphenation_document(body, "", &format!("<w:autoHyphenation{value}/>"));
+            expect_hyphenation_error(
+                &doc,
+                "word/settings.xml: unsupported active setting w:autoHyphenation",
+            );
+        }
+        for value in ["0", "false", "off"] {
+            let doc =
+                hyphenation_document(body, "", &format!("<w:autoHyphenation w:val='{value}'/>"));
+            for result in sectioned_size_results(&doc) {
+                assert!(result.is_ok());
+            }
+        }
+        let styles = hyphenation_defaults("<w:suppressAutoHyphens w:val='on'/>");
+        for settings in [
+            "<w:autoHyphenation w:val='True'/>",
+            "<w:autoHyphenation w:val='off' w:extra='1'/>",
+            "<w:autoHyphenation w:val='off'><w:p/></w:autoHyphenation>",
+            "<w:autoHyphenation w:val='off'/><w:autoHyphenation w:val='off'/>",
+        ] {
+            let doc = hyphenation_document(body, &styles, settings);
+            expect_hyphenation_error(&doc, "w:autoHyphenation");
+        }
+    }
+
     fn check_body(body: &str) -> Result<()> {
         check_body_for(body, false)
     }
@@ -655,6 +955,176 @@ mod tests {
             crate::xml::W,
         );
         verify_document(&Node::parse(source.as_bytes())?, allow_direct)
+    }
+
+    #[test]
+    fn only_sectioned_profiles_accept_explicit_decimal_page_numbering() {
+        let root = |body| {
+            Node::parse(
+                format!(
+                    "<w:document xmlns:w='{}'><w:body>{body}</w:body></w:document>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let decimal = "<w:pgNumType w:fmt='decimal'/>";
+        for profile in [Profile::SectionedFontSizes, Profile::SectionedTableFlow] {
+            for (property, expected) in [
+                (decimal, None),
+                ("<w:pgNumType/>", Some("requires w:fmt")),
+                ("<w:pgNumType fmt='decimal'/>", Some("requires w:fmt")),
+                ("<w:pgNumType w:fmt='lowerRoman'/>", Some("requires w:fmt")),
+                ("<w:pgNumType w:fmt='Decimal'/>", Some("requires w:fmt")),
+                (
+                    "<w:pgNumType w:fmt='decimal' w:start='1'/>",
+                    Some("attribute w:start"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal' w:start='0'/>",
+                    Some("attribute w:start"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal' w:chapStyle='1'/>",
+                    Some("attribute w:chapStyle"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal' w:chapSep='hyphen'/>",
+                    Some("attribute w:chapSep"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal' fmt='decimal'/>",
+                    Some("attribute fmt"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal'><w:p/></w:pgNumType>",
+                    Some("unsupported content"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal'>text</w:pgNumType>",
+                    Some("unsupported content"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal'> <!-- comment --></w:pgNumType>",
+                    Some("unsupported content"),
+                ),
+                (
+                    "<w:pgNumType w:fmt='decimal'/><w:pgNumType w:fmt='decimal'/>",
+                    Some("duplicate w:pgNumType"),
+                ),
+            ] {
+                for body in [
+                    format!("<w:p/><w:sectPr>{property}</w:sectPr>"),
+                    format!("<w:p><w:pPr><w:sectPr>{property}</w:sectPr></w:pPr></w:p><w:p/>"),
+                ] {
+                    let root = root(body);
+                    let result = verify_document_profile(&root, profile);
+                    if let Some(expected) = expected {
+                        let error = result.unwrap_err();
+                        assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+                        assert!(error.to_string().contains(expected), "{property}: {error}");
+                    } else {
+                        result.unwrap();
+                    }
+                }
+            }
+        }
+        let terminal = root(format!("<w:p/><w:sectPr>{decimal}</w:sectPr>"));
+        for profile in [Profile::Plain, Profile::Direct, Profile::FontSizes] {
+            let error = verify_document_profile(&terminal, profile).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("unsupported section property w:pgNumType")
+            );
+        }
+    }
+
+    #[test]
+    fn only_sectioned_profiles_accept_explicit_inactive_protection_and_default_direction() {
+        let root = |body: &str| {
+            Node::parse(
+                format!(
+                    "<w:document xmlns:w='{}'><w:body>{body}</w:body></w:document>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let defaults = [
+            ("w:formProt", "<w:formProt w:val='0'/>"),
+            ("w:formProt", "<w:formProt w:val='false'/>"),
+            ("w:formProt", "<w:formProt w:val='off'/>"),
+            ("w:textDirection", "<w:textDirection w:val='lrTb'/>"),
+        ];
+        let invalid = [
+            ("w:formProt", "<w:formProt/>"),
+            ("w:formProt", "<w:formProt w:val='1'/>"),
+            ("w:formProt", "<w:formProt w:val='true'/>"),
+            ("w:formProt", "<w:formProt w:val='on'/>"),
+            ("w:formProt", "<w:formProt w:val='False'/>"),
+            ("w:formProt", "<w:formProt val='false'/>"),
+            ("w:formProt", "<w:formProt w:val='off' w:extra='0'/>"),
+            ("w:formProt", "<w:formProt w:val='0'><w:p/></w:formProt>"),
+            ("w:formProt", "<w:formProt w:val='0'> </w:formProt>"),
+            (
+                "w:formProt",
+                "<w:formProt w:val='0'/><w:formProt w:val='off'/>",
+            ),
+            ("w:textDirection", "<w:textDirection/>"),
+            ("w:textDirection", "<w:textDirection w:val='tbRl'/>"),
+            ("w:textDirection", "<w:textDirection w:val='lr'/>"),
+            ("w:textDirection", "<w:textDirection val='lrTb'/>"),
+            (
+                "w:textDirection",
+                "<w:textDirection w:val='lrTb' val='lrTb'/>",
+            ),
+            (
+                "w:textDirection",
+                "<w:textDirection w:val='lrTb'><w:p/></w:textDirection>",
+            ),
+            (
+                "w:textDirection",
+                "<w:textDirection w:val='lrTb'><!-- opaque --></w:textDirection>",
+            ),
+            (
+                "w:textDirection",
+                "<w:textDirection w:val='lrTb'/><w:textDirection w:val='lrTb'/>",
+            ),
+        ];
+        for profile in [Profile::SectionedFontSizes, Profile::SectionedTableFlow] {
+            for (accepted, cases) in [(true, defaults.as_slice()), (false, invalid.as_slice())] {
+                for &(name, property) in cases {
+                    for body in [
+                        format!("<w:p/><w:sectPr>{property}</w:sectPr>"),
+                        format!("<w:p><w:pPr><w:sectPr>{property}</w:sectPr></w:pPr></w:p><w:p/>"),
+                    ] {
+                        let root = root(&body);
+                        let result = verify_document_profile(&root, profile);
+                        if accepted {
+                            result.unwrap_or_else(|error| panic!("{property}: {error}"));
+                        } else {
+                            let error = result.expect_err(property);
+                            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+                            assert!(error.to_string().contains(name), "{property}: {error}");
+                        }
+                    }
+                }
+            }
+        }
+        for (name, property) in defaults {
+            let terminal = root(&format!("<w:p/><w:sectPr>{property}</w:sectPr>"));
+            for profile in [Profile::Plain, Profile::Direct, Profile::FontSizes] {
+                let error = verify_document_profile(&terminal, profile).unwrap_err();
+                assert!(
+                    error
+                        .to_string()
+                        .contains(&format!("unsupported section property {name}"))
+                );
+            }
+        }
     }
 
     #[test]
@@ -754,6 +1224,36 @@ mod tests {
                 .unwrap_err()
                 .to_string();
             assert!(err.contains(expected), "{markup}: {err}");
+        }
+    }
+
+    #[test]
+    fn single_underline_is_allowed_only_with_direct_sectioned_run_format() {
+        let run_with = |format| {
+            Node::parse(
+                format!(
+                    "<w:r xmlns:w='{}'><w:rPr>{format}</w:rPr><w:t>Body</w:t></w:r>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let valid = run_with("<w:u w:val='single'/>");
+        assert!(run(&valid, Profile::SectionedTableFlow).is_ok());
+        assert!(run(&valid, Profile::FontSizes).is_err());
+        assert!(run(&valid, Profile::StoryFontSizes).is_err());
+        assert!(run(&valid, Profile::CellFontSizes).is_err());
+        for bad in [
+            "<w:u/>",
+            "<w:u w:val='double'/>",
+            "<w:u w:val='single' w:color='112233'/>",
+            "<w:u w:val='single'/><w:u w:val='single'/>",
+        ] {
+            assert!(
+                run(&run_with(bad), Profile::SectionedTableFlow).is_err(),
+                "{bad}"
+            );
         }
     }
 

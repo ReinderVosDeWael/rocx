@@ -1,8 +1,8 @@
 //! Narrow fixed-grid table discovery for the workspace layout engine.
 use super::{
     Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, content,
-    font_sizes::SizeResolver, hyperlinks, inline_images, missing_body, paragraph, sectioned,
-    stories, unique_properties, verify_document_markup,
+    font_sizes::SizeResolver, hyperlinks, inline_images, inline_page_breaks, missing_body,
+    paragraph, sectioned, size_resolver, stories, unique_properties, verify_document_markup,
 };
 use crate::{
     Diagnostic, Result, Rule, editor::resource_fields::unsigned_decimal, ooxml::WordParts,
@@ -27,6 +27,8 @@ pub struct FixedGridTable {
     pub header_rows: usize,
     /// Direct minimum heights, with zero for rows without a minimum.
     pub row_minimum_twips: Vec<u32>,
+    /// In physical row order: true only for explicitly splittable rows.
+    pub row_splittable: Vec<bool>,
 }
 
 /// Size cascade for a guarded table, in physical row and cell order.
@@ -45,15 +47,22 @@ pub struct ResolvedSectionedFlow {
     pub paragraphs: Vec<ResolvedParagraphSizes>,
     /// Guarded hyperlinks in physical inline order, one vector per paragraph.
     pub hyperlinks: Vec<Vec<hyperlinks::ResolvedBodyHyperlink>>,
+    /// Guarded cached field and control text in physical inline order.
+    pub stored_inlines: Vec<Vec<super::ResolvedStoredInline>>,
     pub tables: Vec<ResolvedFixedGridTable>,
     pub images: Vec<inline_images::ResolvedBodyImage>,
+    pub footnotes: Vec<super::ResolvedFootnote>,
+    /// Guarded standalone page-break runs in body order: original body block
+    /// and final raw inline index (excluding pPr). Their run sizes are retained.
+    pub trailing_page_breaks: Vec<(usize, usize)>,
     /// Whether the relationship-selected settings enable even-page stories.
     pub even_page_stories: bool,
 }
 
 /// Check sectioned markup with fixed-grid tables, direct RGB body runs, and
 /// ordinary text hyperlinks to external HTTP(S) targets and image-only
-/// paragraphs with one embedded PNG in the body.
+/// paragraphs with one embedded PNG in the body. A standalone trailing inline
+/// page break may separate two ordinary text paragraphs in the same section.
 ///
 /// Allows default, first- and even-page header and footer references.
 /// Callers still check the typed section, story and numbering projections.
@@ -71,12 +80,17 @@ pub fn resolve_sectioned_table_flow(
         Some(&mut tables),
         Some(&mut images),
     )?;
-    let even_page_stories =
-        sectioned::verify_settings(doc, Profile::SectionedTableFlow, !tables.is_empty())?;
+    let trailing_page_breaks = inline_page_breaks::collect(body)?;
+    let even_page_stories = sectioned::verify_settings(
+        doc,
+        Profile::SectionedTableFlow,
+        !tables.is_empty(),
+        !trailing_page_breaks.is_empty(),
+    )?;
     stories::verify_references(doc, body)?;
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
-    let mut resolver = SizeResolver::new(styles, baseline)?;
+    let mut resolver = size_resolver(doc, styles, baseline, Profile::SectionedTableFlow)?;
     if !images.is_empty() {
         resolver.verify_image_defaults(styles)?;
     }
@@ -88,6 +102,8 @@ pub fn resolve_sectioned_table_flow(
     }
     let paragraphs = resolver.body_with_links(body, true)?;
     let hyperlinks = hyperlinks::resolve(doc, body)?;
+    let footnotes = super::footnotes::resolve(doc, body)?;
+    let stored_inlines = super::stored_fields::collect(body);
     let images = inline_images::resolve(doc, images)?;
     let tables = tables
         .into_iter()
@@ -96,8 +112,11 @@ pub fn resolve_sectioned_table_flow(
     Ok(ResolvedSectionedFlow {
         paragraphs,
         hyperlinks,
+        stored_inlines,
         tables,
         images,
+        footnotes,
+        trailing_page_breaks,
         even_page_stories,
     })
 }
@@ -175,6 +194,13 @@ struct GuardedCell<'a> {
     merge: VerticalMerge,
 }
 
+struct GuardedRow<'a> {
+    cells: Vec<GuardedCell<'a>>,
+    header: bool,
+    minimum: u32,
+    splittable: bool,
+}
+
 #[derive(Clone, Copy)]
 struct MergeOrigin {
     end_column: usize,
@@ -244,11 +270,17 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
     let mut active = vec![None::<MergeOrigin>; columns_twips.len()];
     let mut header_rows = 0;
     let mut row_minimum_twips = Vec::new();
+    let mut row_splittable = Vec::new();
     for (index, row) in parts.enumerate() {
         if index == 256 {
             return Err("too many rows in fixed-grid table".into());
         }
-        let (cells, header, minimum) = table_row(row, &columns_twips)
+        let GuardedRow {
+            cells,
+            header,
+            minimum,
+            splittable,
+        } = table_row(row, &columns_twips)
             .map_err(|error| format!("table row {index}: {error}"))?;
         if header {
             if header_rows != index {
@@ -295,6 +327,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
         active = next;
         row_spans.push(spans);
         row_minimum_twips.push(minimum);
+        row_splittable.push(splittable);
         paragraphs.push(row_paragraphs);
     }
     if paragraphs.is_empty() {
@@ -303,7 +336,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
     if header_rows == paragraphs.len() {
         return Err("table headers require at least one following data row".into());
     }
-    let row_spans = row_spans
+    let row_spans: Vec<_> = row_spans
         .into_iter()
         .enumerate()
         .map(|(row, spans)| {
@@ -317,9 +350,20 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
                         )
                     })
                 })
-                .collect::<Check<_>>()
+                .collect::<Check<Vec<_>>>()
         })
         .collect::<Check<_>>()?;
+    if row_splittable.contains(&true) {
+        if header_rows > 0 {
+            return Err("splittable table rows cannot be combined with repeated headers".into());
+        }
+        if row_spans.iter().flatten().any(|&span| span != 1) {
+            return Err("splittable table rows cannot be combined with vertical merges".into());
+        }
+        if row_minimum_twips.iter().any(|&minimum| minimum > 0) {
+            return Err("splittable table rows cannot be combined with minimum row heights".into());
+        }
+    }
     Ok(GuardedTable {
         geometry: FixedGridTable {
             body_index,
@@ -328,6 +372,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             row_count: paragraphs.len(),
             header_rows,
             row_minimum_twips,
+            row_splittable,
         },
         paragraphs,
         row_spans,
@@ -423,7 +468,7 @@ fn cell_margins(node: &Node) -> Check<TableMarginsTwips> {
     })
 }
 
-fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<GuardedCell<'a>>, bool, u32)> {
+fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<GuardedRow<'a>> {
     if node.name != "w:tr" {
         return Err("expected only direct table rows".into());
     }
@@ -438,13 +483,17 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<GuardedCell<'a>>,
     content(props, Children::Elements)?;
     unique_properties(props)?;
     let mut row_properties = props.elements();
-    let keep = row_properties.next().ok_or("expected active w:cantSplit")?;
+    let keep = row_properties
+        .next()
+        .filter(|p| p.name == "w:cantSplit")
+        .ok_or("expected direct w:cantSplit")?;
     attrs(keep, &["w:val"])?;
     content(keep, Children::Empty)?;
-    if keep.name != "w:cantSplit" || !matches!(keep.get("w:val"), None | Some("true" | "1" | "on"))
-    {
-        return Err("expected active w:cantSplit".into());
-    }
+    let splittable = match keep.get("w:val") {
+        None | Some("true" | "1" | "on") => false,
+        Some("false" | "0" | "off") => true,
+        _ => return Err("invalid w:cantSplit value".into()),
+    };
     let mut header = false;
     let mut minimum = 0;
     for prop in row_properties {
@@ -483,7 +532,12 @@ fn table_row<'a>(node: &'a Node, widths: &[u32]) -> Check<(Vec<GuardedCell<'a>>,
     if column != widths.len() {
         return Err("row does not cover its fixed grid".into());
     }
-    Ok((cells, header, minimum))
+    Ok(GuardedRow {
+        cells,
+        header,
+        minimum,
+        splittable,
+    })
 }
 
 fn table_cell<'a>(node: &'a Node, widths: &[u32], column: usize) -> Check<GuardedCell<'a>> {
@@ -608,6 +662,7 @@ mod tests {
                 row_count: 2,
                 header_rows: 0,
                 row_minimum_twips: vec![0, 0],
+                row_splittable: vec![false, false],
             }]
         );
         use super::super::{
@@ -717,7 +772,7 @@ mod tests {
     }
 
     #[test]
-    fn fixed_grid_refuses_autofit_splittable_rows_and_wrong_spanned_width() {
+    fn fixed_grid_refuses_autofit_and_wrong_spanned_width() {
         let doc = ImportedDocument::open(INPUT).unwrap();
         let table_node = doc
             .package
@@ -740,21 +795,6 @@ mod tests {
             table(&autofit, 1)
                 .unwrap_err()
                 .contains("fixed table layout")
-        );
-
-        let mut splittable = table_node.clone();
-        splittable
-            .child_mut("w:tr")
-            .unwrap()
-            .child_mut("w:trPr")
-            .unwrap()
-            .child_mut("w:cantSplit")
-            .unwrap()
-            .set("w:val", "0");
-        assert!(
-            table(&splittable, 1)
-                .unwrap_err()
-                .contains("active w:cantSplit")
         );
 
         let mut merged = table_node;
@@ -822,6 +862,108 @@ mod tests {
 
     fn continuation(span: usize) -> Node {
         cell(span, Some(Node::new("w:vMerge")))
+    }
+
+    fn row_with_properties(properties: impl IntoIterator<Item = Node>) -> Node {
+        let mut row = row(false, [cell(2, None)]);
+        let props = row.child_mut("w:trPr").unwrap();
+        props.remove("w:cantSplit");
+        for prop in properties {
+            props.push(prop);
+        }
+        row
+    }
+
+    #[test]
+    fn explicit_false_rows_mix_with_atomic_rows_in_source_order() {
+        let values = [
+            None,
+            Some("off"),
+            Some("1"),
+            Some("0"),
+            Some("true"),
+            Some("false"),
+            Some("on"),
+        ];
+        let candidate = table_with_rows(values.map(|value| {
+            let mut flag = Node::new("w:cantSplit");
+            if let Some(value) = value {
+                flag.set("w:val", value);
+            }
+            row_with_properties([flag, Node::new("w:tblHeader").attr("w:val", "0")])
+        }));
+        let checked = table(&candidate, 1).unwrap();
+        assert_eq!(
+            checked.geometry.row_splittable,
+            [false, true, false, true, false, true, false]
+        );
+        assert_eq!(checked.geometry.header_rows, 0);
+        assert!(checked.row_spans.iter().all(|spans| spans == &[1]));
+    }
+
+    #[test]
+    fn rejects_missing_malformed_and_unknown_raw_row_properties() {
+        let flag = || Node::new("w:cantSplit").attr("w:val", "false");
+        for (properties, expected) in [
+            (vec![], "expected direct w:cantSplit"),
+            (
+                vec![Node::new("w:tblHeader"), flag()],
+                "expected direct w:cantSplit",
+            ),
+            (
+                vec![flag().attr("w:val", "False")],
+                "invalid w:cantSplit value",
+            ),
+            (
+                vec![flag().attr("w:foo", "bar")],
+                "unsupported w:cantSplit attribute",
+            ),
+            (
+                vec![flag().with(Node::new("w:tblHeader"))],
+                "unsupported content in w:cantSplit",
+            ),
+            (vec![flag(), flag()], "duplicate w:cantSplit"),
+            (
+                vec![flag(), Node::new("w:hidden")],
+                "unsupported row property w:hidden",
+            ),
+        ] {
+            let candidate = table_with_rows([row_with_properties(properties)]);
+            let error = table(&candidate, 1).unwrap_err();
+            assert!(error.contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn rejects_splittable_rows_with_incompatible_properties_on_other_rows() {
+        let split = || row_with_properties([Node::new("w:cantSplit").attr("w:val", "0")]);
+        let minimum = row_with_properties([
+            Node::new("w:cantSplit"),
+            Node::new("w:trHeight")
+                .attr("w:hRule", "atLeast")
+                .attr("w:val", 700),
+        ]);
+        for (rows, expected) in [
+            (
+                vec![row(true, [cell(2, None)]), split()],
+                "repeated headers",
+            ),
+            (
+                vec![
+                    split(),
+                    row(false, [restart(2)]),
+                    row(false, [continuation(2)]),
+                ],
+                "vertical merges",
+            ),
+            (vec![minimum, split()], "minimum row heights"),
+        ] {
+            let error = table(&table_with_rows(rows), 1).unwrap_err();
+            assert!(
+                error.contains("splittable table rows") && error.contains(expected),
+                "{error}"
+            );
+        }
     }
 
     #[test]

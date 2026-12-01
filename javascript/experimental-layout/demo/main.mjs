@@ -11,10 +11,14 @@ const tabled = document.querySelector("#tabled");
 const spanned = document.querySelector("#spanned");
 const tableheaders = document.querySelector("#tableheaders");
 const verticalmerge = document.querySelector("#verticalmerge");
+const tablefragments = document.querySelector("#tablefragments");
 const colored = document.querySelector("#colored");
 const linked = document.querySelector("#linked");
 const pictured = document.querySelector("#pictured");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured];
+const underlined = document.querySelector("#underlined");
+const footnoted = document.querySelector("#footnoted");
+const directfonts = document.querySelector("#directfonts");
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, directfonts];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -43,19 +47,7 @@ function svg(tag, attributes = {}) {
   return node;
 }
 
-function paintGlyph(ink, outline, id, x, y, size, fill) {
-  const name = outline(id);
-  if (!name) return; // e.g. space
-  const scale = size / atlas.unitsPerEm;
-  // Only the font outline needs its y axis flipped.
-  const attrs = {
-    href: `#${name}`, transform: `translate(${x} ${y}) scale(${scale} ${-scale})`,
-  };
-  if (fill !== undefined) attrs.fill = fill;
-  ink.append(svg("use", attrs));
-}
-
-function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline, colors = []) {
+function paintGlyphs({ lines, glyphs, glyphSizes, rows, fontSlots }, ink, paintGlyph, colors = []) {
   const lineStride = 9, rowStride = 6, glyphStride = 5;
   const fills = new Map();
   for (const { row, start, end, rgb } of colors) {
@@ -71,25 +63,28 @@ function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline, colors =
     for (let glyph = first; glyph < first + count; glyph++) {
       const j = glyph * glyphStride;
       // The wire stores signed glyph positions in Uint32Array words.
-      paintGlyph(ink, outline, glyphs[j], x + (glyphs[j + 1] | 0),
-        baseline + (glyphs[j + 2] | 0), glyphSizes[glyph], fills.get(glyph));
+      paintGlyph(ink, glyphs[j], x + (glyphs[j + 1] | 0),
+        baseline + (glyphs[j + 2] | 0), glyphSizes[glyph], fills.get(glyph), fontSlots?.[i]);
     }
   }
 }
 
-function paintTableRows(tableRows, outline) {
+function paintTableRows(tableRows, paintGlyph) {
   const ink = svg("g", { "pointer-events": "none" });
-  for (const { body_index, row, cells, repeated_header } of tableRows) {
-    const attrs = { "data-table-row": row, "data-body-index": body_index };
+  for (const { body_index, row, fragment_start, fragment_end, cells, repeated_header } of tableRows) {
+    const attrs = {
+      "data-table-row": row, "data-body-index": body_index,
+      "data-fragment-start": fragment_start, "data-fragment-end": fragment_end,
+    };
     if (repeated_header) attrs["data-repeated-header"] = "true";
     const tableRow = svg("g", attrs);
     for (const [index, { rows, lines, row_span }] of cells.entries()) {
       const cell = svg("g", { "data-table-cell": index });
       if (row_span !== undefined && row_span !== 1) cell.setAttribute("data-table-row-span", row_span);
-      // Cell row origins are already page-local, just like body row origins.
+      // Paint only the fragment's placed cell rows, already in page-local coordinates.
       for (const { line, x, baseline } of rows) {
         for (const glyph of lines[line].glyphs) {
-          paintGlyph(cell, outline, glyph.id, x + glyph.x, baseline + glyph.y, glyph.font_size);
+          paintGlyph(cell, glyph.id, x + glyph.x, baseline + glyph.y, glyph.font_size);
         }
       }
       tableRow.append(cell);
@@ -110,7 +105,7 @@ function pngDataUrl(bytes) {
   return href;
 }
 
-function renderPage(page, source, imageUrls) {
+function renderPage(page, source, imageUrls, alternateAtlas) {
   const { index, spec: { width, height } } = page;
   const root = svg("svg", {
     class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
@@ -133,21 +128,51 @@ function renderPage(page, source, imageUrls) {
   }
   root.append(highlight, ink);
 
-  // Outline paths depend on glyph ID alone; every ink layer shares the page's defs.
+  // Glyph IDs are local to a face. All ink layers still share the page's defs.
+  const atlases = [atlas, alternateAtlas];
   const defined = new Set();
-  function outline(id) {
-    const path = atlas.paths[id];
-    if (path === undefined) throw new Error(`missing glyph outline ${id}`);
-    if (!path) return;
-    const name = `page-${index}-glyph-${id}`;
-    if (!defined.has(id)) {
+  function paintGlyph(layer, id, x, y, size, fill, slot = 0) {
+    const face = atlases[slot];
+    const path = face?.paths[id];
+    if (path === undefined) throw new Error(`missing glyph outline ${id} in font slot ${slot}`);
+    if (!path) return; // e.g. space
+    const name = alternateAtlas ? `page-${index}-face-${slot}-glyph-${id}` : `page-${index}-glyph-${id}`;
+    if (!defined.has(name)) {
       defs.append(svg("path", { id: name, d: path }));
-      defined.add(id);
+      defined.add(name);
     }
-    return name;
+    const scale = size / face.unitsPerEm;
+    // Only the font outline needs its y axis flipped.
+    const attrs = {
+      href: `#${name}`, transform: `translate(${x} ${y}) scale(${scale} ${-scale})`,
+    };
+    if (fill !== undefined) attrs.fill = fill;
+    if (alternateAtlas) attrs["data-font-slot"] = slot;
+    layer.append(svg("use", attrs));
   }
 
-  paintGlyphs(page, ink, outline, page.glyphColors);
+  paintGlyphs(page, ink, paintGlyph, page.glyphColors);
+  for (const { left, right, top, thickness, rgb } of page.underlines) {
+    const attrs = {
+      "data-underline": "", "pointer-events": "none",
+      x: left, y: top, width: right - left, height: thickness,
+    };
+    if (rgb) attrs.fill = `rgb(${rgb.join(",")})`;
+    ink.append(svg("rect", attrs));
+  }
+  for (const note of page.footnotes ?? []) {
+    const group = svg("g", { "data-footnote": note.source_id, "pointer-events": "none" });
+    const paint = (line, x, baseline) => {
+      for (const glyph of line.glyphs) {
+        paintGlyph(group, glyph.id, x + glyph.x, baseline + glyph.y, glyph.font_size);
+      }
+    };
+    paint(note.marker[0], note.marker_x, note.marker_baseline);
+    for (const row of note.story.rows) {
+      paint(note.story.layout.paragraphs[row.paragraph][row.line], row.x, row.baseline);
+    }
+    root.append(group);
+  }
   for (const kind of ["header", "footer"]) {
     const story = page[kind];
     if (!story) continue;
@@ -155,7 +180,7 @@ function renderPage(page, source, imageUrls) {
       "data-story": kind, "data-part-name": story.partName, "data-inherited": story.inherited,
       "pointer-events": "none",
     });
-    paintGlyphs(story.geometry, marginInk, outline);
+    paintGlyphs(story.geometry, marginInk, paintGlyph);
     root.append(marginInk);
   }
   if (page.listLabels.length) {
@@ -163,13 +188,13 @@ function renderPage(page, source, imageUrls) {
     for (const { paragraph, text, x, baseline, glyphs } of page.listLabels) {
       const label = svg("g", { "data-list-label": text, "data-paragraph": paragraph });
       for (const glyph of glyphs) {
-        paintGlyph(label, outline, glyph.id, x + glyph.x, baseline + glyph.y, glyph.fontSize);
+        paintGlyph(label, glyph.id, x + glyph.x, baseline + glyph.y, glyph.fontSize);
       }
       labelInk.append(label);
     }
     root.append(labelInk);
   }
-  if (page.tableRows.length) root.append(paintTableRows(page.tableRows, outline));
+  if (page.tableRows.length) root.append(paintTableRows(page.tableRows, paintGlyph));
   for (const { body_index, part_name, x, top, width, height } of page.images) {
     const href = imageUrls.get(part_name);
     if (!href) throw new Error("missing PNG data for a placed image");
@@ -227,9 +252,13 @@ function requestLayout({
   tableSpan = false,
   repeatedTableHeaders = false,
   verticalTableMerge = false,
+  tableRowFragments = false,
   runColors = false,
   hyperlinks = false,
   inlinePng = false,
+  runUnderlines = false,
+  footnotes = false,
+  directFonts = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
@@ -240,7 +269,8 @@ function requestLayout({
   syncEditor();
   worker.postMessage({
     ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
-    repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, alternate,
+    repeatedTableHeaders, verticalTableMerge, tableRowFragments,
+    runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts, alternate,
   });
 }
 
@@ -265,7 +295,7 @@ function matchesDownload({ id, layoutId, revision }) {
 function paintLayout(data) {
   const imageUrls = new Map();
   for (const [part, bytes] of data.imageParts) imageUrls.set(part, pngDataUrl(bytes));
-  views = data.pages.map((page) => renderPage(page, data.source, imageUrls));
+  views = data.pages.map((page) => renderPage(page, data.source, imageUrls, data.alternateAtlas));
   pages.replaceChildren(...views.map(({ root }) => root));
   const { id, revision, source, editable, edition } = data;
   current = { id, revision, source, editable, edition };
@@ -363,9 +393,17 @@ tabled.addEventListener("click", () => requestLayout({ docx: true, fixedGridTabl
 spanned.addEventListener("click", () => requestLayout({ docx: true, tableSpan: true }));
 tableheaders.addEventListener("click", () => requestLayout({ docx: true, repeatedTableHeaders: true }));
 verticalmerge.addEventListener("click", () => requestLayout({ docx: true, verticalTableMerge: true }));
+tablefragments.addEventListener("click", () => requestLayout({ docx: true, tableRowFragments: true }));
 colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
 linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
 pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
+underlined.addEventListener("click", () => requestLayout({ docx: true, runUnderlines: true }));
+directfonts.addEventListener("click", () => requestLayout({ docx: true, directFonts: true }));
+let footnoteSample = true;
+footnoted.addEventListener("click", () => {
+  requestLayout({ docx: true, footnotes: footnoteSample });
+  footnoteSample = footnoteSample === true ? "stacked" : true;
+});
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

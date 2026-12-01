@@ -14,6 +14,7 @@ use crate::{
     glyph_colors::{self, GlyphColorSpan},
     hyperlinks::{self, BodyPaint, PageLinks},
     inline_images::{self, ImageInput, PageImages, PlacedImage, PreparedImages},
+    underlines::{self, UnderlineSegment},
 };
 
 /// Page dimensions, margin insets and paragraph spacing, all in 1/64 point.
@@ -54,6 +55,8 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     page_metrics: Vec<PageMetrics>,
     #[serde(skip)]
+    paragraph_font_slots: Option<Arc<[Option<u8>]>>,
+    #[serde(skip)]
     pub(crate) owner: Arc<()>,
     #[serde(skip)]
     pub(crate) stories: Vec<crate::PageStories>,
@@ -71,9 +74,22 @@ pub struct PhysicalSnapshot {
     pub(crate) links: PageLinks,
     #[serde(skip)]
     pub(crate) images: PageImages,
+    #[serde(skip)]
+    pub(crate) underlines: Vec<Vec<UnderlineSegment>>,
+    #[serde(skip)]
+    pub(crate) footnotes: Vec<Vec<crate::FootnoteGeometry>>,
 }
 
 impl PhysicalSnapshot {
+    /// Return the face slot for a zero-based body paragraph. Tables and
+    /// out-of-range indices have no slot; legacy paragraphs use slot 0.
+    pub fn paragraph_font_slot(&self, paragraph: usize) -> Option<u8> {
+        self.layout.paragraphs.get(paragraph)?;
+        self.paragraph_font_slots
+            .as_ref()
+            .map_or(Some(0), |slots| slots.get(paragraph).copied().flatten())
+    }
+
     /// Return the geometry of the zero-based physical page, if it exists.
     pub fn page_metrics(&self, index: usize) -> Option<PageMetrics> {
         self.page_metrics.get(index).copied()
@@ -94,7 +110,7 @@ impl PhysicalSnapshot {
 
 #[derive(Debug, Default)]
 pub(crate) struct PhysicalCache {
-    font_metrics: OnceLock<Result<FontMetrics, String>>,
+    font_metrics: [OnceLock<Result<FontMetrics, String>>; 2],
     paragraphs: Vec<CachedParagraph>,
     sections: Vec<CachedSection>,
 }
@@ -109,6 +125,7 @@ struct CachedSection {
 
 #[derive(Debug)]
 struct CachedParagraph {
+    note_reserve: i32,
     lines: Weak<Vec<Line>>,
     style: FlowStyle,
     table: Option<Arc<PreparedTable>>,
@@ -233,6 +250,7 @@ type Cursor = (usize, usize);
 
 #[derive(Clone, Copy)]
 struct FlowLines<'a> {
+    footnotes: &'a [(usize, i32)],
     paragraphs: &'a [Arc<Vec<Line>>],
     tables: Option<&'a PreparedTables>,
     images: Option<&'a PreparedImages<'a>>,
@@ -240,18 +258,28 @@ struct FlowLines<'a> {
 
 #[derive(Default)]
 struct Layers<'a> {
+    footnotes: &'a [rocx::editor::layout_bridge::ResolvedFootnote],
     tables: Option<&'a PreparedTables>,
     images: Option<&'a PreparedImages<'a>>,
     paint: BodyPaint<'a>,
+    tab_stops: &'a [Vec<i32>],
+    face_slots: &'a [u8],
 }
 
 pub(crate) struct SectionAssets<'a> {
+    pub(crate) footnotes: &'a [rocx::editor::layout_bridge::ResolvedFootnote],
     pub(crate) tables: &'a [TableInput],
     pub(crate) images: &'a [ImageInput],
     pub(crate) paint: BodyPaint<'a>,
+    pub(crate) tab_stops: &'a [Vec<i32>],
 }
 
 impl<'a> FlowLines<'a> {
+    fn note_reserve(self, block: usize) -> i32 {
+        self.footnotes
+            .binary_search_by_key(&block, |&(index, _)| index)
+            .map_or(0, |index| self.footnotes[index].1)
+    }
     fn table(self, block: usize) -> Option<&'a Arc<PreparedTable>> {
         self.tables?.get(&block)
     }
@@ -266,7 +294,7 @@ impl<'a> FlowLines<'a> {
                 1
             } else {
                 self.table(block)
-                    .map_or(text.len(), |table| table.rows.len())
+                    .map_or(text.len(), |table| table.unit_count())
             };
             if line < count {
                 return Some((block, line));
@@ -288,6 +316,7 @@ struct FlowTail {
 
 #[derive(Clone, Debug)]
 struct ComposedPage {
+    note_reserve: i32,
     rows: Arc<Vec<Row>>,
     tables: Arc<Vec<TableRow>>,
     images: Option<Arc<Vec<PlacedImage>>>,
@@ -377,7 +406,30 @@ impl RowMetrics {
     }
 }
 
+struct BodyMetrics<'a> {
+    primary: RowMetrics,
+    alternate: Option<RowMetrics>,
+    face_slots: &'a [u8],
+}
+
+impl BodyMetrics<'_> {
+    fn for_paragraph(&mut self, paragraph: usize) -> &mut RowMetrics {
+        if self.face_slots.get(paragraph) == Some(&1) {
+            self.alternate.as_mut().expect("validated alternate face")
+        } else {
+            &mut self.primary
+        }
+    }
+}
+
 impl LayoutSession {
+    fn physical_font_metrics(&self, slot: u8) -> Result<FontMetrics, String> {
+        let font = self.font_for_slot(slot).ok_or("unavailable font slot")?;
+        self.physical.font_metrics[usize::from(slot)]
+            .get_or_init(|| FontMetrics::from_font(font))
+            .clone()
+    }
+
     /// Lay out a single section with fixed page and paragraph geometry.
     ///
     /// Paragraph before-spacing stays with its first row, even at page top.
@@ -425,6 +477,37 @@ impl LayoutSession {
         sizes: &[ParagraphSize],
     ) -> Result<PhysicalSnapshot, String> {
         self.layout_styled_pages(text, spec, Styles::Explicit(styles), Some(sizes))
+    }
+
+    /// Lay out sized body paragraphs in one section, one face slot per paragraph.
+    pub(crate) fn layout_direct_font_pages(
+        &mut self,
+        text: &[String],
+        spec: PageSpec,
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        face_slots: &[u8],
+    ) -> Result<PhysicalSnapshot, String> {
+        if self.direct_font_names().is_none() {
+            return Err("direct font layout requires a two-face catalog".into());
+        }
+        if face_slots.len() != text.len() {
+            return Err("expected one font slot per paragraph".into());
+        }
+        if let Some((index, slot)) = face_slots.iter().enumerate().find(|&(_, &slot)| slot > 1) {
+            return Err(format!("paragraph {index}: unavailable font slot {slot}"));
+        }
+        self.layout_page_plan(
+            text,
+            &[crate::SectionPages::next(text.len(), spec)],
+            Styles::Explicit(styles),
+            Some(sizes),
+            false,
+            Layers {
+                face_slots,
+                ..Layers::default()
+            },
+        )
     }
 
     /// Lay out nonempty consecutive NextPage sections using global body indices.
@@ -479,7 +562,10 @@ impl LayoutSession {
         input: &[TableInput],
         paint: BodyPaint<'_>,
     ) -> Result<PhysicalSnapshot, String> {
-        if paint.colors.iter().all(Vec::is_empty) && paint.links.iter().all(Vec::is_empty) {
+        if paint.colors.iter().all(Vec::is_empty)
+            && paint.links.iter().all(Vec::is_empty)
+            && paint.underlines.iter().all(Vec::is_empty)
+        {
             return self.layout_sectioned_table_pages(text, sections, styles, sizes, input);
         }
         let tables = (!input.is_empty())
@@ -506,12 +592,14 @@ impl LayoutSession {
         styles: &[FlowStyle],
         sizes: &[ParagraphSize],
         SectionAssets {
+            footnotes,
             tables,
             images,
             paint,
+            tab_stops,
         }: SectionAssets<'_>,
     ) -> Result<PhysicalSnapshot, String> {
-        if images.is_empty() {
+        if footnotes.is_empty() && images.is_empty() && tab_stops.iter().all(Vec::is_empty) {
             return self
                 .layout_sectioned_painted_pages(text, sections, styles, sizes, tables, paint);
         }
@@ -532,9 +620,12 @@ impl LayoutSession {
             Some(sizes),
             true,
             Layers {
+                footnotes,
                 tables: tables.as_ref(),
-                images: Some(&images),
+                images: (!images.is_empty()).then_some(&images),
                 paint,
+                tab_stops,
+                ..Layers::default()
             },
         )
     }
@@ -549,6 +640,36 @@ impl LayoutSession {
         spec: PageSpec,
         bottom_anchor: bool,
     ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
+        self.layout_bounded_story(text, styles, sizes, spec, bottom_anchor, false)
+    }
+
+    /// Use the story's cached wrapping and physical line geometry, but
+    /// validate every line as a potentially independent paint band.
+    pub(crate) fn layout_split_cell(
+        &mut self,
+        text: &String,
+        size: &ParagraphSize,
+        spec: PageSpec,
+    ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
+        self.layout_bounded_story(
+            std::slice::from_ref(text),
+            &[FlowStyle::default()],
+            std::slice::from_ref(size),
+            spec,
+            false,
+            true,
+        )
+    }
+
+    fn layout_bounded_story(
+        &mut self,
+        text: &[String],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        spec: PageSpec,
+        bottom_anchor: bool,
+        independent_lines: bool,
+    ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
         if styles.len() != text.len() {
             return Err("expected one flow style per paragraph".into());
         }
@@ -561,17 +682,18 @@ impl LayoutSession {
             sizes,
         )?;
         let flow = FlowLines {
+            footnotes: &[],
             paragraphs: &paragraphs,
             tables: None,
             images: None,
         };
         let start = flow.next((0, 0)).ok_or("story band has no rows")?;
-        let font = self
-            .physical
-            .font_metrics
-            .get_or_init(|| FontMetrics::from_font(&self.font))
-            .clone()?;
-        let mut page = compose_page(flow, styles, band, &mut RowMetrics::new(font), start, 0)?;
+        let mut metrics = BodyMetrics {
+            primary: RowMetrics::new(self.physical_font_metrics(0)?),
+            alternate: None,
+            face_slots: &[],
+        };
+        let mut page = compose_page(flow, styles, band, &mut metrics, start, 0)?;
         if page.next.is_some() {
             return Err("story rows do not fit on one page within the band".into());
         }
@@ -585,7 +707,14 @@ impl LayoutSession {
         }
         let face =
             rustybuzz::Face::from_slice(&self.font, 0).ok_or("invalid font face at index 0")?;
-        validate_story_bounds(&paragraphs, &page.rows, styles, band, &face)?;
+        validate_story_bounds(
+            &paragraphs,
+            &page.rows,
+            styles,
+            band,
+            &face,
+            independent_lines,
+        )?;
         Ok((
             LayoutSnapshot {
                 paragraphs,
@@ -621,9 +750,12 @@ impl LayoutSession {
         sizes: Option<&[ParagraphSize]>,
         sectioned: bool,
         Layers {
+            footnotes,
             tables,
             images,
             paint,
+            tab_stops,
+            face_slots,
         }: Layers<'_>,
     ) -> Result<PhysicalSnapshot, String> {
         if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
@@ -659,31 +791,76 @@ impl LayoutSession {
             start = section.end;
         }
         styles.validate()?;
-        let font_metrics = self
-            .physical
-            .font_metrics
-            .get_or_init(|| FontMetrics::from_font(&self.font))
-            .clone()?;
-        let mut metrics = RowMetrics::new(font_metrics);
+        let mut metrics = BodyMetrics {
+            primary: RowMetrics::new(self.physical_font_metrics(0)?),
+            alternate: face_slots
+                .contains(&1)
+                .then(|| self.physical_font_metrics(1).map(RowMetrics::new))
+                .transpose()?,
+            face_slots,
+        };
         let width_for = |index| {
             let section = &plan[plan.partition_point(|section| section.end <= index)];
-            section.page.paragraph_widths(styles.get(index), index)
+            let widths = section.page.paragraph_widths(styles.get(index), index)?;
+            if tab_stops
+                .get(index)
+                .and_then(|stops| stops.last())
+                .is_some_and(|&stop| stop > widths.first.min(widths.rest))
+            {
+                return Err(format!(
+                    "body block {index}: explicit left tab stop exceeds the text width"
+                ));
+            }
+            Ok(widths)
         };
         let (geometry, mut reuse) = match sizes {
-            Some(sizes) => {
-                self.paragraph_geometry_filtered(paragraphs, width_for, sizes, |index| {
+            Some(sizes) => self.paragraph_geometry_filtered(
+                paragraphs,
+                width_for,
+                sizes,
+                tab_stops,
+                face_slots,
+                |index| {
                     tables.is_some_and(|t| t.contains_key(&index))
                         || images.is_some_and(|i| i.contains_key(&index))
-                })?
-            }
+                },
+            )?,
             None => {
                 // Legacy validation also applies to a document with no rows.
-                metrics.get(self.size)?;
+                metrics.primary.get(self.size)?;
                 self.paragraph_geometry_for(paragraphs, width_for)?
             }
         };
         glyph_colors::validate(&geometry, paint.colors)?;
         hyperlinks::validate(&geometry, paint.links)?;
+        let underline_metrics = underlines::validate(&self.font, &geometry, paint.underlines)?;
+        let mut prepared_notes = Vec::with_capacity(footnotes.len());
+        if !footnotes.is_empty() {
+            if (0..paragraphs.len()).any(|index| {
+                let style = styles.get(index);
+                style.keep_next || style.keep_lines || style.widow_control
+            }) {
+                return Err("footnotes with keep or widow rules are unsupported".into());
+            }
+            for (index, note) in footnotes.iter().enumerate() {
+                let section = plan
+                    .get(plan.partition_point(|section| section.end <= note.body_index))
+                    .ok_or("footnote reference has no owning section")?;
+                let body = &geometry[note.body_index];
+                let size = body.first().map_or(self.size, |line| line.font_size);
+                prepared_notes.push(self.prepare_footnote(
+                    note,
+                    body,
+                    section.spec,
+                    size,
+                    index + 1,
+                )?);
+            }
+        }
+        let reserves: Vec<_> = prepared_notes
+            .iter()
+            .map(|note| (note.paragraph, note.reserve))
+            .collect();
         let resolved_styles = match styles {
             Styles::Explicit(styles) if styles.iter().any(|style| style.keep_next) => {
                 let mut resolved = styles.to_vec();
@@ -695,6 +872,7 @@ impl LayoutSession {
         let styles = resolved_styles.as_deref().map_or(styles, Styles::Explicit);
         reuse.page_hits = self.physical.paginate(
             FlowLines {
+                footnotes: &reserves,
                 paragraphs: &geometry,
                 tables,
                 images,
@@ -758,6 +936,15 @@ impl LayoutSession {
                 .collect()
         });
         let glyph_colors = glyph_colors::paint(&rows, &geometry, paint.colors);
+        let footnotes = crate::footnotes::place(prepared_notes, &rows, &geometry);
+        let paragraph_font_slots = (!face_slots.is_empty() || tables.is_some()).then(|| {
+            (0..paragraphs.len())
+                .map(|index| {
+                    (!tables.is_some_and(|tables| tables.contains_key(&index)))
+                        .then(|| face_slots.get(index).copied().unwrap_or(0))
+                })
+                .collect()
+        });
         let mut snapshot = PhysicalSnapshot {
             owner: Arc::new(()),
             layout: LayoutSnapshot {
@@ -766,7 +953,9 @@ impl LayoutSession {
                 reuse,
             },
             rows,
+            footnotes,
             page_metrics,
+            paragraph_font_slots,
             stories: Vec::new(),
             list_labels: Vec::new(),
             table_rows,
@@ -775,8 +964,12 @@ impl LayoutSession {
             parity_blanks,
             links: PageLinks::default(),
             images: page_images,
+            underlines: Vec::new(),
         };
         snapshot.links = hyperlinks::paint(&snapshot, paint.links);
+        if let Some(metrics) = underline_metrics {
+            snapshot.underlines = underlines::paint(&snapshot, paint.underlines, metrics);
+        }
         Ok(snapshot)
     }
 }
@@ -788,7 +981,7 @@ fn resolve_keep_next(
     paragraphs: &[Arc<Vec<Line>>],
     styles: &mut [FlowStyle],
     plan: &[SectionGeometry],
-    metrics: &mut RowMetrics,
+    metrics: &mut BodyMetrics<'_>,
 ) -> Result<(), String> {
     for section in plan {
         let room = i64::from(section.page.limit) - i64::from(section.page.top);
@@ -808,6 +1001,7 @@ fn resolve_keep_next(
                 next = None;
                 continue;
             };
+            let metrics = metrics.for_paragraph(i);
             let first = metrics.row(style, 0, first)?;
             let mut height = first.height();
             let mut last_gap = first.gap;
@@ -842,7 +1036,7 @@ impl PhysicalCache {
         styles: Styles<'_>,
         plan: &[SectionGeometry],
         sectioned: bool,
-        metrics: &mut RowMetrics,
+        metrics: &mut BodyMetrics<'_>,
     ) -> Result<usize, String> {
         let mut sections = Vec::with_capacity(plan.len());
         let mut hits = 0;
@@ -899,6 +1093,7 @@ impl PhysicalCache {
             .iter()
             .enumerate()
             .map(|(index, lines)| CachedParagraph {
+                note_reserve: flow.note_reserve(index),
                 lines: Arc::downgrade(lines),
                 style: styles.get(index),
                 table: flow.table(index).cloned(),
@@ -920,8 +1115,8 @@ impl ComposedPage {
         flow: FlowLines<'_>,
         styles: Styles<'_>,
         old: &[CachedParagraph],
-        page: PageGeometry,
-        metrics: &mut RowMetrics,
+        mut page: PageGeometry,
+        metrics: &mut BodyMetrics<'_>,
     ) -> Result<bool, String> {
         let last = self.tail;
         let (last_block, last_line) = last.cursor;
@@ -938,6 +1133,9 @@ impl ComposedPage {
             .enumerate()
             .any(|(index, (lines, old))| {
                 let block = first + index;
+                if old.note_reserve != flow.note_reserve(block) {
+                    return true;
+                }
                 if let Some(image) = flow.image(block) {
                     return old.image_extent != Some((image.width, image.height))
                         || old.style != styles.get(block);
@@ -947,20 +1145,14 @@ impl ComposedPage {
                     let end = if block == last_block {
                         last_line + 1
                     } else {
-                        table.rows.len()
+                        table.unit_count()
                     };
-                    // Interior tables must still end at the same row, but
-                    // changes to other pages of a split table need not
-                    // invalidate the unchanged rows on this page.
+                    // Match only this page's fragments, but require tables
+                    // ending inside the page to consume the same slots.
                     return old.table.as_ref().is_none_or(|previous| {
-                        previous.header_rows != table.header_rows
-                            || (block != last_block && previous.rows.len() != table.rows.len())
-                            || previous.rows.get(begin..end) != table.rows.get(begin..end)
-                            || (block == first
-                                && begin > 0
-                                && table.header_rows != 0
-                                && previous.rows[..previous.header_rows]
-                                    != table.rows[..table.header_rows])
+                        old.style != styles.get(block)
+                            || (block != last_block && previous.unit_count() != table.unit_count())
+                            || !table.matches_range(previous, begin, end)
                     });
                 }
                 let style = styles.get(block);
@@ -971,6 +1163,7 @@ impl ComposedPage {
                 // Only a paragraph starting inside these rows can change
                 // their placement via a break-before flag. Conservatively
                 // invalidate all pages consuming a changed keep-lines flag.
+                // Wrapped identity includes the face even for empty rows.
                 old.table.is_some()
                     || old.image_extent.is_some()
                     || Arc::as_ptr(lines) != old.lines.as_ptr()
@@ -986,6 +1179,7 @@ impl ComposedPage {
         let Some((paragraph, line)) = self.next else {
             return Ok(true);
         };
+        page.limit -= self.note_reserve;
         if self.widow_split {
             // This continuation is within the last paragraph already matched
             // above, so its wrap and the entire placed segment are unchanged.
@@ -1003,6 +1197,7 @@ impl ComposedPage {
         if line == 0 && style.page_break_before {
             return Ok(true);
         }
+        let metrics = metrics.for_paragraph(paragraph);
         let next_metrics = metrics.row(style, line, &current[paragraph][line])?;
         let top = following_top(
             last,
@@ -1014,7 +1209,9 @@ impl ComposedPage {
                 last.gap.max(next_metrics.gap)
             },
         );
-        if top + next_metrics.height() > i64::from(page.limit) {
+        if top + next_metrics.height() + i64::from(flow.note_reserve(paragraph))
+            > i64::from(page.limit)
+        {
             return Ok(true);
         }
         if line == 0 && keep_next_break(style, page, top) {
@@ -1141,14 +1338,15 @@ fn keep_lines_break(
 fn compose_page(
     flow: FlowLines<'_>,
     styles: Styles<'_>,
-    page: PageGeometry,
-    metrics: &mut RowMetrics,
+    mut page: PageGeometry,
+    metrics: &mut BodyMetrics<'_>,
     start: Cursor,
     first_before: i32,
 ) -> Result<ComposedPage, String> {
     let mut rows: Vec<Row> = Vec::new();
     let mut tables = Vec::new();
     let mut images = Vec::new();
+    let mut notes_reserved = 0;
     let mut next = Some(start);
     let mut tail: Option<FlowTail> = None;
     let mut widow_stop = None;
@@ -1199,27 +1397,27 @@ fn compose_page(
             continue;
         }
         if let Some(table) = flow.table(paragraph) {
-            let row = &table.rows[line];
             let top = tail.map_or(i64::from(page.top), |previous| {
                 following_top(previous, paragraph, styles, 0)
             });
             if top + table.start_height(line) > i64::from(page.limit) {
                 if tail.is_none() {
+                    let (row, _) = table.locate(line);
                     return Err(format!(
-                        "body block {paragraph}, table row {line}: row does not fit on a page"
+                        "body block {paragraph}, table row {row}: row does not fit on a page"
                     ));
                 }
                 break;
             }
-            let placed = row.placed(page.left, top as i32);
+            let (placed, end) = table.place(line, page.left, top as i32, page.limit);
             tail = Some(FlowTail {
-                cursor: (paragraph, line),
+                cursor: (paragraph, end - 1),
                 bottom: placed.bottom,
                 gap: 0,
                 non_text: true,
             });
             tables.push(placed);
-            next = flow.next((paragraph, line + 1));
+            next = flow.next((paragraph, end));
             continue;
         }
         let paragraphs = flow.paragraphs;
@@ -1228,6 +1426,7 @@ fn compose_page(
             break;
         }
         let wrapped = &paragraphs[paragraph][line];
+        let metrics = metrics.for_paragraph(paragraph);
         let row_metrics = metrics.row(style, line, wrapped)?;
         let top = if let Some(previous) = tail {
             following_top(
@@ -1246,7 +1445,8 @@ fn compose_page(
         let baseline = top + row_metrics.ascent;
         let bottom = baseline + row_metrics.descent;
         let reserved_bottom = top + row_metrics.height();
-        if reserved_bottom > i64::from(page.limit) {
+        let note_reserve = flow.note_reserve(paragraph);
+        if reserved_bottom + i64::from(note_reserve) > i64::from(page.limit) {
             if tail.is_none() {
                 return Err(format!(
                     "paragraph {paragraph}, line {line}: row does not fit on a page"
@@ -1254,6 +1454,8 @@ fn compose_page(
             }
             break;
         }
+        page.limit -= note_reserve;
+        notes_reserved += note_reserve;
         if line == 0 && tail.is_some() {
             if keep_next_break(style, page, top) {
                 break;
@@ -1330,6 +1532,7 @@ fn compose_page(
         })
         .collect();
     Ok(ComposedPage {
+        note_reserve: notes_reserved,
         rows: Arc::new(rows),
         tables: Arc::new(tables),
         images: (!images.is_empty()).then(|| Arc::new(images)),
@@ -1347,13 +1550,18 @@ fn validate_story_bounds(
     styles: Styles<'_>,
     band: PageGeometry,
     face: &rustybuzz::Face<'_>,
+    independent_lines: bool,
 ) -> Result<(), String> {
     let em = i64::from(face.units_per_em());
     let left = i64::from(band.left) * em;
     let right = left + i64::from(band.width) * em;
-    let top = i64::from(band.top) * em;
-    let bottom = i64::from(band.limit) * em;
     for row in rows {
+        let (top, bottom) = if independent_lines {
+            (row.top, row.bottom)
+        } else {
+            (band.top, band.limit)
+        };
+        let (top, bottom) = (i64::from(top) * em, i64::from(bottom) * em);
         let line = &paragraphs[row.paragraph][row.line];
         if i64::from(line.width)
             > band
@@ -1407,6 +1615,7 @@ mod tests {
     use crate::SizeSpan;
 
     const FONT: &[u8] = include_bytes!("../tests/fonts/DejaVuSans-subset.ttf");
+    const ALTERNATE_FONT: &[u8] = include_bytes!("../tests/fonts/NotoSans-subset.ttf");
     const SIZE: i32 = 12 * 64;
     // The fixture's hhea ascent/descent (1901/-483 design units, 2048 UPEM).
     const ASCENT: i32 = 713;
@@ -1421,6 +1630,17 @@ mod tests {
 
     fn session() -> LayoutSession {
         LayoutSession::new(FONT.to_vec(), SIZE).unwrap()
+    }
+
+    fn direct_session() -> LayoutSession {
+        LayoutSession::with_direct_fonts(
+            "Primary".into(),
+            FONT.to_vec(),
+            "Alternate".into(),
+            ALTERNATE_FONT.to_vec(),
+            SIZE,
+        )
+        .unwrap()
     }
 
     fn session_with_leading() -> LayoutSession {
@@ -1465,6 +1685,268 @@ mod tests {
 
     fn input(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).into()).collect()
+    }
+
+    #[test]
+    fn direct_font_faces_wrap_and_measure_independently_and_reuse_warm_geometry() {
+        let mut engine = direct_session();
+        let text = input(&["WWWW\n", "WWWW\n"]);
+        let standalone = |font: &[u8], sheet| {
+            LayoutSession::new(font.to_vec(), SIZE)
+                .unwrap()
+                .layout_pages(&text[..1], sheet)
+                .unwrap()
+        };
+        let mut sheet = spec(4000);
+        let full_widths = [FONT, ALTERNATE_FONT]
+            .map(|font| standalone(font, sheet).layout.paragraphs[0][0].width);
+        assert_ne!(full_widths[0], full_widths[1]);
+        sheet.width = full_widths.into_iter().min().unwrap() + sheet.left + sheet.right;
+        let expected = [FONT, ALTERNATE_FONT].map(|font| standalone(font, sheet));
+        assert_ne!(expected[0].rows[0].len(), expected[1].rows[0].len());
+        assert_ne!(
+            expected[0].rows[0][0].baseline - sheet.top,
+            expected[1].rows[0][0].baseline - sheet.top
+        );
+
+        let mut styles = [FlowStyle::default(); 2];
+        styles[1].page_break_before = true;
+        let sizes = [SIZE; 2].map(uniform_size);
+        let layout = |engine: &mut LayoutSession| {
+            engine
+                .layout_direct_font_pages(&text, sheet, &styles, &sizes, &[0, 1])
+                .unwrap()
+        };
+        let cold = layout(&mut engine);
+        assert_eq!(cold.layout.reuse.shaped_hits, 0);
+        assert_eq!(cold.rows.len(), 2);
+        for (slot, standalone) in expected.iter().enumerate() {
+            assert_eq!(cold.paragraph_font_slot(slot), Some(slot as u8));
+            assert_eq!(
+                cold.layout.paragraphs[slot],
+                standalone.layout.paragraphs[0]
+            );
+            assert!(
+                cold.layout.paragraphs[slot]
+                    .last()
+                    .unwrap()
+                    .glyphs
+                    .is_empty()
+            );
+            assert_eq!(cold.rows[slot].len(), standalone.rows[0].len());
+            for (row, expected) in cold.rows[slot].iter().zip(standalone.rows[0].iter()) {
+                assert_eq!(
+                    *row,
+                    Row {
+                        paragraph: slot,
+                        ..expected.clone()
+                    }
+                );
+            }
+        }
+        assert_eq!(cold.paragraph_font_slot(2), None);
+
+        let warm = layout(&mut engine);
+        assert_eq!(
+            (warm.layout.reuse.shaped_hits, warm.layout.reuse.line_hits),
+            (2, 2)
+        );
+        assert_eq!(warm.layout.reuse.page_hits, 2);
+        assert_eq!(warm.rows, cold.rows);
+        assert_eq!(warm.layout.pages, cold.layout.pages);
+
+        let legacy = engine.layout_pages(&text[..1], sheet).unwrap();
+        assert_eq!(legacy.layout.reuse.line_hits, 1);
+        assert_eq!(legacy.paragraph_font_slot(0), Some(0));
+        assert_eq!(legacy.rows, expected[0].rows);
+    }
+
+    #[test]
+    fn deferred_empty_paragraph_revalidates_fit_after_face_change() {
+        let mut engine = direct_session();
+        let text = input(&["A", ""]);
+        let sheet = spec(2 * ROW_HEIGHT);
+        let styles = [FlowStyle::default(); 2];
+        let sizes = [SIZE; 2].map(uniform_size);
+        let layout = |engine: &mut LayoutSession, slot| {
+            engine
+                .layout_direct_font_pages(&text, sheet, &styles, &sizes, &[0, slot])
+                .unwrap()
+        };
+
+        let deferred = layout(&mut engine, 1);
+        assert_eq!(deferred.rows.len(), 2);
+        assert_eq!(deferred.paragraph_font_slot(1), Some(1));
+        assert_eq!(layout(&mut engine, 1).layout.reuse.page_hits, 2);
+
+        let joined = layout(&mut engine, 0);
+        let cold = layout(&mut direct_session(), 0);
+        assert_eq!(joined.rows, cold.rows);
+        assert_eq!(joined.layout.pages, cold.layout.pages);
+        assert_eq!(joined.layout.paragraphs, cold.layout.paragraphs);
+        assert_eq!(joined.rows.len(), 1);
+        assert_eq!(joined.rows[0][1].bottom, sheet.height - sheet.bottom);
+        assert_eq!(joined.layout.reuse.page_hits, 0);
+        assert_eq!(joined.layout.reuse.line_hits, 1);
+        assert_eq!(joined.paragraph_font_slot(1), Some(0));
+        assert_eq!(deferred.paragraph_font_slot(1), Some(1));
+
+        let split_again = layout(&mut engine, 1);
+        assert_eq!(split_again.rows, deferred.rows);
+        assert_eq!(split_again.layout.reuse.line_hits, 2);
+        assert_eq!(split_again.layout.reuse.page_hits, 0);
+    }
+
+    #[test]
+    fn direct_font_layout_rejects_invalid_slots_and_does_not_fallback() {
+        let mut engine = direct_session();
+        let text = input(&["😀"]);
+        let styles = [FlowStyle::default()];
+        let sizes = [uniform_size(SIZE)];
+        let layout = |engine: &mut LayoutSession, slots| {
+            engine.layout_direct_font_pages(&text, spec(2000), &styles, &sizes, slots)
+        };
+        assert!(
+            layout(&mut session(), &[0])
+                .unwrap_err()
+                .contains("catalog")
+        );
+        assert!(
+            layout(&mut engine, &[])
+                .unwrap_err()
+                .contains("one font slot")
+        );
+        assert!(
+            layout(&mut engine, &[2])
+                .unwrap_err()
+                .contains("font slot 2")
+        );
+        assert!(layout(&mut engine, &[0]).is_ok());
+        assert!(
+            layout(&mut engine, &[1])
+                .unwrap_err()
+                .contains("paragraph 0: missing font glyph at scalar offset 0")
+        );
+    }
+
+    #[test]
+    fn footnote_reservation_exact_fit_and_one_unit_spill() {
+        use rocx::editor::layout_bridge::ResolvedFootnote;
+        let mut session = session();
+        let text = input(&["Before", "Ref"]);
+        let styles = [FlowStyle::default(); 2];
+        let sizes = [(); 2].map(|_| uniform_size(SIZE));
+        let note = |body_index| ResolvedFootnote {
+            body_index,
+            inline_index: 1,
+            source_id: format!("{}", body_index + 1),
+            part_name: "word/footnotes.xml".into(),
+            text: " Note".into(),
+        };
+        let layout = |session: &mut LayoutSession, height, footnotes: &[ResolvedFootnote]| {
+            session
+                .layout_sectioned_asset_pages(
+                    &text,
+                    &[crate::SectionPages::next(2, spec(height))],
+                    &styles,
+                    &sizes,
+                    SectionAssets {
+                        footnotes,
+                        tables: &[],
+                        images: &[],
+                        paint: BodyPaint::default(),
+                        tab_stops: &[],
+                    },
+                )
+                .unwrap()
+        };
+        let single = [note(1)];
+        let exact = layout(&mut session, 3 * ROW_HEIGHT + 128, &single);
+        assert_eq!(exact.rows.len(), 1);
+        assert_eq!(
+            exact.rows[0][1].bottom + 128,
+            exact.page_footnote(0).unwrap().story.rows[0].top
+        );
+        let spill = layout(&mut session, 3 * ROW_HEIGHT + 127, &single);
+        assert_eq!(spill.rows.len(), 2);
+        assert_eq!(spill.layout.reuse.line_hits, 2);
+        assert!(spill.page_footnote(0).is_none());
+        assert!(spill.page_footnote(1).is_some());
+
+        let multiple = [note(0), note(1)];
+        let exact = layout(&mut session, 4 * ROW_HEIGHT + 256, &multiple);
+        let [first, second] = exact.page_footnotes(0).unwrap() else {
+            panic!("both notes should fit on the first sheet");
+        };
+        assert_eq!(exact.rows[0][1].bottom + 128, first.story.rows[0].top);
+        assert_eq!(first.story.rows[0].bottom + 128, second.story.rows[0].top);
+        let spill = layout(&mut session, 4 * ROW_HEIGHT + 255, &multiple);
+        assert_eq!(spill.page_footnote(0).unwrap().number, 1);
+        assert_eq!(spill.page_footnote(1).unwrap().number, 2);
+        assert_eq!(spill.layout.reuse.line_hits, 2);
+    }
+
+    #[test]
+    fn cached_table_band_lookahead_respects_footnote_reserve() {
+        use crate::table_layout::CellInput;
+        use rocx::editor::layout_bridge::ResolvedFootnote;
+
+        let mut session = session();
+        let text = input(&["Ref", ""]);
+        let styles = [FlowStyle::default(); 2];
+        let sizes = [(); 2].map(|_| uniform_size(SIZE));
+        let notes = [ResolvedFootnote {
+            body_index: 0,
+            inline_index: 1,
+            source_id: "1".into(),
+            part_name: "word/footnotes.xml".into(),
+            text: " Note".into(),
+        }];
+        let tables = [TableInput {
+            body_index: 1,
+            width: 3000,
+            header_rows: 0,
+            row_minimum: vec![0],
+            row_splittable: vec![true],
+            margins: [0; 4],
+            rows: vec![vec![CellInput {
+                text: "A\nB\nC".into(),
+                size: uniform_size(SIZE),
+                width: 3000,
+                row_span: 1,
+            }]],
+        }];
+        let layout = |session: &mut LayoutSession| {
+            session
+                .layout_sectioned_asset_pages(
+                    &text,
+                    &[crate::SectionPages::next(2, spec(4 * ROW_HEIGHT + 128))],
+                    &styles,
+                    &sizes,
+                    SectionAssets {
+                        footnotes: &notes,
+                        tables: &tables,
+                        images: &[],
+                        paint: BodyPaint::default(),
+                        tab_stops: &[],
+                    },
+                )
+                .unwrap()
+        };
+        let cold = layout(&mut session);
+        assert_eq!(cold.rows.len(), 2);
+        assert_eq!(cold.paragraph_font_slot(0), Some(0));
+        assert_eq!(cold.paragraph_font_slot(1), None);
+        let head = &cold.table_rows[0][0];
+        assert_eq!((head.fragment_start, head.fragment_end), (0, 2));
+        assert_eq!(
+            head.bottom + 128,
+            cold.page_footnote(0).unwrap().story.rows[0].top
+        );
+        assert_eq!(cold.table_rows[1][0].fragment_start, 2);
+        let warm = layout(&mut session);
+        assert_eq!(warm.layout.reuse.page_hits, 2);
+        assert_eq!(warm.table_rows, cold.table_rows);
     }
 
     #[test]

@@ -46,6 +46,34 @@ The inline PNG fixtures paint an image-only sheet and reuse its position
 when only the package pixels change.
 The minimum-line-spacing fixture reserves more physical row space
 without changing glyph wraps or caret bounds.
+The direct single-underline fixtures compare paint-only revisions with
+the same wraps, pagination, and body scalar geometry.
+The explicit left-tab fixtures compare selectable, glyphless advances
+and shape reuse after moving one declared stop.
+The simple-field fixtures render stored text without evaluating the
+instruction and keep the field paragraph read-only.
+The tracked-text fixtures display inserted but not deleted text,
+without accepting or rejecting the package revisions.
+The inline control fixtures render the same stored text when only the
+control tag changes, reusing layout and preserving the wrapper.
+The direct footnote fixtures compare a one-row and two-row note band.
+The reference moves when the larger note no longer fits on its old sheet.
+The multiple-footnote fixtures stack two note bands, reuse placement on a
+same-height text change, and move the second note with its reference on spill.
+Roman numbering fixtures preserve body positions when only label case changes.
+The two-level decimal fixtures show independent parent and child counters,
+default child restarts, and page reuse after a numbering-only edit.
+The direct-font fixtures change one paragraph's face without changing its
+text. The Rust, installed Python, and Wasm checks compare face slots,
+positioned geometry, and exact source-bound preview bytes.
+The inherited-font fixtures change only a base paragraph style's face.
+They cover direct precedence, alternate face metrics for empty paragraphs,
+and preview edits that preserve the style part.
+The trailing inline page-break fixtures move the successor without
+changing text offsets, preserve the original break during edits to the
+successor, and compare cached layout with a fresh opening.
+The split-row fixtures preserve the original table row identity on
+two sheets while exposing only the cell lines painted in each fragment.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

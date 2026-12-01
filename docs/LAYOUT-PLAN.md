@@ -200,6 +200,54 @@ These are dependency gates, not a requirement to wait before preparing
 independent fixtures or paint implementations. Record smaller issues as
 each contract is defined.
 
+### Completion gates
+
+- Record a tested layout or display policy for each layout-relevant feature
+  in the all-features catalog, including interactions that affect placement.
+  If a feature is deliberately excluded, document the exclusion and verify
+  that the engine rejects it rather than silently misplacing content.
+- Qualify pagination, caret movement, selection, editing, and package
+  preservation against independent fixtures and a representative Word and
+  LibreOffice document corpus. Compare cached reflow with fresh layout and
+  full export bytes across Rust, installed Python, and browser Wasm.
+- Measure cold open, edit reflow, and cache memory on large documents, and
+  publish the supported profile and measured limits before stabilizing
+  the layout APIs. Land all required fixes and qualification changes on
+  the default branch. PDF export is outside this assignment.
+
+### Guarded feature slices
+
+For [#154](https://github.com/ReinderVosDeWael/rocx/issues/154), an
+explicitly splittable fixed-grid row may flow across pages in whole
+visual cell-line bands. Preserve logical row and cell identity while
+exposing each fragment's half-open band range. Keep body hit testing
+separate. Mixed repeated headers, vertical merges, and explicit minimum
+row heights are outside the first splitting profile.
+
+For [#156](https://github.com/ReinderVosDeWael/rocx/issues/156), direct
+two-level decimal definitions supply `%1.` and `%1.%2.` with fixed
+gutters. Per-instance counters advance in body order; a new parent resets
+the child, and an orphan child is rejected. Numbering-only changes repaint
+labels without invalidating cached body placement. Deeper levels, explicit
+restart rules, overrides, and style-linked lists are deferred.
+
+For [#159](https://github.com/ReinderVosDeWael/rocx/issues/159), select
+one face per paragraph in an opt-in sized, single-section Latin profile.
+Match an exact caller-supplied face name against equal direct `ascii` and
+`hAnsi` declarations. Unqualified text uses the primary face. Reject
+unknown names, absent glyphs, mixed effective faces in a paragraph, and
+inherited or theme face selection. Existing single-face openings retain
+their current behavior. Bind font bytes to each session and key shaping,
+metrics, and outline lookup by face identity. Qualify with fonts of
+different units per em and colliding numeric glyph IDs, checking both
+face-only reflow and package-preserving edits.
+
+For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
+break-only run after ordinary text sets the existing physical break
+boundary before the next eligible paragraph in the same section. Do not
+add a glyph, row, scalar, or caret stop. Keep the source paragraph
+read-only and preserve the break markup on an edit to its successor.
+
 For #99, start with an explicit size-aware profile so the legacy uniform
 projection keeps its caller-supplied-size behavior. Resolve physical style
 parts on the `rocx` side; feed scalar ranges and sizes into shaping rather
@@ -337,6 +385,55 @@ explicit `atLeast` paragraph line height. Reserve the greater of the
 direct minimum and the font row's natural height. Retain baseline and
 caret bounds from the font; use the reserved height throughout page fit,
 keep rules, widow/orphan checks, and cache lookahead.
+
+For [#137](https://github.com/ReinderVosDeWael/rocx/issues/137), emit
+solid direct single underlines as separate per-page paint. Use the pinned
+font's underline position and thickness scaled to the run size, and the
+run's text color. Keep decoration out of shaping and pagination keys.
+
+For [#140](https://github.com/ReinderVosDeWael/rocx/issues/140), start
+with direct left tab stops on left-aligned unindented sectioned body
+paragraphs. A tab has a scalar range and advance but no glyph. Shape
+the text on either side independently from the stop positions. Keep stop
+positions with the wrapping inputs. Reject fallback stops, leaders, and
+tabbed hard rows that would require soft wrapping.
+
+For [#141](https://github.com/ReinderVosDeWael/rocx/issues/141), show
+eligible stored results of direct simple `DATE` and `TIME` fields as
+ordinary scalar text without evaluating the instruction. Mark their
+paragraphs read-only and keep instruction-only changes out of layout
+keys. Reject nested, complex, dirty, and out-of-profile fields.
+
+For [#143](https://github.com/ReinderVosDeWael/rocx/issues/143), show
+plain direct insertions and omit direct deletions in the final-text
+view. Scalar coordinates count only displayed text. Mark paragraphs
+with revisions read-only and leave all revision markup in the package.
+
+For [#145](https://github.com/ReinderVosDeWael/rocx/issues/145), start
+with unbound direct inline plain-text controls. Render stored text and
+refuse preview edits in their paragraphs. Do not resolve custom XML
+bindings or placeholders; leave control metadata out of layout keys.
+
+For [#147](https://github.com/ReinderVosDeWael/rocx/issues/147), start
+with a measured plain footnote block on the sheet containing its
+reference. Treat note paint as a separate story and qualify how its
+reservation affects body fit and cached lookahead before adding
+continuations or custom marks.
+The first profile has one trailing reference on one left-aligned body row,
+one ordinary note entry with a plain paragraph, and default numbering.
+Keep and widow rules are refused in these documents during this slice.
+
+[#152](https://github.com/ReinderVosDeWael/rocx/issues/152) allows one
+distinct reference per eligible paragraph, up to 64 per document. Number
+in reference order, regardless of source IDs or entry order. Reserve all
+notes on the sheet, with a gap before each note. A candidate row must fit
+with its own note as well as notes already placed. The page cache compares
+reservation heights only; note ink and marker numbers are repainted.
+
+For [#150](https://github.com/ReinderVosDeWael/rocx/issues/150), direct
+single-level `upperRoman` and `lowerRoman` reuse the decimal fixed
+tab/gutter contract. Counters run from 1 to 3999 and label changes do
+not enter body cache keys.
 
 ## Delivery order and exit tests
 

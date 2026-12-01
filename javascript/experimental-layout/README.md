@@ -124,11 +124,25 @@ geometry handles separately when done; old geometry remains readable.
 and direct Latin-size profile. The session still supplies one pinned face.
 The sized draft keeps the original single run's effective size across edits.
 
+For direct face selection, create a session with
+`ExperimentalLayoutSession.withDirectFonts(primaryName, primaryBytes,
+alternateName, alternateBytes, fontSize)` and call `openDirectFontPages(bytes)`.
+Each paragraph uses one of the supplied faces. `geometry.paragraphFontSlot`
+returns its slot (`0` for primary, `1` for alternate). Glyph IDs are face
+local: index outlines by `(slot, glyph ID)` and scale using that face's
+units per em. Existing page buffers are unchanged. This single-section
+profile resolves validated document defaults, paragraph style ancestors,
+and direct run overrides. It does not do fallback, theme resolution, or
+mixed-face lines.
+
 For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
 returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageMetrics(index)` for each sheet's section ordinal and `spec`.
 The handle has the same native one-shot preview methods as `openPages`;
 working drafts remain restricted to one section.
+A guarded final inline page-break run moves the following paragraph without
+adding text offsets. Its source paragraph is selectable but read-only;
+preview edits to the following paragraph preserve the break.
 
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.
@@ -150,6 +164,10 @@ Each cell contains page-local row coordinates and its own line geometry;
 table-only sheets have an empty body row buffer. Existing pages without
 tables return `[]`; missing pages return `undefined`. Cell text is not
 included in body hit testing or editing.
+Row fragments retain the original `row` index and report the half-open
+visual band range `fragment_start`/`fragment_end`. Each cell row's `line`
+indexes that cell's fragment-local `lines`; an exhausted cell still occupies
+its grid slot but has no lines to paint.
 Repeated leading header rows retain the original `row` index and are
 identified by `repeated_header`.
 Each cell's `row_span` is one for an ordinary cell, the covered row count
@@ -169,6 +187,16 @@ creating navigation targets.
 original body slot and declared size. `geometry.imagePng(partName)`
 copies the corresponding embedded bytes. This layer does not add text
 rows or caret stops.
+
+`geometry.pageUnderlines(index)` returns solid underline segments with
+page-local coordinates and source scalar ranges. A `null` RGB value
+uses the renderer's ordinary text color.
+
+`geometry.pageFootnoteJson(index)` returns JSON for the note band and its
+separately positioned body marker, or `undefined` if the sheet has no
+note. Neither the band nor the marker introduces editable body scalars.
+`geometry.pageFootnotesJson(index)` returns all note bands in body
+reference order (`"[]"` on a sheet with no notes).
 
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can

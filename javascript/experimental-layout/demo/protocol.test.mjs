@@ -23,7 +23,7 @@ function element() {
 async function setup(t) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
-    "colored", "linked", "pictured", "storyvariants", "oddsection",
+    "tablefragments", "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection", "directfonts",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -68,7 +68,7 @@ async function setup(t) {
   });
   const emptyPage = {
     index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
-    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [], linkRects: [],
+    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [], linkRects: [], underlines: [],
     images: [], spec: { width: 3203, height: 4608 },
   };
   const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
@@ -113,6 +113,50 @@ test("the same outline is painted at each glyph's resolved size", async (t) => {
   ]);
 });
 
+test("two face slots keep colliding glyph IDs and units per em separate", async (t) => {
+  const { controls, requests, reply, emptyPage, layout } = await setup(t);
+  controls.directfonts.click();
+  const request = requests.at(-1);
+  assert.equal(request.directFonts, true);
+  const page = {
+    ...emptyPage,
+    lines: Uint32Array.of(
+      0, 0, 0, 1, 600, 0, 1, 0, 0,
+      1, 0, 0, 1, 600, 1, 1, 0, 0,
+      1, 1, 1, 2, 600, 2, 1, 0, 0,
+    ),
+    rows: Int32Array.of(0, 0, 100, 500, 800, 900, 1, 0, 100, 1300, 1600, 1700, 1, 1, 100, 2100, 2400, 2500),
+    glyphs: Uint32Array.of(0, 0, 0, 600, 0, 0, 0, -20, 600, 0, 0, 0, 0, 600, 1),
+    glyphSizes: Int32Array.of(768, 768, 768),
+  };
+  reply({
+    type: "layout", id: request.id, revision: 1, source: "physical-direct-faces-alt.docx",
+    editable: false, alternateAtlas: { unitsPerEm: 1000, paths: ["M0 0L7 8Z"] },
+    pages: [{ ...page, fontSlots: Uint8Array.of(0, 1, 1) }],
+  });
+  const [defs, , body] = controls.pages.children[0].children;
+  assert.deepEqual(defs.children.map(({ attributes }) => attributes), [
+    { id: "page-0-face-0-glyph-0", d: "M0 0L1 1Z" },
+    { id: "page-0-face-1-glyph-0", d: "M0 0L7 8Z" },
+  ]);
+  assert.deepEqual(body.children.map(({ attributes }) => attributes), [
+    { href: "#page-0-face-0-glyph-0", transform: "translate(100 800) scale(0.375 -0.375)", "data-font-slot": "0" },
+    { href: "#page-0-face-1-glyph-0", transform: "translate(100 1580) scale(0.768 -0.768)", "data-font-slot": "1" },
+    { href: "#page-0-face-1-glyph-0", transform: "translate(100 2400) scale(0.768 -0.768)", "data-font-slot": "1" },
+  ]);
+  assert.equal(controls.editor.hidden, true);
+
+  controls.open.click();
+  const legacyRequest = requests.at(-1);
+  assert.equal(legacyRequest.directFonts, false);
+  layout(legacyRequest, true, undefined, undefined, page);
+  const [legacyDefs, , legacyBody] = controls.pages.children[0].children;
+  assert.equal(legacyDefs.children.length, 1);
+  assert.equal(legacyDefs.children[0].attributes.id, "page-0-glyph-0");
+  assert.equal(legacyBody.children[1].attributes.transform, "translate(100 1580) scale(0.375 -0.375)");
+  assert.equal(controls.editor.hidden, false);
+});
+
 test("row-local glyph colors affect only body uses, not shared paths or selection", async (t) => {
   const { controls, requests, reply, emptyPage } = await setup(t);
   controls.colored.click();
@@ -144,7 +188,7 @@ test("row-local glyph colors affect only body uses, not shared paths or selectio
         glyphs: [{ id: 0, x: 0, y: 0, fontSize: 512 }],
       }],
       tableRows: [{
-        body_index: 1, row: 0, cells: [{
+         body_index: 1, row: 0, fragment_start: 0, fragment_end: 1, cells: [{
           rows: [{ line: 0, x: 100, baseline: 2300 }],
           lines: [{ glyphs: [{ id: 0, x: 0, y: 0, font_size: 512 }] }],
         }],
@@ -181,6 +225,49 @@ test("row-local glyph colors affect only body uses, not shared paths or selectio
   assert.match(controls.status.textContent, /read-only.*scalar offset 2$/);
 });
 
+test("each table row fragment paints only its own cell placements", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.tablefragments.click();
+  const request = requests.at(-1);
+  assert.equal(request.tableRowFragments, true);
+  const cell = (x, baselines) => ({
+    rows: baselines.map((baseline, line) => ({ line, x, baseline })),
+    lines: baselines.map(() => ({ glyphs: [{ id: 0, x: 0, y: 0, font_size: 512 }] })),
+  });
+  const page = (index, start, end, cells) => ({
+    ...emptyPage, index,
+    tableRows: [{ body_index: 1, row: 0, fragment_start: start, fragment_end: end, cells }],
+  });
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-table-row-fragments.docx",
+    editable: false,
+    pages: [
+      page(0, 0, 2, [cell(100, [1600, 2400]), cell(800, [1600, 2400])]),
+      page(1, 2, 4, [cell(100, [800, 1600]), cell(800, [])]),
+    ],
+  });
+  const painted = controls.pages.children.map(({ children }) => {
+    const table = children.find(({ children }) => children.some((node) => "data-table-row" in node.attributes));
+    const [row] = table.children;
+    assert.equal(table.children.length, 1);
+    assert.equal(table.attributes["pointer-events"], "none");
+    return [row.attributes, row.children.map(({ children }) => children.map(({ attributes }) =>
+      [attributes.href, attributes.transform]))];
+  });
+  const row = (start, end) => ({
+    "data-table-row": "0", "data-body-index": "1",
+    "data-fragment-start": String(start), "data-fragment-end": String(end),
+  });
+  const uses = (page, x, ...baselines) => baselines.map((baseline) => [
+    `#page-${page}-glyph-0`, `translate(${x} ${baseline}) scale(0.25 -0.25)`,
+  ]);
+  assert.deepEqual(painted, [
+    [row(0, 2), [uses(0, 100, 1600, 2400), uses(0, 800, 1600, 2400)]],
+    [row(2, 4), [uses(1, 100, 800, 1600), []]],
+  ]);
+  assert.equal(controls.editor.hidden, true);
+});
+
 test("link rectangles are inert paint beneath ordinary body selection", async (t) => {
   const { controls, requests, reply, emptyPage } = await setup(t);
   controls.linked.click();
@@ -208,6 +295,47 @@ test("link rectangles are inert paint beneath ordinary body selection", async (t
   assert.equal(highlight.children[0].attributes.class, "selection");
   assert.equal(links.children[0].attributes.class, "link-region");
   assert.match(controls.status.textContent, /read-only.*scalar offset 8$/);
+});
+
+test("the underline sample paints copied segments without taking pointer input", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.underlined.click();
+  const request = requests.at(-1);
+  assert.equal(request.runUnderlines, true);
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-direct-underlines.docx", editable: false,
+    pages: [{ ...emptyPage, underlines: [{ left: 100, right: 300, top: 450, thickness: 24, rgb: [37, 60, 153] }] }],
+  });
+  const [, , ink] = controls.pages.children[0].children;
+  assert.deepEqual(ink.children[0].attributes, {
+    "data-underline": "", "pointer-events": "none", x: "100", y: "450", width: "200", height: "24",
+    fill: "rgb(37,60,153)",
+  });
+});
+
+test("footnote note and marker outlines paint without taking pointer input", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.footnoted.click();
+  const request = requests.at(-1);
+  assert.equal(request.footnotes, true);
+  const line = { glyphs: [{ id: 0, x: 10, y: 0, font_size: 512 }] };
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-direct-footnote-long.docx", editable: false,
+    pages: [{
+      ...emptyPage,
+      footnotes: [{
+        source_id: "1",
+        marker: [line],
+        marker_x: 100,
+        marker_baseline: 300,
+        story: { rows: [{ paragraph: 0, line: 0, x: 200, baseline: 650 }], layout: { paragraphs: [[line]] } },
+      }],
+    }],
+  });
+  const page = controls.pages.children[0];
+  const note = page.children.find((node) => node.attributes["data-footnote"] === "1");
+  assert.equal(note.attributes["pointer-events"], "none");
+  assert.equal(note.children.length, 2);
 });
 
 test("an image-only sheet paints internal bytes at the placement without a text hit", async (t) => {
@@ -345,7 +473,8 @@ test("fixed-grid cells paint page-local outlines on a sheet without body rows", 
     editable: false,
     pages: [emptyPage, {
       ...emptyPage, index: 1, tableRows: [{
-        body_index: 1, row: 0, x: 500, top: 500, bottom: 1900,
+        body_index: 1, row: 0, fragment_start: 0, fragment_end: 1,
+        x: 500, top: 500, bottom: 1900,
         cells: [{
           x: 500, width: 1000,
           rows: [{ line: 1, x: 618, baseline: 800 }, { line: 0, x: 620, baseline: 1600 }],
@@ -366,7 +495,9 @@ test("fixed-grid cells paint page-local outlines on a sheet without body rows", 
   assert.equal(body.children.length, 0, "cell glyphs do not create body ink");
   assert.equal(tableInk.attributes["pointer-events"], "none");
   const [row] = tableInk.children;
-  assert.deepEqual(row.attributes, { "data-table-row": "0", "data-body-index": "1" });
+  assert.deepEqual(row.attributes, {
+    "data-table-row": "0", "data-body-index": "1", "data-fragment-start": "0", "data-fragment-end": "1",
+  });
   assert.deepEqual(row.children.map((cell) => cell.attributes["data-table-cell"]), ["0", "1"]);
   assert.deepEqual(row.children.flatMap((cell) => cell.children.map(({ attributes }) => attributes)), [
     { href: "#page-1-glyph-0", transform: "translate(611 789) scale(0.25 -0.25)" },

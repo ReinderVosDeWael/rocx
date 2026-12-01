@@ -1,4 +1,9 @@
-# Layout test font
+# Layout test fonts
+
+Both fonts are fixture data only. Tests supply the pinned bytes; no system
+font lookup is required.
+
+## DejaVu Sans
 
 `DejaVuSans-subset.ttf` is a 52,736-byte test subset of DejaVu Sans 2.37
 (Debian `fonts-dejavu-core` 2.37-8, regular face). Source:
@@ -8,9 +13,53 @@ The subset was generated with HarfBuzz 10.2.0 using
 `hb_subset_input_unicode_set`, with otherwise default subset options:
 U+0020–007E, U+00A0–00FF, U+0300–036F, U+2010–2026, and U+1F600.
 The subset retains OpenType substitutions and positioning for the tests.
-It is shipped solely as fixture data; no system font lookup is required.
 
 SHA-256:
 
 - Source: `ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280`
 - Subset: `ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4`
+
+## Noto Sans derivative (#159)
+
+`NotoSans-subset.ttf` is a 23,936-byte subset of Noto Sans Regular 2.004
+from Debian `fonts-noto-core` 20201225-2 (`/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf`).
+Upstream: <https://github.com/notofonts/noto-fonts>. It is distributed solely
+under SIL OFL 1.1; see [LICENSE-NotoSans.txt](LICENSE-NotoSans.txt) for the
+full license and the font and Debian upstream copyright notices. Neither
+the source font's name records nor `/usr/share/doc/fonts-noto-core/copyright`
+declares a Reserved Font Name. The source identifies Noto as a Google LLC
+trademark. The derivative uses **Rocx Layout Fixture Sans** as its internal
+family name, with its own full, unique, and PostScript names. The file name
+identifies the source, not the derivative's family name. Embedded copyright,
+trademark, and OFL notices are unchanged.
+
+Regenerate from this directory using Python 3 and HarfBuzz 10.2.0 (Debian
+`libharfbuzz0b` and `libharfbuzz-subset0` 10.2.0-1):
+
+```sh
+python3 -B generate-noto-subset.py /usr/share/fonts/truetype/noto/NotoSans-Regular.ttf NotoSans-subset.ttf
+sha256sum NotoSans-subset.ttf
+```
+
+The Unicode cmap is limited to printable ASCII (U+0020–007E).
+HarfBuzz's default glyph closure retains OpenType shaping, including the
+`fi` ligature. Generation also retains source name IDs 0–14, then replaces
+IDs 1, 3, 4, and 6 and rebuilds the TrueType checksums.
+
+SHA-256:
+
+- Source: `89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d`
+- Debian copyright file: `075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125`
+- Subset: `0afd785d3eb73a66dcd69e9c9fa64426705d07b4812d6945aa60731812c5c208`
+
+HarfBuzz 10.2.0 shaped the following probes with default features:
+
+| Fixture | UPEM | `A` glyph ID | `A` extents (x/y bearing, width/height in font units) | `fi` glyph IDs | `f` and `i` shaped separately |
+| --- | ---: | ---: | --- | --- | --- |
+| Noto derivative | 1000 | 34 | `(0, 717, 638, -717)` | `[108]` | `[71]`, `[74]` |
+| DejaVu Sans | 2048 | 34 | `(16, 1493, 1368, -1493)` | `[347]` | `[71]`, `[74]` |
+
+`A` collides by glyph ID but has different normalized outline extents.
+An independent Pillow/FreeType rendering of `A` at 72 px on an identical
+baseline differed at 637 pixels. Use `fi` within one shape span versus
+`f` and `i` in separately shaped spans to exercise keep/split behavior.

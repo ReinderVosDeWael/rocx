@@ -154,33 +154,133 @@ Firefox verifies the painted cells and body-only selection.
 [PR #118](https://github.com/ReinderVosDeWael/rocx/pull/118) landed on `main`.
 [Horizontal cell spans (#117)](https://github.com/ReinderVosDeWael/rocx/issues/117)
 reuse the same renderer with cell widths taken from the covered grid
-columns ([PR #120](https://github.com/ReinderVosDeWael/rocx/pull/120)).
+columns; [PR #120](https://github.com/ReinderVosDeWael/rocx/pull/120) landed on `main`.
 [Repeated table headers (#119)](https://github.com/ReinderVosDeWael/rocx/issues/119)
-reserve space for leading header rows on continuation sheets.
+reserve space for leading header rows on continuation sheets
+([PR #122](https://github.com/ReinderVosDeWael/rocx/pull/122), landed).
 [Vertical table merges (#121)](https://github.com/ReinderVosDeWael/rocx/issues/121)
-keep connected row groups on one sheet ([PR #124](https://github.com/ReinderVosDeWael/rocx/pull/124)).
+keep connected row groups on one sheet
+([PR #124](https://github.com/ReinderVosDeWael/rocx/pull/124), landed).
 [Direct minimum table row heights
-(#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) follow that
-slice. [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
+(#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) landed in
+[PR #126](https://github.com/ReinderVosDeWael/rocx/pull/126).
+[Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
-([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128)).
+([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
 [First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
 select margin paint from the actual sheet after repagination
-([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130)).
+([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130), landed).
 [Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
 add a blank sheet only when a later section requests it
-([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132)).
+([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132), landed).
 [Inline hyperlinks (#131)](https://github.com/ReinderVosDeWael/rocx/issues/131)
 add source-mapped regions without changing shape keys
-([PR #134](https://github.com/ReinderVosDeWael/rocx/pull/134)).
+([PR #134](https://github.com/ReinderVosDeWael/rocx/pull/134), landed).
 [Inline PNG images (#133)](https://github.com/ReinderVosDeWael/rocx/issues/133)
 are the first atomic drawing layout slice
-([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136)).
+([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136), landed).
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
-reserves additional row space without rewrapping or enlarging text hit boxes.
+reserves additional row space without rewrapping or enlarging text hit boxes
+([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).
 [Single run underlines (#137)](https://github.com/ReinderVosDeWael/rocx/issues/137)
-are the next decoration-only paint layer.
-General table row fragmentation remains separate.
+add decoration-only paint ([PR #139](https://github.com/ReinderVosDeWael/rocx/pull/139)).
+[Explicit left tabs (#140)](https://github.com/ReinderVosDeWael/rocx/issues/140)
+add selectable advances without glyphs
+([PR #142](https://github.com/ReinderVosDeWael/rocx/pull/142)).
+[Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
+display stored text without evaluation or preview edits in the field paragraph
+([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).
+[Direct tracked revisions (#143)](https://github.com/ReinderVosDeWael/rocx/issues/143)
+display inserted text and omit deleted text without changing the package
+([PR #146](https://github.com/ReinderVosDeWael/rocx/pull/146)).
+[Inline plain-text controls (#145)](https://github.com/ReinderVosDeWael/rocx/issues/145)
+display stored text without resolving bindings or placeholders
+([PR #148](https://github.com/ReinderVosDeWael/rocx/pull/148)).
+[Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
+are the next page-space reservation milestone. The independent fixture pair
+is schema- and relationship-validated; only the stored note text differs.
+The guarded engine reserves the note band on the reference sheet and paints
+its marker without adding body scalar offsets. Exact-fit, cached reflow,
+36 native/Wasm parity cases, installed Python, and Firefox passed locally
+([PR #149](https://github.com/ReinderVosDeWael/rocx/pull/149)).
+[Multiple footnotes (#152)](https://github.com/ReinderVosDeWael/rocx/issues/152)
+stack distinct notes in body reference order and spill only with their
+own reference rows. Exact fit, warm/cold placement, 38 native/Wasm
+parity cases, installed Python, and Firefox passed locally
+([PR #153](https://github.com/ReinderVosDeWael/rocx/pull/153)).
+[Direct Roman list labels (#150)](https://github.com/ReinderVosDeWael/rocx/issues/150)
+extend the fixed-gutter list profile without changing body scalar positions.
+Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed
+locally ([PR #151](https://github.com/ReinderVosDeWael/rocx/pull/151)).
+[Table row fragmentation (#154)](https://github.com/ReinderVosDeWael/rocx/issues/154)
+splits explicitly enabled fixed-grid rows at whole cell-line bands, without
+mixed vertical merges, repeated headers, or explicit minimum row heights.
+Warm/cold layout, 39 native/Wasm parity cases, installed Python, and Firefox
+passed locally ([PR #155](https://github.com/ReinderVosDeWael/rocx/pull/155)).
+[Two-level decimal lists (#156)](https://github.com/ReinderVosDeWael/rocx/issues/156)
+use the current parent number for direct child items and restart counting
+under each new parent; existing single-level decimal and Roman lists remain
+unchanged. Rust, 40 native/Wasm parity cases, installed Python, and Firefox
+passed locally ([PR #157](https://github.com/ReinderVosDeWael/rocx/pull/157)).
+Overrides and explicit restart settings are deferred.
+[Application-authored corpus (#158)](https://github.com/ReinderVosDeWael/rocx/issues/158)
+has a verified Writer admission baseline
+([PR #160](https://github.com/ReinderVosDeWael/rocx/pull/160)).
+Actual Word-authored samples still need verified provenance. The first Writer round-trip probe
+rejected `w:pgNumType/@w:fmt` (page-number format, not paper size); don't
+treat that as a pagination result. Capture the exact first rejection per
+fixture before changing a guard, then advance accepted cases one property
+at a time.
+The unmodified Writer baseline now isolates `gridCharSpace` for the
+single-column document and `columnCount` for the two-column counterpart.
+Neither publishes geometry at this baseline. The exact diagnostics agree
+in native Rust, installed Python, and Wasm (41 parity tests passed locally).
+[Inactive Writer grid metadata (#161)](https://github.com/ReinderVosDeWael/rocx/issues/161)
+no longer blocks the single-column fixture when the grid is explicitly
+disabled. Active grid modes and columns remain guarded. The next rejection
+is `pageFormat`; the sectioned profile must handle explicit decimal
+numbering without implying support for active numbering fields or restarts.
+Native Rust, installed Python, and all 41 native/Wasm parity tests
+passed locally ([PR #162](https://github.com/ReinderVosDeWael/rocx/pull/162)).
+[Explicit decimal page numbering (#163)](https://github.com/ReinderVosDeWael/rocx/issues/163)
+allows only the explicit default format in the sectioned profile. The
+single-column Writer fixture now reaches `w:formProt`; two columns are
+still rejected. Rust, installed Python, and 41 native/Wasm parity tests
+passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
+[Writer section defaults (#165)](https://github.com/ReinderVosDeWael/rocx/issues/165)
+admit explicitly disabled form protection and horizontal left-to-right
+section direction. On the combined tree, the single-column Writer fixture
+rejects an unsupported inline page break before style validation; two
+columns still reject.
+Rust, installed Python and 41 native/Wasm parity tests passed locally
+([PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)).
+[Writer hyphenation suppression (#168)](https://github.com/ReinderVosDeWael/rocx/issues/168)
+accepts explicit suppression in sectioned document defaults. Active
+dictionary hyphenation without suppression remains rejected. The focused
+guard tests cover suppression independently of the corpus fixture's
+earlier inline page-break rejection. Native Rust,
+installed Python and all 41 native/Wasm parity tests passed locally
+([PR #170](https://github.com/ReinderVosDeWael/rocx/pull/170)).
+[Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
+implements an opt-in caller-supplied catalog with one effective face per
+paragraph and face-aware caching and outline lookup. Pinned DejaVu and Noto
+fixtures differ in units per em and have colliding numeric glyph IDs.
+Rust, all 42 native/Wasm parity cases, TypeScript, installed Python preview
+byte parity, and Firefox passed locally
+([PR #166](https://github.com/ReinderVosDeWael/rocx/pull/166)). Mixed faces,
+fallback and bidi are later gates. Remove completed worktrees after checking
+for session use and uncommitted files.
+[Trailing inline page breaks (#169)](https://github.com/ReinderVosDeWael/rocx/issues/169)
+are implemented in [PR #171](https://github.com/ReinderVosDeWael/rocx/pull/171).
+An eligible final standalone break run moves its ordinary
+successor to the next sheet without adding a scalar or glyph. The break
+paragraph is read-only; successor preview edits must preserve the break.
+Native tests, Clippy, 43 native/Wasm parity cases, and installed Python
+passed, including preservation of the page-break paragraph markup.
+[Inherited Latin faces (#20)](http://forgejo.home/reinder/rocx/issues/20)
+now resolve validated document defaults and paragraph-style ancestors,
+including empty-row metrics. Native integration passed. This slice does
+not add script routing or independently admit the original Writer file.
 
 ## Active interface milestone: local MCP server (#52)
 

@@ -5,12 +5,14 @@ import init, {
   type ExperimentalLayoutGlyphColorSpan,
   type ExperimentalLayoutImagePlacement,
   type ExperimentalLayoutLinkRegion,
+  type ExperimentalLayoutUnderlineSegment,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
   type ExperimentalLayoutPageStory,
   type ExperimentalLayoutSelectionRect,
   type ExperimentalLayoutTableRow,
   type ExperimentalLayoutVisualPosition,
+  type ExperimentalOpenedPages,
   type ExperimentalSectionedPages,
   type ExperimentalWorkingPages,
 } from "./pkg/rocx.js";
@@ -80,6 +82,15 @@ void blank;
 // @ts-expect-error The page index is numeric.
 physical.isParityBlank("0");
 const tableRow = tableRows?.[0];
+if (tableRow) {
+  const fragmentStart: number = tableRow.fragment_start;
+  const fragmentEnd: number = tableRow.fragment_end;
+  // @ts-expect-error Fragment fields retain their Rust spelling.
+  tableRow.fragmentStart;
+  // @ts-expect-error Fragment fields are read-only.
+  tableRow.fragment_end = 4;
+  void [fragmentStart, fragmentEnd];
+}
 const cell = tableRow?.cells[0];
 const placement = cell?.rows[0];
 if (tableRow && cell && placement) {
@@ -127,6 +138,19 @@ physical.pageGlyphColors("0");
 // @ts-expect-error Only physical snapshots have glyph colors.
 snapshot.pageGlyphColors(0);
 const links: readonly ExperimentalLayoutLinkRegion[] | undefined = physical.pageLinks(0);
+const underlines: readonly ExperimentalLayoutUnderlineSegment[] | undefined = physical.pageUnderlines(0);
+const footnote: string | undefined = physical.pageFootnoteJson(0);
+const footnotes: string | undefined = physical.pageFootnotesJson(0);
+void footnotes;
+void footnote;
+// @ts-expect-error page indices are numbers
+physical.pageFootnoteJson("0");
+// @ts-expect-error page indices are numbers
+physical.pageFootnotesJson("0");
+const underlineColor: readonly [number, number, number] | null | undefined = underlines?.[0]?.rgb;
+void underlineColor;
+// @ts-expect-error page indices are numbers
+physical.pageUnderlines("0");
 const link = links?.[0];
 if (link) {
   const { paragraph, start, end }: { paragraph: number; start: number; end: number } = link;
@@ -221,6 +245,33 @@ session.openSizedPages([0]);
 sizedGeometry.free();
 sized.free();
 void firstSize;
+const directFonts = ExperimentalLayoutSession.withDirectFonts(
+  "Primary", new Uint8Array(), "Alternate", new Uint8Array(), 768,
+);
+const directOpened: ExperimentalOpenedPages = directFonts.openDirectFontPages(new Uint8Array());
+const directGeometry = directOpened.geometry();
+const slot: 0 | 1 | undefined = directGeometry.paragraphFontSlot(0);
+// @ts-expect-error A body index may have no slot.
+const requiredSlot: 0 | 1 = directGeometry.paragraphFontSlot(0);
+// @ts-expect-error The catalog takes interleaved names and byte buffers.
+ExperimentalLayoutSession.withDirectFonts("Primary", "Alternate", new Uint8Array(), new Uint8Array(), 768);
+// @ts-expect-error Font size is numeric.
+ExperimentalLayoutSession.withDirectFonts("Primary", new Uint8Array(), "Alternate", new Uint8Array(), "768");
+// @ts-expect-error Direct-font opening requires DOCX bytes.
+directFonts.openDirectFontPages([0]);
+// @ts-expect-error Paragraph slots require a numeric body index.
+directGeometry.paragraphFontSlot("0");
+// @ts-expect-error Only physical snapshots expose paragraph font slots.
+snapshot.paragraphFontSlot(0);
+const directPage = directGeometry.page(0);
+if (directPage) {
+  const transfer: Transferable[] = [directPage.rows.buffer, directPage.glyphs.buffer];
+  void transfer;
+}
+directGeometry.free();
+directOpened.free();
+directFonts.free();
+void [slot, requiredSlot];
 const sectioned: ExperimentalSectionedPages = session.openSizedSectionPages(new Uint8Array());
 const sectionedRevision: number = sectioned.revision;
 const sectionedGeometry = sectioned.geometry();

@@ -23,6 +23,10 @@ pub struct OpenedPages {
 pub struct SectionedPages(BoundPages);
 
 struct BoundPages {
+    field_paragraphs: Vec<usize>,
+    control_paragraphs: Vec<usize>,
+    revision_paragraphs: Vec<usize>,
+    page_break_paragraphs: Vec<usize>,
     source: ImportedDocument,
     geometry: Arc<PhysicalSnapshot>,
 }
@@ -111,6 +115,36 @@ impl LayoutSession {
         self.open_profile(bytes, true)
     }
 
+    /// Open a guarded single-section DOCX whose paragraphs each use one
+    /// effective face from the session's direct font catalog.
+    pub fn open_direct_font_pages(&mut self, bytes: &[u8]) -> Result<OpenedPages, String> {
+        let (primary, alternate) = self
+            .direct_font_names()
+            .ok_or("direct font opening requires a two-face catalog")?;
+        let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
+        let Projection {
+            text,
+            page: spec,
+            styles,
+            sizes,
+            face_slots,
+            ..
+        } = crate::import::section_direct_font_flow(&source, self.size, primary, alternate)?;
+        let geometry =
+            Arc::new(self.layout_direct_font_pages(&text, spec, &styles, &sizes, &face_slots)?);
+        Ok(OpenedPages {
+            spec,
+            bound: BoundPages {
+                source,
+                geometry,
+                field_paragraphs: Vec::new(),
+                control_paragraphs: Vec::new(),
+                revision_paragraphs: Vec::new(),
+                page_break_paragraphs: Vec::new(),
+            },
+        })
+    }
+
     fn open_profile(&mut self, bytes: &[u8], sized: bool) -> Result<OpenedPages, String> {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
         let Projection {
@@ -123,7 +157,14 @@ impl LayoutSession {
         let geometry = Arc::new(self.layout_bound_pages(&text, spec, &styles, &sizes)?);
         Ok(OpenedPages {
             spec,
-            bound: BoundPages { source, geometry },
+            bound: BoundPages {
+                source,
+                geometry,
+                field_paragraphs: Vec::new(),
+                control_paragraphs: Vec::new(),
+                revision_paragraphs: Vec::new(),
+                page_break_paragraphs: Vec::new(),
+            },
         })
     }
 
@@ -141,8 +182,15 @@ impl LayoutSession {
             even_page_stories,
             tables,
             colors,
+            underlines,
+            tab_stops,
+            field_paragraphs,
+            control_paragraphs,
+            revision_paragraphs,
+            page_break_paragraphs,
             links,
             images,
+            footnotes,
             ..
         } = crate::import::sectioned_flow(&source, self.size)?;
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
@@ -154,10 +202,13 @@ impl LayoutSession {
             &styles,
             &sizes,
             crate::physical::SectionAssets {
+                footnotes: &footnotes,
+                tab_stops: &tab_stops,
                 tables: &tables,
                 images: &images,
                 paint: crate::hyperlinks::BodyPaint {
                     colors: &colors,
+                    underlines: &underlines,
                     links: &links,
                 },
             },
@@ -167,6 +218,10 @@ impl LayoutSession {
         Ok(SectionedPages(BoundPages {
             source,
             geometry: Arc::new(geometry),
+            field_paragraphs,
+            control_paragraphs,
+            revision_paragraphs,
+            page_break_paragraphs,
         }))
     }
 
@@ -180,14 +235,22 @@ impl LayoutSession {
                 page,
                 styles,
                 sizes: Vec::new(),
+                face_slots: Vec::new(),
                 draft_sizes: Vec::new(),
                 sections: Vec::new(),
                 story_margins: Vec::new(),
                 even_page_stories: false,
                 tables: Vec::new(),
                 colors: Vec::new(),
+                underlines: Vec::new(),
+                tab_stops: Vec::new(),
+                field_paragraphs: Vec::new(),
+                control_paragraphs: Vec::new(),
+                revision_paragraphs: Vec::new(),
+                page_break_paragraphs: Vec::new(),
                 links: Vec::new(),
                 images: Vec::new(),
+                footnotes: Vec::new(),
             })
         }
     }
@@ -433,14 +496,36 @@ impl SectionedPages {
 }
 
 impl BoundPages {
+    fn ensure_editable_paragraph(&self, paragraph: usize) -> Result<(), String> {
+        if self.page_break_paragraphs.binary_search(&paragraph).is_ok() {
+            return Err("inline page-break paragraphs are read-only in this layout profile".into());
+        }
+        if self.geometry.has_footnote_reference(paragraph) {
+            return Err(
+                "footnote reference paragraphs are read-only in this layout profile".into(),
+            );
+        }
+        if self.geometry.has_hyperlink(paragraph) {
+            return Err("hyperlink paragraphs are read-only in this layout profile".into());
+        }
+        if self.field_paragraphs.binary_search(&paragraph).is_ok() {
+            return Err("simple field paragraphs are read-only in this layout profile".into());
+        }
+        if self.control_paragraphs.binary_search(&paragraph).is_ok() {
+            return Err("content control paragraphs are read-only in this layout profile".into());
+        }
+        if self.revision_paragraphs.binary_search(&paragraph).is_ok() {
+            return Err("tracked revision paragraphs are read-only in this layout profile".into());
+        }
+        Ok(())
+    }
+
     fn preview_insert(&self, page: usize, x: i32, y: i32, text: &str) -> Result<Vec<u8>, String> {
         let (index, offset) = self
             .geometry
             .hit_test(page, x, y)
             .ok_or("no text at page point")?;
-        if self.geometry.has_hyperlink(index) {
-            return Err("hyperlink paragraphs are read-only in this layout profile".into());
-        }
+        self.ensure_editable_paragraph(index)?;
         let Some(BodyBlock::Paragraph(p)) = self.source.body().get(index) else {
             return Err("source paragraph not found".into());
         };
@@ -472,9 +557,7 @@ impl BoundPages {
         } else {
             (focus, anchor)
         };
-        if self.geometry.has_hyperlink(start.paragraph) {
-            return Err("hyperlink paragraphs are read-only in this layout profile".into());
-        }
+        self.ensure_editable_paragraph(start.paragraph)?;
         for endpoint in [start, end] {
             self.geometry
                 .caret_box(endpoint, Affinity::Upstream)

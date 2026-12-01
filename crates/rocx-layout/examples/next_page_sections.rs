@@ -6,11 +6,19 @@ use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: next_page_sections FONT INPUT [--edit|--story-edit|--list-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--keep-oversized]";
+    let usage = "usage: next_page_sections FONT INPUT [--diagnostic|--edit|--story-edit|--list-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit|--control-edit|--inline-break-edit|--keep-oversized]";
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
     let edit = match args.next() {
         None => None,
+        Some(mode) if mode == "--diagnostic" && args.next().is_none() => {
+            let error = LayoutSession::new(font, 768)?
+                .open_sized_section_pages(&input)
+                .err()
+                .ok_or("expected the input to be rejected")?;
+            println!("{}", serde_json::to_string(&error)?);
+            return Ok(());
+        }
         Some(mode) if mode == "--edit" && args.next().is_none() => Some(TextPoint {
             paragraph: 3,
             offset: 3,
@@ -24,7 +32,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             offset: 5,
         }),
         Some(mode)
-            if (mode == "--table-edit" || mode == "--image-edit" || mode == "--spacing-edit")
+            if (mode == "--table-edit"
+                || mode == "--image-edit"
+                || mode == "--spacing-edit"
+                || mode == "--footnote-edit")
                 && args.next().is_none() =>
         {
             Some(TextPoint {
@@ -33,7 +44,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
         }
         Some(mode)
-            if (mode == "--color-edit" || mode == "--link-edit") && args.next().is_none() =>
+            if (mode == "--color-edit"
+                || mode == "--link-edit"
+                || mode == "--underline-edit"
+                || mode == "--tab-edit"
+                || mode == "--field-edit"
+                || mode == "--revision-edit"
+                || mode == "--control-edit"
+                || mode == "--inline-break-edit")
+                && args.next().is_none() =>
         {
             Some(TextPoint {
                 paragraph: 1,
@@ -86,6 +105,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "parityBlank": geometry.is_parity_blank(page),
                     "links": geometry.page_links(page),
                     "images": geometry.page_images(page),
+                    "underlines": geometry.page_underlines(page),
+                    "footnote": geometry.page_footnote(page),
+                    "footnotes": geometry.page_footnotes(page),
                 })
             })
             .collect();

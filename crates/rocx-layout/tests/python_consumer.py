@@ -149,6 +149,20 @@ def check(args, target):
         check_direct_hyperlinks(session, target)
         check_inline_png(session, target)
         check_minimum_line_spacing(session, target)
+        check_direct_underlines(session, target)
+        check_direct_left_tabs(session, target)
+        check_stored_simple_fields(session, target)
+        check_final_text_revisions(session, target)
+        check_inline_plain_text_controls(session, target)
+        check_direct_footnotes(session, target)
+        check_multiple_footnotes(session, target)
+        check_table_row_fragments(session, target)
+        check_roman_lists(session, target)
+        check_two_level_lists(session, target)
+        check_application_corpus(session, target)
+        check_direct_fonts(target)
+        check_inherited_fonts(target)
+        check_trailing_inline_break(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -696,6 +710,386 @@ def check_minimum_line_spacing(session, target):
     formatting = Document(BytesIO(edited)).paragraphs[1].paragraph_format
     assert formatting.line_spacing_rule == WD_LINE_SPACING.AT_LEAST
     assert formatting.line_spacing.pt == 20
+
+
+def check_direct_underlines(session, target):
+    from docx import Document
+
+    for suffix in ("-plain", ""):
+        path = TESTS / "fixtures" / f"physical-direct-underlines{suffix}.docx"
+        data = path.read_bytes()
+        source = session.open_sized_section_pages(data)
+        snapshot = source.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == 2
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_underlines_json(page)) == output["underlines"]
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+        assert snapshot.page_underlines_json(2) is None
+        if not suffix:
+            caret = snapshot.caret_box(1, 2, downstream=True)
+            edited = source.preview_insert(caret.page, caret.x, caret.top, "!")
+            assert edited == native_output(target, "next_page_sections", path, "--underline-edit")
+            doc = Document(BytesIO(edited))
+            assert [run.underline for run in doc.paragraphs[0].runs] == [True, True, None]
+            assert doc.paragraphs[1].text == "Af!ter"
+            with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+                assert before.namelist() == after.namelist()
+                assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_direct_left_tabs(session, target):
+    from docx import Document
+
+    for suffix, expected in (("", 1920), ("-alt", 2240)):
+        path = TESTS / "fixtures" / f"physical-direct-left-tabs{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == 1
+        assert json.loads(snapshot.page_json(0)) == native[0]["rows"]
+        for start, end in ((1, 2), (5, 6)):
+            rect, = snapshot.selection_rects((0, start), (0, end))
+            assert rect.right == expected
+            assert snapshot.hit_test(0, rect.right - 1, rect.top) == (0, end)
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--tab-edit")
+        doc = Document(BytesIO(edited))
+        assert [p.text for p in doc.paragraphs] == ["A\tB\nC\tD", "Af!ter"]
+        assert doc.paragraphs[0].paragraph_format.tab_stops[0].position.twips == (400 if not suffix else 500)
+
+
+def check_stored_simple_fields(session, target):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    for suffix, instruction in (("", "DATE"), ("-alt", "TIME")):
+        path = TESTS / "fixtures" / f"physical-stored-simple-field{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == 2
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+        assert len(snapshot.selection_rects((0, 4), (0, 15))) == 2
+        caret = snapshot.caret_box(0, 4, downstream=True)
+        expect_value_error(opened.preview_insert, caret.page, caret.x, caret.top, "!")
+        after = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(after.page, after.x, after.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--field-edit")
+        doc = Document(BytesIO(edited))
+        field, = doc.paragraphs[0]._p.xpath("./w:fldSimple")
+        assert field.get(qn("w:instr")) == instruction
+        assert field.find(f"{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
+        assert doc.paragraphs[1].text == "Af!ter"
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_final_text_revisions(session, target):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    for suffix, author, deleted in (("", "Casey", "Dropped"), ("-alt", "Taylor", "Another deleted value")):
+        path = TESTS / "fixtures" / f"physical-final-text-revisions{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == 2
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+        assert len(snapshot.selection_rects((0, 4), (0, 15))) == 2
+        caret = snapshot.caret_box(0, 4, downstream=True)
+        expect_value_error(opened.preview_insert, caret.page, caret.x, caret.top, "!")
+        after = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(after.page, after.x, after.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--revision-edit")
+        first, second = Document(BytesIO(edited)).paragraphs
+        delete, insert = first._p.xpath("./w:del | ./w:ins")
+        assert [node.get(qn("w:author")) for node in (delete, insert)] == [author, author]
+        assert delete.find(f"{qn('w:r')}/{qn('w:delText')}").text == deleted
+        assert insert.find(f"{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
+        assert second.text == "Af!ter"
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_inline_plain_text_controls(session, target):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    for suffix, tag in (("", "Original"), ("-alt", "Alternate")):
+        path = TESTS / "fixtures" / f"physical-inline-plain-text-control{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == 2
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+        assert len(snapshot.selection_rects((0, 4), (0, 15))) == 2
+        caret = snapshot.caret_box(0, 4, downstream=True)
+        expect_value_error(opened.preview_insert, caret.page, caret.x, caret.top, "!")
+        after = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(after.page, after.x, after.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--control-edit")
+        first, second = Document(BytesIO(edited)).paragraphs
+        control, = first._p.xpath("./w:sdt")
+        assert control.find(f"{qn('w:sdtPr')}/{qn('w:tag')}").get(qn("w:val")) == tag
+        assert control.find(f"{qn('w:sdtContent')}/{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
+        assert second.text == "Af!ter"
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_direct_footnotes(session, target):
+    for page, suffix in enumerate(("", "-long")):
+        path = TESTS / "fixtures" / f"physical-direct-footnote{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == page + 2
+        note = json.loads(snapshot.page_footnote_json(page))
+        expected = native[page]["footnote"]
+        del note["story"]["layout"]["reuse"], expected["story"]["layout"]["reuse"]
+        assert note == expected
+        assert snapshot.page_footnote_json(snapshot.page_count) is None
+        row = note["story"]["rows"][0]
+        assert snapshot.hit_test(page, row["x"], row["top"]) is None
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--footnote-edit")
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_roman_lists(session, target):
+    for suffix, expected in (("", ["IV.", "V.", "IV.", "VI.", "V."]),
+                             ("-lower", ["iv.", "v.", "iv.", "vi.", "v."])):
+        path = TESTS / "fixtures" / f"physical-roman-lists{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native)
+        names = []
+        for page, reference in enumerate(native):
+            labels = json.loads(snapshot.page_list_labels_json(page))
+            assert labels == reference["labels"]
+            names.extend(label["text"] for label in labels)
+        assert names == expected
+        caret = snapshot.caret_box(3, 5, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--list-edit")
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.read("word/numbering.xml") == after.read("word/numbering.xml")
+
+
+def check_trailing_inline_break(session, target):
+    from docx import Document
+    from lxml import etree
+
+    for suffix in ("-flat", ""):
+        path = TESTS / "fixtures" / f"physical-trailing-page-break{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == (1 if suffix else 2)
+        for page, expected in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == expected["rows"]
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        assert caret.page == (0 if suffix else 1)
+        if not suffix:
+            before = snapshot.caret_box(0, 6, downstream=True)
+            try:
+                opened.preview_insert(before.page, before.x, before.top, "!")
+            except ValueError as error:
+                assert "read-only" in str(error)
+            else:
+                raise AssertionError("page-break source unexpectedly accepted a text preview")
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--inline-break-edit")
+        original = Document(BytesIO(source))
+        updated = Document(BytesIO(edited))
+        assert updated.paragraphs[1].text == "Af!ter"
+        # Compare the paragraph itself, not unused namespace declarations
+        # inherited from the reserialized document root.
+        before_xml = etree.tostring(original.paragraphs[0]._p, method="c14n", exclusive=True)
+        after_xml = etree.tostring(updated.paragraphs[0]._p, method="c14n", exclusive=True)
+        assert before_xml == after_xml
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_direct_fonts(target):
+    from docx import Document
+
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        "Layout Primary", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+    legacy = LayoutSession(FONT.read_bytes(), 768)
+    first = TESTS / "fixtures" / "physical-direct-faces.docx"
+    try:
+        legacy.open_direct_font_pages(first.read_bytes())
+    except ValueError as error:
+        assert "two-face catalog" in str(error)
+    else:
+        raise AssertionError("direct face opening accepted a legacy session")
+    for revision, suffix in enumerate(("", "-alt")):
+        path = TESTS / "fixtures" / f"physical-direct-faces{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_direct_font_pages(source)
+        snapshot = opened.geometry
+        assert [snapshot.paragraph_font_slot(p) for p in range(4)] == [0, revision, 1, None]
+        native = json.loads(native_output(target, "direct_font_pages", alternate, path))
+        assert len(native) == snapshot.page_count
+        for page, rows in enumerate(native):
+            assert [row + [snapshot.paragraph_font_slot(row[0]["paragraph"])]
+                    for row in json.loads(snapshot.page_json(page))] == rows
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "direct_font_pages", alternate, path, "--edit")
+        authored = Document(BytesIO(edited)).paragraphs[2]
+        assert authored.text == "Sh!ared word"
+        assert all(run.font.name == "Layout Alternate" for run in authored.runs)
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_inherited_fonts(target):
+    from docx import Document
+
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        "Layout Primary", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+    for suffix, slots in (("", [0, 1, 1, 1]), ("-alt", [0, 0, 1, 0])):
+        path = TESTS / "fixtures" / f"physical-inherited-faces{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_direct_font_pages(source)
+        snapshot = opened.geometry
+        assert [snapshot.paragraph_font_slot(p) for p in range(4)] == slots
+        native = json.loads(native_output(target, "direct_font_pages", alternate, path))
+        assert len(native) == snapshot.page_count
+        for page, rows in enumerate(native):
+            assert [row + [snapshot.paragraph_font_slot(row[0]["paragraph"])]
+                    for row in json.loads(snapshot.page_json(page))] == rows
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "direct_font_pages", alternate, path, "--inherited-edit")
+        authored = Document(BytesIO(edited)).paragraphs[1]
+        assert authored.text == "Sh!ared word"
+        assert authored.style.style_id == "FixtureFaceLeaf"
+        assert all(run.font.name is None for run in authored.runs)
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+        reopened = session.open_direct_font_pages(edited).geometry
+        assert [reopened.paragraph_font_slot(p) for p in range(4)] == slots
+
+
+def check_application_corpus(session, target):
+    for name in ("writer-single-column.docx", "writer-two-columns.docx"):
+        path = TESTS / "fixtures" / "application-corpus" / name
+        # Cargo can emit build diagnostics on stderr even with --quiet.
+        expected = json.loads(native_output(target, "next_page_sections", path, "--diagnostic"))
+        try:
+            session.open_sized_section_pages(path.read_bytes())
+        except ValueError as error:
+            assert str(error) == expected
+        else:
+            raise AssertionError(f"{name} unexpectedly returned a layout snapshot")
+
+
+def check_two_level_lists(session, target):
+    for child, suffix in ((3, ""), (4, "-alt")):
+        path = TESTS / "fixtures" / f"physical-two-level-lists{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native)
+        texts = []
+        for page, reference in enumerate(native):
+            labels = json.loads(snapshot.page_list_labels_json(page))
+            assert labels == reference["labels"]
+            texts.extend(label["text"] for label in labels)
+        assert texts == ["2.", f"2.{child}.", "2.", f"2.{child}.", f"2.{child + 1}.", "3.", f"3.{child}."]
+        caret = snapshot.caret_box(3, 5, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--list-edit")
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_multiple_footnotes(session, target):
+    for suffix in ("", "-repaint", "-spill"):
+        path = TESTS / "fixtures" / f"physical-multiple-footnotes{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == 2
+        for page, expected in enumerate(native):
+            notes = json.loads(snapshot.page_footnotes_json(page))
+            if notes:
+                assert json.loads(snapshot.page_footnote_json(page)) == notes[0]
+            else:
+                assert snapshot.page_footnote_json(page) is None
+            for note in notes + expected["footnotes"]:
+                del note["story"]["layout"]["reuse"]
+            assert notes == expected["footnotes"]
+        assert snapshot.page_footnotes_json(2) is None
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--footnote-edit")
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_table_row_fragments(session, target):
+    from docx import Document
+
+    for suffix, final in (("", "D"), ("-alt", "E")):
+        path = TESTS / "fixtures" / f"physical-table-row-fragments{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == 2
+        for page, expected in enumerate(native):
+            rows = json.loads(snapshot.page_table_rows_json(page))
+            assert rows == expected["tables"]
+            row, = rows
+            assert (row["body_index"], row["row"], row["fragment_start"], row["fragment_end"]) == (
+                1, 0, 2 * page, 2 * page + 2
+            )
+            assert snapshot.hit_test(page, row["x"], row["top"]) is None
+        assert not row["cells"][1]["rows"]
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+        document = Document(BytesIO(edited))
+        assert document.tables[0].cell(0, 0).text == f"A\nB\nC\n{final}"
+        assert document.paragraphs[-1].text == "Af!ter"
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
 
 
 if __name__ == "__main__":

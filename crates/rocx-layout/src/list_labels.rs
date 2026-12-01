@@ -1,7 +1,10 @@
-//! Direct decimal labels, deliberately outside the editable body text.
+//! Direct list labels, deliberately outside the editable body text.
 use std::collections::BTreeMap;
 
-use rocx::editor::{ImportedDocument, layout_bridge::decimal_list_specs};
+use rocx::editor::{
+    ImportedDocument,
+    layout_bridge::{DirectListSpec, ListLabelFormat, direct_list_specs},
+};
 use serde::Serialize;
 
 use crate::{FlowAlign, FlowStyle, Glyph, LayoutSession, ParagraphSize, PhysicalSnapshot, Widths};
@@ -24,6 +27,52 @@ pub(crate) struct PreparedLabel {
     glyphs: Vec<Glyph>,
 }
 
+struct ListCounters {
+    parent: u32,
+    child: Option<u32>,
+}
+
+fn next_label(
+    lists: &mut BTreeMap<u32, ListCounters>,
+    spec: DirectListSpec,
+) -> Result<String, String> {
+    match spec.level {
+        0 => {
+            let parent = next_count(lists.get(&spec.num_id).map(|list| list.parent), spec.start)?;
+            let text = label_text(parent, spec.format)?;
+            lists.insert(
+                spec.num_id,
+                ListCounters {
+                    parent,
+                    child: None,
+                },
+            );
+            Ok(text)
+        }
+        1 => {
+            let list = lists.get_mut(&spec.num_id).ok_or_else(|| {
+                format!(
+                    "list level 1 requires a preceding level 0 item for numId {}",
+                    spec.num_id
+                )
+            })?;
+            let child = next_count(list.child, spec.start)?;
+            list.child = Some(child);
+            Ok(format!("{}.{child}.", list.parent))
+        }
+        level => Err(format!("unsupported direct list level {level}")),
+    }
+}
+
+fn next_count(current: Option<u32>, start: u32) -> Result<u32, String> {
+    match current {
+        Some(value) => value
+            .checked_add(1)
+            .ok_or_else(|| "list counter overflow".into()),
+        None => Ok(start),
+    }
+}
+
 impl LayoutSession {
     pub(crate) fn prepare_list_labels(
         &mut self,
@@ -31,11 +80,11 @@ impl LayoutSession {
         styles: &mut [FlowStyle],
         sizes: &[ParagraphSize],
     ) -> Result<Vec<Option<PreparedLabel>>, String> {
-        let specs = decimal_list_specs(doc).map_err(|error| error.to_string())?;
+        let specs = direct_list_specs(doc).map_err(|error| error.to_string())?;
         if specs.len() != styles.len() || specs.len() != sizes.len() {
             return Err("numbering and body projections differ".into());
         }
-        let mut counts = BTreeMap::<u32, u32>::new();
+        let mut lists = BTreeMap::new();
         specs
             .into_iter()
             .zip(styles.iter_mut().zip(sizes))
@@ -52,13 +101,7 @@ impl LayoutSession {
                         "unsupported direct list item alignment or indent".into(),
                     ));
                 }
-                let number = match counts.get(&spec.num_id) {
-                    Some(count) => count
-                        .checked_add(1)
-                        .ok_or_else(|| context("decimal list counter overflow".into()))?,
-                    None => spec.start,
-                };
-                counts.insert(spec.num_id, number);
+                let text = next_label(&mut lists, spec).map_err(context)?;
                 let left = crate::import::layout_measure(spec.left_twips, "list indent")
                     .map_err(context)?;
                 let origin = crate::import::layout_measure(
@@ -67,7 +110,6 @@ impl LayoutSession {
                 )
                 .map_err(context)?;
                 let hanging = left - origin;
-                let text = format!("{number}.");
                 let (shaped, _) = self
                     .paragraph_geometry_sized(
                         std::slice::from_ref(&text),
@@ -84,11 +126,11 @@ impl LayoutSession {
                     )
                     .map_err(context)?;
                 let [line] = shaped[0].as_slice() else {
-                    return Err(context("decimal list label exceeds its gutter".into()));
+                    return Err(context("list label exceeds its gutter".into()));
                 };
                 if line.width >= hanging || !label_fits(&self.font, &line.glyphs, origin, hanging) {
                     return Err(context(
-                        "decimal list label does not fit before its tab stop".into(),
+                        "list label does not fit before its tab stop".into(),
                     ));
                 }
                 style.left = left;
@@ -101,6 +143,41 @@ impl LayoutSession {
             })
             .collect()
     }
+}
+
+fn label_text(mut value: u32, format: ListLabelFormat) -> Result<String, String> {
+    if format == ListLabelFormat::Decimal {
+        return Ok(format!("{value}."));
+    }
+    if !(1..=3999).contains(&value) {
+        return Err("Roman list counters must be in 1–3999".into());
+    }
+    let mut text = String::new();
+    for (unit, glyphs) in [
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ] {
+        while value >= unit {
+            value -= unit;
+            text.push_str(glyphs);
+        }
+    }
+    if format == ListLabelFormat::LowerRoman {
+        text.make_ascii_lowercase();
+    }
+    text.push('.');
+    Ok(text)
 }
 
 fn label_fits(font: &[u8], glyphs: &[Glyph], origin: i32, hanging: i32) -> bool {
@@ -149,5 +226,76 @@ impl PhysicalSnapshot {
                     .collect()
             })
             .collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decimal(num_id: u32, level: u32, start: u32) -> DirectListSpec {
+        DirectListSpec {
+            format: ListLabelFormat::Decimal,
+            num_id,
+            level,
+            start,
+            left_twips: 720,
+            hanging_twips: 360,
+        }
+    }
+
+    #[test]
+    fn interleaved_num_ids_count_independently_and_only_restart_their_own_children() {
+        let mut lists = BTreeMap::new();
+        for (spec, expected) in [
+            (decimal(7, 0, 3), "3."),
+            (decimal(7, 1, 5), "3.5."),
+            (decimal(9, 0, 1), "1."),
+            (decimal(9, 1, 1), "1.1."),
+            (decimal(7, 1, 5), "3.6."),
+            (decimal(7, 0, 3), "4."),
+            (decimal(9, 1, 1), "1.2."),
+            (decimal(7, 1, 5), "4.5."),
+        ] {
+            assert_eq!(next_label(&mut lists, spec).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn child_requires_a_preceding_parent_for_its_num_id() {
+        let mut lists = BTreeMap::new();
+        next_label(&mut lists, decimal(7, 0, 1)).unwrap();
+        assert_eq!(
+            next_label(&mut lists, decimal(9, 1, 1)).unwrap_err(),
+            "list level 1 requires a preceding level 0 item for numId 9"
+        );
+    }
+
+    #[test]
+    fn parent_and_child_increments_reject_overflow() {
+        let mut lists = BTreeMap::new();
+        let parent = decimal(7, 0, u32::MAX);
+        let child = decimal(7, 1, u32::MAX);
+        let max = u32::MAX;
+        assert_eq!(next_label(&mut lists, parent).unwrap(), format!("{max}."));
+        assert_eq!(
+            next_label(&mut lists, child).unwrap(),
+            format!("{max}.{max}.")
+        );
+        for spec in [parent, child] {
+            assert_eq!(
+                next_label(&mut lists, spec).unwrap_err(),
+                "list counter overflow"
+            );
+        }
+    }
+
+    #[test]
+    fn roman_label_uses_subtractive_pairs_and_rejects_out_of_range_values() {
+        use ListLabelFormat::{LowerRoman, UpperRoman};
+        assert_eq!(label_text(944, UpperRoman).unwrap(), "CMXLIV.");
+        assert_eq!(label_text(3999, LowerRoman).unwrap(), "mmmcmxcix.");
+        assert!(label_text(4000, UpperRoman).is_err());
+        assert!(label_text(0, LowerRoman).is_err());
     }
 }

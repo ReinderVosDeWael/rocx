@@ -4,23 +4,35 @@ use crate::{
     hyperlinks::LinkSpan,
     inline_images::ImageInput,
     table_layout::{CellInput, TableInput},
+    underlines::UnderlineSpan,
 };
 use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
     ImportedRowChild, ImportedSection, ImportedTable, ImportedTableChild, LayoutField, LayoutValue,
     layout_bridge::{
-        ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes, resolve_font_sizes,
+        ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes,
+        ResolvedStoredInline, resolve_direct_font_faces, resolve_font_sizes,
         resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
     },
 };
-use rocx::{BreakType, Color, RunFormat};
+use rocx::{BreakType, Color, RunFormat, Underline};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Profile {
+enum Profile<'a> {
     Plain,
     Direct,
     Sized(i32),
+    DirectFaces(i32, &'a str, &'a str),
     Sectioned(i32),
+}
+
+impl Profile<'_> {
+    fn uses_resolved_sizes(self) -> bool {
+        matches!(
+            self,
+            Self::Sized(_) | Self::DirectFaces(..) | Self::Sectioned(_)
+        )
+    }
 }
 
 type SectionFlow = (Vec<String>, PageSpec, Vec<FlowStyle>);
@@ -30,8 +42,15 @@ pub(crate) struct Projection {
     pub page: PageSpec,
     pub styles: Vec<FlowStyle>,
     pub sizes: Vec<ParagraphSize>,
+    pub face_slots: Vec<u8>,
     // Sectioned body slots, including an empty entry for each table or image.
     pub(crate) colors: Vec<Vec<ColorSpan>>,
+    pub(crate) underlines: Vec<Vec<UnderlineSpan>>,
+    pub(crate) tab_stops: Vec<Vec<i32>>,
+    pub(crate) field_paragraphs: Vec<usize>,
+    pub(crate) control_paragraphs: Vec<usize>,
+    pub(crate) revision_paragraphs: Vec<usize>,
+    pub(crate) page_break_paragraphs: Vec<usize>,
     // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
     pub(crate) draft_sizes: Vec<i32>,
@@ -40,6 +59,7 @@ pub(crate) struct Projection {
     pub(crate) even_page_stories: bool,
     pub(crate) tables: Vec<TableInput>,
     pub(crate) images: Vec<ImageInput>,
+    pub(crate) footnotes: Vec<rocx::editor::layout_bridge::ResolvedFootnote>,
 }
 
 /// Project a plain, single-section, single-column DOCX body into prototype
@@ -92,11 +112,23 @@ pub(crate) fn section_sized_flow(
     project_section(doc, Profile::Sized(baseline))
 }
 
+pub(crate) fn section_direct_font_flow(
+    doc: &ImportedDocument,
+    baseline: i32,
+    primary_name: &str,
+    alternate_name: &str,
+) -> Result<Projection, String> {
+    project_section(
+        doc,
+        Profile::DirectFaces(baseline, primary_name, alternate_name),
+    )
+}
+
 pub(crate) fn sectioned_flow(doc: &ImportedDocument, baseline: i32) -> Result<Projection, String> {
     project_section(doc, Profile::Sectioned(baseline))
 }
 
-fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projection, String> {
+fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Projection, String> {
     let sections = doc.sections().map_err(|e| format!("section layout: {e}"))?;
     let mut page_sections = Vec::new();
     let mut story_margins = Vec::new();
@@ -155,32 +187,85 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         return Err("section 0: headers and footers are unsupported".into());
     }
     let body = doc.body();
-    let (resolved, checked_links, checked_tables, checked_images, even_page_stories) = match profile
-    {
-        Profile::Sized(baseline) => {
-            let resolved = resolve_font_sizes(doc, baseline).map_err(|e| e.to_string())?;
+    let mut face_slots = Vec::new();
+    let mut direct_run_fonts = Vec::new();
+    let (
+        resolved,
+        checked_links,
+        checked_fields,
+        checked_tables,
+        checked_images,
+        footnotes,
+        trailing_page_breaks,
+        even_page_stories,
+    ) = match profile {
+        Profile::Sized(baseline) | Profile::DirectFaces(baseline, ..) => {
+            let resolved = if let Profile::DirectFaces(_, primary, alternate) = profile {
+                resolve_direct_font_faces(doc, baseline, primary)
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, resolved)| {
+                        face_slots.push(match resolved.face.as_deref() {
+                            None => 0,
+                            Some(name) if name == alternate => 1,
+                            Some(name) => {
+                                return Err(format!(
+                                    "body block {index}: unknown direct font {name:?}"
+                                ));
+                            }
+                        });
+                        direct_run_fonts.push(resolved.run_fonts);
+                        Ok(resolved.sizes)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?
+            } else {
+                resolve_font_sizes(doc, baseline).map_err(|e| e.to_string())?
+            };
             if resolved.len() != body.len() {
                 return Err("sized source and body projection differ".into());
             }
-            (resolved, Vec::new(), Vec::new(), Vec::new(), false)
+            (
+                resolved,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                false,
+            )
         }
         Profile::Sectioned(baseline) => {
             let resolved =
                 resolve_sectioned_table_flow(doc, baseline).map_err(|e| e.to_string())?;
             if resolved.paragraphs.len() + resolved.tables.len() != body.len()
                 || resolved.hyperlinks.len() != resolved.paragraphs.len()
+                || resolved.stored_inlines.len() != resolved.paragraphs.len()
             {
                 return Err("sized source and body projection differ".into());
             }
             (
                 resolved.paragraphs,
                 resolved.hyperlinks,
+                resolved.stored_inlines,
                 resolved.tables,
                 resolved.images,
+                resolved.footnotes,
+                resolved.trailing_page_breaks,
                 resolved.even_page_stories,
             )
         }
-        _ => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), false),
+        _ => (
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            false,
+        ),
     };
     let mut sizes = Vec::with_capacity(resolved.len() + checked_tables.len());
     let mut draft_sizes = Vec::with_capacity(sizes.capacity());
@@ -189,6 +274,10 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     let mut checked_tables = checked_tables.into_iter();
     let mut checked_images = checked_images.into_iter().peekable();
     let mut checked_links = checked_links.iter();
+    let mut checked_fields = checked_fields.iter();
+    let mut field_paragraphs = Vec::new();
+    let mut control_paragraphs = Vec::new();
+    let mut revision_paragraphs = Vec::new();
     let mut resolved = resolved.iter();
     let mut paragraphs = Vec::with_capacity(body.len());
     let mut links = Vec::with_capacity(body.len());
@@ -197,6 +286,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     } else {
         Vec::new()
     };
+    let mut underlines = Vec::new();
+    let mut tab_stops = Vec::new();
     let mut styles = match profile {
         Profile::Plain => Vec::new(),
         _ => Vec::with_capacity(body.len()),
@@ -220,6 +311,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 // numbering, section ends and edit targets keep their original indices.
                 paragraphs.push(String::new());
                 colors.push(Vec::new());
+                underlines.push(Vec::new());
+                tab_stops.push(Vec::new());
                 links.push(Vec::new());
                 sizes.push(ParagraphSize {
                     default: baseline,
@@ -238,7 +331,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             _ => return Err(format!("body block {index}: unsupported block")),
         };
         let metrics = resolved.next();
-        if matches!(profile, Profile::Sized(_) | Profile::Sectioned(_)) && metrics.is_none() {
+        if profile.uses_resolved_sizes() && metrics.is_none() {
             return Err(contextualize(
                 "sized source and body projection differ".into(),
             ));
@@ -254,6 +347,11 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                     "image paragraphs cannot contain hyperlinks".into(),
                 ));
             }
+            if !checked_fields.next().is_some_and(Vec::is_empty) {
+                return Err(contextualize(
+                    "image paragraphs cannot contain simple fields".into(),
+                ));
+            }
             images.push(ImageInput {
                 body_index: image.body_index,
                 width: image.width,
@@ -264,6 +362,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             // As for tables, only the non-text item paints this source slot.
             paragraphs.push(String::new());
             colors.push(Vec::new());
+            underlines.push(Vec::new());
+            tab_stops.push(Vec::new());
             links.push(Vec::new());
             sizes.push(ParagraphSize {
                 default: baseline,
@@ -273,25 +373,123 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             styles.push(FlowStyle::default());
             continue;
         }
-        let style = paragraph_style(paragraph, profile).map_err(contextualize)?;
+        let mut style = paragraph_style(paragraph, profile).map_err(contextualize)?;
+        if index.checked_sub(1).is_some_and(|previous| {
+            trailing_page_breaks
+                .binary_search_by_key(&previous, |&(body, _)| body)
+                .is_ok()
+        }) {
+            style.page_break_before = true;
+        }
         let mut link_spans = Vec::new();
         let (text, size) = if matches!(profile, Profile::Sectioned(_)) {
             // The sectioned opener validates and projects numbering after
             // the guarded text/size projection, before composing geometry.
             let mut spans = Vec::new();
+            let mut underline_spans = Vec::new();
+            let stops = match paragraph.layout.get(&LayoutField::TabStops) {
+                Some(LayoutValue::Tabs(tabs)) => tabs
+                    .iter()
+                    .map(|tab| layout_measure(tab.position, "explicit left tab stop"))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(contextualize)?,
+                _ => Vec::new(),
+            };
             let guarded = checked_links.next().ok_or_else(|| {
                 contextualize("raw and typed hyperlink projections differ".into())
             })?;
+            let fields = checked_fields.next().ok_or_else(|| {
+                contextualize("raw and typed simple field projections differ".into())
+            })?;
+            if fields.iter().any(|field| !field.control) {
+                field_paragraphs.push(index);
+            }
+            if fields.iter().any(|field| field.control) {
+                control_paragraphs.push(index);
+            }
+            if paragraph
+                .inline_structure
+                .iter()
+                .any(|node| matches!(node, ImportedInlineNode::Revision(_)))
+            {
+                revision_paragraphs.push(index);
+            }
+            let note = footnotes.binary_search_by_key(&index, |note| note.body_index).ok();
+            let break_index = trailing_page_breaks
+                .binary_search_by_key(&index, |&(body, _)| body)
+                .ok()
+                .map(|slot| trailing_page_breaks[slot].1);
+            let ordinary_metrics;
+            let mut paragraph_metrics = metrics;
+            let inlines = if let Some(break_index) = break_index {
+                let mismatch = || contextualize("raw and typed inline page break projections differ".into());
+                let Some((ImportedInlineNode::Run(last), text)) = paragraph.inline_structure.split_last() else {
+                    return Err(mismatch());
+                };
+                let sizes = metrics.ok_or_else(mismatch)?;
+                if text.len() != break_index
+                    || sizes.run_sizes.len() != break_index + 1
+                    || !matches!(last.items.as_slice(), [ImportedInline::Break(BreakType::Page)])
+                    || note.is_some()
+                {
+                    return Err(mismatch());
+                }
+                ordinary_metrics = ResolvedParagraphSizes {
+                    default_size: sizes.default_size,
+                    run_sizes: sizes.run_sizes[..break_index].to_vec(),
+                };
+                paragraph_metrics = Some(&ordinary_metrics);
+                text
+            } else if let Some(note) = note.map(|i| &footnotes[i]) {
+                let Some((ImportedInlineNode::Run(reference), text)) = paragraph.inline_structure.split_last() else {
+                    return Err(contextualize("raw and typed footnote reference differ".into()));
+                };
+                if text.len() != note.inline_index
+                    || !matches!(reference.items.as_slice(), [ImportedInline::NoteReference { kind: rocx::NoteKind::Footnote, id }] if id == &note.source_id)
+                    || style.align != FlowAlign::Left || style.left != 0 || style.right != 0 || style.first_line != 0
+                    || !stops.is_empty()
+                    || doc.paragraph_numbering(&paragraph.anchor).map_err(|e| contextualize(e.to_string()))?.is_some()
+                {
+                    return Err(contextualize("footnote reference requires unnumbered, unindented left-aligned text in the guarded profile".into()));
+                }
+                text
+            } else {
+                &paragraph.inline_structure
+            };
             let projected = project_body_runs(
-                &paragraph.inline_structure,
-                metrics,
+                inlines,
+                paragraph_metrics,
                 Some(&mut spans),
+                Some(&mut underline_spans),
                 Some((guarded, &mut link_spans)),
+                fields,
+                RunPolicy { allow_tabs: !stops.is_empty(), run_fonts: None },
             );
+            if !stops.is_empty()
+                && (style.align != FlowAlign::Left
+                    || style.left != 0
+                    || style.right != 0
+                    || style.first_line != 0
+                    || !spans.is_empty()
+                    || !underline_spans.is_empty()
+                    || !link_spans.is_empty()
+                    || doc
+                        .paragraph_numbering(&paragraph.anchor)
+                        .map_err(|e| contextualize(e.to_string()))?
+                        .is_some())
+            {
+                return Err(contextualize(
+                    "explicit tabs require undecorated, unindented, unnumbered left-aligned text"
+                        .into(),
+                ));
+            }
             colors.push(spans);
+            underlines.push(underline_spans);
+            tab_stops.push(stops);
             projected
         } else {
-            paragraph_text(doc, paragraph, metrics)
+            let run_fonts = direct_run_fonts.get(index).map(Vec::as_slice);
+            paragraph_text(doc, paragraph, metrics, run_fonts)
         }
         .map_err(contextualize)?;
         paragraphs.push(text);
@@ -315,7 +513,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     match profile {
         Profile::Plain => verify_plain_flow(doc),
         Profile::Direct => verify_direct_flow(doc),
-        Profile::Sized(_) | Profile::Sectioned(_) => Ok(()),
+        Profile::Sized(_) | Profile::DirectFaces(..) | Profile::Sectioned(_) => Ok(()),
     }
     .map_err(|e| e.to_string())?;
     Ok(Projection {
@@ -323,7 +521,17 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         page,
         styles,
         sizes,
+        face_slots,
         colors,
+        underlines,
+        tab_stops,
+        field_paragraphs,
+        control_paragraphs,
+        revision_paragraphs,
+        page_break_paragraphs: trailing_page_breaks
+            .into_iter()
+            .map(|(body, _)| body)
+            .collect(),
         links,
         draft_sizes,
         sections: page_sections,
@@ -331,6 +539,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         even_page_stories,
         tables,
         images,
+        footnotes,
     })
 }
 
@@ -351,7 +560,10 @@ fn project_table(
         unsigned_layout_measure(margins.bottom, "bottom cell margin")?,
         unsigned_layout_measure(margins.left, "left cell margin")?,
     ];
-    if table.children.len() != rows.len() || rows.len() != row_spans.len() {
+    if table.children.len() != rows.len()
+        || rows.len() != row_spans.len()
+        || rows.len() != geometry.row_splittable.len()
+    {
         return Err("raw and typed table row counts differ".into());
     }
     let rows = table
@@ -427,6 +639,7 @@ fn project_table(
             .into_iter()
             .map(|value| unsigned_layout_measure(value, "minimum table row height"))
             .collect::<Result<_, _>>()?,
+        row_splittable: geometry.row_splittable,
         margins,
         rows,
     })
@@ -487,13 +700,10 @@ fn section_start(
     }
 }
 
-fn page_spec(
-    section: &ImportedSection,
-    index: usize,
-    story_variants: bool,
-) -> Result<PageSpec, String> {
+fn page_spec(section: &ImportedSection, index: usize, sectioned: bool) -> Result<PageSpec, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
+    let no_grid = matches!(section.layout.get(&GridMode), Some(Token(mode)) if mode == "default");
     for (&field, value) in &section.layout {
         let supported = match (field, value) {
             (PageWidth | PageHeight | MarginTop | MarginBottom | MarginLeft | MarginRight, _) => {
@@ -506,8 +716,12 @@ fn page_spec(
                 _,
             ) => true,
             (ColumnCount, Integer(1)) | (MarginGutter | GridCharSpace, Integer(0)) => true,
+            // Character spacing has no effect with an explicitly disabled grid.
+            (GridCharSpace, Integer(_)) => no_grid,
             (ColumnSeparator | TitlePage | Bidi | RtlGutter, Boolean(false)) => true,
-            (TitlePage, Boolean(true)) => story_variants,
+            (TitlePage, Boolean(true)) => sectioned,
+            // The raw gate requires the exact element shape. No page fields are evaluated.
+            (PageFormat, Token(token)) => sectioned && token == "decimal",
             (VerticalAlign, Token(token)) => token == "top",
             (GridMode, Token(token)) => token == "default",
             _ => false,
@@ -544,7 +758,10 @@ fn page_spec(
     Ok(page)
 }
 
-fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<FlowStyle, String> {
+fn paragraph_style(
+    paragraph: &ImportedParagraph,
+    profile: Profile<'_>,
+) -> Result<FlowStyle, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
     if paragraph.mark_revision.is_some() {
@@ -566,8 +783,7 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
     for (&field, value) in &paragraph.layout {
         match (field, value) {
             (Alignment, Token(token)) if paragraph.alignment_xml.as_deref() == Some(token) => (),
-            (StyleId, Token(_)) if matches!(profile, Profile::Sized(_) | Profile::Sectioned(_)) => {
-            }
+            (StyleId, Token(_)) if profile.uses_resolved_sizes() => {}
             (PageBreakBefore, Boolean(value)) if profile != Profile::Plain => {
                 style.page_break_before = *value;
             }
@@ -597,6 +813,7 @@ fn paragraph_style(paragraph: &ImportedParagraph, profile: Profile) -> Result<Fl
                     && rule == "atLeast"
                     && matches!(paragraph.layout.get(&LineHeight), Some(Integer(height)) if *height > 0) =>
                 {}
+            (TabStops, LayoutValue::Tabs(_)) if matches!(profile, Profile::Sectioned(_)) => (),
             (LeftIndent, Integer(twips)) if profile != Profile::Plain => {
                 style.left = layout_measure(*twips, "paragraph leftIndent")?;
             }
@@ -621,8 +838,20 @@ fn paragraph_text(
     doc: &ImportedDocument,
     paragraph: &ImportedParagraph,
     metrics: Option<&ResolvedParagraphSizes>,
+    run_fonts: Option<&[Option<String>]>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
-    let projected = project_runs(&paragraph.inline_structure, metrics)?;
+    let projected = project_body_runs(
+        &paragraph.inline_structure,
+        metrics,
+        None,
+        None,
+        None,
+        &[],
+        RunPolicy {
+            allow_tabs: false,
+            run_fonts,
+        },
+    )?;
     if doc
         .paragraph_numbering(&paragraph.anchor)
         .map_err(|e| e.to_string())?
@@ -637,56 +866,112 @@ pub(crate) fn project_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
-    project_body_runs(inlines, metrics, None, None)
+    project_body_runs(
+        inlines,
+        metrics,
+        None,
+        None,
+        None,
+        &[],
+        RunPolicy::default(),
+    )
+}
+
+enum TextRun<'a> {
+    Ordinary(&'a rocx::editor::ImportedRun),
+    Stored(&'a str),
+}
+
+#[derive(Default)]
+struct RunPolicy<'a> {
+    allow_tabs: bool,
+    run_fonts: Option<&'a [Option<String>]>,
 }
 
 fn project_body_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
     mut colors: Option<&mut Vec<ColorSpan>>,
+    mut underlines: Option<&mut Vec<UnderlineSpan>>,
     links: Option<(&[ResolvedBodyHyperlink], &mut Vec<LinkSpan>)>,
+    fields: &[ResolvedStoredInline],
+    policy: RunPolicy<'_>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
     let mut spans: Vec<SizeSpan> = Vec::new();
     let mut end = 0u32;
+    let allow_revisions = links.is_some();
     let (guarded, mut link_spans) =
         links.map_or((&[][..], None), |(raw, spans)| (raw, Some(spans)));
     let mut guarded = guarded.iter().peekable();
+    let mut fields = fields.iter().peekable();
     const SIZE_MISMATCH: &str = "resolved run sizes differ from the paragraph projection";
+    const FONT_MISMATCH: &str = "raw and typed direct font declarations differ";
     const LINK_MISMATCH: &str = "raw and typed hyperlink projections differ";
+    const FIELD_MISMATCH: &str = "raw and typed stored inline projections differ";
     let mut run_count = 0;
-    let mut project_run = |run: &rocx::editor::ImportedRun, linked: bool, end: &mut u32| {
-        let index = run_count;
-        run_count += 1;
-        let size = metrics
-            .map(|m| m.run_sizes.get(index).copied().ok_or(SIZE_MISMATCH))
-            .transpose()?;
-        let rgb = match run.format.color {
-            Some(Color::Rgb(rgb)) if colors.is_some() => Some(rgb),
-            _ => None,
-        };
-        let expected_format = RunFormat {
-            size: metrics.and(run.format.size),
-            color: rgb.map(Color::Rgb),
-            ..RunFormat::default()
-        };
-        if run.has_opaque_formatting
-            || run.property_revision.is_some()
-            || run.hidden.is_some()
-            || run.format != expected_format
-        {
-            return Err(format!("run {index}: unsupported run formatting"));
-        }
+    let mut project_run = |fragment: TextRun<'_>, linked: bool, end: &mut u32| {
         let first_byte = text.len();
-        for item in &run.items {
-            match item {
-                ImportedInline::Text(s) if !s.chars().any(char::is_control) => text.push_str(s),
-                ImportedInline::Break(BreakType::Line | BreakType::TextWrapping) if !linked => {
-                    text.push('\n');
+        let (size, rgb, underline) = match fragment {
+            TextRun::Stored(stored) => {
+                if stored.chars().any(char::is_control) {
+                    return Err("unsupported control character in stored inline text".into());
                 }
-                _ => return Err(format!("run {index}: unsupported run content")),
+                text.push_str(stored);
+                (Some(metrics.ok_or(SIZE_MISMATCH)?.default_size), None, None)
             }
-        }
+            TextRun::Ordinary(run) => {
+                let index = run_count;
+                run_count += 1;
+                let size = metrics
+                    .map(|m| m.run_sizes.get(index).copied().ok_or(SIZE_MISMATCH))
+                    .transpose()?;
+                let rgb = match run.format.color {
+                    Some(Color::Rgb(rgb)) if colors.is_some() => Some(rgb),
+                    _ => None,
+                };
+                let font = policy
+                    .run_fonts
+                    .map(|fonts| fonts.get(index).ok_or(FONT_MISMATCH))
+                    .transpose()?
+                    .cloned()
+                    .flatten();
+                if policy.run_fonts.is_some() && run.format.font != font {
+                    return Err(format!("run {index}: {FONT_MISMATCH}"));
+                }
+                let expected_format = RunFormat {
+                    size: metrics.and(run.format.size),
+                    font,
+                    color: rgb.map(Color::Rgb),
+                    underline: run.format.underline.filter(|value| {
+                        underlines.is_some() && size.is_some() && *value == Underline::Single
+                    }),
+                    ..RunFormat::default()
+                };
+                if run.has_opaque_formatting
+                    || run.property_revision.is_some()
+                    || run.hidden.is_some()
+                    || run.format != expected_format
+                {
+                    return Err(format!("run {index}: unsupported run formatting"));
+                }
+                for item in &run.items {
+                    match item {
+                        ImportedInline::Text(s) if !s.chars().any(char::is_control) => {
+                            text.push_str(s)
+                        }
+                        ImportedInline::Break(BreakType::Line | BreakType::TextWrapping)
+                            if !linked =>
+                        {
+                            text.push('\n');
+                        }
+                        ImportedInline::Tab if policy.allow_tabs && !linked => text.push('\t'),
+                        _ => return Err(format!("run {index}: unsupported run content")),
+                    }
+                }
+                (size, rgb, expected_format.underline)
+            }
+        };
         if text.len() != first_byte && (size.is_some() || colors.is_some() || linked) {
             let start = *end;
             *end = u32::try_from(text[first_byte..].chars().count())
@@ -714,13 +999,59 @@ fn project_body_runs(
                     });
                 }
             }
+            if let (Some(underlines), Some(size), Some(Underline::Single)) =
+                (underlines.as_deref_mut(), size, underline)
+            {
+                if let Some(previous) = underlines
+                    .last_mut()
+                    .filter(|span| span.end == start && span.size == size && span.rgb == rgb)
+                {
+                    previous.end = *end;
+                } else {
+                    underlines.push(UnderlineSpan {
+                        start,
+                        end: *end,
+                        size,
+                        rgb,
+                    });
+                }
+            }
         }
         Ok(())
     };
     for (index, node) in inlines.iter().enumerate() {
         let checked = guarded.next_if(|link| link.inline_index == index);
+        if let Some(field) = fields.next_if(|field| field.inline_index == index) {
+            let tag = if field.control {
+                "w:sdt"
+            } else {
+                "w:fldSimple"
+            };
+            if checked.is_some() || !matches!(node, ImportedInlineNode::Opaque(name) if name == tag)
+            {
+                return Err(format!("inline {index}: {FIELD_MISMATCH}"));
+            }
+            project_run(TextRun::Stored(&field.text), false, &mut end)?;
+            continue;
+        }
         match (node, checked) {
-            (ImportedInlineNode::Run(run), None) => project_run(run, false, &mut end)?,
+            (ImportedInlineNode::Run(run), None) => {
+                project_run(TextRun::Ordinary(run), false, &mut end)?
+            }
+            (ImportedInlineNode::Revision(revision), None)
+                if allow_revisions && matches!(revision.kind, "insertion" | "deletion") =>
+            {
+                for child in &revision.children {
+                    let ImportedInlineNode::Run(run) = child else {
+                        return Err(format!(
+                            "inline {index}: expected a text-only tracked revision"
+                        ));
+                    };
+                    if revision.kind == "insertion" {
+                        project_run(TextRun::Ordinary(run), false, &mut end)?;
+                    }
+                }
+            }
             (ImportedInlineNode::Hyperlink(link), Some(raw)) => {
                 if link.relationship_id.as_deref() != Some(&raw.relationship_id)
                     || link.bookmark.is_some()
@@ -734,7 +1065,7 @@ fn project_body_runs(
                     let ImportedInlineNode::Run(run) = child else {
                         return Err(format!("inline {index}: {LINK_MISMATCH}"));
                     };
-                    project_run(run, true, &mut end)?;
+                    project_run(TextRun::Ordinary(run), true, &mut end)?;
                 }
                 if start == end {
                     return Err(format!("inline {index}: hyperlink requires nonempty text"));
@@ -764,8 +1095,17 @@ fn project_body_runs(
     if guarded.next().is_some() {
         return Err(LINK_MISMATCH.into());
     }
+    if fields.next().is_some() {
+        return Err(FIELD_MISMATCH.into());
+    }
     if metrics.is_some_and(|m| m.run_sizes.len() != run_count) {
         return Err(SIZE_MISMATCH.into());
+    }
+    if policy
+        .run_fonts
+        .is_some_and(|fonts| fonts.len() != run_count)
+    {
+        return Err(FONT_MISMATCH.into());
     }
     let size = metrics.map(|metrics| {
         if spans.len() == 1 && spans[0].size == metrics.default_size {
@@ -782,8 +1122,119 @@ fn project_body_runs(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rocx::editor::{EditBatch, InlineAction, InlineEdit};
+    use rocx::editor::{EditBatch, InlineAction, InlineEdit, LayoutEdit};
     use rocx::{HyperlinkProperties, HyperlinkTarget, ResolvedHyperlink, ResolvedInline};
+
+    #[test]
+    fn page_spec_only_ignores_nonzero_character_spacing_with_an_explicitly_disabled_grid() {
+        use LayoutField::{GridCharSpace, GridMode};
+        use LayoutValue::{Integer, Token};
+
+        let doc =
+            ImportedDocument::open(include_bytes!("../tests/fixtures/physical-font-sizes.docx"))
+                .unwrap();
+        let mut section = doc.sections().unwrap().remove(0);
+        section.layout.remove(&GridMode);
+        section.layout.remove(&GridCharSpace);
+        let baseline = page_spec(&section, 0, true).unwrap();
+
+        section.layout.insert(GridCharSpace, Integer(0));
+        assert_eq!(page_spec(&section, 0, true).unwrap(), baseline);
+        section.layout.insert(GridCharSpace, Integer(32768));
+        assert_eq!(
+            page_spec(&section, 0, true),
+            Err("section 0: unsupported gridCharSpace".into())
+        );
+
+        section.layout.insert(GridMode, Token("default".into()));
+        for spacing in [32768, -40] {
+            section.layout.insert(GridCharSpace, Integer(spacing));
+            assert_eq!(page_spec(&section, 0, true).unwrap(), baseline);
+        }
+        section.layout.insert(GridCharSpace, Token("32768".into()));
+        assert_eq!(
+            page_spec(&section, 0, true),
+            Err("section 0: unsupported gridCharSpace".into())
+        );
+
+        for mode in ["lines", "linesAndChars", "snapToChars"] {
+            section.layout.insert(GridMode, Token(mode.into()));
+            for spacing in [0, 32768] {
+                section.layout.insert(GridCharSpace, Integer(spacing));
+                assert_eq!(
+                    page_spec(&section, 0, true),
+                    Err("section 0: unsupported gridMode".into())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn explicit_decimal_page_numbering_leaves_sectioned_projection_unchanged() {
+        use LayoutField::PageFormat;
+        use LayoutValue::Token;
+
+        let doc =
+            ImportedDocument::open(include_bytes!("../tests/fixtures/physical-font-sizes.docx"))
+                .unwrap();
+        let baseline = sectioned_flow(&doc, 640).unwrap();
+        let section = doc.sections().unwrap().remove(0);
+        let decimal = Token("decimal".into());
+        let bytes = doc
+            .preview_layout(&[LayoutEdit::Section(
+                section.anchor,
+                PageFormat,
+                Some(decimal.clone()),
+            )])
+            .unwrap()
+            .to_docx()
+            .unwrap();
+        let doc = ImportedDocument::open(&bytes).unwrap();
+        assert_eq!(
+            doc.sections().unwrap()[0].layout.get(&PageFormat),
+            Some(&decimal)
+        );
+        let flow = sectioned_flow(&doc, 640).unwrap();
+        assert_eq!(flow.page, baseline.page);
+        assert_eq!(flow.text, baseline.text);
+        assert_eq!(flow.styles, baseline.styles);
+        assert_eq!(flow.sizes, baseline.sizes);
+        let expected = Some("section 0: unsupported pageFormat");
+        assert_eq!(plain_section(&doc).err().as_deref(), expected);
+        assert_eq!(section_flow(&doc).err().as_deref(), expected);
+        assert_eq!(section_sized_flow(&doc, 640).err().as_deref(), expected);
+    }
+
+    #[test]
+    fn typed_page_spec_rejects_other_formats_and_all_explicit_starts() {
+        use LayoutField::{PageFormat, PageStart};
+        use LayoutValue::{Integer, Token};
+
+        let doc =
+            ImportedDocument::open(include_bytes!("../tests/fixtures/physical-font-sizes.docx"))
+                .unwrap();
+        let mut section = doc.sections().unwrap().remove(0);
+        for format in [
+            Token("lowerRoman".into()),
+            Token("decimalZero".into()),
+            Token("Decimal".into()),
+            Integer(1),
+        ] {
+            section.layout.insert(PageFormat, format);
+            assert_eq!(
+                page_spec(&section, 0, true),
+                Err("section 0: unsupported pageFormat".into())
+            );
+        }
+        section.layout.insert(PageFormat, Token("decimal".into()));
+        for start in [0, 1, 2] {
+            section.layout.insert(PageStart, Integer(start));
+            assert_eq!(
+                page_spec(&section, 0, true),
+                Err("section 0: unsupported pageStart".into())
+            );
+        }
+    }
 
     #[test]
     fn sectioned_body_colors_coalesce_in_scalar_space_without_changing_text() {
@@ -932,7 +1383,10 @@ mod tests {
             &paragraph.inline_structure,
             Some(&raw.paragraphs[0]),
             None,
+            None,
             Some((&raw.hyperlinks[0], &mut Vec::new())),
+            &[],
+            RunPolicy::default(),
         )
         .err()
         .unwrap();
@@ -1000,6 +1454,7 @@ mod tests {
         };
         assert_eq!(table.body_index, 1);
         assert_eq!(table.width, 5120);
+        assert_eq!(table.row_splittable, [false, false]);
         assert_eq!(table.rows[0][0].width, 2560);
         assert_eq!(table.margins, [128; 4]);
         assert_eq!(table.rows[0][0].text, "Alpha Delta");

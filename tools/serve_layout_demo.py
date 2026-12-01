@@ -20,52 +20,71 @@ ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENT = ROOT / "javascript/experimental-layout"
 FIXTURES = ROOT / "crates/rocx-layout/tests"
 FONT_SHA = "ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4"
+ALTERNATE_FONT_SHA = "0afd785d3eb73a66dcd69e9c9fa64426705d07b4812d6945aa60731812c5c208"
 
 
 def stage(dest):
+    target = (ROOT / os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
     cli = shutil.which("wasm-bindgen")
     if not cli:
-        local_cli = ROOT / "target/release/wasm-bindgen"
+        local_cli = target / "release/wasm-bindgen"
         cli = str(local_cli) if local_cli.is_file() else None
     if not cli or subprocess.check_output([cli, "--version"], text=True).strip() != "wasm-bindgen 0.2.130":
         raise SystemExit("Install the matching CLI: cargo install wasm-bindgen-cli --version 0.2.130 --locked")
-    font = FIXTURES / "fonts/DejaVuSans-subset.ttf"
-    if sha256(font.read_bytes()).hexdigest() != FONT_SHA:
-        raise SystemExit("Pinned layout fixture font checksum differs")
     for name in ("index.html", "style.css", "main.mjs", "layout-worker.mjs"):
         shutil.copyfile(EXPERIMENT / "demo" / name, dest / name)
-    shutil.copyfile(font, dest / "font.ttf")
-    shutil.copyfile(FIXTURES / "fonts/LICENSE.txt", dest / "FONT-LICENSE.txt")
+    for prefix, filename, digest, license_name in (
+        ("font", "DejaVuSans-subset.ttf", FONT_SHA, "LICENSE.txt"),
+        ("alternate-font", "NotoSans-subset.ttf", ALTERNATE_FONT_SHA, "LICENSE-NotoSans.txt"),
+    ):
+        font = FIXTURES / "fonts" / filename
+        if sha256(font.read_bytes()).hexdigest() != digest:
+            raise SystemExit(f"Pinned layout fixture font checksum differs: {filename}")
+        shutil.copyfile(font, dest / f"{prefix}.ttf")
+        shutil.copyfile(FIXTURES / "fonts" / license_name, dest / f"{prefix.upper()}-LICENSE.txt")
+        with (dest / f"{prefix}-atlas.json").open("wb") as atlas:
+            subprocess.run(
+                ["cargo", "run", "--locked", "--quiet", "-p", "rocx-layout",
+                 "--example", "font_atlas", "--", font],
+                cwd=ROOT, stdout=atlas, check=True,
+            )
     for name in (
         "working-text.docx", "physical-font-sizes.docx", "physical-next-page-sections.docx",
+        "physical-direct-faces-alt.docx",
+        "physical-inherited-faces.docx",
         "physical-default-page-stories.docx", "physical-decimal-lists.docx",
         "physical-fixed-grid-table.docx",
         "physical-horizontal-table-span.docx",
         "physical-repeated-table-headers.docx",
         "physical-vertical-table-merge.docx",
         "physical-minimum-table-row-height.docx",
+        "physical-table-row-fragments.docx",
         "physical-direct-run-colors.docx",
         "physical-direct-hyperlink.docx",
         "physical-inline-png.docx",
         "physical-minimum-line-spacing.docx",
+        "physical-direct-underlines.docx",
+        "physical-direct-left-tabs.docx",
+        "physical-stored-simple-field.docx",
+        "physical-final-text-revisions.docx",
+        "physical-inline-plain-text-control.docx",
+        "physical-direct-footnote.docx",
+        "physical-direct-footnote-long.docx",
+        "physical-multiple-footnotes.docx",
+        "physical-roman-lists.docx",
+        "physical-two-level-lists.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
     ):
         shutil.copyfile(FIXTURES / "fixtures" / name, dest / name)
-    with (dest / "font-atlas.json").open("wb") as atlas:
-        subprocess.run(
-            ["cargo", "run", "--locked", "--quiet", "-p", "rocx-layout",
-             "--example", "font_atlas", "--", font],
-            cwd=ROOT, stdout=atlas, check=True,
-        )
     subprocess.run(
         ["cargo", "build", "--locked", "--release", "--manifest-path", EXPERIMENT / "Cargo.toml",
-         "--target", "wasm32-unknown-unknown", "--target-dir", ROOT / "target"],
+         "--target", "wasm32-unknown-unknown", "--target-dir", target],
         cwd=ROOT, check=True,
     )
     subprocess.run(
         [cli, "--target", "web", "--out-dir", dest / "pkg", "--out-name", "rocx",
-         ROOT / "target/wasm32-unknown-unknown/release/rocx_js_experimental_layout.wasm"],
+         target / "wasm32-unknown-unknown/release/rocx_js_experimental_layout.wasm"],
         check=True,
     )
 

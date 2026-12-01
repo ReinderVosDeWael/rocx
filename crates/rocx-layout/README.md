@@ -93,15 +93,28 @@ unchanged draft exports the original bytes exactly.
 | Edit or reset draft | `apply`, `cancel` | `apply`, `cancel` | `apply`, `cancel` |
 | Export draft against original source | `export_docx` | `export_docx` | `exportDocx` |
 | Open with resolved Latin sizes | `open_sized_pages`, `open_sized_working_pages` | same spellings | `openSizedPages`, `openSizedWorkingPages` |
+| Set up two caller-supplied named faces | `LayoutSession::with_direct_fonts` | `LayoutSession.with_direct_fonts` | `ExperimentalLayoutSession.withDirectFonts` |
+| Open with direct paragraph-uniform faces | `open_direct_font_pages` | `open_direct_font_pages` | `openDirectFontPages` |
+| Query the paragraph's face slot | `paragraph_font_slot` | `paragraph_font_slot` | `paragraphFontSlot` |
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
 | Identify section-parity padding | `is_parity_blank` | same spelling | `isParityBlank` |
 | Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
-| Read decimal list label paint geometry | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
+| Read decimal and Roman list label paint | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
 | Read atomic inline PNG paint | `page_images`, `image_png` | `page_images_json`, `image_png` | `pageImages`, `imagePng` |
+| Read direct single underline paint | `page_underlines` | `page_underlines_json` | `pageUnderlines` |
+| Read footnote and reference marker paint | `page_footnote` | `page_footnote_json` | `pageFootnoteJson` |
+| Read all footnotes on a sheet | `page_footnotes` | `page_footnotes_json` | `pageFootnotesJson` |
+
+The footnote profile accepts distinct ordinary notes with one trailing
+reference per single-row left-aligned body paragraph. Notes stack in
+reference order and move with their reference rows. Markers and note paint
+are separate from body scalar stops; reference paragraphs are read-only.
+The singular queries return the first note. Custom numbering, continuations,
+and keep or widow rules remain outside this profile.
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,
@@ -139,21 +152,47 @@ story formatting are rejected. The profile limits story work
 to 256 effective slots and 32 physical parts, with at most 64 blocks,
 512 runs and 16 KiB of text per part.
 
-Sectioned openings also accept direct level-zero decimal lists with an
-explicit positive start, `%1.`, left-aligned labels, and an explicit
-numbering tab at the list text indent. The label must fit before the tab.
-Each concrete numbering instance advances independently in body order.
-Style-linked lists, overrides, other suffixes, and conflicting paragraph
-indents are outside this profile. Generated labels are paint-only, do not
-hit a text caret, and do not change the source paragraph's scalar offsets.
+The direct-font opening is opt-in for the sized, single-section Latin
+profile. Supply two names and their font bytes up front. A paragraph uses
+one effective face. Equal `ascii` and `hAnsi` declarations resolve from
+document defaults, the selected paragraph style's base-to-leaf chain,
+and direct runs, in that order. Without a declaration, text uses slot zero.
+Empty paragraphs use their inherited face metrics. The opening rejects
+mixed, unknown, theme and non-Latin face selections rather than substituting
+a system font. An outline atlas must use both the face slot and glyph ID; scale
+with that face's units per em. Font declarations remain in the DOCX after
+eligible source-bound preview edits. This opening does not support working
+drafts, margin stories, or tables.
+
+In sectioned openings, a final standalone inline page-break run after
+ordinary text can move the next ordinary paragraph to a fresh sheet.
+The break has no glyph or scalar stop; the source paragraph remains
+selectable but read-only. The next paragraph keeps its original body index
+and can still be edited.
+
+Sectioned openings accept direct single-level decimal or Roman lists with
+an explicit positive start and `%1.`, and two-level decimal lists with
+`%1.` and `%1.%2.`. An item at level one must follow a parent in its own
+numbering instance. Child counting restarts at its configured start under
+each new parent. Instances advance independently in body order. Each
+left-aligned label must fit before the explicit numbering tab at its text
+indent. Style-linked lists, overrides, explicit restarts, other suffixes,
+and conflicting paragraph indents are outside this profile. Generated
+labels are paint-only, do not hit a text caret, and do not change the
+source paragraph's scalar offsets.
 
 Sectioned openings accept inline fixed-grid tables with matching explicit
 cell widths, table-wide cell margins, and direct `cantSplit` on each row.
-A cell contains one plain size-aware paragraph. A row advances body flow
-by the height of its tallest cell including margins, and starts a fresh
-sheet if it cannot fit in the remaining space. Unsupported table styles,
-auto-fit, nested tables, and rows too tall for a fresh sheet
-are rejected. Direct horizontal spans are accepted when the row covers
+A cell contains one plain size-aware paragraph. An atomic row advances
+body flow by the height of its tallest cell including margins, and starts
+a fresh sheet if it cannot fit in the remaining space. A direct
+`cantSplit=false` row can instead split at complete cell-line bands.
+Fragments have the same source `row` and expose a half-open
+`fragment_start`/`fragment_end` band range. Atomic rows report `[0, 1)`.
+Split tables cannot contain repeating headers, vertical merges, or an
+explicit row minimum. Unsupported table styles, auto-fit, nested tables,
+and indivisible geometry too tall for a fresh sheet are rejected.
+Direct horizontal spans are accepted when the row covers
 its grid exactly and each cell declares the width of the columns it covers.
 An explicitly marked leading header group stays with the first data row
 and paints again on continuation sheets. Each copy has the original
@@ -187,6 +226,37 @@ text-position rows. The image metadata uses page-local coordinates and
 names an internal PNG payload; pixel-only replacements reuse placement.
 External, floating, cropped, transformed, or mixed text/image content
 is outside this profile.
+
+Direct single underlines on eligible sectioned body runs use the pinned
+font and run size. Each visible line fragment reports a separate paint
+rectangle with a half-open source scalar range. An absent RGB override
+uses the same default color as ordinary glyphs. Underline-only edits
+reuse geometry; other underline styles and inherited underlines are
+outside the profile.
+
+Sectioned body paragraphs can use direct left tab stops without leaders,
+with no indents, numbering, other alignment, or run decoration. Each
+tab is one selectable source scalar with no glyph and advances to the
+next explicit stop on its hard row. A tabbed row that needs soft
+wrapping or fallback stops is rejected. The three existing sectioned
+openers are `open_sized_section_pages` (Rust and Python) and
+`openSizedSectionPages` (JavaScript).
+
+The same sectioned openers can display unformatted stored result text
+in a direct, clean simple `DATE` or `TIME` field. The layout engine never
+evaluates the instruction. These paragraphs are selectable but not
+editable through layout previews.
+
+For eligible direct text-only tracked revisions the sectioned openers
+show the final text: inserted text is visible, deleted text is not.
+Offsets count displayed scalars and the entire revision paragraph is
+read-only in layout previews. Opening does not accept or reject
+revisions in the package.
+
+Unbound direct inline plain-text controls also display only their
+stored text. Their paragraphs are selectable but read-only. Bound,
+nested, multiline, or placeholder content controls are not supported
+by this profile.
 
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it

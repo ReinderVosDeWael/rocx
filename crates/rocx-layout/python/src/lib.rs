@@ -100,6 +100,27 @@ impl Session {
             .map(Self)
             .map_err(PyValueError::new_err)
     }
+
+    /// Create a session with two named faces in slots 0 (primary) and 1 (alternate).
+    #[staticmethod]
+    fn with_direct_fonts(
+        primary_name: String,
+        primary_font: Vec<u8>,
+        alternate_name: String,
+        alternate_font: Vec<u8>,
+        font_size: i32,
+    ) -> PyResult<Self> {
+        LayoutSession::with_direct_fonts(
+            primary_name,
+            primary_font,
+            alternate_name,
+            alternate_font,
+            font_size,
+        )
+        .map(Self)
+        .map_err(PyValueError::new_err)
+    }
+
     #[getter]
     fn cache_stats(&self) -> crate::CacheStats {
         self.0.cache_stats().into()
@@ -130,6 +151,14 @@ impl Session {
     fn open_pages(&mut self, docx: &[u8]) -> PyResult<Opened> {
         self.0
             .open_pages(docx)
+            .map(Mutex::new)
+            .map(Opened)
+            .map_err(PyValueError::new_err)
+    }
+    /// Open a DOCX with direct font selection from the session's two faces.
+    fn open_direct_font_pages(&mut self, docx: &[u8]) -> PyResult<Opened> {
+        self.0
+            .open_direct_font_pages(docx)
             .map(Mutex::new)
             .map(Opened)
             .map_err(PyValueError::new_err)
@@ -353,6 +382,12 @@ impl Physical {
         self.0.rows.len()
     }
 
+    /// Face slot of a zero-based body paragraph. Legacy paragraphs use slot 0;
+    /// tables and out-of-range indices return None.
+    fn paragraph_font_slot(&self, paragraph: usize) -> Option<u8> {
+        self.0.paragraph_font_slot(paragraph)
+    }
+
     /// Section index and physical dimensions of a zero-based page, or None.
     fn page_metrics(&self, index: usize) -> Option<PageMetrics> {
         self.0.page_metrics(index).map(PageMetrics)
@@ -429,6 +464,33 @@ impl Physical {
     fn page_links_json(&self, index: usize) -> PyResult<Option<String>> {
         self.0
             .page_links(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Serialize page-local underline paint, or return None for a missing page.
+    fn page_underlines_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_underlines(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Serialize the separate footnote story and body marker for one page.
+    fn page_footnote_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_footnote(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Serialize all footnotes on the sheet in reference order.
+    fn page_footnotes_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_footnotes(index)
             .map(serde_json::to_string)
             .transpose()
             .map_err(|e| PyValueError::new_err(e.to_string()))
