@@ -321,10 +321,9 @@ fn rejects_a_face_advertising_unsupported_svg_glyphs() {
     // Change only a harmless table's tag. Layout still supplies geometry;
     // paint must reject the face rather than substitute a monochrome path.
     let count = usize::from(u16::from_be_bytes(FONT[4..6].try_into().unwrap()));
-    let mut records: Vec<[u8; 16]> = FONT[12..][..count * 16]
-        .chunks_exact(16)
-        .map(|record| record.try_into().unwrap())
-        .collect();
+    let (records, remainder) = FONT[12..][..count * 16].as_chunks::<16>();
+    assert!(remainder.is_empty());
+    let mut records = records.to_vec();
     records
         .iter_mut()
         .find(|record| &record[..4] == b"MATH")
