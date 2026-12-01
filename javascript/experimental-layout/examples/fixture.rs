@@ -176,6 +176,7 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-keep-lines.docx"
         ))
         .unwrap();
+    let writer_corpus = writer_corpus(font.clone(), font_size);
     let breaks = LayoutSession::new(font, font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -219,6 +220,7 @@ fn main() {
             "stackedNotes": stacked_notes,
             "romans": romans,
             "nestedLists": nested_lists,
+            "writerCorpus": writer_corpus,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -603,6 +605,22 @@ fn decimal_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
         include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx");
     let mut session = LayoutSession::new(font, font_size).unwrap();
     list_fixture(&mut session, input)
+}
+
+fn writer_corpus(font: Vec<u8>, font_size: i32) -> Value {
+    const SINGLE: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/application-corpus/writer-single-column.docx"
+    );
+    const COLUMNS: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/application-corpus/writer-two-columns.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    json!([SINGLE, COLUMNS].map(|input| {
+        session
+            .open_sized_section_pages(input)
+            .err()
+            .expect("expected an unsupported Writer input")
+    }))
 }
 
 fn roman_list_fixture(font: Vec<u8>, font_size: i32) -> Value {

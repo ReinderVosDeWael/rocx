@@ -175,7 +175,18 @@ is in progress in `/tmp/opencode/rocx-layout-corpus.0oV5ebaA`. Keep the
 worktree until Writer fixtures and admission checks are committed and
 verified; then remove it once no session is using it. Actual Word-authored
 samples still need verified provenance. The first Writer round-trip probe
-rejected a page-format declaration; don't treat that as a pagination result.
+rejected `w:pgNumType/@w:fmt` (page-number format, not paper size); don't
+treat that as a pagination result. Capture the exact first rejection per
+fixture before changing a guard, then advance accepted cases one property
+at a time.
+The unmodified Writer baseline now isolates `gridCharSpace` for the
+single-column document and `columnCount` for the two-column counterpart.
+Neither currently publishes geometry; compare the exact located diagnostic
+across hosts before promoting a fixture to the supported corpus.
+[Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
+is the next typography slice: an opt-in caller-supplied catalog, one
+effective face per paragraph, no system font discovery, and face-aware
+cache and outline identity. Mixed faces, fallback and bidi are later gates.
 
 ## Active interface milestone: local MCP server (#52)
 

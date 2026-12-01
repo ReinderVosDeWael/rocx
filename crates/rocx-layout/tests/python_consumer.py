@@ -159,6 +159,7 @@ def check(args, target):
         check_table_row_fragments(session, target)
         check_roman_lists(session, target)
         check_two_level_lists(session, target)
+        check_application_corpus(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -888,6 +889,26 @@ def check_roman_lists(session, target):
         assert edited == native_output(target, "next_page_sections", path, "--list-edit")
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.read("word/numbering.xml") == after.read("word/numbering.xml")
+
+
+def check_application_corpus(session, target):
+    for name in ("writer-single-column.docx", "writer-two-columns.docx"):
+        path = TESTS / "fixtures" / "application-corpus" / name
+        native = subprocess.run(
+            ["cargo", "run", "--quiet", "--locked", "-p", "rocx-layout", "--example", "next_page_sections", "--", FONT, path],
+            cwd=TESTS.parents[2],
+            env={**os.environ, "CARGO_TARGET_DIR": target},
+            capture_output=True,
+            text=True,
+        )
+        assert native.returncode != 0 and not native.stdout
+        expected = json.loads(native.stderr.strip().removeprefix("Error: "))
+        try:
+            session.open_sized_section_pages(path.read_bytes())
+        except ValueError as error:
+            assert str(error) == expected
+        else:
+            raise AssertionError(f"{name} unexpectedly returned a layout snapshot")
 
 
 def check_two_level_lists(session, target):
