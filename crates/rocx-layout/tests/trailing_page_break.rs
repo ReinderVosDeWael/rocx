@@ -3,6 +3,21 @@ use rocx_layout::{Affinity, LayoutSession, TextPoint};
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const SPLIT: &[u8] = include_bytes!("fixtures/physical-trailing-page-break.docx");
 const FLAT: &[u8] = include_bytes!("fixtures/physical-trailing-page-break-flat.docx");
+const START: &[u8] = include_bytes!("fixtures/physical-trailing-page-break-start.docx");
+
+#[test]
+fn explicit_ltr_start_has_the_same_geometry_as_left_for_the_break_pair() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let left = session.open_sized_section_pages(SPLIT).unwrap();
+    let start = session.open_sized_section_pages(START).unwrap();
+    assert_eq!(left.geometry().rows, start.geometry().rows);
+    assert_eq!(
+        left.geometry().layout.paragraphs,
+        start.geometry().layout.paragraphs
+    );
+    assert_eq!(start.geometry().layout.reuse.line_hits, 2);
+    assert_eq!(start.geometry().layout.reuse.page_hits, 2);
+}
 
 #[test]
 fn a_trailing_inline_page_break_moves_only_the_following_paragraph() {
