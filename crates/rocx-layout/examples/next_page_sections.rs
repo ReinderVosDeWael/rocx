@@ -6,9 +6,10 @@ use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--bookmark-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit|--control-edit|--inline-break-edit|--keep-oversized]";
+    let usage = "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--bookmark-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit|--control-edit|--inline-break-edit|--keep-oversized]";
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
+    let mut insert = "!";
     let edit = match args.next() {
         None => None,
         Some(mode) if mode == "--diagnostic" && args.next().is_none() => {
@@ -28,6 +29,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             paragraph: 3,
             offset: 3,
         }),
+        Some(mode) if mode == "--column-edit" && args.next().is_none() => {
+            insert = " A A";
+            Some(TextPoint {
+                paragraph: 0,
+                offset: 1,
+            })
+        }
         Some(mode) if mode == "--story-edit" && args.next().is_none() => Some(TextPoint {
             paragraph: 7,
             offset: 0,
@@ -94,7 +102,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("expected the fixture's later-section caret")?;
         io::stdout()
             .lock()
-            .write_all(&source.preview_insert(caret.page, caret.x, caret.top, "!")?)?;
+            .write_all(&source.preview_insert(caret.page, caret.x, caret.top, insert)?)?;
     } else {
         let pages: Vec<_> = geometry
             .rows

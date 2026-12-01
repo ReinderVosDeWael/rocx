@@ -168,8 +168,8 @@ document's layout. For example, insertion at a run boundary can create a
 grapheme that spans two sizes. Use a working draft when an edit must reflow
 before it is accepted.
 
-The sectioned opening accepts single-column sections with explicit page
-size and margins. Later `oddPage` or `evenPage` starts insert a blank
+The sectioned opening accepts sections with explicit page size and margins.
+In the single-column profile, later `oddPage` or `evenPage` starts insert a blank
 sheet when required; it has the preceding section's dimensions and no
 body, margin stories, or text positions. The profile resolves Latin sizes
 under the same guarded policy. For each sheet, `page_metrics` returns
@@ -178,6 +178,14 @@ indices stay global across sheets; a boundary paragraph belongs to the
 section it ends. Actual empty ranges, other transitions, and page
 number restarts are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
+
+The same opening admits two equal-width left-to-right columns in ordinary
+`NextPage` sections with an explicit gap and no separator. Text rolls from
+left to right and then to a new physical sheet. The gutter and empty
+column bands have no text hit. The initial profile rejects mixed
+pagination rules, rich paint, tables, stories, continuous transitions,
+and any column width that cannot be represented exactly in layout units.
+Column layout does not rebalance the final sheet.
 
 The separate direct-font sectioned opening requires the two-face catalog. It
 uses the same document-default, paragraph-style and direct-run face cascade as

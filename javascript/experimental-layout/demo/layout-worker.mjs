@@ -7,6 +7,7 @@ const docxFontSize = 12 * pt;
 const sample = "working-text.docx";
 const styled = "physical-font-sizes.docx";
 const sections = "physical-next-page-sections.docx";
+const columns = "physical-equal-columns.docx";
 const stories = "physical-default-page-stories.docx";
 const storyvariants = "physical-variant-page-stories.docx";
 const oddsection = "physical-odd-page-section.docx";
@@ -28,7 +29,7 @@ const directFaces = "physical-direct-faces-alt.docx";
 // Opt in fixtures whose complete ink is supported. Keep the other rich
 // layers on the reference painter instead of displaying partial SVG ink.
 const svgSources = new Set([
-  undefined, sample, styled, sections, stories, storyvariants, oddsection,
+  undefined, sample, styled, sections, columns, stories, storyvariants, oddsection,
   colored, underlined, bordered, pictured, jpeg,
 ]);
 const lineStride = 9;
@@ -52,7 +53,7 @@ async function loadAsset(name, method) {
 }
 
 function layoutSource({
-  docx, sized, sectioned, pageStories, decimalLists, fixedGridTables,
+  docx, sized, sectioned, equalColumns, pageStories, decimalLists, fixedGridTables,
   tableSpan, repeatedTableHeaders, verticalTableMerge, tableRowFragments,
   runColors, hyperlinks, inlinePng, inlineJpeg, runUnderlines, footnotes, directFonts, pageBorders,
 }) {
@@ -74,6 +75,7 @@ function layoutSource({
   if (pageStories === "variants") return storyvariants;
   if (pageStories === "odd-section") return oddsection;
   if (pageStories) return stories;
+  if (equalColumns) return columns;
   if (sectioned) return sections;
   if (docx) return sized ? styled : sample;
 }
@@ -205,7 +207,7 @@ async function start() {
       } else {
         docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
         next.session = docxSession;
-        if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, jpeg, underlined, footnoted, stackedNotes, bordered].includes(source)) {
+        if ([sections, columns, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, jpeg, underlined, footnoted, stackedNotes, bordered].includes(source)) {
           next.opened = docxSession.openSizedSectionPages(sourceBytes);
           next.snapshot = next.opened.geometry();
         } else {

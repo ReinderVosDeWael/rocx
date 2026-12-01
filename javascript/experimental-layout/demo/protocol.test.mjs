@@ -26,7 +26,7 @@ async function setup(t, {
   renderer = "reference", pageCount = 1, onTerminate = (status) => assert.fail(status),
 } = {}) {
   const controls = Object.fromEntries([
-    "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
+    "pages", "change", "open", "styled", "sections", "columns", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
     "tablefragments", "colored", "linked", "pictured", "jpeg", "underlined", "footnoted", "bordered", "storyvariants", "oddsection", "directfonts",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));

@@ -154,6 +154,12 @@ returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageMetrics(index)` for each sheet's section ordinal and `spec`.
 The handle has the same native one-shot preview methods as `openPages`;
 working drafts remain restricted to one section.
+The guarded equal-width two-column profile returns ordinary sheet geometry
+from this same opener. Rows remain in source order, so hit and selection
+methods work across columns without adding source offsets. A gutter click
+returns no text hit. See the
+[Rust and Python spellings and supported limits](../../crates/rocx-layout/README.md).
+
 A guarded final inline page-break run moves the following paragraph without
 adding text offsets. Its source paragraph is selectable but read-only;
 preview edits to the following paragraph preserve the break.
