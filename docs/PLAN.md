@@ -152,6 +152,8 @@ its marker without adding body scalar offsets. Exact-fit, cached reflow,
 ([PR #149](https://github.com/ReinderVosDeWael/rocx/pull/149)).
 [Direct Roman list labels (#150)](https://github.com/ReinderVosDeWael/rocx/issues/150)
 extend the fixed-gutter list profile without changing body scalar positions.
+Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed
+locally ([PR #151](https://github.com/ReinderVosDeWael/rocx/pull/151)).
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)
