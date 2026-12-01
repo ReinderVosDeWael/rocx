@@ -157,10 +157,15 @@ number restarts are rejected. Sectioned openings offer the existing
 one-shot insertion and replacement previews, but not working drafts.
 
 Text headers and footers are separate paint layers for sectioned openings.
-They wrap at the effective section's
-section's content width, and must fit between the explicit header/footer
-distance and the body margin. They cannot reflow the body or be targeted by
-body hits or body editing. Active first-page and even-page variants are
+Paragraphs wrap at the effective section's content width, and each line
+aligns within those same margins.
+Direct left, center and right paragraph alignment is supported; without an
+explicit alignment, text starts at the left margin. Inherited paragraph
+alignment and justification are not supported. Story text must fit between
+the explicit header/footer distance and the body margin, and its glyph ink
+must stay within the band. Stories cannot reflow the body or be targeted by
+body hits or body editing.
+Active first-page and even-page variants are
 selected by title-page precedence and physical sheet number; a missing
 effective variant stays blank. Objects, fields, and other unsupported
 story formatting are rejected. The profile limits story work
@@ -266,6 +271,11 @@ wrapping or fallback stops is rejected. The three existing sectioned
 openers are `open_sized_section_pages` (Rust and Python) and
 `openSizedSectionPages` (JavaScript).
 
+These sectioned openers treat direct `w:jc` with `w:val="start"` as physical
+left alignment only when the same body paragraph explicitly disables
+`w:bidi`. This also applies to eligible standalone trailing page-break pairs.
+Active bidirectional text and inherited logical alignment remain unsupported.
+
 The same sectioned openers can display unformatted stored result text
 in a direct, clean simple `DATE` or `TIME` field. The layout engine never
 evaluates the instruction. These paragraphs are selectable but not
@@ -277,10 +287,13 @@ Offsets count displayed scalars and the entire revision paragraph is
 read-only in layout previews. Opening does not accept or reject
 revisions in the package.
 
-Unbound direct inline plain-text controls also display only their
-stored text. Their paragraphs are selectable but read-only. Bound,
-nested, multiline, or placeholder content controls are not supported
-by this profile.
+Unbound direct inline plain-text and drop-down controls display only their
+stored text. A drop-down requires explicit single-line labels, unique
+nonempty choice values, and a stored selection (`w:lastValue`) whose label
+matches the single unformatted cached text run exactly. Layout does not
+select an item or repair stale text. The entire paragraph is selectable
+but read-only in layout previews. Block, rich, bound, nested, multiline,
+or placeholder controls are not supported by this profile.
 
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it

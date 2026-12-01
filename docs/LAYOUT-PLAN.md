@@ -280,6 +280,10 @@ working drafts, stories, and other transition types are later slices.
 [#107](https://github.com/ReinderVosDeWael/rocx/issues/107) paints default
 header/footer stories, including inherited references, as read-only margin
 layers. Fit them at the owning section's width without changing body flow.
+Direct left, center and right paragraph alignment is resolved from the
+physical story part but placed per line at each effective section's width.
+The story remains read-only; do not infer inherited alignment or accept
+justification, and keep the existing band bounds and variant selection.
 
 [#109](https://github.com/ReinderVosDeWael/rocx/issues/109) supports one
 direct decimal level (`%1.`) per concrete numbering instance, with an
@@ -423,6 +427,13 @@ For [#145](https://github.com/ReinderVosDeWael/rocx/issues/145), start
 with unbound direct inline plain-text controls. Render stored text and
 refuse preview edits in their paragraphs. Do not resolve custom XML
 bindings or placeholders; leave control metadata out of layout keys.
+
+For [#54](http://forgejo.home/reinder/rocx/issues/54), admit direct inline
+drop-downs only when an explicit `w:lastValue` selects a unique nonempty
+value with a single-line label exactly matching the one unformatted
+cached text run. Reject inconsistent caches and richer forms; do not
+resolve or change the selection. Keep the same read-only paragraph policy
+and exclude unused labels from layout keys.
 
 For [#147](https://github.com/ReinderVosDeWael/rocx/issues/147), start
 with a measured plain footnote block on the sheet containing its

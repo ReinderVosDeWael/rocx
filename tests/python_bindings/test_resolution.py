@@ -208,7 +208,7 @@ async def test_cancelled_consumer_does_not_poison_a_shared_property():
 
 async def test_resolved_image_assets_do_not_depend_on_later_filesystem_changes(tmp_path):
     from pathlib import Path
-    image_bytes = (Path(__file__).parents[1] / "fixtures/images/sample.png").read_bytes()
+    image_bytes = (Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png").read_bytes()
     path = tmp_path / "source.png"
     path.write_bytes(image_bytes)
     image = d.ImageRun(data=path)

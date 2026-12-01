@@ -525,9 +525,16 @@ for (const [name, file, key, error] of [
   ["simple fields display stored results", "stored-simple-field", "fields", /simple field paragraphs are read-only/],
   ["tracked revisions display final text", "final-text-revisions", "finalText", /tracked revision paragraphs are read-only/],
   ["plain-text controls display stored text", "inline-plain-text-control", "controls", /content control paragraphs are read-only/],
+  ["drop-down controls display the stored selection", "inline-dropdown-control", "dropdowns", /content control paragraphs are read-only/],
 ]) test(`${name} without editing their paragraphs`, async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
+    if (key === "dropdowns") {
+      const stale = await readFile(new URL(
+        "../../crates/rocx-layout/tests/fixtures/physical-inline-dropdown-control-stale.docx", import.meta.url));
+      assert.throws(() => session.openSizedSectionPages(stale),
+        /drop-down cached text must match the stored selection display text/);
+    }
     for (const [index, suffix] of ["", "-alt"].entries()) {
       const data = await readFile(new URL(
         `../../crates/rocx-layout/tests/fixtures/physical-${file}${suffix}.docx`, import.meta.url));
@@ -958,7 +965,7 @@ test("list labels match native paint and preserve body edit coordinates", async 
 test("trailing inline page breaks move the successor without adding scalar stops", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
-    for (const [revision, suffix] of ["-flat", "", "-flat"].entries()) {
+    for (const [revision, suffix] of ["-flat", "", "-flat", "-start"].entries()) {
       const bytes = await readFile(new URL(
         `../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break${suffix}.docx`, import.meta.url));
       const source = session.openSizedSectionPages(bytes);
@@ -967,9 +974,9 @@ test("trailing inline page breaks move the successor without adding scalar stops
         const native = fixture.inlineBreak[revision];
         checkPhysical(geometry, native.snapshot, revision + 1);
         const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
-        assert.equal(caret.page, revision === 1 ? 1 : 0);
+        assert.equal(caret.page, suffix === "-flat" ? 0 : 1);
         assert.equal(geometry.caretBox({ paragraph: 0, offset: 7 }, "downstream"), undefined);
-        if (revision === 1) {
+        if (suffix !== "-flat") {
           const before = geometry.caretBox({ paragraph: 0, offset: 6 }, "downstream");
           assert.throws(() => source.previewInsert(before.page, before.x, before.top, "!"), /read-only/);
         }
@@ -1184,40 +1191,55 @@ test("title and even story slots select the native paint on each physical sheet"
   }
 });
 
-test("default page stories match native buffers without becoming body hits", async () => {
-  const docx = await readFile(new URL(
-    "../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx", import.meta.url));
-  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
-  const source = session.openSizedSectionPages(docx);
-  const geometry = source.geometry();
-  try {
-    checkPhysical(geometry, fixture.stories.snapshot, 1);
-    assert.equal(geometry.pageCount, 3);
-    for (const [index, page] of fixture.stories.pages.entries()) {
-      for (const kind of ["header", "footer"]) {
-        const expected = page[kind];
-        const { partName, inherited, geometry: layer } = geometry.pageStory(index, kind);
-        assert.equal(partName, expected.part_name);
-        assert.equal(inherited, index === 2);
-        assert.equal(layer.index, index);
-        assert.deepEqual([...layer.rows], expected.rows.flatMap(
-          ({ paragraph, line, x, top, baseline, bottom }) => [paragraph, line, x, top, baseline, bottom],
-        ));
-        assert.deepEqual(unpack(layer), expected.rows.map(({ paragraph, line }) => ({
-          paragraph, line, geometry: expected.layout.paragraphs[paragraph][line],
-        })));
-        const [, , x, top] = layer.rows;
-        assert.equal(geometry.hitTest(index, x, top), undefined);
+for (const [variant, native] of [["default", fixture.stories], ["aligned", fixture.alignedStories]]) {
+  test(`${variant} page stories match native buffers without becoming body hits`, async () => {
+    const docx = await readFile(new URL(
+      `../../crates/rocx-layout/tests/fixtures/physical-${variant}-page-stories.docx`, import.meta.url));
+    const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+    const source = session.openSizedSectionPages(docx);
+    const geometry = source.geometry();
+    try {
+      checkPhysical(geometry, native.snapshot, 1);
+      assert.equal(geometry.pageCount, 3);
+      for (const [index, page] of native.pages.entries()) {
+        for (const kind of ["header", "footer"]) {
+          const expected = page[kind];
+          const { partName, inherited, geometry: layer } = geometry.pageStory(index, kind);
+          assert.equal(partName, expected.part_name);
+          assert.equal(inherited, index === 2);
+          assert.equal(layer.index, index);
+          assert.deepEqual([...layer.rows], expected.rows.flatMap(
+            ({ paragraph, line, x, top, baseline, bottom }) => [paragraph, line, x, top, baseline, bottom],
+          ));
+          assert.deepEqual(unpack(layer), expected.rows.map(({ paragraph, line }) => ({
+            paragraph, line, geometry: expected.layout.paragraphs[paragraph][line],
+          })));
+          const [, , x, top] = layer.rows;
+          assert.equal(geometry.hitTest(index, x, top), undefined);
+        }
       }
+      assert.equal(geometry.pageStory(3, "header"), undefined);
+      assert.throws(() => geometry.pageStory(0, "body"), /header.*footer/);
+      const caret = geometry.caretBox({ paragraph: 7, offset: 0 }, "downstream");
+      const edited = source.previewInsert(caret.page, caret.x, caret.top, "!");
+      assert.deepEqual([...edited], native.export);
+    } finally {
+      geometry.free();
+      source.free();
+      session.free();
     }
-    assert.equal(geometry.pageStory(3, "header"), undefined);
-    assert.throws(() => geometry.pageStory(0, "body"), /header.*footer/);
-    const caret = geometry.caretBox({ paragraph: 7, offset: 0 }, "downstream");
-    const edited = source.previewInsert(caret.page, caret.x, caret.top, "!");
-    assert.deepEqual([...edited], fixture.stories.export);
+  });
+}
+
+test("unsupported footer alignment reports the native physical part diagnostic", async () => {
+  const input = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-justified-page-stories.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    assert.match(fixture.rejectedStoryAlignment, /section 0 footer word\/footer1\.xml/);
+    assert.throws(() => session.openSizedSectionPages(input),
+      (error) => error.message === fixture.rejectedStoryAlignment);
   } finally {
-    geometry.free();
-    source.free();
     session.free();
   }
 });

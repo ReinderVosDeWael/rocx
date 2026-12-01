@@ -13,7 +13,7 @@ from rocx import declarative as d
 W="{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 R="{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 TARGET="https://example.invalid/λ?q=a%20b&x=2#frag"
-IMAGE=pathlib.Path(__file__).parents[1]/"fixtures/images/sample.png"
+IMAGE = pathlib.Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png"
 
 
 def declaration() -> d.Document:

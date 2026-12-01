@@ -634,7 +634,7 @@ mod tests {
     #[test]
     fn only_explicit_positive_minimum_and_exact_row_heights_are_supported() {
         let input = include_bytes!(
-            "../../../crates/rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
+            "../../../../rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
         );
         let doc = ImportedDocument::open(input).unwrap();
         assert_eq!(
@@ -692,7 +692,7 @@ mod tests {
     use crate::{opc::PackagePlan, xml::Content};
 
     const INPUT: &[u8] =
-        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
+        include_bytes!("../../../../rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
 
     #[test]
     fn fixed_grid_uses_original_body_index_and_keeps_existing_openings_strict() {

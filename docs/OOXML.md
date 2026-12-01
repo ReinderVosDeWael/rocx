@@ -36,7 +36,7 @@ landing pages can advance to newer revisions.
 
 P1 §2 describes Strict conformance; P4 §2 describes Transitional conformance.
 Today's engine emits the Transitional-family namespace URIs from
-[src/xml/mod.rs](../src/xml/mod.rs) and uses a python-docx blank template. That identifies
+[src/xml/mod.rs](../crates/rocx-core/src/xml/mod.rs) and uses a python-docx blank template. That identifies
 its current serialization vocabulary; it does **not** certify complete
 Transitional conformance. The explicit profile currently supports Transitional and rejects Strict.
 The engine retains opaque MCE markup; independent developer validation supports
@@ -53,7 +53,7 @@ or retaining an unknown part is not equivalent to understanding its feature.
 
 | Concern | Specification | Current code and implications |
 | --- | --- | --- |
-| Part identity/names | P2 §6.2.2, Part names | [opc](../src/opc/mod.rs): validates typed part-name values and rejects equivalent duplicate names. |
+| Part identity/names | P2 §6.2.2, Part names | [opc](../crates/rocx-core/src/opc/mod.rs): validates typed part-name values and rejects equivalent duplicate names. |
 | Content/media types | P2 §6.2.3; §7.3.7, Mapping the Media Types stream | `Package::content_type` writes overrides. The registry models defaults/overrides and checks coverage for package parts. |
 | Relative target resolution | P2 §6.4, Resolving relative references | `Package::related` uses centralized validated resolution and relativization from actual owners. |
 | Relationships and target modes | P2 §6.5, Relationships | `Package::{relation,related}`. IDs belong to an owner; internal parts and external targets have distinct representations. |
@@ -76,23 +76,23 @@ payload bytes, but edited XML is not guaranteed to preserve every unknown featur
 
 | Domain / relevant elements | Specification | Current generation | Current implementation |
 | --- | --- | --- | --- |
-| Main story, `document`, `body` | P1 §17.2; §§17.2.2–17.2.3 | Body content through sections | [document content](../src/document/content.rs), [OOXML compiler](../src/ooxml/mod.rs) |
+| Main story, `document`, `body` | P1 §17.2; §§17.2.2–17.2.3 | Body content through sections | [document content](../crates/rocx-core/src/document/content.rs), [OOXML compiler](../crates/rocx-core/src/ooxml/mod.rs) |
 | Paragraph and run content, `p`, `r`, `t` | P1 §§17.3.1.22, 17.3.2.25, 17.3.3.31 | Text, tabs, line/page/column breaks and rich external hyperlinks; explicit inline variants | `Paragraph`, `TextRun`, `ooxml::wordprocessing::text::text_run` |
-| Paragraph/run properties, `pPr`, `rPr` | P1 §§17.3.1.26, 17.3.2.28 | Selected direct formatting; see units below | [format.rs](../src/ooxml/wordprocessing/format.rs) |
-| Tables and grid/merges | P1 §17.4; §§17.4.17 (`gridSpan`), 17.4.84 (`vMerge`) | Nested tables, widths, spans/merges, borders, shading; not the whole table vocabulary | [table.rs](../src/document/table.rs), `Compiler::table` |
+| Paragraph/run properties, `pPr`, `rPr` | P1 §§17.3.1.26, 17.3.2.28 | Selected direct formatting; see units below | [format.rs](../crates/rocx-core/src/ooxml/wordprocessing/format.rs) |
+| Tables and grid/merges | P1 §17.4; §§17.4.17 (`gridSpan`), 17.4.84 (`vMerge`) | Nested tables, widths, spans/merges, borders, shading; not the whole table vocabulary | [table.rs](../crates/rocx-core/src/document/table.rs), `Compiler::table` |
 | Sections, final/non-final `sectPr` | P1 §17.6; §§17.6.17–17.6.18 | Page geometry, columns and selected section settings | `section_properties`, `ooxml::compile` |
-| Styles | P1 §17.7; §11.3.12, Style Definitions Part | Selected paragraph/table definitions and references; not complete style semantics | [styles.rs](../src/ooxml/wordprocessing/styles.rs), [domain values](../src/document/values.rs) |
-| Fonts | P1 §17.8; §11.3.5, Font Table Part | Font name and selected run properties; template font table retained | [format.rs](../src/ooxml/wordprocessing/format.rs), default assets |
-| Numbering | P1 §17.9; §11.3.11, Numbering Definitions Part | Typed definitions/levels/references in both Rust and Python | [styles.rs](../src/ooxml/wordprocessing/styles.rs), native Python conversion |
-| Headers and footers | P1 §17.10; §§11.3.6, 11.3.9 | Default/first/even stories; linked template content is appended | [authoring components](../src/authoring/components.rs), `Compiler::header_footer` |
-| Footnotes and endnotes | P1 §17.11; §§11.3.4, 11.3.7 | Ordinary definitions/references, rich block bodies, type-distinguished specials and settings references; no layout/numbering calculation | [notes](../src/ooxml/notes.rs), explicit logical stories and relationship-discovered owners; [contract](NOTES.md) |
+| Styles | P1 §17.7; §11.3.12, Style Definitions Part | Selected paragraph/table definitions and references; not complete style semantics | [styles.rs](../crates/rocx-core/src/ooxml/wordprocessing/styles.rs), [domain values](../crates/rocx-core/src/document/values.rs) |
+| Fonts | P1 §17.8; §11.3.5, Font Table Part | Font name and selected run properties; template font table retained | [format.rs](../crates/rocx-core/src/ooxml/wordprocessing/format.rs), default assets |
+| Numbering | P1 §17.9; §11.3.11, Numbering Definitions Part | Typed definitions/levels/references in both Rust and Python | [styles.rs](../crates/rocx-core/src/ooxml/wordprocessing/styles.rs), native Python conversion |
+| Headers and footers | P1 §17.10; §§11.3.6, 11.3.9 | Default/first/even stories; linked template content is appended | [authoring components](../crates/rocx-core/src/authoring/components.rs), `Compiler::header_footer` |
+| Footnotes and endnotes | P1 §17.11; §§11.3.4, 11.3.7 | Ordinary definitions/references, rich block bodies, type-distinguished specials and settings references; no layout/numbering calculation | [notes](../crates/rocx-core/src/ooxml/notes.rs), explicit logical stories and relationship-discovered owners; [contract](NOTES.md) |
 | Glossary/building blocks | P1 §17.12; §11.3.8 | No typed generation yet | Future story/import support |
 | Comments and anchors | P1 §17.13.4; §§17.13.4.3–17.13.4.5; §11.3.2 | Text conveniences or structured paragraphs/tables/images/links on body ranges; explicit author/date/initials; not modern threaded comments | `ResolvedComment`/`ResolvedCommentBody`, shared range codec; extensions also require [MS-DOCX] |
-| Bookmarks | P1 §17.13.6; §§17.13.6.1–17.13.6.2 | Paired typed markers, overlap/cross-paragraph spans, document-wide names/IDs and imported collision checks | [range domain](../src/document/range.rs), [range codec](../src/ooxml/ranges.rs); [contract](RANGES.md) |
+| Bookmarks | P1 §17.13.6; §§17.13.6.1–17.13.6.2 | Paired typed markers, overlap/cross-paragraph spans, document-wide names/IDs and imported collision checks | [range domain](../crates/rocx-core/src/document/range.rs), [range codec](../crates/rocx-core/src/ooxml/ranges.rs); [contract](RANGES.md) |
 | Tracked revisions | P1 §17.13.5 | Direct tracked text insertions, deletions, and paired moves; selected imported revisions can be accepted or rejected | [Revision contract](REVISIONS.md) |
 | Content controls/custom markup | P1 §17.5; §§17.5.2.29–17.5.2.32 (`sdt` in different contexts) | Context-specific inline, block, row, and cell controls; selected imported plain-text controls can be edited by tag; no custom XML data binding | [Content control contract](CONTENT_CONTROLS.md) |
-| Hyperlinks, `hyperlink`, `r:id`, `anchor`, `tooltip`, `history` | P1 §17.16.22; normative Annex A.1 `CT_Hyperlink`/`EG_PContent`; P2 §§6.4–6.5 | External URI/IRI and internal bookmark links; rich display runs; no nesting | [domain](../src/document/hyperlink.rs), [codec](../src/ooxml/wordprocessing/paragraph.rs); internal anchors have no external relationship |
-| Fields, `fldChar` | P1 §17.16; §§17.16.18–19, 17.16.23 | Simple/complex paragraph-local fields and nested cached results, PAGE/NUMPAGES/REF/TOC helpers and raw instructions; no evaluation | [field codec](../src/ooxml/wordprocessing/fields.rs), [imported direct body field contract](FIELDS.md#editing-an-imported-field-or-link) |
+| Hyperlinks, `hyperlink`, `r:id`, `anchor`, `tooltip`, `history` | P1 §17.16.22; normative Annex A.1 `CT_Hyperlink`/`EG_PContent`; P2 §§6.4–6.5 | External URI/IRI and internal bookmark links; rich display runs; no nesting | [domain](../crates/rocx-core/src/document/hyperlink.rs), [codec](../crates/rocx-core/src/ooxml/wordprocessing/paragraph.rs); internal anchors have no external relationship |
+| Fields, `fldChar` | P1 §17.16; §§17.16.18–19, 17.16.23 | Simple/complex paragraph-local fields and nested cached results, PAGE/NUMPAGES/REF/TOC helpers and raw instructions; no evaluation | [field codec](../crates/rocx-core/src/ooxml/wordprocessing/fields.rs), [imported direct body field contract](FIELDS.md#editing-an-imported-field-or-link) |
 | Mail merge | P1 §17.14 | No typed generation yet | Future fields/data-source integration |
 | Document settings | P1 §17.15; §11.3.3 | Defaults plus selected changes, including even/odd headers | `ooxml/defaults.rs`, section/story codecs |
 
@@ -220,7 +220,7 @@ separate.
   Foreign subtrees are opaque: the editor does not select `AlternateContent`
   branches. See the [editing policy](../COMPATIBILITY.md#resolution-editing-and-output)
   for the recognized namespaces and where the guard stops.
-- `Package` retains untouched part payload bytes; [XML module](../src/xml/mod.rs)
+- `Package` retains untouched part payload bytes; [XML module](../crates/rocx-core/src/xml/mod.rs)
   normalizes parsed/rewritten trees while preserving expanded names and opaque
   prefix bindings. The confirmed shadowing regression is fixed and tested.
   Do not describe edited XML as byte-lossless.
@@ -316,6 +316,6 @@ verify that invalid property order and missing targets are detected.
 
 Independent validation found an out-of-order settings insertion and a missing
 required `CT_Zoom` percent attribute inherited from the blank template. Both were
-corrected; the asset change is documented in [assets](../assets/README.md). This
+corrected; the asset change is documented in [assets](../crates/rocx-core/assets/README.md). This
 is evidence for using standards checks alongside consumer readback, not a claim
 that all OOXML/Word extensions or layout semantics are now implemented.

@@ -69,7 +69,7 @@ pub(super) fn collect(body: &Node) -> Vec<Vec<ResolvedStoredInline>> {
         .collect()
 }
 
-fn text_parts(field: &Node) -> impl Iterator<Item = &str> {
+pub(super) fn text_parts(field: &Node) -> impl Iterator<Item = &str> {
     field
         .elements()
         .flat_map(Node::elements)

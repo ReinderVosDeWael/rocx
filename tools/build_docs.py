@@ -55,8 +55,9 @@ def expand_snippets(text: str) -> str:
     def replace(match: re.Match[str]) -> str:
         indent, relative, label = match.groups()
         path = (ROOT / relative).resolve()
-        if not path.is_relative_to(ROOT / "examples"):
-            raise ValueError("Documentation snippets must come from examples/")
+        if not any(path.is_relative_to(ROOT / directory)
+                   for directory in ("examples", "crates/rocx-core/examples")):
+            raise ValueError("Documentation snippets must come from examples directories")
         return "\n".join(indent + line if line else "" for line in snippet(path, label).splitlines())
     return re.sub(r"(?m)^([ \t]*)\{\{snippet:([^:}]+):([^}]+)\}\}$", replace, text)
 

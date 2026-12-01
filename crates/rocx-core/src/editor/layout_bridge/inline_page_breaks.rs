@@ -1,6 +1,6 @@
 //! Guard standalone trailing page breaks in the sectioned table flow only.
 
-use super::{Check, Children, Content, LayoutField, Node, attrs, content, layout};
+use super::{Check, Children, Content, LayoutField, Node, attrs, content, layout, sectioned};
 use crate::{Diagnostic, Result, Rule, editor::LayoutValue};
 
 /// The main-story guard has already validated node shapes. In particular,
@@ -65,6 +65,9 @@ fn ordinary_text(paragraph: &Node, break_index: Option<usize>) -> bool {
     if paragraph.name != "w:p"
         || paragraph.child("w:pPr").is_some_and(|props| {
             props.elements().any(|prop| {
+                if prop.name == "w:bidi" {
+                    return sectioned::on_off_switch(prop, "paragraph property") != Ok(false);
+                }
                 !matches!(
                     prop.name.as_str(),
                     "w:pStyle" | "w:rPr" | "w:jc" | "w:spacing" | "w:ind"
@@ -129,7 +132,7 @@ mod tests {
     };
 
     const INPUT: &[u8] =
-        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
+        include_bytes!("../../../../rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
     const TEXT: &str = "<w:r><w:t>text</w:t></w:r>";
     const BREAK: &str = "<w:r><w:br w:type='page'/></w:r>";
 
@@ -175,6 +178,40 @@ mod tests {
         assert_eq!(flow.tables[0].geometry.body_index, 1);
         assert_eq!(flow.paragraphs[1].run_sizes, [768, 960, 768]);
         assert_eq!(flow.paragraphs[3].run_sizes, [768, 768]);
+    }
+
+    #[test]
+    fn logical_start_in_break_pairs_requires_explicit_inactive_bidi() {
+        for (bidi, accepted) in [
+            ("<w:bidi w:val='0'/>", true),
+            ("<w:bidi w:val='false'/>", true),
+            ("<w:bidi w:val='off'/>", true),
+            ("", false),
+            ("<w:bidi/>", false),
+            ("<w:bidi w:val='1'/>", false),
+            ("<w:bidi w:val='False'/>", false),
+            ("<w:bidi w:val='0' w:extra='1'/>", false),
+            ("<w:bidi w:val='0'><w:p/></w:bidi>", false),
+            ("<w:bidi w:val='0'/><w:bidi w:val='0'/>", false),
+        ] {
+            let props = format!("<w:pPr>{bidi}<w:jc w:val='start'/></w:pPr>");
+            for (first, second) in [(&props[..], ""), ("", &props[..])] {
+                let doc = document(&format!(
+                    "<w:p>{first}{TEXT}{BREAK}</w:p><w:p>{second}{TEXT}</w:p>"
+                ));
+                let flow = resolve_sectioned_table_flow(&doc, 768);
+                if accepted {
+                    assert_eq!(flow.unwrap().trailing_page_breaks, [(0, 1)]);
+                } else {
+                    assert_eq!(flow.unwrap_err().rule(), Some(Rule::UnsupportedProfile));
+                }
+            }
+        }
+        let doc = document(&format!(
+            "<w:p><w:pPr><w:bidi w:val='0'/><w:jc w:val='start'/></w:pPr>{TEXT}</w:p>"
+        ));
+        let error = verify_direct_flow(&doc).unwrap_err();
+        assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
     }
 
     #[test]
