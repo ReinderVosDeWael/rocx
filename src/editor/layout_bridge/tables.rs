@@ -1,8 +1,8 @@
 //! Narrow fixed-grid table discovery for the workspace layout engine.
 use super::{
     Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, content,
-    font_sizes::SizeResolver, hyperlinks, inline_images, missing_body, paragraph, sectioned,
-    stories, unique_properties, verify_document_markup,
+    font_sizes::SizeResolver, hyperlinks, inline_images, inline_page_breaks, missing_body,
+    paragraph, sectioned, stories, unique_properties, verify_document_markup,
 };
 use crate::{
     Diagnostic, Result, Rule, editor::resource_fields::unsigned_decimal, ooxml::WordParts,
@@ -52,13 +52,17 @@ pub struct ResolvedSectionedFlow {
     pub tables: Vec<ResolvedFixedGridTable>,
     pub images: Vec<inline_images::ResolvedBodyImage>,
     pub footnotes: Vec<super::ResolvedFootnote>,
+    /// Guarded standalone page-break runs in body order: original body block
+    /// and final raw inline index (excluding pPr). Their run sizes are retained.
+    pub trailing_page_breaks: Vec<(usize, usize)>,
     /// Whether the relationship-selected settings enable even-page stories.
     pub even_page_stories: bool,
 }
 
 /// Check sectioned markup with fixed-grid tables, direct RGB body runs, and
 /// ordinary text hyperlinks to external HTTP(S) targets and image-only
-/// paragraphs with one embedded PNG in the body.
+/// paragraphs with one embedded PNG in the body. A standalone trailing inline
+/// page break may separate two ordinary text paragraphs in the same section.
 ///
 /// Allows default, first- and even-page header and footer references.
 /// Callers still check the typed section, story and numbering projections.
@@ -76,8 +80,13 @@ pub fn resolve_sectioned_table_flow(
         Some(&mut tables),
         Some(&mut images),
     )?;
-    let even_page_stories =
-        sectioned::verify_settings(doc, Profile::SectionedTableFlow, !tables.is_empty())?;
+    let trailing_page_breaks = inline_page_breaks::collect(body)?;
+    let even_page_stories = sectioned::verify_settings(
+        doc,
+        Profile::SectionedTableFlow,
+        !tables.is_empty(),
+        !trailing_page_breaks.is_empty(),
+    )?;
     stories::verify_references(doc, body)?;
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
@@ -107,6 +116,7 @@ pub fn resolve_sectioned_table_flow(
         tables,
         images,
         footnotes,
+        trailing_page_breaks,
         even_page_stories,
     })
 }

@@ -160,6 +160,9 @@ def check(args, target):
         check_roman_lists(session, target)
         check_two_level_lists(session, target)
         check_application_corpus(session, target)
+        check_direct_fonts(target)
+        check_inherited_fonts(target)
+        check_trailing_inline_break(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -889,6 +892,113 @@ def check_roman_lists(session, target):
         assert edited == native_output(target, "next_page_sections", path, "--list-edit")
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.read("word/numbering.xml") == after.read("word/numbering.xml")
+
+
+def check_trailing_inline_break(session, target):
+    from docx import Document
+    from lxml import etree
+
+    for suffix in ("-flat", ""):
+        path = TESTS / "fixtures" / f"physical-trailing-page-break{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == (1 if suffix else 2)
+        for page, expected in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == expected["rows"]
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        assert caret.page == (0 if suffix else 1)
+        if not suffix:
+            before = snapshot.caret_box(0, 6, downstream=True)
+            try:
+                opened.preview_insert(before.page, before.x, before.top, "!")
+            except ValueError as error:
+                assert "read-only" in str(error)
+            else:
+                raise AssertionError("page-break source unexpectedly accepted a text preview")
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--inline-break-edit")
+        original = Document(BytesIO(source))
+        updated = Document(BytesIO(edited))
+        assert updated.paragraphs[1].text == "Af!ter"
+        # Compare the paragraph itself, not unused namespace declarations
+        # inherited from the reserialized document root.
+        before_xml = etree.tostring(original.paragraphs[0]._p, method="c14n", exclusive=True)
+        after_xml = etree.tostring(updated.paragraphs[0]._p, method="c14n", exclusive=True)
+        assert before_xml == after_xml
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_direct_fonts(target):
+    from docx import Document
+
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        "Layout Primary", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+    legacy = LayoutSession(FONT.read_bytes(), 768)
+    first = TESTS / "fixtures" / "physical-direct-faces.docx"
+    try:
+        legacy.open_direct_font_pages(first.read_bytes())
+    except ValueError as error:
+        assert "two-face catalog" in str(error)
+    else:
+        raise AssertionError("direct face opening accepted a legacy session")
+    for revision, suffix in enumerate(("", "-alt")):
+        path = TESTS / "fixtures" / f"physical-direct-faces{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_direct_font_pages(source)
+        snapshot = opened.geometry
+        assert [snapshot.paragraph_font_slot(p) for p in range(4)] == [0, revision, 1, None]
+        native = json.loads(native_output(target, "direct_font_pages", alternate, path))
+        assert len(native) == snapshot.page_count
+        for page, rows in enumerate(native):
+            assert [row + [snapshot.paragraph_font_slot(row[0]["paragraph"])]
+                    for row in json.loads(snapshot.page_json(page))] == rows
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "direct_font_pages", alternate, path, "--edit")
+        authored = Document(BytesIO(edited)).paragraphs[2]
+        assert authored.text == "Sh!ared word"
+        assert all(run.font.name == "Layout Alternate" for run in authored.runs)
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_inherited_fonts(target):
+    from docx import Document
+
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        "Layout Primary", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+    for suffix, slots in (("", [0, 1, 1, 1]), ("-alt", [0, 0, 1, 0])):
+        path = TESTS / "fixtures" / f"physical-inherited-faces{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_direct_font_pages(source)
+        snapshot = opened.geometry
+        assert [snapshot.paragraph_font_slot(p) for p in range(4)] == slots
+        native = json.loads(native_output(target, "direct_font_pages", alternate, path))
+        assert len(native) == snapshot.page_count
+        for page, rows in enumerate(native):
+            assert [row + [snapshot.paragraph_font_slot(row[0]["paragraph"])]
+                    for row in json.loads(snapshot.page_json(page))] == rows
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "direct_font_pages", alternate, path, "--inherited-edit")
+        authored = Document(BytesIO(edited)).paragraphs[1]
+        assert authored.text == "Sh!ared word"
+        assert authored.style.style_id == "FixtureFaceLeaf"
+        assert all(run.font.name is None for run in authored.runs)
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+        reopened = session.open_direct_font_pages(edited).geometry
+        assert [reopened.paragraph_font_slot(p) for p in range(4)] == slots
 
 
 def check_application_corpus(session, target):

@@ -21,6 +21,8 @@ const pictured = "physical-inline-png.docx";
 const underlined = "physical-direct-underlines.docx";
 const footnoted = "physical-direct-footnote-long.docx";
 const stackedNotes = "physical-multiple-footnotes.docx";
+const directFaces = "physical-direct-faces-alt.docx";
+const lineStride = 9;
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -43,8 +45,9 @@ async function loadAsset(name, method) {
 function layoutSource({
   docx, sized, sectioned, pageStories, decimalLists, fixedGridTables,
   tableSpan, repeatedTableHeaders, verticalTableMerge, tableRowFragments,
-  runColors, hyperlinks, inlinePng, runUnderlines, footnotes,
+  runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts,
 }) {
+  if (directFonts) return directFaces;
   if (footnotes === "stacked") return stackedNotes;
   if (footnotes) return footnoted;
   if (runUnderlines) return underlined;
@@ -64,20 +67,26 @@ function layoutSource({
   if (docx) return sized ? styled : sample;
 }
 
-async function start() {
+async function loadFace(asset) {
   const [font, atlas] = await Promise.all([
-    loadAsset("./font.ttf", "arrayBuffer"),
-    loadAsset("./font-atlas.json", "json"),
-    init(),
+    loadAsset(`./${asset}.ttf`, "arrayBuffer"),
+    loadAsset(`./${asset}-atlas.json`, "json"),
   ]);
   const bytes = new Uint8Array(font);
   let fingerprint = 0x811c9dc5;
   for (const byte of bytes) fingerprint = Math.imul(fingerprint ^ byte, 0x01000193);
   if ((fingerprint >>> 0) !== atlas.fingerprint) {
-    throw new Error("font atlas does not match the shaping font");
+    throw new Error(`${asset} atlas does not match the shaping font`);
   }
+  return { bytes, atlas };
+}
+
+async function start() {
+  const [{ bytes, atlas }] = await Promise.all([loadFace("font"), init()]);
   const session = new ExperimentalLayoutSession(bytes, fontSize);
   let docxSession;
+  let directFontSession;
+  let alternateAtlas;
   let current;
   let latestLayoutId = 0;
   let latestPointId = 0;
@@ -124,6 +133,17 @@ async function start() {
         images,
         parityBlank: snapshot.isParityBlank(i),
       };
+      if (source === directFaces) {
+        // A body line's first packed word is its source paragraph index.
+        const slots = new Uint8Array(body.lines.length / lineStride);
+        for (let row = 0; row < slots.length; row++) {
+          const slot = snapshot.paragraphFontSlot(body.lines[row * lineStride]);
+          if (slot !== 0 && slot !== 1) throw new Error(`missing font slot for body row ${row}`);
+          slots[row] = slot;
+        }
+        page.fontSlots = slots;
+        transfer.push(slots.buffer);
+      }
       if (opened) {
         for (const kind of ["header", "footer"]) {
           const story = snapshot.pageStory(i, kind);
@@ -138,6 +158,7 @@ async function start() {
     self.postMessage({
       type: "layout", id: layoutId, requestId, revision: snapshot.revision, pages, source,
       editable: !!draft, edition, geometry, imageParts,
+      ...(source === directFaces && { alternateAtlas }),
     }, transfer);
   }
 
@@ -155,18 +176,23 @@ async function start() {
   }
 
   function openDocx(sourceBytes, layoutId, source) {
-    docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
     const next = { layoutId, source };
     try {
-      if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, stackedNotes].includes(source)) {
-        next.opened = docxSession.openSizedSectionPages(sourceBytes);
+      if (source === directFaces) {
+        next.opened = directFontSession.openDirectFontPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {
-        next.draft = source === styled
-          ? docxSession.openSizedWorkingPages(sourceBytes, 2)
-          : docxSession.openWorkingPages(sourceBytes, 0);
-        next.edition = 0;
-        next.snapshot = next.draft.geometry();
+        docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
+        if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, stackedNotes].includes(source)) {
+          next.opened = docxSession.openSizedSectionPages(sourceBytes);
+          next.snapshot = next.opened.geometry();
+        } else {
+          next.draft = source === styled
+            ? docxSession.openSizedWorkingPages(sourceBytes, 2)
+            : docxSession.openWorkingPages(sourceBytes, 0);
+          next.edition = 0;
+          next.snapshot = next.draft.geometry();
+        }
       }
       return next;
     } catch (error) {
@@ -225,8 +251,18 @@ async function start() {
         opening = true;
         const source = layoutSource(data);
         if (source) {
-          const sourceBytes = new Uint8Array(await loadAsset(`./${source}`, "arrayBuffer"));
-          if (data.id === latestLayoutId) publish(openDocx(sourceBytes, data.id, source));
+          const [docx, face] = await Promise.all([
+            loadAsset(`./${source}`, "arrayBuffer"),
+            source === directFaces && !directFontSession ? loadFace("alternate-font") : undefined,
+          ]);
+          if (data.id !== latestLayoutId) return;
+          if (face) {
+            directFontSession = ExperimentalLayoutSession.withDirectFonts(
+              "Layout Primary", bytes, "Layout Alternate", face.bytes, docxFontSize,
+            );
+            alternateAtlas = face.atlas;
+          }
+          publish(openDocx(new Uint8Array(docx), data.id, source));
         } else {
           const text = paragraphs.slice();
           if (data.alternate) text[0] += " — second edition";

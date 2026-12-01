@@ -178,7 +178,7 @@ add source-mapped regions without changing shape keys
 ([PR #134](https://github.com/ReinderVosDeWael/rocx/pull/134), landed).
 [Inline PNG images (#133)](https://github.com/ReinderVosDeWael/rocx/issues/133)
 are the first atomic drawing layout slice
-([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136)).
+([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136), landed).
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
 reserves additional row space without rewrapping or enlarging text hit boxes
 ([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).
@@ -247,13 +247,35 @@ allows only the explicit default format in the sectioned profile. The
 single-column Writer fixture now reaches `w:formProt`; two columns are
 still rejected. Rust, installed Python, and 41 native/Wasm parity tests
 passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
+[Writer section defaults (#165)](https://github.com/ReinderVosDeWael/rocx/issues/165)
+admit explicitly disabled form protection and horizontal left-to-right
+section direction. On the combined tree, the single-column Writer fixture
+rejects an unsupported inline page break before style validation; two
+columns still reject.
+Rust, installed Python and 41 native/Wasm parity tests passed locally
+([PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)).
+[Writer hyphenation suppression (#168)](https://github.com/ReinderVosDeWael/rocx/issues/168)
+is queued separately for qualification with the font changes.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
-is the next typography slice: an opt-in caller-supplied catalog, one
-effective face per paragraph, no system font discovery, and face-aware
-cache and outline identity. Second-face fixture work is in
-`/tmp/opencode/rocx-direct-fonts.LNN05KsU`. Mixed faces, fallback and bidi
-are later gates. Retain these worktrees until their changes are verified
-and committed, then remove them once no session is using them.
+implements an opt-in caller-supplied catalog with one effective face per
+paragraph and face-aware caching and outline lookup. Pinned DejaVu and Noto
+fixtures differ in units per em and have colliding numeric glyph IDs.
+Rust, all 42 native/Wasm parity cases, TypeScript, installed Python preview
+byte parity, and Firefox passed locally
+([PR #166](https://github.com/ReinderVosDeWael/rocx/pull/166)). Mixed faces,
+fallback and bidi are later gates. Remove completed worktrees after checking
+for session use and uncommitted files.
+[Trailing inline page breaks (#169)](https://github.com/ReinderVosDeWael/rocx/issues/169)
+are implemented in [PR #171](https://github.com/ReinderVosDeWael/rocx/pull/171).
+An eligible final standalone break run moves its ordinary
+successor to the next sheet without adding a scalar or glyph. The break
+paragraph is read-only; successor preview edits must preserve the break.
+Native tests, Clippy, 43 native/Wasm parity cases, and installed Python
+passed, including preservation of the page-break paragraph markup.
+[Inherited Latin faces (#20)](http://forgejo.home/reinder/rocx/issues/20)
+now resolve validated document defaults and paragraph-style ancestors,
+including empty-row metrics. Native integration passed. This slice does
+not add script routing or independently admit the original Writer file.
 
 ## Active interface milestone: local MCP server (#52)
 

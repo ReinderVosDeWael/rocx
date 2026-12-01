@@ -12,6 +12,7 @@ import init, {
   type ExperimentalLayoutSelectionRect,
   type ExperimentalLayoutTableRow,
   type ExperimentalLayoutVisualPosition,
+  type ExperimentalOpenedPages,
   type ExperimentalSectionedPages,
   type ExperimentalWorkingPages,
 } from "./pkg/rocx.js";
@@ -244,6 +245,33 @@ session.openSizedPages([0]);
 sizedGeometry.free();
 sized.free();
 void firstSize;
+const directFonts = ExperimentalLayoutSession.withDirectFonts(
+  "Primary", new Uint8Array(), "Alternate", new Uint8Array(), 768,
+);
+const directOpened: ExperimentalOpenedPages = directFonts.openDirectFontPages(new Uint8Array());
+const directGeometry = directOpened.geometry();
+const slot: 0 | 1 | undefined = directGeometry.paragraphFontSlot(0);
+// @ts-expect-error A body index may have no slot.
+const requiredSlot: 0 | 1 = directGeometry.paragraphFontSlot(0);
+// @ts-expect-error The catalog takes interleaved names and byte buffers.
+ExperimentalLayoutSession.withDirectFonts("Primary", "Alternate", new Uint8Array(), new Uint8Array(), 768);
+// @ts-expect-error Font size is numeric.
+ExperimentalLayoutSession.withDirectFonts("Primary", new Uint8Array(), "Alternate", new Uint8Array(), "768");
+// @ts-expect-error Direct-font opening requires DOCX bytes.
+directFonts.openDirectFontPages([0]);
+// @ts-expect-error Paragraph slots require a numeric body index.
+directGeometry.paragraphFontSlot("0");
+// @ts-expect-error Only physical snapshots expose paragraph font slots.
+snapshot.paragraphFontSlot(0);
+const directPage = directGeometry.page(0);
+if (directPage) {
+  const transfer: Transferable[] = [directPage.rows.buffer, directPage.glyphs.buffer];
+  void transfer;
+}
+directGeometry.free();
+directOpened.free();
+directFonts.free();
+void [slot, requiredSlot];
 const sectioned: ExperimentalSectionedPages = session.openSizedSectionPages(new Uint8Array());
 const sectionedRevision: number = sectioned.revision;
 const sectionedGeometry = sectioned.geometry();
