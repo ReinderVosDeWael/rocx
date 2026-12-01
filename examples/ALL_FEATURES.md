@@ -20,6 +20,9 @@ alignment variant. It uses the same sectioned openers and checks equivalent
 geometry, read-only break text, and exact preview bytes.
 The paragraph-break fixture verifies direct `pageBreakBefore` against
 physical geometry and preserves it when exporting a text edit.
+The equal-column layout fixture verifies source-order rollover and gutter
+hits for the guarded `NextPage` profile; it does not render the full
+catalog's separator, grid, or same-sheet section interactions.
 The NextPage fixture renders two differently sized sheets, keeps global
 body paragraph coordinates, and previews an edit in the later section.
 The separate sectioned face fixture uses the pinned DejaVu/Noto catalog

@@ -5,6 +5,7 @@ const change = document.querySelector("#change");
 const open = document.querySelector("#open");
 const styled = document.querySelector("#styled");
 const sections = document.querySelector("#sections");
+const columns = document.querySelector("#columns");
 const stories = document.querySelector("#stories");
 const storyvariants = document.querySelector("#storyvariants");
 const oddsection = document.querySelector("#oddsection");
@@ -22,7 +23,7 @@ const underlined = document.querySelector("#underlined");
 const footnoted = document.querySelector("#footnoted");
 const bordered = document.querySelector("#bordered");
 const directfonts = document.querySelector("#directfonts");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, jpeg, underlined, footnoted, bordered, directfonts];
+const layoutButtons = [change, open, styled, sections, columns, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, jpeg, underlined, footnoted, bordered, directfonts];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -318,7 +319,7 @@ function showGeometry({ caret, focus, selection }) {
 }
 
 function requestLayout({
-  docx = false, sized = false, sectioned = false, pageStories = false, decimalLists = false,
+  docx = false, sized = false, sectioned = false, equalColumns = false, pageStories = false, decimalLists = false,
   fixedGridTables = false,
   tableSpan = false,
   repeatedTableHeaders = false,
@@ -342,7 +343,7 @@ function requestLayout({
   diagnostic.textContent = "";
   syncEditor();
   worker.postMessage({
-    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
+    ...pending, docx, sized, sectioned, equalColumns, pageStories, decimalLists, fixedGridTables, tableSpan,
     repeatedTableHeaders, verticalTableMerge, tableRowFragments,
     runColors, hyperlinks, inlinePng, inlineJpeg, runUnderlines, footnotes, directFonts, pageBorders, alternate,
   });
@@ -482,6 +483,7 @@ change.addEventListener("click", () => {
 open.addEventListener("click", () => requestLayout({ docx: true }));
 styled.addEventListener("click", () => requestLayout({ docx: true, sized: true }));
 sections.addEventListener("click", () => requestLayout({ docx: true, sectioned: true }));
+columns.addEventListener("click", () => requestLayout({ docx: true, equalColumns: true }));
 stories.addEventListener("click", () => requestLayout({ docx: true, pageStories: true }));
 storyvariants.addEventListener("click", () => requestLayout({ docx: true, pageStories: "variants" }));
 oddsection.addEventListener("click", () => requestLayout({ docx: true, pageStories: "odd-section" }));

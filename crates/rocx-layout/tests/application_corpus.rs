@@ -15,7 +15,10 @@ fn writer_documents_do_not_silently_publish_incomplete_geometry() {
             WRITER_SINGLE,
             "styles: unsupported inherited run property w:rFonts",
         ),
-        (WRITER_COLUMNS, "section 0: unsupported columnCount"),
+        (
+            WRITER_COLUMNS,
+            "styles: unsupported inherited run property w:rFonts",
+        ),
     ] {
         let diagnostic = session
             .open_sized_section_pages(input)

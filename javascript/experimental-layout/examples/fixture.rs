@@ -54,6 +54,7 @@ fn main() {
     let working = working_fixture(font.clone(), font_size);
     let sized = sized_fixture(font.clone(), font_size);
     let sections = next_page_fixture(font.clone(), font_size);
+    let equal_columns = equal_columns_fixture(font.clone(), font_size);
     let stories = story_fixture(
         font.clone(),
         font_size,
@@ -320,6 +321,7 @@ fn main() {
             "working": working,
             "sized": sized,
             "sections": sections,
+            "equalColumns": equal_columns,
             "stories": stories,
             "alignedStories": aligned_stories,
             "rejectedStoryAlignment": rejected_story_alignment,
@@ -1073,6 +1075,33 @@ fn next_page_fixture(font: Vec<u8>, font_size: i32) -> Value {
         .preview_insert(caret.page, caret.x, caret.top, "!")
         .unwrap();
     json!({"snapshot": physical_result(geometry), "metrics": metrics, "export": export})
+}
+
+fn equal_columns_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-equal-columns.docx");
+    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+    let opened = session.open_sized_section_pages(input).unwrap();
+    let geometry = opened.geometry();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 0,
+                offset: 1,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = opened
+        .preview_insert(caret.page, caret.x, caret.top, " A A")
+        .unwrap();
+    let warm = session.open_sized_section_pages(&export).unwrap();
+    let fresh = LayoutSession::new(font, font_size)
+        .unwrap()
+        .open_sized_section_pages(&export)
+        .unwrap();
+    assert_eq!(warm.geometry().rows, fresh.geometry().rows);
+    json!({"snapshot": physical_result(geometry), "edited": physical_result(warm.geometry()), "export": export})
 }
 
 fn sized_fixture(font: Vec<u8>, font_size: i32) -> Value {

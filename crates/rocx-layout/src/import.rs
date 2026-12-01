@@ -169,11 +169,16 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     "section {index}: empty section range is unsupported"
                 ));
             }
+            let two_column_gap = if layered {
+                two_column_gap(section, index)?
+            } else {
+                None
+            };
             page_sections.push(SectionPages {
                 end: section.body_end,
-                spec: page_spec(section, index, true)?,
+                spec: page_spec_with_columns(section, index, true, two_column_gap.is_some())?,
                 start: section_start(section, index, layered)?,
-                two_column_gap: None,
+                two_column_gap,
             });
             let distance = |field| match section.layout.get(&field) {
                 Some(LayoutValue::Integer(twips)) => layout_measure(*twips, &field.name())
@@ -205,13 +210,21 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         section_start(section, 0, false)?;
         page_spec(section, 0, false)?
     };
-    if !sectioned
+    let column_section = page_sections
+        .iter()
+        .position(|section| section.two_column_gap.is_some());
+    if (!sectioned || column_section.is_some())
         && !doc
             .stories()
             .map_err(|e| format!("section 0: {e}"))?
             .is_empty()
     {
-        return Err("section 0: headers and footers are unsupported".into());
+        return Err(match column_section {
+            Some(index) => format!(
+                "section {index}: two-column flow with header/footer stories is unsupported"
+            ),
+            None => "section 0: headers and footers are unsupported".into(),
+        });
     }
     let body = doc.body();
     let mut face_slots = Vec::new();
@@ -423,6 +436,16 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             continue;
         }
         let mut style = paragraph_style(paragraph, profile).map_err(contextualize)?;
+        if column_section.is_some()
+            && doc
+                .paragraph_numbering(&paragraph.anchor)
+                .map_err(|e| contextualize(e.to_string()))?
+                .is_some()
+        {
+            return Err(contextualize(
+                "numbering with two-column flow is unsupported".into(),
+            ));
+        }
         if index.checked_sub(1).is_some_and(|previous| {
             trailing_page_breaks
                 .binary_search_by_key(&previous, |&(body, _)| body)
@@ -583,6 +606,34 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     }
     if !checked_bookmarks.is_empty() {
         return Err(BOOKMARK_MISMATCH.into());
+    }
+    if let Some(index) = column_section
+        && (page_sections
+            .iter()
+            .any(|section| section.start != SectionStart::Next)
+            || page_borders.iter().any(Option::is_some)
+            || even_page_stories
+            || !tables.is_empty()
+            || !images.is_empty()
+            || !footnotes.is_empty()
+            || !bookmarks.is_empty()
+            || !field_paragraphs.is_empty()
+            || !control_paragraphs.is_empty()
+            || !revision_paragraphs.is_empty()
+            || links.iter().any(|links| !links.is_empty())
+            || colors.iter().any(|colors| !colors.is_empty())
+            || underlines.iter().any(|spans| !spans.is_empty())
+            || tab_stops.iter().any(|stops| !stops.is_empty())
+            || styles.iter().any(|style| {
+                style.page_break_before
+                    || style.keep_next
+                    || style.keep_lines
+                    || style.widow_control
+            }))
+    {
+        return Err(format!(
+            "section {index}: unsupported two-column flow interaction"
+        ));
     }
     match profile {
         Profile::Plain => verify_plain_flow(doc),
@@ -786,6 +837,31 @@ fn section_start(
 }
 
 fn page_spec(section: &ImportedSection, index: usize, sectioned: bool) -> Result<PageSpec, String> {
+    page_spec_with_columns(section, index, sectioned, false)
+}
+
+fn two_column_gap(section: &ImportedSection, index: usize) -> Result<Option<i32>, String> {
+    use LayoutField::{ColumnCount, ColumnSpace};
+    use LayoutValue::Integer;
+    if section.layout.get(&ColumnCount) != Some(&Integer(2)) {
+        return Ok(None);
+    }
+    let Some(Integer(space)) = section.layout.get(&ColumnSpace) else {
+        return Err(format!(
+            "section {index}: two-column flow requires explicit columnSpace"
+        ));
+    };
+    layout_measure(*space, "columnSpace")
+        .map(Some)
+        .map_err(|err| format!("section {index}: {err}"))
+}
+
+fn page_spec_with_columns(
+    section: &ImportedSection,
+    index: usize,
+    sectioned: bool,
+    two_columns: bool,
+) -> Result<PageSpec, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
     let no_grid = matches!(section.layout.get(&GridMode), Some(Token(mode)) if mode == "default");
@@ -801,6 +877,7 @@ fn page_spec(section: &ImportedSection, index: usize, sectioned: bool) -> Result
                 _,
             ) => true,
             (ColumnCount, Integer(1)) | (MarginGutter | GridCharSpace, Integer(0)) => true,
+            (ColumnCount, Integer(2)) => two_columns,
             // Character spacing has no effect with an explicitly disabled grid.
             (GridCharSpace, Integer(_)) => no_grid,
             (ColumnSeparator | TitlePage | Bidi | RtlGutter, Boolean(false)) => true,

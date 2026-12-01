@@ -496,6 +496,51 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("equal columns preserve source-order hits and match native reflow and export", async () => {
+  const load = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-equal-columns${suffix}.docx`, import.meta.url));
+  const bytes = await load("");
+  const separator = await load("-separator");
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const fresh = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openSizedSectionPages(bytes);
+  const before = opened.geometry();
+  const native = fixture.equalColumns;
+  try {
+    checkPhysical(before, native.snapshot, 1);
+    assert.deepEqual(before.hitPosition(0, 2752, 480).point, { paragraph: 2, offset: 0 });
+    assert.equal(before.hitPosition(0, 2560, 480), undefined);
+    assert.equal(before.hitPosition(1, 2752, 480), undefined);
+    assert.deepEqual(before.selectionRects({ paragraph: 1, offset: 0 }, { paragraph: 2, offset: 1 })
+      .map(({ page, row }) => [page, row]), [[0, 1], [0, 2]]);
+    const caret = before.caretBox({ paragraph: 0, offset: 1 }, "downstream");
+    const exported = opened.previewInsert(caret.page, caret.x, caret.top, " A A");
+    assert.deepEqual([...exported], native.export);
+    const warm = session.openSizedSectionPages(exported);
+    const cold = fresh.openSizedSectionPages(exported);
+    const edited = warm.geometry();
+    const oracle = cold.geometry();
+    try {
+      checkPhysical(edited, native.edited, 2);
+      for (let page = 0; page < edited.pageCount; page++) {
+        assert.deepEqual({ ...edited.page(page), revision: 0 }, { ...oracle.page(page), revision: 0 });
+      }
+    } finally {
+      oracle.free();
+      edited.free();
+      cold.free();
+      warm.free();
+    }
+    assert.throws(() => session.openSizedPages(bytes), /unsupported columnCount/);
+    assert.throws(() => session.openSizedSectionPages(separator), /section 0: unsupported columnSeparator/);
+  } finally {
+    before.free();
+    opened.free();
+    fresh.free();
+    session.free();
+  }
+});
+
 test("multiple notes stack and spill while warm paint matches native bytes", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

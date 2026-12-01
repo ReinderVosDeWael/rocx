@@ -116,6 +116,7 @@ def check(args, target):
             assert pages == json.loads(native_output(target, "pages", path))
             assert len({row["x"] for page in pages for row, _ in page}) > 1
         check_working_text(target)
+        check_equal_columns(target)
         check_sized_text(session, target)
         path = TESTS / "fixtures" / "physical-page-breaks.docx"
         forced = session.open_pages(path.read_bytes()).geometry
@@ -231,6 +232,38 @@ def check_direct_bookmarks(session, target):
         assert [p for p in before.namelist() if before.read(p) != after.read(p)] == [MAIN]
         assert first_paragraph(before) == first_paragraph(after)
     assert session.open_sized_section_pages(export).geometry.bookmarks_json() == geometry.bookmarks_json()
+
+
+def check_equal_columns(target):
+    from docx import Document
+
+    path = TESTS / "fixtures/physical-equal-columns.docx"
+    source = path.read_bytes()
+    font = FONT.read_bytes()
+    session = LayoutSession(font, 12 * 64)
+    opened = session.open_sized_section_pages(source)
+    geometry = opened.geometry
+    def pages(value):
+        return [json.loads(value.page_json(page)) for page in range(value.page_count)]
+
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert pages(geometry) == [page["rows"] for page in native]
+    assert geometry.hit_test(0, 2752, 480) == (2, 0)
+    assert geometry.hit_test(0, 2560, 480) is None
+    assert geometry.hit_test(1, 2752, 480) is None
+    assert [(r.page, r.row) for r in geometry.selection_rects((1, 0), (2, 1))] == [(0, 1), (0, 2)]
+    caret = geometry.caret_box(0, 1, downstream=True)
+    exported = opened.preview_insert(caret.page, caret.x, caret.top, " A A")
+    assert exported == native_output(target, "next_page_sections", path, "--column-edit")
+    assert Document(BytesIO(exported)).paragraphs[0].text == "A A A"
+    warm = session.open_sized_section_pages(exported).geometry
+    cold = LayoutSession(font, 12 * 64, cache_budget=0).open_sized_section_pages(exported).geometry
+    assert pages(warm) == pages(cold)
+    assert "unsupported columnCount" in expect_value_error(session.open_sized_pages, source)
+    separator = path.with_name("physical-equal-columns-separator.docx")
+    assert expect_value_error(session.open_sized_section_pages, separator.read_bytes()) == (
+        "section 0: unsupported columnSeparator"
+    )
 
 
 def check_working_text(target):

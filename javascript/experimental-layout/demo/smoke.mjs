@@ -484,6 +484,28 @@ try {
     !document.querySelector("#editor").hidden && !document.querySelector(".caret, .selection"),
     "switch from read-only section pages back to working draft");
   console.log("Firefox multi-section DOCX: different visible page sizes, later-page scalar hit and selection");
+  await click("#columns");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-equal-columns.docx · read-only"),
+    "opened equal columns");
+  await waitForInk();
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  const columnInk = () => document.querySelector('svg[data-page="0"]').previousElementSibling.src;
+  const originalColumnInk = await evaluate(columnInk);
+  const rightColumn = await evaluate(pagePoint, 0, 2852 / 64, 680 / 64);
+  await mouse(move(rightColumn), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("paragraph 3 · scalar offset 0"),
+    "right-column pointer resolves to the correct source paragraph");
+  const gutter = await evaluate(pagePoint, 0, 2560 / 64, 680 / 64);
+  await mouse(move(gutter), down, up);
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+    !document.querySelector(".caret, .selection"), "column gutter produces no text hit");
+  const columnDragStart = await evaluate(pagePoint, 0, 800 / 64, 1574 / 64);
+  const columnDragEnd = await evaluate(pagePoint, 0, 3200 / 64, 680 / 64);
+  await mouse(move(columnDragStart), down, move(columnDragEnd), up);
+  await waitFor(() => document.querySelectorAll('svg[data-page="0"] .selection').length === 2 &&
+    document.querySelector(".caret"), "selection crosses columns in source order");
+  assert.equal(await evaluate(columnInk), originalColumnInk, "column selection leaves page ink unchanged");
+  console.log("Firefox equal columns: right-column hit, empty gutter, and source-order drag");
 
   await click("#stories");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-default-page-stories.docx · read-only"),
