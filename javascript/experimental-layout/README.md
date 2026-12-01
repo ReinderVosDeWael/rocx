@@ -183,10 +183,11 @@ inline hyperlinks with body paragraph and scalar coordinates. A wrapped
 link can return several rectangles. The demo marks the regions without
 creating navigation targets.
 
-`geometry.pageImages(index)` returns atomic PNG placements with their
-original body slot and declared size. `geometry.imagePng(partName)`
-copies the corresponding embedded bytes. This layer does not add text
-rows or caret stops.
+`geometry.pageImages(index)` returns atomic PNG/JPEG placements with their
+original body slot, declared size, and canonical `mime_type`.
+`geometry.imageBytes(partName)` copies the corresponding original embedded
+bytes. The older `geometry.imagePng(partName)` returns bytes only for PNGs.
+This layer does not add text rows or caret stops.
 
 `geometry.pageUnderlines(index)` returns solid underline segments with
 page-local coordinates and source scalar ranges. A `null` RGB value

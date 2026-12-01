@@ -380,6 +380,14 @@ media through a separate renderer layer. Holding dimensions fixed,
 changing PNG contents should not invalidate body placement. Defer mixed
 text/image rows, cropping, transforms, external media and floating objects.
 
+For [#55](http://forgejo.home/reinder/rocx/issues/55), extend only this
+image-only profile to sequential grayscale/RGB JPEG. Require an internal
+image relationship, matching package MIME and a bounded, decodable JPEG.
+Validate each distinct media part once per opening and retain the original
+payload for MIME-specific paint. The declared extent, not pixel dimensions,
+drives placement. Keep format and media bytes out of placement keys.
+This slice does not qualify floating positions or other image formats.
+
 For [#135](https://github.com/ReinderVosDeWael/rocx/issues/135), support an
 explicit `atLeast` paragraph line height. Reserve the greater of the
 direct minimum and the font row's natural height. Retain baseline and

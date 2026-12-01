@@ -542,6 +542,14 @@ impl ExperimentalPhysicalLayoutSnapshot {
             .map_or(JsValue::UNDEFINED, |png| Uint8Array::from(png).into())
     }
 
+    /// Copy the original bytes of a supported image, or return undefined if absent.
+    #[wasm_bindgen(js_name = imageBytes, unchecked_return_type = "Uint8Array<ArrayBuffer> | undefined")]
+    pub fn image_bytes(&self, part_name: &str) -> JsValue {
+        self.snapshot
+            .image_bytes(part_name)
+            .map_or(JsValue::UNDEFINED, |bytes| Uint8Array::from(bytes).into())
+    }
+
     /// True if a sheet exists only to satisfy section-start parity, or undefined if missing.
     #[wasm_bindgen(js_name = isParityBlank)]
     pub fn is_parity_blank(

@@ -179,6 +179,12 @@ add source-mapped regions without changing shape keys
 [Inline PNG images (#133)](https://github.com/ReinderVosDeWael/rocx/issues/133)
 are the first atomic drawing layout slice
 ([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136), landed).
+[Guarded inline JPEG (#55)](http://forgejo.home/reinder/rocx/issues/55)
+reuses the PNG geometry for a single embedded image in a body paragraph.
+Validate matching MIME and bounded sequential grayscale/RGB JPEGs, publish
+original bytes as separate paint, and preserve media through neighboring
+text edits. Floating positions, progressive/CMYK JPEGs and additional
+formats are outside this slice.
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
 reserves additional row space without rewrapping or enlarging text hit boxes
 ([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).

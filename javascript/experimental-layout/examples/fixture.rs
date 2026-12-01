@@ -460,31 +460,45 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let alternate = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-inline-png-alternate.docx"
     );
+    let jpeg =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-inline-jpeg.docx");
+    let wrong_mime = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-jpeg-wrong-mime.docx"
+    );
+    let truncated = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-jpeg-truncated.docx"
+    );
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let first = session.open_sized_section_pages(original).unwrap();
     let second = session.open_sized_section_pages(alternate).unwrap();
+    let jpeg_errors = [wrong_mime.as_slice(), truncated.as_slice()]
+        .map(|input| session.open_sized_section_pages(input).err().unwrap());
+    let jpeg = session.open_sized_section_pages(jpeg).unwrap();
     let describe = |geometry: &PhysicalSnapshot| {
         let pages: Vec<_> = (0..geometry.rows.len())
             .map(|page| geometry.page_images(page).unwrap())
             .collect();
         let image = &pages[1][0];
         json!({"snapshot": physical_result(geometry), "pages": pages,
-            "png": geometry.image_png(&image.part_name).unwrap()})
+            "bytes": geometry.image_bytes(&image.part_name).unwrap()})
     };
-    let caret = first
-        .geometry()
-        .caret_box(
-            TextPoint {
-                paragraph: 2,
-                offset: 2,
-            },
-            Affinity::Downstream,
-        )
-        .unwrap();
-    let export = first
-        .preview_insert(caret.page, caret.x, caret.top, "!")
-        .unwrap();
-    json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": export})
+    let edit = |source: &rocx_layout::SectionedPages| {
+        let caret = source
+            .geometry()
+            .caret_box(
+                TextPoint {
+                    paragraph: 2,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        source
+            .preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap()
+    };
+    json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": edit(&first),
+        "jpeg": describe(jpeg.geometry()), "jpegErrors": jpeg_errors, "jpegExport": edit(&jpeg)})
 }
 
 fn hyperlink_fixture(font: Vec<u8>, font_size: i32) -> Value {

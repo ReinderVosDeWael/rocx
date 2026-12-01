@@ -61,7 +61,7 @@ pub struct ResolvedSectionedFlow {
 
 /// Check sectioned markup with fixed-grid tables, direct RGB body runs, and
 /// ordinary text hyperlinks to external HTTP(S) targets and image-only
-/// paragraphs with one embedded PNG in the body. A standalone trailing inline
+/// paragraphs with one embedded PNG or JPEG in the body. A standalone trailing inline
 /// page break may separate two ordinary text paragraphs in the same section.
 ///
 /// Allows default, first- and even-page header and footer references.

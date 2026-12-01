@@ -104,7 +104,8 @@ unchanged draft exports the original bytes exactly.
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
-| Read atomic inline PNG paint | `page_images`, `image_png` | `page_images_json`, `image_png` | `pageImages`, `imagePng` |
+| Read atomic inline PNG/JPEG paint | `page_images`, `image_bytes` | `page_images_json`, `image_bytes` | `pageImages`, `imageBytes` |
+| Read only PNG bytes (compatibility) | `image_png` | `image_png` | `imagePng` |
 | Read direct single underline paint | `page_underlines` | `page_underlines_json` | `pageUnderlines` |
 | Read footnote and reference marker paint | `page_footnote` | `page_footnote_json` | `pageFootnoteJson` |
 | Read all footnotes on a sheet | `page_footnotes` | `page_footnotes_json` | `pageFootnotesJson` |
@@ -220,12 +221,17 @@ does not follow or fetch links. Each wrapped region retains the link's
 source scalar range. A linked paragraph is selectable but read-only in
 this profile; ordinary paragraphs use the existing edit previews.
 
-A body paragraph containing exactly one plain embedded inline PNG can
+A body paragraph containing exactly one plain embedded inline PNG or JPEG can
 occupy its own extent in the sectioned flow. Image-only sheets have no
-text-position rows. The image metadata uses page-local coordinates and
-names an internal PNG payload; pixel-only replacements reuse placement.
-External, floating, cropped, transformed, or mixed text/image content
-is outside this profile.
+text-position rows. The placement reports page-local coordinates, an internal
+part name and canonical `mime_type`. Paint uses the original media bytes;
+changing the pixels or format without changing the declared extent reuses placement.
+JPEG admission requires a decodable sequential grayscale or RGB stream,
+matching `image/jpeg` content type, and no bytes after the end marker.
+The pixel edges must be 1–4096, encoded
+media is limited to 8 MiB per part and 16 MiB total, and distinct JPEG parts
+share a 32 Mi-pixel validation budget. External, floating, cropped, transformed,
+or mixed text/image content remains outside this profile.
 
 Direct single underlines on eligible sectioned body runs use the pinned
 font and run size. Each visible line fragment reports a separate paint

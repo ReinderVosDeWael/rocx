@@ -175,11 +175,13 @@ const image = images?.[0];
 if (image) {
   const { body_index, x, top, width, height }: Record<"body_index" | "x" | "top" | "width" | "height", number> = image;
   const png: Uint8Array<ArrayBuffer> | undefined = physical.imagePng(image.part_name);
+  const media: Uint8Array<ArrayBuffer> | undefined = physical.imageBytes(image.part_name);
+  const mime: "image/png" | "image/jpeg" = image.mime_type;
   // @ts-expect-error Image placement keys follow Rust, not camelCase.
   image.partName;
   // @ts-expect-error Image placements are read-only.
   image.width = 0;
-  void [body_index, x, top, width, height, png];
+  void [body_index, x, top, width, height, png, media, mime];
 }
 // @ts-expect-error The image placement array is read-only.
 images?.pop();
@@ -189,12 +191,16 @@ physical.pageImages(0).length;
 physical.pageImages("0");
 // @ts-expect-error Image data requires an internal part name.
 physical.imagePng(0);
+// @ts-expect-error Image data requires an internal part name.
+physical.imageBytes(0);
 // @ts-expect-error A part name may not resolve to PNG bytes.
 physical.imagePng("missing.png").length;
 // @ts-expect-error Only physical snapshots expose image placements and bytes.
 snapshot.pageImages(0);
 // @ts-expect-error Only physical snapshots expose image placements and bytes.
 snapshot.imagePng("missing.png");
+// @ts-expect-error Only physical snapshots expose image bytes.
+snapshot.imageBytes("missing.jpg");
 const hit = physical.hitTest(0, 0, 0);
 if (hit) {
   const caret: ExperimentalLayoutCaretBox | undefined = physical.caretBox(hit, "upstream");

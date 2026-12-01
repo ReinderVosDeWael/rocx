@@ -15,10 +15,11 @@ const tablefragments = document.querySelector("#tablefragments");
 const colored = document.querySelector("#colored");
 const linked = document.querySelector("#linked");
 const pictured = document.querySelector("#pictured");
+const jpeg = document.querySelector("#jpeg");
 const underlined = document.querySelector("#underlined");
 const footnoted = document.querySelector("#footnoted");
 const directfonts = document.querySelector("#directfonts");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, directfonts];
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, jpeg, underlined, footnoted, directfonts];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -94,11 +95,14 @@ function paintTableRows(tableRows, paintGlyph) {
   return ink;
 }
 
-function pngDataUrl(bytes) {
-  // The worker supplies only validated internal PNGs. Bound each argument list
+function imageDataUrl({ mimeType, bytes }) {
+  if (mimeType !== "image/png" && mimeType !== "image/jpeg") {
+    throw new Error("unexpected inline image media type");
+  }
+  // The worker supplies only validated internal media. Bound each argument list
   // and align chunks to three bytes so only the final chunk can have padding.
   const chunkSize = 12 * 1024;
-  let href = "data:image/png;base64,";
+  let href = `data:${mimeType};base64,`;
   for (let start = 0; start < bytes.length; start += chunkSize) {
     href += btoa(String.fromCharCode(...bytes.subarray(start, start + chunkSize)));
   }
@@ -256,6 +260,7 @@ function requestLayout({
   runColors = false,
   hyperlinks = false,
   inlinePng = false,
+  inlineJpeg = false,
   runUnderlines = false,
   footnotes = false,
   directFonts = false,
@@ -270,7 +275,7 @@ function requestLayout({
   worker.postMessage({
     ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
     repeatedTableHeaders, verticalTableMerge, tableRowFragments,
-    runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts, alternate,
+    runColors, hyperlinks, inlinePng, inlineJpeg, runUnderlines, footnotes, directFonts, alternate,
   });
 }
 
@@ -294,7 +299,7 @@ function matchesDownload({ id, layoutId, revision }) {
 
 function paintLayout(data) {
   const imageUrls = new Map();
-  for (const [part, bytes] of data.imageParts) imageUrls.set(part, pngDataUrl(bytes));
+  for (const [part, media] of data.imageParts) imageUrls.set(part, imageDataUrl(media));
   views = data.pages.map((page) => renderPage(page, data.source, imageUrls, data.alternateAtlas));
   pages.replaceChildren(...views.map(({ root }) => root));
   const { id, revision, source, editable, edition } = data;
@@ -397,6 +402,7 @@ tablefragments.addEventListener("click", () => requestLayout({ docx: true, table
 colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
 linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
 pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
+jpeg.addEventListener("click", () => requestLayout({ docx: true, inlineJpeg: true }));
 underlined.addEventListener("click", () => requestLayout({ docx: true, runUnderlines: true }));
 directfonts.addEventListener("click", () => requestLayout({ docx: true, directFonts: true }));
 let footnoteSample = true;

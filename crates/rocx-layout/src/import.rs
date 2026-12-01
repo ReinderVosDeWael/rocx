@@ -357,7 +357,8 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 width: image.width,
                 height: image.height,
                 part_name: image.part_name,
-                png: image.png,
+                format: image.format,
+                bytes: image.bytes,
             });
             // As for tables, only the non-text item paints this source slot.
             paragraphs.push(String::new());
@@ -1409,7 +1410,7 @@ mod tests {
             (1, 2560, 2176)
         );
         assert_eq!(image.part_name.as_ref(), "word/media/image1.png");
-        assert!(image.png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(image.bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert_eq!(flow.draft_sizes, [768, 640, 768]);
         assert_eq!(flow.sizes[1].default, 640);
         assert!(flow.sizes[1].spans.is_empty());

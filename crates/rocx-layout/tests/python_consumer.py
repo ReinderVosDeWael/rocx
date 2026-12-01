@@ -147,7 +147,7 @@ def check(args, target):
         check_minimum_table_row_height(session, target)
         check_direct_run_colors(session, target)
         check_direct_hyperlinks(session, target)
-        check_inline_png(session, target)
+        check_inline_images(session, target)
         check_minimum_line_spacing(session, target)
         check_direct_underlines(session, target)
         check_direct_left_tabs(session, target)
@@ -170,8 +170,8 @@ def check(args, target):
 def expect_value_error(call, *args):
     try:
         call(*args)
-    except ValueError:
-        return
+    except ValueError as error:
+        return error
     raise AssertionError(f"{call.__name__} should reject the input")
 
 
@@ -661,11 +661,16 @@ def check_direct_hyperlinks(session, target):
             assert changed == {"word/document.xml"}
 
 
-def check_inline_png(session, target):
+def check_inline_images(session, target):
     from docx import Document
 
-    for suffix in ("", "-alternate"):
-        path = TESTS / "fixtures" / f"physical-inline-png{suffix}.docx"
+    for name in ("png", "png-alternate", "jpeg"):
+        if name == "jpeg":
+            for suffix in ("wrong-mime", "truncated"):
+                invalid = TESTS / "fixtures" / f"physical-inline-jpeg-{suffix}.docx"
+                expected = json.loads(native_output(target, "next_page_sections", invalid, "--diagnostic"))
+                assert str(expect_value_error(session.open_sized_section_pages, invalid.read_bytes())) == expected
+        path = TESTS / "fixtures" / f"physical-inline-{name}.docx"
         source = path.read_bytes()
         opened = session.open_sized_section_pages(source)
         snapshot = opened.geometry
@@ -675,9 +680,14 @@ def check_inline_png(session, target):
             assert json.loads(snapshot.page_images_json(page)) == output["images"]
             assert json.loads(snapshot.page_json(page)) == output["rows"]
         image, = native[1]["images"]
+        assert image["mime_type"] == ("image/jpeg" if name == "jpeg" else "image/png")
         assert snapshot.page_images_json(3) is None
         assert snapshot.image_png("word/media/absent.png") is None
+        assert snapshot.image_bytes("word/media/absent.png") is None
         assert snapshot.hit_test(1, image["x"], image["top"]) is None
+        expect_value_error(opened.preview_insert, 1, image["x"], image["top"], "!")
+        if name != "png":
+            assert snapshot.reuse[2] == 3
         caret = snapshot.caret_box(2, 2, downstream=True)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
         assert edited == native_output(target, "next_page_sections", path, "--image-edit")
@@ -686,7 +696,9 @@ def check_inline_png(session, target):
         assert len(doc.inline_shapes) == 1
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert set(before.namelist()) == set(after.namelist())
-            assert snapshot.image_png(image["part_name"]) == before.read(image["part_name"])
+            media = before.read(image["part_name"])
+            assert snapshot.image_bytes(image["part_name"]) == media == after.read(image["part_name"])
+            assert snapshot.image_png(image["part_name"]) == (None if name == "jpeg" else media)
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
 
 

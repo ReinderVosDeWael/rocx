@@ -23,7 +23,7 @@ function element() {
 async function setup(t) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
-    "tablefragments", "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection", "directfonts",
+    "tablefragments", "colored", "linked", "pictured", "jpeg", "underlined", "footnoted", "storyvariants", "oddsection", "directfonts",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -347,10 +347,10 @@ test("an image-only sheet paints internal bytes at the placement without a text 
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQI12NgYGD4DwABBAEAgLvRWwAAAABJRU5ErkJggg==";
   reply({
     type: "layout", id: request.id, revision: 4, source: "physical-inline-png.docx", editable: false,
-    imageParts: new Map([[part, Buffer.from(png, "base64")]]),
+    imageParts: new Map([[part, { mimeType: "image/png", bytes: Buffer.from(png, "base64") }]]),
     pages: [{
       ...emptyPage,
-      images: [{ body_index: 1, part_name: part, x: 64, top: 128, width: 2560, height: 2176 }],
+      images: [{ body_index: 1, part_name: part, mime_type: "image/png", x: 64, top: 128, width: 2560, height: 2176 }],
     }],
   });
   const [page] = controls.pages.children;
@@ -368,6 +368,26 @@ test("an image-only sheet paints internal bytes at the placement without a text 
   reply({ ...point, selection: [] });
   assert.match(controls.status.textContent, /read-only.*no text hit$/);
   assert.ok(page.children.filter(({ tag }) => tag === "g").every(({ children }) => !children.length));
+});
+
+test("image paint uses the worker MIME rather than the package part suffix", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.jpeg.click();
+  const request = requests.at(-1);
+  assert.equal(request.inlineJpeg, true);
+  const part = "word/media/selected.png";
+  const bytes = Buffer.of(0xff, 0xd8, 0xff, 0xd9);
+  reply({
+    type: "layout", id: request.id, revision: 1, source: "physical-inline-jpeg.docx", editable: false,
+    imageParts: new Map([[part, { mimeType: "image/jpeg", bytes }]]),
+    pages: [{
+      ...emptyPage,
+      images: [{ body_index: 1, part_name: part, mime_type: "image/jpeg", x: 64, top: 128, width: 2560, height: 2176 }],
+    }],
+  });
+  const [page] = controls.pages.children;
+  const image = page.children.find(({ tag }) => tag === "image");
+  assert.equal(image.attributes.href, `data:image/jpeg;base64,${bytes.toString("base64")}`);
 });
 
 test("margin stories share outlines with body ink without sharing selection layers", async (t) => {

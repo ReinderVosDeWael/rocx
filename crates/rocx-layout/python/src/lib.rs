@@ -511,6 +511,13 @@ impl Physical {
         self.0.image_png(part_name).map(|png| PyBytes::new(py, png))
     }
 
+    /// Copy the original bytes of a supported image, or return None if absent.
+    fn image_bytes<'py>(&self, py: Python<'py>, part_name: &str) -> Option<Bound<'py, PyBytes>> {
+        self.0
+            .image_bytes(part_name)
+            .map(|bytes| PyBytes::new(py, bytes))
+    }
+
     fn hit_test(&self, page: usize, x: i32, y: i32) -> Option<(usize, u32)> {
         self.0.hit_test(page, x, y)
     }

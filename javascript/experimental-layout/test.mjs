@@ -632,14 +632,21 @@ test("minimum line spacing reserves space but not extra caret height", async () 
   }
 });
 
-test("inline PNG paint uses package bytes without invalidating unchanged placement", async () => {
+test("inline PNG and JPEG paint use original package bytes without invalidating placement", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];
   const snapshots = [];
   try {
-    for (const [index, [key, suffix]] of [["first", ""], ["second", "-alternate"]].entries()) {
-      const docx = await readFile(new URL(
-        `../../crates/rocx-layout/tests/fixtures/physical-inline-png${suffix}.docx`, import.meta.url));
+    const imageDocx = (name) => readFile(new URL(
+      `../../crates/rocx-layout/tests/fixtures/physical-inline-${name}.docx`, import.meta.url));
+    for (const [index, [key, name]] of [["first", "png"], ["second", "png-alternate"], ["jpeg", "jpeg"]].entries()) {
+      if (key === "jpeg") {
+        for (const [i, suffix] of ["wrong-mime", "truncated"].entries()) {
+          const invalid = await imageDocx(`jpeg-${suffix}`);
+          assert.throws(() => session.openSizedSectionPages(invalid), { message: fixture.images.jpegErrors[i] });
+        }
+      }
+      const docx = await imageDocx(name);
       const source = session.openSizedSectionPages(docx);
       opened.push(source);
       const geometry = source.geometry();
@@ -648,16 +655,24 @@ test("inline PNG paint uses package bytes without invalidating unchanged placeme
       checkPhysical(geometry, native.snapshot, index + 1);
       assert.deepEqual(native.pages.map((_, page) => geometry.pageImages(page)), native.pages);
       const [image] = geometry.pageImages(1);
-      assert.deepEqual([...geometry.imagePng(image.part_name)], native.png);
+      assert.deepEqual([...geometry.imageBytes(image.part_name)], native.bytes);
+      assert.equal(image.mime_type, key === "jpeg" ? "image/jpeg" : "image/png");
+      const png = geometry.imagePng(image.part_name);
+      assert.deepEqual(png && [...png], key === "jpeg" ? undefined : native.bytes);
       assert.equal(geometry.imagePng("word/media/absent.png"), undefined);
+      assert.equal(geometry.imageBytes("word/media/absent.png"), undefined);
       assert.equal(geometry.pageImages(3), undefined);
       assert.equal(geometry.hitTest(1, image.x + 10, image.top + 10), undefined);
+      assert.throws(() => source.previewInsert(1, image.x + 10, image.top + 10, "!"), /no text at page point/);
     }
-    const [before, after] = snapshots;
+    const [before, after, jpeg] = snapshots;
     assert.equal(after.reuse.pageHits, 3);
+    assert.equal(jpeg.reuse.pageHits, 3);
     assert.deepEqual(after.pageImages(1), before.pageImages(1));
     const caret = before.caretBox({ paragraph: 2, offset: 2 }, "downstream");
     assert.deepEqual([...opened[0].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images.export);
+    const jpegCaret = jpeg.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    assert.deepEqual([...opened[2].previewInsert(jpegCaret.page, jpegCaret.x, jpegCaret.top, "!")], fixture.images.jpegExport);
   } finally {
     snapshots.forEach((geometry) => geometry.free());
     opened.forEach((source) => source.free());

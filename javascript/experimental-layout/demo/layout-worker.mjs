@@ -18,6 +18,7 @@ const tablefragments = "physical-table-row-fragments.docx";
 const colored = "physical-direct-run-colors.docx";
 const linked = "physical-direct-hyperlink.docx";
 const pictured = "physical-inline-png.docx";
+const jpeg = "physical-inline-jpeg.docx";
 const underlined = "physical-direct-underlines.docx";
 const footnoted = "physical-direct-footnote-long.docx";
 const stackedNotes = "physical-multiple-footnotes.docx";
@@ -45,13 +46,14 @@ async function loadAsset(name, method) {
 function layoutSource({
   docx, sized, sectioned, pageStories, decimalLists, fixedGridTables,
   tableSpan, repeatedTableHeaders, verticalTableMerge, tableRowFragments,
-  runColors, hyperlinks, inlinePng, runUnderlines, footnotes, directFonts,
+  runColors, hyperlinks, inlinePng, inlineJpeg, runUnderlines, footnotes, directFonts,
 }) {
   if (directFonts) return directFaces;
   if (footnotes === "stacked") return stackedNotes;
   if (footnotes) return footnoted;
   if (runUnderlines) return underlined;
   if (inlinePng) return pictured;
+  if (inlineJpeg) return jpeg;
   if (hyperlinks) return linked;
   if (runColors) return colored;
   if (tableRowFragments) return tablefragments;
@@ -112,14 +114,14 @@ async function start() {
       const body = snapshot.page(i);
       const metrics = snapshot.pageMetrics(i);
       if (!metrics) throw new Error(`missing metrics for page ${i + 1}`);
-      // Image placements are copied metadata; PNG buffers are transferred once per part.
+      // Image placements are copied metadata; buffers are transferred once per internal part.
       const images = snapshot.pageImages(i) ?? [];
-      for (const { part_name } of images) {
+      for (const { part_name, mime_type } of images) {
         if (imageParts.has(part_name)) continue;
-        const png = snapshot.imagePng(part_name);
-        if (!png) throw new Error("missing internal PNG for a placed image");
-        imageParts.set(part_name, png);
-        transfer.push(png.buffer);
+        const bytes = snapshot.imageBytes(part_name);
+        if (!bytes) throw new Error("missing internal media for a placed image");
+        imageParts.set(part_name, { mimeType: mime_type, bytes });
+        transfer.push(bytes.buffer);
       }
       // Other paint layers are copied JS data, not transferable geometry buffers.
       const page = {
@@ -183,7 +185,7 @@ async function start() {
         next.snapshot = next.opened.geometry();
       } else {
         docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
-        if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, underlined, footnoted, stackedNotes].includes(source)) {
+        if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, jpeg, underlined, footnoted, stackedNotes].includes(source)) {
           next.opened = docxSession.openSizedSectionPages(sourceBytes);
           next.snapshot = next.opened.geometry();
         } else {

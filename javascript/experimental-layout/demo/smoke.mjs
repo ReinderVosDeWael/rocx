@@ -840,20 +840,24 @@ try {
   assert.equal(pngResponse.ok, true, `GET ${pngFixture}: ${pngResponse.status}`);
   assert.deepEqual(Buffer.from(await pngResponse.arrayBuffer()), await readFile(pngSource),
     "served image DOCX matches the source fixture");
-  const { stdout: pngBytes } = await promisify(execFile)(process.env.PYTHON ?? "python3", [
-    "-c", "import base64, sys, zipfile; print(base64.b64encode(zipfile.ZipFile(sys.argv[1]).read('word/media/image1.png')).decode())",
-    fileURLToPath(pngSource),
-  ]);
+  const embeddedBytes = async (source, part) => {
+    const { stdout } = await promisify(execFile)(process.env.PYTHON ?? "python3", [
+      "-c", "import base64, sys, zipfile; print(base64.b64encode(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2])).decode())",
+      fileURLToPath(source), part,
+    ]);
+    return stdout.trim();
+  };
+  const pngBytes = await embeddedBytes(pngSource, "word/media/image1.png");
   await click("#pictured");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-inline-png.docx · read-only"),
     "opened inline PNG DOCX");
-  const imagePages = await evaluate(async () => {
+  const readImagePages = (mime) => evaluate(async (mime) => {
     const result = [];
     for (const page of document.querySelectorAll("svg.docx")) {
       const images = [];
       for (const image of page.querySelectorAll("image")) {
         const href = image.getAttribute("href");
-        if (!href.startsWith("data:image/png;base64,")) throw new Error("non-PNG image URL");
+        if (!href.startsWith(`data:${mime};base64,`)) throw new Error("incorrect image URL MIME");
         const bitmap = new Image();
         bitmap.src = href;
         await bitmap.decode();
@@ -885,13 +889,14 @@ try {
       result.push({ text: Boolean(page.querySelector("use")), images });
     }
     return result;
-  });
+  }, mime);
+  const imagePages = await readImagePages("image/png");
   assert.deepEqual(imagePages, [
     { text: true, images: [] },
     { text: false, images: [{
       bodyIndex: 1, rect: [640, 640, 2560, 2176], pointerEvents: "none", bitmap: [2, 2],
       leftEdgePixels: [[255, 0, 0, 255], [0, 0, 255, 255]],
-      href: `data:image/png;base64,${pngBytes.trim()}`,
+      href: `data:image/png;base64,${pngBytes}`,
     }] },
     { text: true, images: [] },
   ], "the image-only sheet stretches the original square bitmap to its declared extent");
@@ -903,6 +908,28 @@ try {
     !document.querySelector(".caret, .selection") && document.querySelector("#editor").hidden,
   "image-only sheet has no caret or selection");
   console.log("Firefox inline PNG: original bytes, image-only sheet and inert paint");
+
+  const jpegFixture = "physical-inline-jpeg.docx";
+  const jpegSource = new URL(`../../../crates/rocx-layout/tests/fixtures/${jpegFixture}`, import.meta.url);
+  const jpegResponse = await fetch(new URL(jpegFixture, url));
+  assert.equal(jpegResponse.ok, true, `GET ${jpegFixture}: ${jpegResponse.status}`);
+  assert.deepEqual(Buffer.from(await jpegResponse.arrayBuffer()), await readFile(jpegSource));
+  await click("#jpeg");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-inline-jpeg.docx · read-only"),
+    "opened inline JPEG DOCX");
+  const jpegPages = await readImagePages("image/jpeg");
+  const [jpegImage] = jpegPages[1].images;
+  assert.deepEqual(jpegPages.map(({ text, images }) => [text, images.length]), [[true, 0], [false, 1], [true, 0]]);
+  const { leftEdgePixels, ...jpegPaint } = jpegImage;
+  assert.deepEqual(jpegPaint, {
+    bodyIndex: 1, rect: [640, 640, 2560, 2176], pointerEvents: "none", bitmap: [16, 16],
+    href: `data:image/jpeg;base64,${await embeddedBytes(jpegSource, "word/media/image1.jpg")}`,
+  });
+  for (const pixel of leftEdgePixels) {
+    assert.ok(pixel.every((value, channel) => Math.abs(value - [24, 96, 180, 255][channel]) <= 2),
+      `stretched JPEG ink should reach its left edge: ${pixel}`);
+  }
+  console.log("Firefox inline JPEG: original bytes, exact extent and decoded edge pixels");
 
   await click("#storyvariants");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-variant-page-stories.docx · read-only"),

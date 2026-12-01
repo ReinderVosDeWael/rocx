@@ -62,6 +62,7 @@ def stage(dest):
         "physical-direct-run-colors.docx",
         "physical-direct-hyperlink.docx",
         "physical-inline-png.docx",
+        "physical-inline-jpeg.docx",
         "physical-minimum-line-spacing.docx",
         "physical-direct-underlines.docx",
         "physical-direct-left-tabs.docx",

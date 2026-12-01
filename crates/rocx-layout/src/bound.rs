@@ -169,7 +169,8 @@ impl LayoutSession {
     }
 
     /// Open guarded single-column NextPage sections with resolved Latin sizes.
-    /// Guarded fixed-grid body tables are read-only and retain their body slots.
+    /// Guarded fixed-grid body tables and atomic inline pictures are read-only
+    /// and retain their body slots.
     /// Use [`PhysicalSnapshot::page_metrics`] to size each sheet independently.
     pub fn open_sized_section_pages(&mut self, bytes: &[u8]) -> Result<SectionedPages, String> {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;

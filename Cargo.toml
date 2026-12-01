@@ -40,7 +40,7 @@ python-bindings = ["dep:pyo3"]
 # Internal workspace transport bridge, not part of the supported editor API.
 mcp-bridge = []
 # Internal source-profile inspection for the experimental layout workspace crate.
-layout-bridge = []
+layout-bridge = ["dep:jpeg-decoder"]
 
 [dependencies]
 pyo3 = { version = "0.30", optional = true, features = ["abi3-py315"] }
@@ -53,6 +53,7 @@ futures-executor = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+jpeg-decoder = { version = "0.3.2", optional = true, default-features = false }
 
 [dev-dependencies]
 futures = { version = "0.3", default-features = false, features = ["std", "executor"] }
