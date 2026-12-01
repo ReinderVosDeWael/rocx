@@ -269,6 +269,9 @@ try {
   await waitForInk();
   await session("/window/rect", "POST", { width: 1030, height: 1000 });
   const baseWidth = await evaluate(() => {
+    // Allow the doubled page to fit instead of hitting the demo column's
+    // responsive width cap. Keep the real page and image CSS unchanged.
+    document.querySelector("main").style.maxWidth = "none";
     window.stableImage = document.querySelector("img.page-ink");
     return window.stableImage.getBoundingClientRect().width;
   });
@@ -308,6 +311,7 @@ try {
   }
   await evaluate(() => {
     document.querySelector("#pages").style.zoom = "1";
+    document.querySelector("main").style.maxWidth = "";
     window.scrollTo(0, 0);
   });
   await session("/window/rect", "POST", { width: 435, height: 1000 });
