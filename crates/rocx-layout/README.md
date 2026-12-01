@@ -103,6 +103,13 @@ unchanged draft exports the original bytes exactly.
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
 | Read atomic inline PNG paint | `page_images`, `image_png` | `page_images_json`, `image_png` | `pageImages`, `imagePng` |
 | Read direct single underline paint | `page_underlines` | `page_underlines_json` | `pageUnderlines` |
+| Read footnote and reference marker paint | `page_footnote` | `page_footnote_json` | `pageFootnoteJson` |
+
+The footnote profile accepts one ordinary note with one trailing reference
+on a single left-aligned body row. It reserves the measured note band on
+that sheet. The marker and note paint are separate from body scalar stops;
+the reference paragraph is read-only. Multiple notes, custom numbering,
+continuations, and keep or widow rules are outside this profile.
 
 The size-aware opening is opt-in. It resolves the caller baseline, document
 run size default, explicit or default paragraph style and its base chain,

@@ -8,5 +8,5 @@ from `Note` to `Alpha Delta`.
 
 Run `python3 -B crates/rocx-layout/tests/fixtures/generate_direct_footnotes.py`
 with python-docx 1.2.0 to verify the pair; pass `--generate` to recreate
-it. These fixtures establish the package contract, not a claim that
-footnote pagination is implemented.
+it. The short fixture puts `Before` and `Ref` on the first sheet.
+In the long fixture, `Ref` and its note move together to the second sheet.

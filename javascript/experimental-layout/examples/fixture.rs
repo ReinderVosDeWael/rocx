@@ -114,6 +114,7 @@ fn main() {
     let fields = field_fixture(font.clone(), font_size);
     let final_text = final_text_fixture(font.clone(), font_size);
     let controls = control_fixture(font.clone(), font_size);
+    let notes = footnote_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -183,6 +184,7 @@ fn main() {
             "fields": fields,
             "finalText": final_text,
             "controls": controls,
+            "notes": notes,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -192,6 +194,41 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn footnote_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let sources = [
+        &include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-direct-footnote.docx")
+            [..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-direct-footnote-long.docx"
+        )[..],
+    ];
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let revisions: Vec<_> = sources
+        .into_iter()
+        .map(|source| {
+            let opened = session.open_sized_section_pages(source).unwrap();
+            let geometry = opened.geometry();
+            let notes: Vec<_> = (0..geometry.rows.len())
+                .map(|page| geometry.page_footnote(page))
+                .collect();
+            let caret = geometry
+                .caret_box(
+                    TextPoint {
+                        paragraph: 2,
+                        offset: 2,
+                    },
+                    Affinity::Downstream,
+                )
+                .unwrap();
+            let export = opened
+                .preview_insert(caret.page, caret.x, caret.top, "!")
+                .unwrap();
+            json!({ "snapshot": physical_result(geometry), "notes": notes, "export": export })
+        })
+        .collect();
+    json!(revisions)
 }
 
 fn field_fixture(font: Vec<u8>, font_size: i32) -> Value {

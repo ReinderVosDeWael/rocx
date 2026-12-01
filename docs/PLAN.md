@@ -146,7 +146,9 @@ display stored text without resolving bindings or placeholders
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
 are the next page-space reservation milestone. The independent fixture pair
 is schema- and relationship-validated; only the stored note text differs.
-Marker mapping, reservation, and cross-host layout qualification are pending.
+The guarded engine reserves the note band on the reference sheet and paints
+its marker without adding body scalar offsets. Exact-fit, cached reflow,
+36 native/Wasm parity cases, installed Python, and Firefox passed locally.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)

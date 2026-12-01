@@ -10,6 +10,7 @@ from docx.opc.packuri import PackURI
 from docx.opc.part import Part
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.shared import Twips
 from lxml.etree import tostring
 
 from generate_keep_next import base_document, deterministic_docx
@@ -23,6 +24,7 @@ PART = "word/footnotes.xml"
 
 def generate(text):
     doc = base_document("Guarded direct footnote fixture (#147)")
+    doc.sections[0].page_height = Twips(1300)
     doc.add_paragraph("Before")
     reference_run = doc.add_paragraph("Ref").add_run()
     reference = OxmlElement("w:footnoteReference")
