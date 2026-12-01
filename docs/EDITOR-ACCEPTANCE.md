@@ -52,7 +52,7 @@ fields or target combinations.
 
 ## Acceptance evidence
 
-1. **Architecture / independent imports:** `tests/fixtures/imported-editor.docx`
+1. **Architecture / independent imports:** `crates/rocx-core/tests/fixtures/imported-editor.docx`
    was generated with python-docx. `inserts_exactly_after_anchor_in_mixed_batch_and_preserves_untouched_parts`,
    `patch_preserves_other_markup_and_parts_and_preview_is_non_mutating`,
    and `local_header_edit_restores_later_inheritors_and_preserves_link`
@@ -60,7 +60,7 @@ fields or target combinations.
    consumer compares combined `mixed` and `mixedShared` outputs to Rust; its
    independent reader checks the actual headers and relationships.
 2. **Typed catalog readback:** `tests/showcase.rs` and
-   `tests/support/catalog_readback.rs` assert the Rust artifacts;
+   `crates/rocx-core/tests/support/catalog_readback.rs` assert the Rust artifacts;
    `test_all_features.py` and `catalog_readback.py` assert the generated
    installed Python artifacts; `catalog-contract.mjs` and
    `catalog-readback.mjs` assert the generated artifacts in installed Node and

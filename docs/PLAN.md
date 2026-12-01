@@ -1,5 +1,22 @@
 # Active plan — editing existing DOCX files
 
+## Core crate directory move
+
+Track the [crate move (#58)](http://forgejo.home/reinder/rocx/issues/58)
+separately from layout coverage. Move the Rust package, its Rust tests and
+examples, and bundled assets to `crates/rocx-core/`. Keep the published names
+and root Cargo default unchanged. Before merge, verify the Rust package,
+Python wheel and source distribution, and packed npm/Wasm replay.
+Local checks passed: core Rust tests, Python DOCX readback, layout and MCP
+all-target checks, packaged Rust and wheel quickstarts, wheel rebuild from
+the Python source distribution, and byte-identical offline Wasm replay.
+For [PR #68](http://forgejo.home/reinder/rocx/pulls/68), the first full hosted
+run passed Rust, Python, docs, and MCP. The packed JavaScript check replayed
+Wasm successfully but its Rustdoc inventory command needed an explicit
+`-p rocx` with the virtual workspace manifest. Require all six hosted checks
+to pass on the final head before merging. Remove the local topic worktree
+after the PR lands and any local checks or follow-ups are complete.
+
 ## Forgejo migration
 
 Move Git history and active remote branches to
@@ -1566,7 +1583,7 @@ Tasks 1–3 passed on the original python-docx fixture. For the coverage of
 tasks 4–9 after #42–#51, see the [current milestone](#current-milestone-implement-the-remaining-editor-capabilities).
 Task 10 requires the combined gate and completion of the feature inventory.
 
-1. Generate the [python-docx editor fixture](../tests/fixtures/README.md#python-docx-editor-fixture)
+1. Generate the [python-docx editor fixture](../crates/rocx-core/tests/fixtures/README.md#python-docx-editor-fixture)
    with formatted body text, an insertion anchor, and two sections sharing a
    default header.
 2. Verify anchored table insertion and paragraph alignment in one batch on
