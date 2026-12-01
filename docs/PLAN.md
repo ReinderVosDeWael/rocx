@@ -141,9 +141,12 @@ display stored text without evaluation or preview edits in the field paragraph
 display inserted text and omit deleted text without changing the package
 ([PR #146](https://github.com/ReinderVosDeWael/rocx/pull/146)).
 [Inline plain-text controls (#145)](https://github.com/ReinderVosDeWael/rocx/issues/145)
-display stored text without resolving bindings or placeholders.
+display stored text without resolving bindings or placeholders
+([PR #148](https://github.com/ReinderVosDeWael/rocx/pull/148)).
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
-are the next page-space reservation milestone.
+are the next page-space reservation milestone. The independent fixture pair
+is schema- and relationship-validated; only the stored note text differs.
+Marker mapping, reservation, and cross-host layout qualification are pending.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)
