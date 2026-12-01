@@ -288,7 +288,7 @@ process memory measurements; native and Wasm allocation sizes can differ.
     crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf \
     crates/rocx-layout/tests/fixtures/physical-plain.docx 1 > page-two.svg
   ```
-- **Python:** locally install this directory in a Python 3.12+ environment
+- **Python:** locally install this directory in a CPython 3.15 environment
   with `pip install ./crates/rocx-layout`, then run
   `python crates/rocx-layout/tests/python_consumer.py`. The checkout-only
   `rocx_layout.LayoutSession(font_bytes, size).layout(paragraphs, width, rows)`
