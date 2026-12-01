@@ -622,7 +622,7 @@ async def test_official_schema_accepts_native_content_and_detects_invalid_order(
 
 
 async def test_official_schema_accepts_features_and_rejects_missing_relationship_targets(validator):
-    image = ROOT / "tests/fixtures/images/sample.png"
+    image = ROOT / "crates/rocx-core/tests/fixtures/images/sample.png"
     document = d.Document([d.Section(children=[d.Paragraph(children=[d.ImageRun(data=image)])],
         headers={"even": d.Header(children=[d.Paragraph(text="even")])})])
     data = await document.to_bytes()
@@ -848,7 +848,7 @@ async def test_simple_and_nested_complex_fields_pass_schemas_and_balance_checks(
     import test_notes
     data = await test_fields.declaration().to_bytes()
     assert "word/document.xml" in validator.validate(data)
-    image = ROOT / "tests/fixtures/images/sample.png"
+    image = ROOT / "crates/rocx-core/tests/fixtures/images/sample.png"
     for form in ["simple", "complex"]:
         cached = d.Field(d.FieldInstruction.raw(' PAGE \\* MERGEFORMAT '), [
             d.TextRun("cached", bold=True), d.Tab(), d.Break(), d.ImageRun(data=image),
@@ -875,7 +875,7 @@ async def test_external_hyperlinks_and_display_runs_pass_official_content_models
     def paragraph(with_comment=False):
         return d.Paragraph(children=[d.Hyperlink("https://example.invalid/λ?q=a%20b&x=2#frag", [
             d.TextRun("link", bold=True, comment_text="link note" if with_comment else None), d.Tab(), d.Break(),
-            d.ImageRun(data=ROOT / "tests/fixtures/images/sample.png")], tooltip="A <&> λ", history=True)])
+            d.ImageRun(data=ROOT / "crates/rocx-core/tests/fixtures/images/sample.png")], tooltip="A <&> λ", history=True)])
     data = await d.Document([d.Section(children=[paragraph(True), d.Table(rows=[d.TableRow(children=[
         d.TableCell(children=[paragraph()])])])], headers={"default": d.Header(children=[paragraph()])},
         footers={"default": d.Footer(children=[paragraph()])})]).to_bytes()

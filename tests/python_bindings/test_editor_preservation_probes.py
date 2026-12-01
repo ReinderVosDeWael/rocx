@@ -78,7 +78,7 @@ async def test_process_content_rejects_rich_and_resource_batch(container):
 
     word = docx.Document()
     p = word.add_paragraph("Keep")
-    picture = Path(__file__).parents[1] / "fixtures/images/sample.png"
+    picture = Path(__file__).parents[2] / "crates/rocx-core/tests/fixtures/images/sample.png"
     p.add_run().add_picture(str(picture))
     original = save(word)
     if container == "picture":

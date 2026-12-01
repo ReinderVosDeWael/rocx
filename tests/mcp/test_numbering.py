@@ -412,7 +412,7 @@ async def test_numbering_independent_readers_ignore_bad_style_catalog(launch, tm
 
 @pytest.mark.parametrize("opaque", [False, True], ids=["modeled", "opaque"])
 async def test_numbering_level_free_alias_and_opaque_readback(launch, tmp_path, opaque):
-    fixture = run_path(str(ROOT / "tests/fixtures/generate_numbering_catalog.py"))
+    fixture = run_path(str(ROOT / "crates/rocx-core/tests/fixtures/generate_numbering_catalog.py"))
     source = tmp_path / "linked.docx"
     source.write_bytes(fixture["source"]("opaque" if opaque else None))
     expected = tmp_path / "catalog.json"

@@ -19,15 +19,15 @@ import tempfile
 # Byte-for-byte manifest, not a Git index: untracked files under these inputs
 # are included. Cargo's clean replay also rejects any missing include/build input.
 SOURCE = (
-    "LICENSE", "README.md", "Cargo.toml", "Cargo.lock", "src", "assets",
-    "examples/javascript", "tests/fixtures/images/sample.png",
+    "LICENSE", "README.md", "crates/rocx-core", "examples/javascript",
     "javascript/src", "javascript/types",
 )
 EXTERNAL_CONFIG = (".cargo", ".npmrc", "rust-toolchain", "rust-toolchain.toml")
 PACK_INPUTS = (".gitignore", ".npmignore", "javascript/.gitignore", "javascript/.npmignore")
 TEST_INPUTS = (
-    "javascript/tests", "examples", "tests/fixtures", "tests/support", "tests/javascript_parity",
-    "tests/authoring_builders.rs", "tests/run_format_builders.rs", "tools", "python/rocx",
+    "javascript/tests", "examples", "tests/javascript_parity", "tools", "python/rocx",
+    "Cargo.toml", "Cargo.lock", "crates/rocx-mcp/Cargo.toml",
+    "crates/rocx-layout/Cargo.toml", "crates/rocx-layout/python/Cargo.toml",
     "pyproject.toml", "uv.lock", ".python-version", ".nvmrc", ".forgejo/workflows/javascript.yml",
 )
 PRODUCTS = ("pkg/rocx_bg.wasm", "pkg/rocx.js", "target/wasm32-unknown-unknown/release/rocx_js.wasm")
