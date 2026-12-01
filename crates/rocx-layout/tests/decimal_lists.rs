@@ -16,6 +16,30 @@ fn labels(snapshot: &PhysicalSnapshot) -> Vec<&ListLabel> {
 }
 
 #[test]
+fn roman_case_changes_reuse_body_pages_with_independent_instance_counts() {
+    let upper = include_bytes!("fixtures/physical-roman-lists.docx");
+    let lower = include_bytes!("fixtures/physical-roman-lists-lower.docx");
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let before = session.open_sized_section_pages(upper).unwrap();
+    let after = session.open_sized_section_pages(lower).unwrap();
+    let names = |snapshot: &PhysicalSnapshot| {
+        labels(snapshot)
+            .iter()
+            .map(|label| label.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(before.geometry()), ["IV.", "V.", "IV.", "VI.", "V."]);
+    assert_eq!(names(after.geometry()), ["iv.", "v.", "iv.", "vi.", "v."]);
+    assert_eq!(
+        after.geometry().layout.reuse.page_hits,
+        before.geometry().rows.len()
+    );
+    for (a, b) in before.geometry().rows.iter().zip(&after.geometry().rows) {
+        assert!(Arc::ptr_eq(a, b));
+    }
+}
+
+#[test]
 fn renumbering_repaints_labels_even_when_all_body_pages_are_reused() {
     let source = ImportedDocument::open(INPUT).unwrap();
     let BodyBlock::Paragraph(first_item) = &source.body()[1] else {

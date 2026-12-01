@@ -861,6 +861,36 @@ test("list labels match native paint and preserve body edit coordinates", async 
   }
 });
 
+test("Roman list formats repaint labels without changing body pages", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, suffix] of ["", "-lower"].entries()) {
+      const docx = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-roman-lists${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(docx);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.romans[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        if (i) assert.equal(geometry.reuse.pageHits, geometry.pageCount);
+        for (const [page, labels] of native.labels.entries()) {
+          assert.deepEqual(geometry.pageListLabels(page), labels.map(({ glyphs, ...label }) => ({
+            ...label,
+            glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
+          })));
+        }
+        const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("odd section start adds a real blank sheet without authoring positions", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-odd-page-section.docx", import.meta.url));

@@ -115,6 +115,7 @@ fn main() {
     let final_text = final_text_fixture(font.clone(), font_size);
     let controls = control_fixture(font.clone(), font_size);
     let notes = footnote_fixture(font.clone(), font_size);
+    let romans = roman_list_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -185,6 +186,7 @@ fn main() {
             "finalText": final_text,
             "controls": controls,
             "notes": notes,
+            "romans": romans,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -544,6 +546,23 @@ fn decimal_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let input =
         include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx");
     let mut session = LayoutSession::new(font, font_size).unwrap();
+    list_fixture(&mut session, input)
+}
+
+fn roman_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let upper =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-roman-lists.docx");
+    let lower = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-roman-lists-lower.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    json!([
+        list_fixture(&mut session, upper),
+        list_fixture(&mut session, lower)
+    ])
+}
+
+fn list_fixture(session: &mut LayoutSession, input: &[u8]) -> Value {
     let source = session.open_sized_section_pages(input).unwrap();
     let geometry = source.geometry();
     let labels: Vec<_> = (0..geometry.rows.len())

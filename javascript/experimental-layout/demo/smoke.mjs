@@ -971,6 +971,24 @@ try {
   });
   assert.deepEqual(note, ["1", true, "none"]);
   console.log("Firefox footnotes: marker and note paint stay on the reference sheet");
+  const romans = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes("physical-roman-lists.docx"));
+    const geometry = opened.geometry();
+    try {
+      return Array.from({ length: geometry.pageCount }, (_, page) => geometry.pageListLabels(page))
+        .flat().map((label) => label.text);
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  });
+  assert.deepEqual(romans, ["IV.", "V.", "IV.", "VI.", "V."]);
+  console.log("Firefox Roman lists: subtractive and ordinary labels keep independent counters");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

@@ -26,7 +26,7 @@ mod tables;
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
-pub use numbering::{DecimalListSpec, decimal_list_specs};
+pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
 pub use stored_fields::ResolvedStoredInline;
 pub use stories::resolve_story_font_sizes;
 pub use tables::{
@@ -95,7 +95,7 @@ pub fn resolve_font_sizes(
 ///
 /// Caller must check typed section ranges, transitions, geometry, and story
 /// content (see [`resolve_story_font_sizes`]), and resolve supported
-/// direct numbering with [`decimal_list_specs`].
+/// direct numbering with [`direct_list_specs`].
 /// Reject active mirrored margins, top gutter, book-fold printing, and
 /// two-pages-per-sheet printing in the relationship-selected settings part,
 /// as well as different first-page or even-page story selection.
