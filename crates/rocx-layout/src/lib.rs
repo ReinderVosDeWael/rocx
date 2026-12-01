@@ -2,6 +2,7 @@
 //! Coordinates are 1/64 point; source offsets count Unicode scalar values.
 
 mod bound;
+mod glyph_colors;
 mod import;
 mod list_labels;
 mod navigation;
@@ -11,6 +12,7 @@ mod selection;
 mod stories;
 mod table_layout;
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
+pub use glyph_colors::GlyphColorSpan;
 pub use import::plain_section;
 pub use list_labels::ListLabel;
 pub use navigation::{CaretMove, VisualPosition};

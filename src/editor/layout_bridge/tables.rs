@@ -46,7 +46,7 @@ pub struct ResolvedSectionedFlow {
     pub tables: Vec<ResolvedFixedGridTable>,
 }
 
-/// Check sectioned markup with the additional fixed-grid table profile.
+/// Check sectioned markup with fixed-grid tables and direct RGB body runs.
 ///
 /// Callers still check the typed section, story and numbering projections.
 /// For the tables, each resolved size list must match the typed cell runs.
@@ -56,7 +56,7 @@ pub fn resolve_sectioned_table_flow(
 ) -> Result<ResolvedSectionedFlow> {
     let root = doc.package.word(&doc.main)?;
     let mut tables = Vec::new();
-    let body = verify_document_markup(&root, Profile::SectionedFontSizes, Some(&mut tables))?;
+    let body = verify_document_markup(&root, Profile::SectionedTableFlow, Some(&mut tables))?;
     sectioned::verify_settings(doc, !tables.is_empty())?;
     stories::verify_references(doc, body)?;
     let styles = doc.style_part()?;

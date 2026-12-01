@@ -34,6 +34,8 @@ The vertical-merge fixture keeps connected table rows on one sheet and
 paints only the restart cell's text.
 The minimum-row-height fixture moves a later paragraph without changing
 the table's cell wrapping.
+The direct-RGB fixtures change body ink colors without changing cached
+shaping, pagination, or scalar hits.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

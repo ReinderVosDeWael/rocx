@@ -135,6 +135,32 @@ mod tests {
     }
 
     #[test]
+    fn sectioned_body_rgb_does_not_enable_default_or_inherited_colors() {
+        let doc = document(
+            "<w:p><w:r><w:rPr><w:color w:val='112233'/></w:rPr><w:t>A</w:t></w:r></w:p>",
+            "",
+        );
+        assert!(super::super::resolve_sectioned_table_flow(&doc, 640).is_ok());
+        for styles in [
+            "<w:docDefaults><w:rPrDefault><w:rPr><w:color w:val='112233'/></w:rPr>\
+             </w:rPrDefault></w:docDefaults>",
+            "<w:style w:type='paragraph' w:styleId='Normal' w:default='1'>\
+             <w:rPr><w:color w:val='112233'/></w:rPr></w:style>",
+        ] {
+            let mut package = doc.package.clone();
+            package
+                .put("word/styles.xml", parse("styles", styles))
+                .unwrap();
+            let error =
+                super::super::resolve_sectioned_table_flow(&reopen(package), 640).unwrap_err();
+            assert!(
+                error.to_string().contains("inherited run property w:color"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
     fn resolves_boundary_paragraphs_without_widening_legacy_profiles() {
         let doc = document(
             "<w:p><w:pPr><w:pStyle w:val='Base'/><w:sectPr/><!-- last element --></w:pPr>\

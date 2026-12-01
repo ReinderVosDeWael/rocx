@@ -6,7 +6,7 @@ use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: next_page_sections FONT INPUT [--edit|--story-edit|--list-edit|--table-edit|--keep-oversized]";
+    let usage = "usage: next_page_sections FONT INPUT [--edit|--story-edit|--list-edit|--table-edit|--color-edit|--keep-oversized]";
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
     let edit = match args.next() {
@@ -25,6 +25,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
         Some(mode) if mode == "--table-edit" && args.next().is_none() => Some(TextPoint {
             paragraph: 2,
+            offset: 2,
+        }),
+        Some(mode) if mode == "--color-edit" && args.next().is_none() => Some(TextPoint {
+            paragraph: 1,
             offset: 2,
         }),
         Some(mode) if mode == "--keep-oversized" && args.next().is_none() => {
@@ -69,6 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "footer": geometry.page_story(page, StoryKind::Footer),
                     "labels": geometry.page_list_labels(page),
                     "tables": geometry.page_table_rows(page),
+                    "colors": geometry.page_glyph_colors(page),
                 })
             })
             .collect();

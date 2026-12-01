@@ -110,6 +110,8 @@ keep connected row groups on one sheet ([PR #124](https://github.com/ReinderVosD
 (#123)](https://github.com/ReinderVosDeWael/rocx/issues/123) follow that
 slice. [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 are the next independent paint layer and must not invalidate geometry.
+[First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
+will select margin paint from the actual sheet after repagination.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)

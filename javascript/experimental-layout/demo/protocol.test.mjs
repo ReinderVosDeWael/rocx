@@ -23,6 +23,7 @@ function element() {
 async function setup(t) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
+    "colored",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -65,7 +66,7 @@ async function setup(t) {
   const reply = (data) => worker.emit("message", { data });
   const emptyPage = {
     index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
-    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [],
+    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [],
     spec: { width: 3203, height: 4608 },
   };
   const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
@@ -108,6 +109,74 @@ test("the same outline is painted at each glyph's resolved size", async (t) => {
     { href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)" },
     { href: "#page-0-glyph-0", transform: "translate(300 780) scale(0.5 -0.5)" },
   ]);
+});
+
+test("row-local glyph colors affect only body uses, not shared paths or selection", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.colored.click();
+  const request = requests.at(-1);
+  assert.equal(request.runColors, true);
+  const line = (first, count) => [0, 0, 0, 0, 0, first, count, 0, 0];
+  const glyph = (x) => [0, x, 0, 200, 0];
+  const row = (baseline) => [0, 0, 100, baseline - 200, baseline, baseline + 100];
+  const story = {
+    lines: Uint32Array.of(...line(0, 1)), rows: Int32Array.of(...row(600)),
+    glyphs: Uint32Array.of(...glyph(0)), glyphSizes: Int32Array.of(512),
+  };
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-direct-run-colors.docx",
+    editable: false,
+    pages: [{
+      ...emptyPage,
+      lines: Uint32Array.of(...line(0, 1), ...line(1, 3)),
+      rows: Int32Array.of(...row(800), ...row(1600)),
+      glyphs: Uint32Array.of(...glyph(0), ...glyph(0), ...glyph(200), ...glyph(400)),
+      glyphSizes: Int32Array.of(512, 512, 512, 512),
+      glyphColors: [
+        { row: 0, start: 0, end: 1, rgb: [0, 0, 0] },
+        { row: 1, start: 1, end: 2, rgb: [15, 100, 200] },
+      ],
+      header: { partName: "word/header1.xml", inherited: false, geometry: story },
+      listLabels: [{
+        paragraph: 0, text: "1.", x: 50, baseline: 800,
+        glyphs: [{ id: 0, x: 0, y: 0, fontSize: 512 }],
+      }],
+      tableRows: [{
+        body_index: 1, row: 0, cells: [{
+          rows: [{ line: 0, x: 100, baseline: 2300 }],
+          lines: [{ glyphs: [{ id: 0, x: 0, y: 0, font_size: 512 }] }],
+        }],
+      }],
+    }],
+  });
+  const [defs, highlight, body, header, labels, tables, cursor] = controls.pages.children[0].children;
+  assert.deepEqual(defs.children.map(({ attributes }) => attributes), [
+    { id: "page-0-glyph-0", d: "M0 0L1 1Z" },
+  ]);
+  assert.deepEqual(body.children.map(({ attributes }) => [attributes.href, attributes.fill]), [
+    ["#page-0-glyph-0", "rgb(0,0,0)"], ["#page-0-glyph-0", undefined],
+    ["#page-0-glyph-0", "rgb(15,100,200)"], ["#page-0-glyph-0", undefined],
+  ]);
+  for (const glyph of [header.children[0], labels.children[0].children[0],
+    tables.children[0].children[0].children[0]]) {
+    assert.equal(glyph.attributes.href, "#page-0-glyph-0");
+    assert.equal(glyph.attributes.fill, undefined);
+  }
+  assert.equal(controls.editor.hidden, true);
+  const pointer = { button: 0, pointerId: 1 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.layoutId, point.revision], ["point", request.id, 4]);
+  reply({
+    ...point, focus: { paragraph: 0, offset: 2 },
+    caret: { page: 0, x: 300, top: 1400, bottom: 1700 },
+    selection: [{ page: 0, left: 100, right: 300, top: 1400, bottom: 1700 }],
+  });
+  assert.equal(cursor.children[0].attributes.class, "caret");
+  assert.equal(highlight.children[0].attributes.class, "selection");
+  assert.equal(body.children[2].attributes.fill, "rgb(15,100,200)");
+  assert.match(controls.status.textContent, /read-only.*scalar offset 2$/);
 });
 
 test("margin stories share outlines with body ink without sharing selection layers", async (t) => {

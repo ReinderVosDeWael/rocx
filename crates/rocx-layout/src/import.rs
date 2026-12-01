@@ -1,5 +1,6 @@
 use crate::{
     FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SizeSpan,
+    glyph_colors::ColorSpan,
     table_layout::{CellInput, TableInput},
 };
 use rocx::editor::{
@@ -10,7 +11,7 @@ use rocx::editor::{
         resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
     },
 };
-use rocx::{BreakType, RunFormat};
+use rocx::{BreakType, Color, RunFormat};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Profile {
@@ -27,6 +28,8 @@ pub(crate) struct Projection {
     pub page: PageSpec,
     pub styles: Vec<FlowStyle>,
     pub sizes: Vec<ParagraphSize>,
+    // Sectioned body slots, including an empty entry for each table.
+    pub(crate) colors: Vec<Vec<ColorSpan>>,
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
     pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
@@ -164,6 +167,11 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     let mut checked_tables = checked_tables.into_iter();
     let mut resolved = resolved.iter();
     let mut paragraphs = Vec::with_capacity(body.len());
+    let mut colors = if matches!(profile, Profile::Sectioned(_)) {
+        Vec::with_capacity(body.len())
+    } else {
+        Vec::new()
+    };
     let mut styles = match profile {
         Profile::Plain => Vec::new(),
         _ => Vec::with_capacity(body.len()),
@@ -186,6 +194,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 // Only the table input paints this slot; surrounding paragraphs,
                 // numbering, section ends and edit targets keep their original indices.
                 paragraphs.push(String::new());
+                colors.push(Vec::new());
                 sizes.push(ParagraphSize {
                     default: baseline,
                     spans: Vec::new(),
@@ -212,7 +221,11 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         let (text, size) = if matches!(profile, Profile::Sectioned(_)) {
             // The sectioned opener validates and projects numbering after
             // the guarded text/size projection, before composing geometry.
-            project_runs(&paragraph.inline_structure, metrics)
+            let mut spans = Vec::new();
+            let projected =
+                project_body_runs(&paragraph.inline_structure, metrics, Some(&mut spans));
+            colors.push(spans);
+            projected
         } else {
             paragraph_text(doc, paragraph, metrics)
         }
@@ -242,6 +255,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         page,
         styles,
         sizes,
+        colors,
         draft_sizes,
         sections: page_sections,
         story_margins,
@@ -525,6 +539,14 @@ pub(crate) fn project_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
+    project_body_runs(inlines, metrics, None)
+}
+
+fn project_body_runs(
+    inlines: &[ImportedInlineNode],
+    metrics: Option<&ResolvedParagraphSizes>,
+    mut colors: Option<&mut Vec<ColorSpan>>,
+) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
     let mut spans: Vec<SizeSpan> = Vec::new();
     let mut end = 0u32;
@@ -542,8 +564,13 @@ pub(crate) fn project_runs(
             };
             return Err(format!("inline {index}: unsupported {kind}"));
         };
+        let rgb = match run.format.color {
+            Some(Color::Rgb(rgb)) if colors.is_some() => Some(rgb),
+            _ => None,
+        };
         let expected_format = RunFormat {
             size: metrics.and(run.format.size),
+            color: rgb.map(Color::Rgb),
             ..RunFormat::default()
         };
         if run.has_opaque_formatting
@@ -561,18 +588,29 @@ pub(crate) fn project_runs(
                 _ => return Err(format!("run {index}: unsupported run content")),
             }
         }
-        if let Some(metrics) = metrics
-            && text.len() != first_byte
-        {
+        if text.len() != first_byte && (metrics.is_some() || colors.is_some()) {
+            let start = end;
             end = u32::try_from(text[first_byte..].chars().count())
                 .ok()
                 .and_then(|count| end.checked_add(count))
                 .ok_or("too many scalars")?;
-            let size = metrics.run_sizes[index];
-            if let Some(previous) = spans.last_mut().filter(|span| span.size == size) {
-                previous.end = end;
-            } else {
-                spans.push(SizeSpan { end, size });
+            if let Some(metrics) = metrics {
+                let size = metrics.run_sizes[index];
+                if let Some(previous) = spans.last_mut().filter(|span| span.size == size) {
+                    previous.end = end;
+                } else {
+                    spans.push(SizeSpan { end, size });
+                }
+            }
+            if let (Some(colors), Some(rgb)) = (colors.as_deref_mut(), rgb) {
+                if let Some(previous) = colors
+                    .last_mut()
+                    .filter(|span| span.end == start && span.rgb == rgb)
+                {
+                    previous.end = end;
+                } else {
+                    colors.push(ColorSpan { start, end, rgb });
+                }
             }
         }
     }
@@ -591,6 +629,62 @@ pub(crate) fn project_runs(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rocx::ResolvedInline;
+    use rocx::editor::{EditBatch, InlineAction, InlineEdit};
+
+    #[test]
+    fn sectioned_body_colors_coalesce_in_scalar_space_without_changing_text() {
+        let doc =
+            ImportedDocument::open(include_bytes!("../tests/fixtures/physical-font-sizes.docx"))
+                .unwrap();
+        assert!(section_sized_flow(&doc, 640).unwrap().colors.is_empty());
+        let BodyBlock::Paragraph(paragraph) = &doc.body()[0] else {
+            panic!("expected a paragraph");
+        };
+        let rgb = [0x12, 0xAB, 0x34];
+        let replacement = |anchor, text: &str| InlineEdit {
+            target: anchor,
+            action: InlineAction::Replace(ResolvedInline::Text {
+                text: text.into(),
+                format: RunFormat {
+                    color: Some(Color::Rgb(rgb)),
+                    ..Default::default()
+                },
+                comment: None,
+                revision: None,
+            }),
+        };
+        let [
+            _,
+            ImportedInlineNode::Run(first),
+            ImportedInlineNode::Run(second),
+        ] = paragraph.inline_structure.as_slice()
+        else {
+            panic!("expected an uncolored prefix followed by two runs");
+        };
+        let edited = doc
+            .preview_edits(EditBatch {
+                inline_edits: &[
+                    replacement(first.anchor.clone(), "😀e"),
+                    replacement(second.anchor.clone(), "\u{301}"),
+                ],
+                ..Default::default()
+            })
+            .unwrap()
+            .to_docx()
+            .unwrap();
+        let doc = ImportedDocument::open(&edited).unwrap();
+        let flow = sectioned_flow(&doc, 640).unwrap();
+        assert_eq!(flow.text[0], "small 😀e\u{301}");
+        assert_eq!(flow.colors.len(), flow.text.len());
+        let [span] = flow.colors[0].as_slice() else {
+            panic!("expected equal RGB to coalesce across the combining-mark boundary");
+        };
+        assert_eq!((span.start, span.end, span.rgb), (6, 9, rgb));
+        assert!(flow.colors[1..].iter().all(Vec::is_empty));
+        let error = section_sized_flow(&doc, 640).err().unwrap();
+        assert!(error.contains("unsupported w:color"), "{error}");
+    }
 
     #[test]
     fn sectioned_table_preserves_body_slots_and_uses_typed_cell_text() {
@@ -610,6 +704,8 @@ mod tests {
         }
         let flow = sectioned_flow(&doc, 640).unwrap();
         assert_eq!(flow.text, ["Before", "", "After"]);
+        assert_eq!(flow.colors.len(), 3);
+        assert!(flow.colors.iter().all(Vec::is_empty));
         assert_eq!(flow.styles.len(), 3);
         assert_eq!(flow.draft_sizes, [768, 640, 768]);
         assert_eq!(

@@ -408,6 +408,17 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize body glyph colors for a zero-based page; return `"[]"` if empty
+    /// or None if the page is missing. Each span identifies a page row and a
+    /// half-open range of glyph offsets local to its line.
+    fn page_glyph_colors_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_glyph_colors(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     fn hit_test(&self, page: usize, x: i32, y: i32) -> Option<(usize, u32)> {
         self.0.hit_test(page, x, y)
     }

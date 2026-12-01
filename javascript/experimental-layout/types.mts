@@ -2,6 +2,7 @@ import init, {
   ExperimentalLayoutSession,
   plainSection,
   type ExperimentalLayoutCaretBox,
+  type ExperimentalLayoutGlyphColorSpan,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
   type ExperimentalLayoutPageStory,
@@ -98,6 +99,27 @@ physical.pageTableRows(0).length;
 physical.pageTableRows("0");
 // @ts-expect-error Only physical snapshots have table rows.
 snapshot.pageTableRows(0);
+const colors: readonly ExperimentalLayoutGlyphColorSpan[] | undefined = physical.pageGlyphColors(0);
+const color = colors?.[0];
+if (color) {
+  const row: number = color.row;
+  const start: number = color.start;
+  const end: number = color.end;
+  const rgb: readonly [number, number, number] = color.rgb;
+  // @ts-expect-error Color span fields are read-only.
+  color.row = 0;
+  // @ts-expect-error The color channels are a read-only RGB tuple.
+  color.rgb[0] = 0;
+  void [row, start, end, rgb];
+}
+// @ts-expect-error The glyph color array is read-only.
+colors?.pop();
+// @ts-expect-error A missing sheet returns undefined.
+physical.pageGlyphColors(0).length;
+// @ts-expect-error Glyph colors require a numeric sheet index.
+physical.pageGlyphColors("0");
+// @ts-expect-error Only physical snapshots have glyph colors.
+snapshot.pageGlyphColors(0);
 const hit = physical.hitTest(0, 0, 0);
 if (hit) {
   const caret: ExperimentalLayoutCaretBox | undefined = physical.caretBox(hit, "upstream");

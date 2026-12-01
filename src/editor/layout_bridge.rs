@@ -32,6 +32,7 @@ enum Profile {
     Direct,
     FontSizes,
     SectionedFontSizes,
+    SectionedTableFlow,
     StoryFontSizes,
     CellFontSizes,
 }
@@ -40,15 +41,23 @@ impl Profile {
     fn allows_direct(self) -> bool {
         matches!(
             self,
-            Self::Direct | Self::FontSizes | Self::SectionedFontSizes
+            Self::Direct | Self::FontSizes | Self::SectionedFontSizes | Self::SectionedTableFlow
         )
     }
 
     fn allows_sizes(self) -> bool {
         matches!(
             self,
-            Self::FontSizes | Self::SectionedFontSizes | Self::StoryFontSizes | Self::CellFontSizes
+            Self::FontSizes
+                | Self::SectionedFontSizes
+                | Self::SectionedTableFlow
+                | Self::StoryFontSizes
+                | Self::CellFontSizes
         )
+    }
+
+    fn allows_sections(self) -> bool {
+        matches!(self, Self::SectionedFontSizes | Self::SectionedTableFlow)
     }
 }
 
@@ -92,7 +101,7 @@ fn resolve_profile_sizes(
 ) -> Result<Vec<ResolvedParagraphSizes>> {
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
-    if matches!(profile, Profile::SectionedFontSizes) {
+    if profile.allows_sections() {
         sectioned::verify_settings(doc, false)?;
         stories::verify_references(doc, body)?;
     }
@@ -171,7 +180,7 @@ fn verify_document_markup<'a>(
     attrs(body, &[]).map_err(|e| error_at("body", e))?;
     content(body, Children::Elements).map_err(|e| error_at("body", e))?;
     let mut section_seen = false;
-    let terminal_location = if matches!(profile, Profile::SectionedFontSizes) {
+    let terminal_location = if profile.allows_sections() {
         "terminal section"
     } else {
         "section 0"
@@ -273,7 +282,7 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     let mut children = node.elements().peekable();
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
         let props = children.next().unwrap();
-        if matches!(profile, Profile::SectionedFontSizes) && props.child("w:numPr").is_some() {
+        if profile.allows_sections() && props.child("w:numPr").is_some() {
             numbering::level_zero_reference(
                 super::numbering::paragraph_reference(node).map_err(|e| e.to_string())?,
             )?;
@@ -351,7 +360,7 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
             }
             // The native paragraph reader checks the reference values and
             // shape; it does not check the order of the two children.
-            "w:numPr" if matches!(profile, Profile::SectionedFontSizes) => {
+            "w:numPr" if profile.allows_sections() => {
                 if prop
                     .elements()
                     .map(|child| child.name.as_str())
@@ -367,7 +376,7 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
                 content(prop, Children::Empty)?;
                 continue;
             }
-            "w:sectPr" if matches!(profile, Profile::SectionedFontSizes) => {
+            "w:sectPr" if profile.allows_sections() => {
                 if properties.peek().is_some() {
                     return Err("w:sectPr must be the last property in w:pPr".into());
                 }
@@ -425,11 +434,16 @@ fn run(node: &Node, profile: Profile) -> Check {
                     content(child, Children::Elements)?;
                     unique_properties(child)?;
                     for prop in child.elements() {
-                        if prop.name != "w:sz" {
-                            return Err(format!("unsupported {}", prop.name));
+                        match prop.name.as_str() {
+                            "w:sz" => {
+                                attrs(prop, &["w:val"])?;
+                                content(prop, Children::Empty)?;
+                            }
+                            "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
+                                direct_rgb(prop)?;
+                            }
+                            _ => return Err(format!("unsupported {}", prop.name)),
                         }
-                        attrs(prop, &["w:val"])?;
-                        content(prop, Children::Empty)?;
                     }
                 } else {
                     content(child, Children::Empty)?;
@@ -484,6 +498,21 @@ fn run(node: &Node, profile: Profile) -> Check {
     Ok(())
 }
 
+fn direct_rgb(prop: &Node) -> Check {
+    attrs(prop, &["w:val"])?;
+    // The typed run-format reader treats any property children as opaque.
+    if !prop.children.is_empty() {
+        return Err("unsupported content in w:color".into());
+    }
+    if !prop
+        .get("w:val")
+        .is_some_and(|value| value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("w:color requires an explicit six-digit RGB value".into());
+    }
+    Ok(())
+}
+
 fn section(props: &Node, profile: Profile) -> Check {
     use LayoutField::*;
     attrs(props, SECTION_IDS)?;
@@ -493,7 +522,7 @@ fn section(props: &Node, profile: Profile) -> Check {
     // produced a value for each explicit attribute rather than omitting it.
     let values = layout::inspect(Some(props), true);
     for prop in props.elements() {
-        if matches!(profile, Profile::SectionedFontSizes) {
+        if profile.allows_sections() {
             if stories::reference_kind(prop).is_some() {
                 stories::verify_reference_shape(prop)?;
                 continue;
@@ -659,6 +688,52 @@ mod tests {
                 .unwrap_err()
                 .to_string();
             assert!(err.contains(expected), "{markup}: {err}");
+        }
+    }
+
+    #[test]
+    fn direct_rgb_is_allowed_only_in_sectioned_body_runs() {
+        let parse_paragraph = |props: &str| {
+            Node::parse(
+                format!(
+                    "<w:p xmlns:w='{}'><w:r><w:rPr>{props}</w:rPr><w:t>A</w:t></w:r></w:p>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let valid = parse_paragraph("<w:color w:val='fF00aB'/>");
+        paragraph(&valid, Profile::SectionedTableFlow).unwrap();
+        let (format, _, opaque) = super::super::run_format::inspect(valid.child("w:r").unwrap());
+        assert_eq!(format.color, Some(crate::Color::Rgb([255, 0, 171])));
+        assert!(!opaque);
+        for profile in [
+            Profile::Plain,
+            Profile::Direct,
+            Profile::FontSizes,
+            Profile::SectionedFontSizes,
+            Profile::StoryFontSizes,
+            Profile::CellFontSizes,
+        ] {
+            assert!(paragraph(&valid, profile).is_err());
+        }
+        for invalid in [
+            "<w:color/>",
+            "<w:color w:val='auto'/>",
+            "<w:color w:val='#112233'/>",
+            "<w:color w:val='11223g'/>",
+            "<w:color w:val='112233' w:themeColor='accent1'/>",
+            "<w:color w:val='112233' w:themeTint='00'/>",
+            "<w:color w:val='112233' w:themeShade='ff'/>",
+            "<w:color w:val='112233' extra='1'/>",
+            "<w:color w:val='112233'> <!-- opaque --> </w:color>",
+            "<w:color w:val='112233'><w:sz/></w:color>",
+            "<w:color w:val='112233'/><w:color w:val='112233'/>",
+        ] {
+            let error =
+                paragraph(&parse_paragraph(invalid), Profile::SectionedTableFlow).unwrap_err();
+            assert!(error.contains("w:color"), "{invalid}: {error}");
         }
     }
 

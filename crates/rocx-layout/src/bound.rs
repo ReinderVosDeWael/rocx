@@ -139,15 +139,13 @@ impl LayoutSession {
             sizes,
             story_margins,
             tables,
+            colors,
             ..
         } = crate::import::sectioned_flow(&source, self.size)?;
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
         let stories = self.prepare_page_stories(&source, &sections, &story_margins)?;
-        let mut geometry = if tables.is_empty() {
-            self.layout_sectioned_pages(&text, &sections, &styles, &sizes)?
-        } else {
-            self.layout_sectioned_table_pages(&text, &sections, &styles, &sizes, &tables)?
-        };
+        let mut geometry = self
+            .layout_sectioned_painted_pages(&text, &sections, &styles, &sizes, &tables, &colors)?;
         geometry.stories = stories;
         geometry.place_list_labels(&list_labels);
         Ok(SectionedPages(BoundPages {
@@ -170,6 +168,7 @@ impl LayoutSession {
                 sections: Vec::new(),
                 story_margins: Vec::new(),
                 tables: Vec::new(),
+                colors: Vec::new(),
             })
         }
     }

@@ -408,6 +408,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&rows)
     }
 
+    /// Copy body glyph colors for a zero-based sheet: [] if empty, undefined if missing.
+    #[wasm_bindgen(js_name = pageGlyphColors, unchecked_return_type = "readonly ExperimentalLayoutGlyphColorSpan[] | undefined")]
+    pub fn page_glyph_colors(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(colors) = self.snapshot.page_glyph_colors(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&colors)
+    }
+
     /// Return the section index and dimensions of one zero-based page, or undefined.
     #[wasm_bindgen(js_name = pageMetrics, unchecked_return_type = "ExperimentalLayoutPageMetrics | undefined")]
     pub fn page_metrics(

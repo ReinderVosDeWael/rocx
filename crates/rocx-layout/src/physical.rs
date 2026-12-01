@@ -6,6 +6,7 @@ use std::{
 
 use serde::Serialize;
 
+use crate::glyph_colors::{self, ColorSpan, GlyphColorSpan};
 use crate::{
     FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, ParagraphSize, PlacedLine,
     Widths,
@@ -58,6 +59,8 @@ pub struct PhysicalSnapshot {
     pub(crate) table_rows: Vec<Arc<Vec<TableRow>>>,
     #[serde(skip)]
     pub(crate) text_pages: Option<Vec<usize>>,
+    #[serde(skip)]
+    pub(crate) glyph_colors: Vec<Vec<GlyphColorSpan>>,
 }
 
 impl PhysicalSnapshot {
@@ -215,6 +218,12 @@ type Cursor = (usize, usize);
 struct FlowLines<'a> {
     paragraphs: &'a [Arc<Vec<Line>>],
     tables: Option<&'a PreparedTables>,
+}
+
+#[derive(Default)]
+struct Layers<'a> {
+    tables: Option<&'a PreparedTables>,
+    colors: &'a [Vec<ColorSpan>],
 }
 
 impl<'a> FlowLines<'a> {
@@ -389,7 +398,7 @@ impl LayoutSession {
             Styles::Explicit(styles),
             Some(sizes),
             true,
-            None,
+            Layers::default(),
         )
     }
 
@@ -411,7 +420,38 @@ impl LayoutSession {
             Styles::Explicit(styles),
             Some(sizes),
             true,
-            Some(&tables),
+            Layers {
+                tables: Some(&tables),
+                colors: &[],
+            },
+        )
+    }
+
+    pub(crate) fn layout_sectioned_painted_pages(
+        &mut self,
+        text: &[String],
+        sections: &[crate::SectionPages],
+        styles: &[FlowStyle],
+        sizes: &[ParagraphSize],
+        input: &[TableInput],
+        colors: &[Vec<ColorSpan>],
+    ) -> Result<PhysicalSnapshot, String> {
+        if colors.iter().all(Vec::is_empty) {
+            return self.layout_sectioned_table_pages(text, sections, styles, sizes, input);
+        }
+        let tables = (!input.is_empty())
+            .then(|| self.prepare_tables(input, sections))
+            .transpose()?;
+        self.layout_page_plan(
+            text,
+            sections,
+            Styles::Explicit(styles),
+            Some(sizes),
+            true,
+            Layers {
+                tables: tables.as_ref(),
+                colors,
+            },
         )
     }
 
@@ -487,7 +527,7 @@ impl LayoutSession {
             styles,
             sizes,
             false,
-            None,
+            Layers::default(),
         )
     }
 
@@ -498,7 +538,7 @@ impl LayoutSession {
         styles: Styles<'_>,
         sizes: Option<&[ParagraphSize]>,
         sectioned: bool,
-        tables: Option<&PreparedTables>,
+        Layers { tables, colors }: Layers<'_>,
     ) -> Result<PhysicalSnapshot, String> {
         if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
             return Err("expected one flow style per paragraph".into());
@@ -552,6 +592,7 @@ impl LayoutSession {
                 self.paragraph_geometry_for(paragraphs, width_for)?
             }
         };
+        glyph_colors::validate(&geometry, colors)?;
         let resolved_styles = match styles {
             Styles::Explicit(styles) if styles.iter().any(|style| style.keep_next) => {
                 let mut resolved = styles.to_vec();
@@ -595,6 +636,7 @@ impl LayoutSession {
                 .filter_map(|(page, rows)| (!rows.is_empty()).then_some(page))
                 .collect()
         });
+        let glyph_colors = glyph_colors::paint(&rows, &geometry, colors);
         Ok(PhysicalSnapshot {
             owner: Arc::new(()),
             layout: LayoutSnapshot {
@@ -608,6 +650,7 @@ impl LayoutSession {
             list_labels: Vec::new(),
             table_rows,
             text_pages,
+            glyph_colors,
         })
     }
 }

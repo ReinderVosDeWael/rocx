@@ -9,7 +9,8 @@ const tabled = document.querySelector("#tabled");
 const spanned = document.querySelector("#spanned");
 const tableheaders = document.querySelector("#tableheaders");
 const verticalmerge = document.querySelector("#verticalmerge");
-const layoutButtons = [change, open, styled, sections, stories, numbered, tabled, spanned, tableheaders, verticalmerge];
+const colored = document.querySelector("#colored");
+const layoutButtons = [change, open, styled, sections, stories, numbered, tabled, spanned, tableheaders, verticalmerge, colored];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -38,18 +39,26 @@ function svg(tag, attributes = {}) {
   return node;
 }
 
-function paintGlyph(ink, outline, id, x, y, size) {
+function paintGlyph(ink, outline, id, x, y, size, fill) {
   const name = outline(id);
   if (!name) return; // e.g. space
   const scale = size / atlas.unitsPerEm;
   // Only the font outline needs its y axis flipped.
-  ink.append(svg("use", {
+  const attrs = {
     href: `#${name}`, transform: `translate(${x} ${y}) scale(${scale} ${-scale})`,
-  }));
+  };
+  if (fill !== undefined) attrs.fill = fill;
+  ink.append(svg("use", attrs));
 }
 
-function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline) {
+function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline, colors = []) {
   const lineStride = 9, rowStride = 6, glyphStride = 5;
+  const fills = new Map();
+  for (const { row, start, end, rgb } of colors) {
+    const first = lines[row * lineStride + 5];
+    const fill = `rgb(${rgb.join(",")})`;
+    for (let glyph = first + start; glyph < first + end; glyph++) fills.set(glyph, fill);
+  }
   for (let i = 0; i < lines.length / lineStride; i++) {
     const first = lines[i * lineStride + 5];
     const count = lines[i * lineStride + 6];
@@ -59,7 +68,7 @@ function paintGlyphs({ lines, glyphs, glyphSizes, rows }, ink, outline) {
       const j = glyph * glyphStride;
       // The wire stores signed glyph positions in Uint32Array words.
       paintGlyph(ink, outline, glyphs[j], x + (glyphs[j + 1] | 0),
-        baseline + (glyphs[j + 2] | 0), glyphSizes[glyph]);
+        baseline + (glyphs[j + 2] | 0), glyphSizes[glyph], fills.get(glyph));
     }
   }
 }
@@ -112,7 +121,7 @@ function renderPage(page, source) {
     return name;
   }
 
-  paintGlyphs(page, ink, outline);
+  paintGlyphs(page, ink, outline, page.glyphColors);
   for (const kind of ["header", "footer"]) {
     const story = page[kind];
     if (!story) continue;
@@ -184,6 +193,7 @@ function requestLayout({
   tableSpan = false,
   repeatedTableHeaders = false,
   verticalTableMerge = false,
+  runColors = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
@@ -193,7 +203,8 @@ function requestLayout({
   diagnostic.textContent = "";
   syncEditor();
   worker.postMessage({
-    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan, repeatedTableHeaders, verticalTableMerge, alternate,
+    ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
+    repeatedTableHeaders, verticalTableMerge, runColors, alternate,
   });
 }
 
@@ -312,6 +323,7 @@ tabled.addEventListener("click", () => requestLayout({ docx: true, fixedGridTabl
 spanned.addEventListener("click", () => requestLayout({ docx: true, tableSpan: true }));
 tableheaders.addEventListener("click", () => requestLayout({ docx: true, repeatedTableHeaders: true }));
 verticalmerge.addEventListener("click", () => requestLayout({ docx: true, verticalTableMerge: true }));
+colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";
