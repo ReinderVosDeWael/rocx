@@ -20,10 +20,38 @@ All 22 non-main Git refs were verified and Forgejo is the SSH `origin`.
 Imported legacy jobs were canceled before dispatch.
 
 All 20 open issues and 19 open PRs were [copied to Forgejo](FORGEJO-CUTOVER.md).
-Continue layout on Forgejo. The first layout PR to qualify is
-[#22](http://forgejo.home/reinder/rocx/pulls/22). The next implementation is
-inherited Latin face selection
-([#20](http://forgejo.home/reinder/rocx/issues/20)).
+Minimum line spacing ([#22](http://forgejo.home/reinder/rocx/pulls/22))
+landed on Forgejo `main` at `12222e2`. Resume the layout queue with #23
+once the CI changes below are on `main`.
+
+## Forgejo verification runtime and cost
+
+Support CPython 3.15 only (CI pins 3.15.2) and Node 26.13.1 only. Keep the
+support declarations, ABI floor and runner pins in sync. Run one Python
+suite with required schemas instead of a matrix and a duplicate standards
+job, and one packed JavaScript run instead of two. Keep a checked Rust
+1.88 build but run the overlapping native and installed MCP behavioral
+suites only once on stable. Use the checksum-pinned upstream Wasm CLI
+instead of compiling it in each run. Keep Firefox and full Rustdoc for
+`main` and manual runs; scope PR documentation builds to their inputs.
+This reduces the maximum automatically triggered job count per PR from
+11 to 6 (5 without a documentation build), excluding manual release
+qualification. Python catalog readback and schema tests share their
+read-only Python-generated package instead of generating it twice; the
+schema test call measured 0.79 s instead of 11.64 s in local runs.
+Land `ci/single-runtime-fast-verification` on Forgejo before updating the
+pending PRs. Verify required-check names against the branch rules and
+measure execution and queue times separately on hosted runs. After the
+CI change lands, bring `main` into the pending independent heads and
+propagate updates from base to dependent head, preserving each PR's scope
+and not reviving `.github/workflows`. Retain the topic worktree until
+hosted verification and any follow-up are done.
+
+PR #22's reviewed tip `cffd198` and its squash `12222e2` have identical
+trees. Record that ancestry on a queue-updated topic, not on `main`;
+a dry-run with that parent removed all content conflicts across the
+remaining imported PR heads except older `AGENTS.md` wording in #32–#39.
+Keep Forgejo canonical when resolving those conflicts.
 
 Documentation pass: publish user guides and API references only. Keep build, architecture, release and verification procedures such as the [viewer observation record](VIEWER-COMPATIBILITY-RECORD.md) in the repository.
 
@@ -240,8 +268,8 @@ are implemented in [PR #171](https://github.com/ReinderVosDeWael/rocx/pull/171).
 An eligible final standalone break run moves its ordinary
 successor to the next sheet without adding a scalar or glyph. The break
 paragraph is read-only; successor preview edits must preserve the break.
-Native tests, Clippy, and 43 native/Wasm parity tests passed. Installed
-Python is being rerun with a namespace-independent paragraph comparison.
+Native tests, Clippy, 43 native/Wasm parity cases, and installed Python
+passed, including preservation of the page-break paragraph markup.
 [Inherited Latin faces (#20)](http://forgejo.home/reinder/rocx/issues/20)
 now resolve validated document defaults and paragraph-style ancestors,
 including empty-row metrics. Native integration passed. This slice does

@@ -107,10 +107,15 @@ interop error. The optional `docx` package is not installed in this probe. Test 
 consumer objects separately with `interop` installed. Temporary environments and
 output are cleaned up; set `TMPDIR` to choose their parent directory.
 
-CI runs Rust 1.88/stable and Python 3.12–3.14 checks without publishing artifacts
-or packages. [`.forgejo/workflows/release.yml`](../.forgejo/workflows/release.yml)
-is the separate tag-gated release path: it reruns verification with required
-schemas, builds wheels/sdist, and publishes only from `v*` tags. See
-[releasing](../docs/RELEASING.md) for the one-time trusted-publisher setup and
-release checklist. Dependency alert dispositions are in
+CI runs the native behavioral suites on stable Rust, with a compile check
+on Rust 1.88. It tests installed CPython 3.15 and packed Node 26.13.1
+consumers only; `.python-version` and `.nvmrc` pin the CI interpreters.
+PRs retain schema validation, MCP stdio, packed Chromium and native/Wasm
+layout parity. Firefox on the layout demo and Rustdoc generation run on
+`main` and manual runs. The documentation site also builds on PRs that
+touch documentation inputs.
+
+[`.forgejo/workflows/release.yml`](../.forgejo/workflows/release.yml) is
+the separate manual qualification and draft staging workflow. See
+[releasing](../docs/RELEASING.md) for the checklist. Dependency alert dispositions are in
 [`docs/DEPENDENCY-AUDIT.md`](../docs/DEPENDENCY-AUDIT.md).
