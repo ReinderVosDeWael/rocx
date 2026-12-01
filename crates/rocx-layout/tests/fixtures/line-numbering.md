@@ -1,7 +1,8 @@
 # Line-numbering witnesses
 
 These python-docx fixtures have two ordinary `NextPage` sections and four
-physical sheets. Every authored body line fits without wrapping. In the
+physical sheets, with explicit 17 pt minimum line heights. Every authored
+body line fits without wrapping. In the
 numbered fixtures `countBy` is 2, `distance` is 240 twips, and A2/B2 are
 suppressed. A5/B5 start new sheets. `start` is zero in section A and
 either zero or 17 in section B. The control has neither line numbering

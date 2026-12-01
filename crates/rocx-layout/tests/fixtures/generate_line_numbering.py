@@ -7,6 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from docx import Document
 from docx.enum.section import WD_SECTION_START
+from docx.enum.text import WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt
@@ -45,6 +46,7 @@ def generate(mode, later_start):
             paragraph = doc.add_paragraph(f"{part}{number}")
             paragraph.paragraph_format.space_after = Pt(0)
             paragraph.paragraph_format.line_spacing = Pt(17)
+            paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.AT_LEAST
             if number == 2 and mode is not None:
                 paragraph._p.get_or_add_pPr().append(OxmlElement("w:suppressLineNumbers"))
             if number == 5:
@@ -80,6 +82,8 @@ def verify(data, mode, later_start):
             }
     paragraphs = {p.text: p for p in doc.paragraphs if p.text}
     assert tuple(paragraphs) == tuple(f"{part}{n}" for part in "AB" for n in range(1, 9))
+    assert all(p.paragraph_format.line_spacing_rule == WD_LINE_SPACING.AT_LEAST
+               for p in paragraphs.values())
     assert sorted(p.text for p in paragraphs.values() if p.paragraph_format.page_break_before) == [
         "A5", "B5"
     ]
