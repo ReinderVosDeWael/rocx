@@ -247,6 +247,7 @@ try {
     "replacement reflows");
   await saveDownload("replace");
 
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
   const deleteStart = await evaluate(pagePoint, 0, 46, 40);
   // The terminal caret is at 54.03 pt. Aim inside its hit region rather
   // than at the edge, where rounding to a screen pixel can miss the row.
@@ -961,6 +962,15 @@ try {
   console.log("Firefox final tracked text: inserted scalars select; revision paragraphs are read-only");
   assert.deepEqual(await readOnlyInline("physical-inline-plain-text-control.docx", "content control paragraphs are read-only"), [2, 4, true]);
   console.log("Firefox inline controls: stored scalars select; control paragraphs are read-only");
+  await click("#footnoted");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-footnote-long.docx · read-only"),
+    "footnote sample");
+  const note = await evaluate(() => {
+    const region = document.querySelector("[data-footnote='1']");
+    return [region.closest("svg").getAttribute("data-page"), region.children.length > 3, getComputedStyle(region).pointerEvents];
+  });
+  assert.deepEqual(note, ["1", true, "none"]);
+  console.log("Firefox footnotes: marker and note paint stay on the reference sheet");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

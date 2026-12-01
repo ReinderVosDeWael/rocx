@@ -166,7 +166,7 @@ keep connected row groups on one sheet
 [PR #126](https://github.com/ReinderVosDeWael/rocx/pull/126).
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
-([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128)).
+([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
 [First/even story variants (#127)](https://github.com/ReinderVosDeWael/rocx/issues/127)
 select margin paint from the actual sheet after repagination
 ([PR #130](https://github.com/ReinderVosDeWael/rocx/pull/130)).
@@ -194,9 +194,14 @@ display stored text without evaluation or preview edits in the field paragraph
 display inserted text and omit deleted text without changing the package
 ([PR #146](https://github.com/ReinderVosDeWael/rocx/pull/146)).
 [Inline plain-text controls (#145)](https://github.com/ReinderVosDeWael/rocx/issues/145)
-display stored text without resolving bindings or placeholders.
+display stored text without resolving bindings or placeholders
+([PR #148](https://github.com/ReinderVosDeWael/rocx/pull/148)).
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
-are the next page-space reservation milestone.
+are the next page-space reservation milestone. The independent fixture pair
+is schema- and relationship-validated; only the stored note text differs.
+The guarded engine reserves the note band on the reference sheet and paints
+its marker without adding body scalar offsets. Exact-fit, cached reflow,
+36 native/Wasm parity cases, installed Python, and Firefox passed locally.
 General table row fragmentation remains separate.
 
 ## Active interface milestone: local MCP server (#52)

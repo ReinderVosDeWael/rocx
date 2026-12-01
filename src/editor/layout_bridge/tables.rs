@@ -49,6 +49,7 @@ pub struct ResolvedSectionedFlow {
     pub stored_inlines: Vec<Vec<super::ResolvedStoredInline>>,
     pub tables: Vec<ResolvedFixedGridTable>,
     pub images: Vec<inline_images::ResolvedBodyImage>,
+    pub footnote: Option<super::ResolvedFootnote>,
     /// Whether the relationship-selected settings enable even-page stories.
     pub even_page_stories: bool,
 }
@@ -90,6 +91,7 @@ pub fn resolve_sectioned_table_flow(
     }
     let paragraphs = resolver.body_with_links(body, true)?;
     let hyperlinks = hyperlinks::resolve(doc, body)?;
+    let footnote = super::footnotes::resolve(doc, body)?;
     let stored_inlines = super::stored_fields::collect(body);
     let images = inline_images::resolve(doc, images)?;
     let tables = tables
@@ -102,6 +104,7 @@ pub fn resolve_sectioned_table_flow(
         stored_inlines,
         tables,
         images,
+        footnote,
         even_page_stories,
     })
 }

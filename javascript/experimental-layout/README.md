@@ -174,6 +174,10 @@ rows or caret stops.
 page-local coordinates and source scalar ranges. A `null` RGB value
 uses the renderer's ordinary text color.
 
+`geometry.pageFootnoteJson(index)` returns JSON for the note band and its
+separately positioned body marker, or `undefined` if the sheet has no
+note. Neither the band nor the marker introduces editable body scalars.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies

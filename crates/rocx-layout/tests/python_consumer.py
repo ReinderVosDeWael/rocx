@@ -154,6 +154,7 @@ def check(args, target):
         check_stored_simple_fields(session, target)
         check_final_text_revisions(session, target)
         check_inline_plain_text_controls(session, target)
+        check_direct_footnotes(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -836,6 +837,29 @@ def check_inline_plain_text_controls(session, target):
         assert control.find(f"{qn('w:sdtContent')}/{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
         assert second.text == "Af!ter"
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_direct_footnotes(session, target):
+    for page, suffix in enumerate(("", "-long")):
+        path = TESTS / "fixtures" / f"physical-direct-footnote{suffix}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == page + 2
+        note = json.loads(snapshot.page_footnote_json(page))
+        expected = native[page]["footnote"]
+        del note["story"]["layout"]["reuse"], expected["story"]["layout"]["reuse"]
+        assert note == expected
+        assert snapshot.page_footnote_json(snapshot.page_count) is None
+        row = note["story"]["rows"][0]
+        assert snapshot.hit_test(page, row["x"], row["top"]) is None
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--footnote-edit")
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
 

@@ -74,6 +74,8 @@ pub struct PhysicalSnapshot {
     pub(crate) images: PageImages,
     #[serde(skip)]
     pub(crate) underlines: Vec<Vec<UnderlineSegment>>,
+    #[serde(skip)]
+    pub(crate) footnote: Option<(usize, crate::FootnoteGeometry)>,
 }
 
 impl PhysicalSnapshot {
@@ -112,6 +114,7 @@ struct CachedSection {
 
 #[derive(Debug)]
 struct CachedParagraph {
+    note_reserve: i32,
     lines: Weak<Vec<Line>>,
     style: FlowStyle,
     table: Option<Arc<PreparedTable>>,
@@ -236,6 +239,7 @@ type Cursor = (usize, usize);
 
 #[derive(Clone, Copy)]
 struct FlowLines<'a> {
+    footnote: Option<(usize, i32)>,
     paragraphs: &'a [Arc<Vec<Line>>],
     tables: Option<&'a PreparedTables>,
     images: Option<&'a PreparedImages<'a>>,
@@ -243,6 +247,7 @@ struct FlowLines<'a> {
 
 #[derive(Default)]
 struct Layers<'a> {
+    footnote: Option<&'a rocx::editor::layout_bridge::ResolvedFootnote>,
     tables: Option<&'a PreparedTables>,
     images: Option<&'a PreparedImages<'a>>,
     paint: BodyPaint<'a>,
@@ -250,6 +255,7 @@ struct Layers<'a> {
 }
 
 pub(crate) struct SectionAssets<'a> {
+    pub(crate) footnote: Option<&'a rocx::editor::layout_bridge::ResolvedFootnote>,
     pub(crate) tables: &'a [TableInput],
     pub(crate) images: &'a [ImageInput],
     pub(crate) paint: BodyPaint<'a>,
@@ -257,6 +263,11 @@ pub(crate) struct SectionAssets<'a> {
 }
 
 impl<'a> FlowLines<'a> {
+    fn note_reserve(self, block: usize) -> i32 {
+        self.footnote
+            .filter(|&(index, _)| index == block)
+            .map_or(0, |(_, reserve)| reserve)
+    }
     fn table(self, block: usize) -> Option<&'a Arc<PreparedTable>> {
         self.tables?.get(&block)
     }
@@ -514,13 +525,14 @@ impl LayoutSession {
         styles: &[FlowStyle],
         sizes: &[ParagraphSize],
         SectionAssets {
+            footnote,
             tables,
             images,
             paint,
             tab_stops,
         }: SectionAssets<'_>,
     ) -> Result<PhysicalSnapshot, String> {
-        if images.is_empty() && tab_stops.iter().all(Vec::is_empty) {
+        if footnote.is_none() && images.is_empty() && tab_stops.iter().all(Vec::is_empty) {
             return self
                 .layout_sectioned_painted_pages(text, sections, styles, sizes, tables, paint);
         }
@@ -541,6 +553,7 @@ impl LayoutSession {
             Some(sizes),
             true,
             Layers {
+                footnote,
                 tables: tables.as_ref(),
                 images: (!images.is_empty()).then_some(&images),
                 paint,
@@ -571,6 +584,7 @@ impl LayoutSession {
             sizes,
         )?;
         let flow = FlowLines {
+            footnote: None,
             paragraphs: &paragraphs,
             tables: None,
             images: None,
@@ -631,6 +645,7 @@ impl LayoutSession {
         sizes: Option<&[ParagraphSize]>,
         sectioned: bool,
         Layers {
+            footnote,
             tables,
             images,
             paint,
@@ -710,6 +725,22 @@ impl LayoutSession {
         glyph_colors::validate(&geometry, paint.colors)?;
         hyperlinks::validate(&geometry, paint.links)?;
         let underline_metrics = underlines::validate(&self.font, &geometry, paint.underlines)?;
+        let prepared_note = if let Some(note) = footnote {
+            if (0..paragraphs.len()).any(|index| {
+                let style = styles.get(index);
+                style.keep_next || style.keep_lines || style.widow_control
+            }) {
+                return Err("footnotes with keep or widow rules are unsupported".into());
+            }
+            let section = plan
+                .get(plan.partition_point(|section| section.end <= note.body_index))
+                .ok_or("footnote reference has no owning section")?;
+            let body = &geometry[note.body_index];
+            let size = body.first().map_or(self.size, |line| line.font_size);
+            Some(self.prepare_footnote(note, body, section.spec, size)?)
+        } else {
+            None
+        };
         let resolved_styles = match styles {
             Styles::Explicit(styles) if styles.iter().any(|style| style.keep_next) => {
                 let mut resolved = styles.to_vec();
@@ -721,6 +752,9 @@ impl LayoutSession {
         let styles = resolved_styles.as_deref().map_or(styles, Styles::Explicit);
         reuse.page_hits = self.physical.paginate(
             FlowLines {
+                footnote: prepared_note
+                    .as_ref()
+                    .map(|note| (note.paragraph, note.reserve)),
                 paragraphs: &geometry,
                 tables,
                 images,
@@ -784,6 +818,18 @@ impl LayoutSession {
                 .collect()
         });
         let glyph_colors = glyph_colors::paint(&rows, &geometry, paint.colors);
+        let footnote = prepared_note.map(|note| {
+            let (page, row) = rows
+                .iter()
+                .enumerate()
+                .find_map(|(page, rows)| {
+                    rows.iter()
+                        .find(|row| row.paragraph == note.paragraph)
+                        .map(|row| (page, row))
+                })
+                .expect("a successfully composed footnote has a body row");
+            (page, note.paint(row, &geometry[row.paragraph][row.line]))
+        });
         let mut snapshot = PhysicalSnapshot {
             owner: Arc::new(()),
             layout: LayoutSnapshot {
@@ -792,6 +838,7 @@ impl LayoutSession {
                 reuse,
             },
             rows,
+            footnote,
             page_metrics,
             stories: Vec::new(),
             list_labels: Vec::new(),
@@ -929,6 +976,7 @@ impl PhysicalCache {
             .iter()
             .enumerate()
             .map(|(index, lines)| CachedParagraph {
+                note_reserve: flow.note_reserve(index),
                 lines: Arc::downgrade(lines),
                 style: styles.get(index),
                 table: flow.table(index).cloned(),
@@ -950,7 +998,7 @@ impl ComposedPage {
         flow: FlowLines<'_>,
         styles: Styles<'_>,
         old: &[CachedParagraph],
-        page: PageGeometry,
+        mut page: PageGeometry,
         metrics: &mut RowMetrics,
     ) -> Result<bool, String> {
         let last = self.tail;
@@ -968,6 +1016,9 @@ impl ComposedPage {
             .enumerate()
             .any(|(index, (lines, old))| {
                 let block = first + index;
+                if old.note_reserve != flow.note_reserve(block) {
+                    return true;
+                }
                 if let Some(image) = flow.image(block) {
                     return old.image_extent != Some((image.width, image.height))
                         || old.style != styles.get(block);
@@ -1016,6 +1067,12 @@ impl ComposedPage {
         let Some((paragraph, line)) = self.next else {
             return Ok(true);
         };
+        if let Some((_, reserve)) = flow
+            .footnote
+            .filter(|(index, _)| (first..=last_block).contains(index) || *index == paragraph)
+        {
+            page.limit -= reserve;
+        }
         if self.widow_split {
             // This continuation is within the last paragraph already matched
             // above, so its wrap and the entire placed segment are unchanged.
@@ -1171,7 +1228,7 @@ fn keep_lines_break(
 fn compose_page(
     flow: FlowLines<'_>,
     styles: Styles<'_>,
-    page: PageGeometry,
+    mut page: PageGeometry,
     metrics: &mut RowMetrics,
     start: Cursor,
     first_before: i32,
@@ -1276,7 +1333,8 @@ fn compose_page(
         let baseline = top + row_metrics.ascent;
         let bottom = baseline + row_metrics.descent;
         let reserved_bottom = top + row_metrics.height();
-        if reserved_bottom > i64::from(page.limit) {
+        let note_reserve = flow.note_reserve(paragraph);
+        if reserved_bottom + i64::from(note_reserve) > i64::from(page.limit) {
             if tail.is_none() {
                 return Err(format!(
                     "paragraph {paragraph}, line {line}: row does not fit on a page"
@@ -1284,6 +1342,7 @@ fn compose_page(
             }
             break;
         }
+        page.limit -= note_reserve;
         if line == 0 && tail.is_some() {
             if keep_next_break(style, page, top) {
                 break;
@@ -1495,6 +1554,50 @@ mod tests {
 
     fn input(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).into()).collect()
+    }
+
+    #[test]
+    fn footnote_reservation_exact_fit_and_one_unit_spill() {
+        use rocx::editor::layout_bridge::ResolvedFootnote;
+        let mut session = session();
+        let text = input(&["Before", "Ref"]);
+        let styles = [FlowStyle::default(); 2];
+        let sizes = [(); 2].map(|_| uniform_size(SIZE));
+        let note = ResolvedFootnote {
+            body_index: 1,
+            inline_index: 1,
+            source_id: "1".into(),
+            part_name: "word/footnotes.xml".into(),
+            text: " Note".into(),
+        };
+        let layout = |session: &mut LayoutSession, height| {
+            session
+                .layout_sectioned_asset_pages(
+                    &text,
+                    &[crate::SectionPages::next(2, spec(height))],
+                    &styles,
+                    &sizes,
+                    SectionAssets {
+                        footnote: Some(&note),
+                        tables: &[],
+                        images: &[],
+                        paint: BodyPaint::default(),
+                        tab_stops: &[],
+                    },
+                )
+                .unwrap()
+        };
+        let exact = layout(&mut session, 3 * ROW_HEIGHT + 128);
+        assert_eq!(exact.rows.len(), 1);
+        assert_eq!(
+            exact.rows[0][1].bottom + 128,
+            exact.page_footnote(0).unwrap().story.rows[0].top
+        );
+        let spill = layout(&mut session, 3 * ROW_HEIGHT + 127);
+        assert_eq!(spill.rows.len(), 2);
+        assert_eq!(spill.layout.reuse.line_hits, 2);
+        assert!(spill.page_footnote(0).is_none());
+        assert!(spill.page_footnote(1).is_some());
     }
 
     #[test]

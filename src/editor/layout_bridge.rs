@@ -13,6 +13,7 @@ type Check = std::result::Result<(), String>;
 
 mod final_revisions;
 mod font_sizes;
+mod footnotes;
 mod hyperlinks;
 mod inline_controls;
 mod inline_images;
@@ -22,6 +23,7 @@ mod stored_fields;
 mod stories;
 mod tables;
 
+pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
 pub use numbering::{DecimalListSpec, decimal_list_specs};
@@ -311,6 +313,12 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     for (index, child) in children.enumerate() {
         match child.name.as_str() {
             "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
+            "w:r"
+                if matches!(profile, Profile::SectionedTableFlow)
+                    && child.child("w:footnoteReference").is_some() =>
+            {
+                footnotes::reference(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
             "w:r" => run(child, profile).map_err(|e| format!("run {index}: {e}"))?,
             "w:hyperlink" if matches!(profile, Profile::SectionedTableFlow) => {
                 hyperlinks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;

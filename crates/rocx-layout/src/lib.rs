@@ -2,6 +2,7 @@
 //! Coordinates are 1/64 point; source offsets count Unicode scalar values.
 
 mod bound;
+mod footnotes;
 mod glyph_colors;
 mod hyperlinks;
 mod import;
@@ -15,6 +16,7 @@ mod stories;
 mod table_layout;
 mod underlines;
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
+pub use footnotes::FootnoteGeometry;
 pub use glyph_colors::GlyphColorSpan;
 pub use hyperlinks::LinkRegion;
 pub use import::plain_section;

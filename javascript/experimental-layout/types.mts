@@ -129,6 +129,10 @@ physical.pageGlyphColors("0");
 snapshot.pageGlyphColors(0);
 const links: readonly ExperimentalLayoutLinkRegion[] | undefined = physical.pageLinks(0);
 const underlines: readonly ExperimentalLayoutUnderlineSegment[] | undefined = physical.pageUnderlines(0);
+const footnote: string | undefined = physical.pageFootnoteJson(0);
+void footnote;
+// @ts-expect-error page indices are numbers
+physical.pageFootnoteJson("0");
 const underlineColor: readonly [number, number, number] | null | undefined = underlines?.[0]?.rgb;
 void underlineColor;
 // @ts-expect-error page indices are numbers
