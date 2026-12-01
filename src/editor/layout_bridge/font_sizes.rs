@@ -92,47 +92,56 @@ impl<'a> SizeResolver<'a> {
                     return Err("image paragraphs do not support a base style for Normal".into());
                 }
             }
-            let mut active = false;
-            for style in styles
-                .into_iter()
-                .flat_map(Node::elements)
-                .filter(|style| style.name == "w:style" && style.get("w:type") == Some("character"))
-            {
-                if !style_default(style)? {
-                    continue;
-                }
-                if active {
-                    return Err("duplicate default character styles".into());
-                }
-                active = true;
-                let id = required_id(style, "w:styleId")?;
-                if !matches!(self.catalog.by_id.get(id), Some(Some(_))) {
-                    return Err(format!("duplicate active style ID {id:?}"));
-                }
-                shape(
-                    style,
-                    &["w:type", "w:styleId", "w:default", "w:customStyle"],
-                    true,
-                )?;
-                super::unique_properties(style)?;
-                for child in style.elements() {
-                    match child.name.as_str() {
-                        "w:name" | "w:aliases" | "w:uiPriority" | "w:semiHidden"
-                        | "w:unhideWhenUsed" | "w:qFormat" | "w:rsid" => {
-                            shape(child, &["w:val"], false)?
-                        }
-                        "w:rPr" => shape(child, &[], false)?,
-                        _ => {
-                            return Err(format!(
-                                "unsupported {} in default character style",
-                                child.name
-                            ));
+            Ok(())
+        })();
+        check.map_err(|message| unsupported("styles", message))?;
+        self.verify_default_character_style(styles)
+    }
+
+    /// A default character style must not supply formatting (including a face)
+    /// outside the supported paragraph-style and document-default cascade.
+    pub(super) fn verify_default_character_style(&self, styles: Option<&Node>) -> Result<()> {
+        let check: Check<()> =
+            (|| {
+                let mut active = false;
+                for style in styles.into_iter().flat_map(Node::elements).filter(|style| {
+                    style.name == "w:style" && style.get("w:type") == Some("character")
+                }) {
+                    if !style_default(style)? {
+                        continue;
+                    }
+                    if active {
+                        return Err("duplicate default character styles".into());
+                    }
+                    active = true;
+                    let id = required_id(style, "w:styleId")?;
+                    if !matches!(self.catalog.by_id.get(id), Some(Some(_))) {
+                        return Err(format!("duplicate active style ID {id:?}"));
+                    }
+                    shape(
+                        style,
+                        &["w:type", "w:styleId", "w:default", "w:customStyle"],
+                        true,
+                    )?;
+                    super::unique_properties(style)?;
+                    for child in style.elements() {
+                        match child.name.as_str() {
+                            "w:name" | "w:aliases" | "w:uiPriority" | "w:semiHidden"
+                            | "w:unhideWhenUsed" | "w:qFormat" | "w:rsid" => {
+                                shape(child, &["w:val"], false)?
+                            }
+                            "w:rPr" => shape(child, &[], false)?,
+                            _ => {
+                                return Err(format!(
+                                    "unsupported {} in default character style",
+                                    child.name
+                                ));
+                            }
                         }
                     }
                 }
-            }
-            Ok(())
-        })();
+                Ok(())
+            })();
         check.map_err(|message| unsupported("styles", message).into())
     }
 

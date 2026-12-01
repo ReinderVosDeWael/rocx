@@ -179,6 +179,7 @@ fn nearest_caret(line: &Line, x: i32) -> Option<&Caret> {
 
 struct Entry {
     text: Arc<str>,
+    face_slot: u8,
     default_size: i32,
     sizes: Vec<SizeSpan>,
     shaped: text::Shaped,
@@ -197,8 +198,11 @@ struct Wrapped {
 }
 
 impl Entry {
-    fn matches(&self, text: &str, default_size: i32, sizes: &[SizeSpan]) -> bool {
-        self.text.as_ref() == text && self.default_size == default_size && self.sizes == sizes
+    fn matches(&self, text: &str, default_size: i32, sizes: &[SizeSpan], face_slot: u8) -> bool {
+        self.text.as_ref() == text
+            && self.face_slot == face_slot
+            && self.default_size == default_size
+            && self.sizes == sizes
     }
 
     fn lines(&mut self, widths: Widths, tabs: &[i32]) -> Option<Arc<Vec<Line>>> {
@@ -282,11 +286,18 @@ impl SectionPages {
     }
 }
 
-/// A font and size are immutable session inputs. A different font needs a new
-/// session; within a session paragraph text keys the shaping cache exactly.
+struct DirectFonts {
+    primary_name: String,
+    alternate_name: String,
+    alternate_font: Vec<u8>,
+}
+
+/// Font faces and default size are immutable session inputs. Paragraph text,
+/// resolved sizes and face slot identify shapes within the session cache.
 pub struct LayoutSession {
     owner: Arc<()>,
     font: Vec<u8>,
+    direct_fonts: Option<DirectFonts>,
     size: i32,
     entries: LruCache<u64, Entry>,
     cache_hash: RandomState,
@@ -299,6 +310,43 @@ pub struct LayoutSession {
 impl LayoutSession {
     pub fn new(font: Vec<u8>, font_size: i32) -> Result<Self, String> {
         Self::with_cache_budget(font, font_size, 16 << 20)
+    }
+
+    /// Create a session with two named, caller-supplied faces at index zero.
+    /// The primary face is slot 0 and remains the default for legacy layout.
+    pub fn with_direct_fonts(
+        primary_name: String,
+        primary_font: Vec<u8>,
+        alternate_name: String,
+        alternate_font: Vec<u8>,
+        font_size: i32,
+    ) -> Result<Self, String> {
+        if primary_name.is_empty() || alternate_name.is_empty() || primary_name == alternate_name {
+            return Err("expected distinct nonempty direct font names".into());
+        }
+        let mut session = Self::new(primary_font, font_size)?;
+        if rustybuzz::Face::from_slice(&alternate_font, 0).is_none() {
+            return Err("expected a valid alternate font face at index 0".into());
+        }
+        session.direct_fonts = Some(DirectFonts {
+            primary_name,
+            alternate_name,
+            alternate_font,
+        });
+        Ok(session)
+    }
+
+    pub(crate) fn direct_font_names(&self) -> Option<(&str, &str)> {
+        let direct = self.direct_fonts.as_ref()?;
+        Some((&direct.primary_name, &direct.alternate_name))
+    }
+
+    fn font_for_slot(&self, slot: u8) -> Option<&[u8]> {
+        match slot {
+            0 => Some(&self.font),
+            1 => Some(&self.direct_fonts.as_ref()?.alternate_font),
+            _ => None,
+        }
     }
 
     /// Inspect cache occupancy on demand, without changing recency.
@@ -333,6 +381,7 @@ impl LayoutSession {
         Ok(Self {
             owner: Arc::new(()),
             font,
+            direct_fonts: None,
             size,
             // Grow on demand. Enforce both limits at insertion, without
             // allocating a full hash table for a one-paragraph session.
@@ -391,7 +440,7 @@ impl LayoutSession {
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
     ) -> Result<(ParagraphGeometry, Reuse), String> {
-        self.paragraph_geometry_filtered(paragraphs, width_for, sizes, &[], |_| false)
+        self.paragraph_geometry_filtered(paragraphs, width_for, sizes, &[], &[], |_| false)
     }
 
     fn paragraph_geometry_filtered(
@@ -400,6 +449,7 @@ impl LayoutSession {
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
         tab_stops: &[Vec<i32>],
+        face_slots: &[u8],
         skip: impl Fn(usize) -> bool,
     ) -> Result<(ParagraphGeometry, Reuse), String> {
         if !sizes.is_empty() && sizes.len() != paragraphs.len() {
@@ -423,11 +473,14 @@ impl LayoutSession {
             let (default_size, spans) = sizes.get(index).map_or((self.size, &[][..]), |size| {
                 (size.default, size.spans.as_slice())
             });
-            let key = self.cache_hash.hash_one((text, default_size, spans));
+            let face_slot = face_slots.get(index).copied().unwrap_or(0);
+            let key = self
+                .cache_hash
+                .hash_one((text, default_size, spans, face_slot));
             if let Some(lines) = self
                 .entries
                 .get_mut(&key)
-                .filter(|e| e.matches(text, default_size, spans))
+                .filter(|e| e.matches(text, default_size, spans, face_slot))
                 .and_then(|e| e.lines(widths, tabs))
             {
                 reuse.shaped_hits += 1;
@@ -440,16 +493,20 @@ impl LayoutSession {
                 self.used -= entry.cost;
             }
             // A hash collision may evict an unrelated entry, never reuse it.
-            let mut entry = match cached.filter(|e| e.matches(text, default_size, spans)) {
+            let mut entry = match cached.filter(|e| e.matches(text, default_size, spans, face_slot))
+            {
                 Some(entry) => {
                     reuse.shaped_hits += 1;
                     entry
                 }
                 None => {
+                    let font = self.font_for_slot(face_slot).ok_or_else(|| {
+                        format!("paragraph {index}: unavailable font slot {face_slot}")
+                    })?;
                     let shaped = if tabs.is_empty() {
-                        text::shape_sized(text, &self.font, default_size, spans)
+                        text::shape_sized(text, font, default_size, spans)
                     } else {
-                        text::shape_sized_with_tabs(text, &self.font, default_size, spans, true)
+                        text::shape_sized_with_tabs(text, font, default_size, spans, true)
                     }
                     .map_err(|e| format!("paragraph {index}: {e}"))?;
                     let cost = size_of::<Entry>()
@@ -458,6 +515,7 @@ impl LayoutSession {
                         + shaped.heap_bytes();
                     Entry {
                         text: Arc::from(text),
+                        face_slot,
                         default_size,
                         sizes: spans.to_vec(),
                         shaped,
@@ -492,6 +550,33 @@ impl LayoutSession {
 #[cfg(test)]
 mod cache_tests {
     use super::*;
+
+    #[test]
+    fn direct_font_catalog_requires_distinct_names_and_valid_index_zero_faces() {
+        let font = include_bytes!("../tests/fonts/DejaVuSans-subset.ttf").as_slice();
+        let make =
+            |primary: &str, primary_font: &[u8], alternate: &str, alternate_font: &[u8], size| {
+                LayoutSession::with_direct_fonts(
+                    primary.into(),
+                    primary_font.to_vec(),
+                    alternate.into(),
+                    alternate_font.to_vec(),
+                    size,
+                )
+            };
+        for (primary, alternate) in [("", "B"), ("A", ""), ("A", "A")] {
+            assert!(make(primary, font, alternate, font, 768).is_err());
+        }
+        for (primary, alternate, size) in
+            [(font, &[][..], 768), (&[][..], font, 768), (font, font, 0)]
+        {
+            assert!(make("A", primary, "B", alternate, size).is_err());
+        }
+        let direct = make("A", font, "a", font, 768).unwrap();
+        assert_eq!(direct.direct_font_names(), Some(("A", "a")));
+        let legacy = LayoutSession::new(font.to_vec(), 768).unwrap();
+        assert_eq!(legacy.direct_font_names(), None);
+    }
 
     #[test]
     fn clear_releases_charged_geometry_but_preserves_prior_hittable_snapshots() {
@@ -597,7 +682,7 @@ mod cache_tests {
             probe.layout(&input(s), 10_000, 1).unwrap();
             let key = probe
                 .cache_hash
-                .hash_one((s, probe.size, &[] as &[SizeSpan]));
+                .hash_one((s, probe.size, &[] as &[SizeSpan], 0u8));
             probe.entries.peek(&key).unwrap().cost
         });
         let budget = costs.iter().sum::<usize>() - costs.iter().min().unwrap();

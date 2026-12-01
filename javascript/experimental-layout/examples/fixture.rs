@@ -177,6 +177,7 @@ fn main() {
         ))
         .unwrap();
     let writer_corpus = writer_corpus(font.clone(), font_size);
+    let direct_fonts = direct_font_fixture(font.clone(), font_size);
     let breaks = LayoutSession::new(font, font_size)
         .unwrap()
         .open_pages(include_bytes!(
@@ -221,6 +222,7 @@ fn main() {
             "romans": romans,
             "nestedLists": nested_lists,
             "writerCorpus": writer_corpus,
+            "directFonts": direct_fonts,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -620,6 +622,41 @@ fn writer_corpus(font: Vec<u8>, font_size: i32) -> Value {
             .open_sized_section_pages(input)
             .err()
             .expect("expected an unsupported Writer input")
+    }))
+}
+
+fn direct_font_fixture(primary: Vec<u8>, font_size: i32) -> Value {
+    const ALTERNATE: &[u8] =
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf");
+    const FIRST: &[u8] =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-direct-faces.docx");
+    const SECOND: &[u8] =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-direct-faces-alt.docx");
+    let mut session = LayoutSession::with_direct_fonts(
+        "Layout Primary".into(),
+        primary,
+        "Layout Alternate".into(),
+        ALTERNATE.to_vec(),
+        font_size,
+    )
+    .unwrap();
+    json!([FIRST, SECOND].map(|input| {
+        let opened = session.open_direct_font_pages(input).unwrap();
+        let geometry = opened.geometry();
+        let face_slots = [0, 1, 2].map(|paragraph| geometry.paragraph_font_slot(paragraph));
+        let caret = geometry
+            .caret_box(
+                TextPoint {
+                    paragraph: 2,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        let export = opened
+            .preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap();
+        json!({ "snapshot": physical_result(geometry), "slots": face_slots, "export": export })
     }))
 }
 

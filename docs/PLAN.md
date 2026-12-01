@@ -247,13 +247,19 @@ allows only the explicit default format in the sectioned profile. The
 single-column Writer fixture now reaches `w:formProt`; two columns are
 still rejected. Rust, installed Python, and 41 native/Wasm parity tests
 passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
+[Writer section defaults (#165)](https://github.com/ReinderVosDeWael/rocx/issues/165)
+passed native qualification; [PR #167](https://github.com/ReinderVosDeWael/rocx/pull/167)
+is undergoing cross-host verification in
+`/tmp/opencode/rocx-writer-section-defaults.8z6xI5Lk`.
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
-is the next typography slice: an opt-in caller-supplied catalog, one
-effective face per paragraph, no system font discovery, and face-aware
-cache and outline identity. Second-face fixture work is in
-`/tmp/opencode/rocx-direct-fonts.LNN05KsU`. Mixed faces, fallback and bidi
-are later gates. Retain these worktrees until their changes are verified
-and committed, then remove them once no session is using them.
+implements an opt-in caller-supplied catalog with one effective face per
+paragraph and face-aware caching and outline lookup. Pinned DejaVu and Noto
+fixtures differ in units per em and have colliding numeric glyph IDs.
+Rust, all 42 native/Wasm parity cases, TypeScript, installed Python preview
+byte parity, and Firefox passed locally
+([PR #166](https://github.com/ReinderVosDeWael/rocx/pull/166)). Mixed faces,
+fallback and bidi are later gates. Remove completed worktrees after checking
+for session use and uncommitted files.
 
 ## Active interface milestone: local MCP server (#52)
 

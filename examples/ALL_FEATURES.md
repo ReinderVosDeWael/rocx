@@ -63,6 +63,9 @@ same-height text change, and move the second note with its reference on spill.
 Roman numbering fixtures preserve body positions when only label case changes.
 The two-level decimal fixtures show independent parent and child counters,
 default child restarts, and page reuse after a numbering-only edit.
+The direct-font fixtures change one paragraph's face without changing its
+text. The Rust, installed Python, and Wasm checks compare face slots,
+positioned geometry, and exact source-bound preview bytes.
 The split-row fixtures preserve the original table row identity on
 two sheets while exposing only the cell lines painted in each fragment.
 
