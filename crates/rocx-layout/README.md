@@ -320,12 +320,8 @@ process memory measurements; native and Wasm allocation sizes can differ.
    -- FONT.ttf INPUT.docx` to time opening, source-preserving preview, and
    reopening separately on an actual DOCX. Append `--working PARAGRAPH`
    (zero-based) to time in-memory reflow and explicit draft export separately.
-  To draw page two of the independent fixture from positioned font outlines:
-  ```sh
-  cargo run -q -p rocx-layout --example paint_page -- \
-    crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf \
-    crates/rocx-layout/tests/fixtures/physical-plain.docx 1 > page-two.svg
-  ```
+  The [separate renderer example](../rocx-render/README.md) draws a physical
+  page from these positioned font outlines.
 - **Python:** locally install this directory in a CPython 3.15 environment
   with `pip install ./crates/rocx-layout`, then run
   `python crates/rocx-layout/tests/python_consumer.py`. The checkout-only

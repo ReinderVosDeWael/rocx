@@ -1,3 +1,4 @@
+//! Shared unscaled path extraction for checkout-only painters.
 use std::fmt::Write as _;
 
 use rustybuzz::ttf_parser::{Face, GlyphId, OutlineBuilder};
@@ -23,9 +24,10 @@ impl OutlineBuilder for Path {
     }
 }
 
-/// Outline in unscaled font units, y upwards. A space has an empty path.
-pub fn svg_path(face: &Face<'_>, id: u16) -> String {
+/// Outline in unscaled font units, y upwards. `None` means the parser
+/// produced no complete outline; the caller must decide if that means no ink.
+pub fn svg_path(face: &Face<'_>, id: u16) -> Option<String> {
     let mut path = Path::default();
-    face.outline_glyph(GlyphId(id), &mut path);
-    path.0
+    face.outline_glyph(GlyphId(id), &mut path)?;
+    (!path.0.is_empty()).then_some(path.0)
 }

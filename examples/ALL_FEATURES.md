@@ -3,8 +3,10 @@
 The experimental [layout consumer samples](../crates/rocx-layout/README.md)
 use the standalone, unpublished layout crate. Their output is page geometry;
 the bound editing samples also compare inserted, replaced or deleted text
-and package bytes. The Rust `paint_page` example draws one imported page
-from glyph outlines and baselines. Python and JavaScript consume the same
+and package bytes. The unpublished [renderer example](../crates/rocx-render/README.md)
+draws one body-only page from glyph outlines and baselines. The checkout-only
+Wasm adapter exposes the same SVG painter; it is not a packaged editor
+feature or part of the installed Python API. The layout consumers still share
 physical rows, scalar hits, wrap affinities and selection rectangles.
 The working-text fixture covers an eligible paragraph edited in memory across
 several revisions, then exported from the original source. This sample does

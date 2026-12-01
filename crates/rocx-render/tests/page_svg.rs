@@ -1,0 +1,341 @@
+use std::sync::Arc;
+
+use rocx_layout::{LayoutSession, PageSpec, PhysicalSnapshot};
+use rocx_render::{Layer, PagePainter, RenderError};
+use roxmltree::{Document, Node};
+
+const FONT: &[u8] = include_bytes!("../../rocx-layout/tests/fonts/DejaVuSans-subset.ttf");
+const ALT: &[u8] = include_bytes!("../../rocx-layout/tests/fonts/NotoSans-subset.ttf");
+
+macro_rules! fixture {
+    ($name:literal) => {
+        include_bytes!(concat!("../../rocx-layout/tests/fixtures/", $name, ".docx"))
+    };
+}
+
+fn session() -> LayoutSession {
+    LayoutSession::new(FONT.to_vec(), 768).unwrap()
+}
+
+fn spec() -> PageSpec {
+    PageSpec {
+        width: 6401,
+        height: 4800,
+        left: 640,
+        right: 640,
+        top: 640,
+        bottom: 640,
+        space_before: 0,
+        space_after: 0,
+    }
+}
+
+fn elements<'a, 'input: 'a>(
+    doc: &'a Document<'input>,
+    name: &'a str,
+) -> impl Iterator<Item = Node<'a, 'input>> {
+    doc.descendants().filter(move |n| n.has_tag_name(name))
+}
+
+#[test]
+fn visible_outline_and_point_units_are_deterministic() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let snapshot = layout.layout_pages(&["A A".into()], spec()).unwrap();
+    let svg = painter.paint_page_svg(&layout, &snapshot, 0).unwrap();
+    let doc = Document::parse(&svg).unwrap();
+    let root = doc.root_element();
+    assert_eq!(
+        root.tag_name().namespace(),
+        Some("http://www.w3.org/2000/svg")
+    );
+    assert_eq!(root.attribute("viewBox"), Some("0 0 6401 4800"));
+    assert_eq!(root.attribute("width"), Some("100.015625pt"));
+    assert_eq!(root.attribute("height"), Some("75pt"));
+    assert_eq!(elements(&doc, "text").count(), 0);
+    assert_eq!(
+        elements(&doc, "rect").next().unwrap().attribute("fill"),
+        Some("white")
+    );
+    assert_eq!(
+        elements(&doc, "g").next().unwrap().attribute("fill"),
+        Some("black")
+    );
+    let paths: Vec<_> = elements(&doc, "path").collect();
+    let uses: Vec<_> = elements(&doc, "use").collect();
+    // One real DejaVu A outline (outer contour and counter), shared by
+    // two placements. The shaped space has an advance but no ink.
+    assert_eq!(paths.len(), 1);
+    let a = paths[0];
+    assert_eq!(
+        a.attribute("d"),
+        Some(
+            "M700 1294L426 551L975 551L700 1294ZM586 1493L815 1493L1384 0L1174 0L1038 383L365 383L229 0L16 0L586 1493Z"
+        )
+    );
+    assert_eq!(uses.len(), 2);
+    for (placed, glyph) in uses
+        .into_iter()
+        .zip(snapshot.layout.paragraphs[0][0].glyphs.iter().step_by(2))
+    {
+        let row = &snapshot.rows[0][0];
+        assert_eq!(
+            placed.attribute("href").unwrap().strip_prefix('#'),
+            a.attribute("id")
+        );
+        assert_eq!(
+            placed.attribute("transform"),
+            Some(
+                format!(
+                    "translate({} {}) scale(0.375 -0.375)",
+                    row.x + glyph.x,
+                    row.baseline + glyph.y
+                )
+                .as_str()
+            )
+        );
+    }
+
+    // A different page may have warmed more definitions; unused ones never
+    // leak into a later SVG. Clearing both caches is byte-preserving, too.
+    let other = layout.layout_pages(&["XY".into()], spec()).unwrap();
+    assert_ne!(painter.paint_page_svg(&layout, &other, 0).unwrap(), svg);
+    assert_eq!(painter.paint_page_svg(&layout, &snapshot, 0).unwrap(), svg);
+    painter.clear_cache();
+    layout.clear_caches();
+    let cold = layout.layout_pages(&["A A".into()], spec()).unwrap();
+    assert_eq!(painter.paint_page_svg(&layout, &cold, 0).unwrap(), svg);
+}
+
+#[test]
+fn mixed_run_sizes_use_each_glyphs_scale_and_positions() {
+    let mut layout = session();
+    let opened = layout
+        .open_sized_pages(fixture!("physical-font-sizes"))
+        .unwrap();
+    let snapshot = opened.geometry();
+    let svg = PagePainter::default()
+        .paint_page_svg(&layout, snapshot, 0)
+        .unwrap();
+    let doc = Document::parse(&svg).unwrap();
+    let mut actual = elements(&doc, "use");
+    let mut sizes = Vec::new();
+    let font = ttf_parser::Face::parse(FONT, 0).unwrap();
+    for row in snapshot.rows[0].iter().filter(|row| row.paragraph == 0) {
+        let line = &snapshot.layout.paragraphs[row.paragraph][row.line];
+        for glyph in &line.glyphs {
+            if font
+                .glyph_bounding_box(ttf_parser::GlyphId(glyph.id as u16))
+                .is_none()
+            {
+                continue;
+            }
+            let scale = match glyph.font_size {
+                672 => "0.328125",
+                1248 => "0.609375",
+                size => panic!("unexpected fixture size {size}"),
+            };
+            sizes.push(glyph.font_size);
+            let placed = actual.next().unwrap();
+            assert_eq!(
+                placed.attribute("transform"),
+                Some(
+                    format!(
+                        "translate({} {}) scale({scale} -{scale})",
+                        row.x + glyph.x,
+                        row.baseline + glyph.y
+                    )
+                    .as_str()
+                )
+            );
+        }
+    }
+    assert!(sizes.contains(&672) && sizes.contains(&1248));
+}
+
+#[test]
+fn face_ids_are_local_to_a_session_and_glyph_ids_can_collide() {
+    let fixture = fixture!("physical-direct-faces");
+    let catalog = |a: &[u8], b: &[u8]| {
+        LayoutSession::with_direct_fonts(
+            "Layout Primary".into(),
+            a.to_vec(),
+            "Layout Alternate".into(),
+            b.to_vec(),
+            768,
+        )
+        .unwrap()
+    };
+    let mut layout = catalog(FONT, ALT);
+    let opened = layout.open_direct_font_pages(fixture).unwrap();
+    let snapshot = opened.geometry();
+    let mut painter = PagePainter::default();
+    let mut outlines = [None, None];
+    // Both faces shape the fixture's 'S' to the same numeric glyph ID.
+    let glyph_id = |bytes| {
+        ttf_parser::Face::parse(bytes, 0)
+            .unwrap()
+            .glyph_index('S')
+            .unwrap()
+            .0
+    };
+    let id = glyph_id(FONT);
+    assert_eq!(id, glyph_id(ALT));
+    for page in 0..snapshot.rows.len() {
+        let svg = painter.paint_page_svg(&layout, snapshot, page).unwrap();
+        let doc = Document::parse(&svg).unwrap();
+        for (slot, expected_scale) in ["0.375", "0.768"].into_iter().enumerate() {
+            let id = format!("f{slot}g{id}");
+            if let Some(path) = elements(&doc, "path").find(|p| p.attribute("id") == Some(&id)) {
+                outlines[slot] = Some(path.attribute("d").unwrap().to_owned());
+                assert!(elements(&doc, "use").any(|u| {
+                    u.attribute("href") == Some(&format!("#{id}"))
+                        && u.attribute("transform")
+                            .unwrap()
+                            .ends_with(&format!("scale({expected_scale} -{expected_scale})"))
+                }));
+            }
+        }
+    }
+    assert_ne!(outlines[0].as_ref().unwrap(), outlines[1].as_ref().unwrap());
+    let mut swapped = catalog(ALT, FONT);
+    let swapped_opened = swapped.open_direct_font_pages(fixture).unwrap();
+    assert_eq!(
+        painter.paint_page_svg(&swapped, snapshot, 0),
+        Err(RenderError::ForeignSnapshot)
+    );
+    let svg = painter
+        .paint_page_svg(&swapped, swapped_opened.geometry(), 0)
+        .unwrap();
+    assert_eq!(
+        svg,
+        PagePainter::default()
+            .paint_page_svg(&swapped, swapped_opened.geometry(), 0)
+            .unwrap()
+    );
+    assert_ne!(svg, painter.paint_page_svg(&layout, snapshot, 0).unwrap());
+}
+
+#[test]
+fn uses_actual_sheet_dimensions_and_supports_a_real_parity_blank() {
+    let mut layout = session();
+    let opened = layout
+        .open_sized_section_pages(fixture!("physical-next-page-sections"))
+        .unwrap();
+    let mut painter = PagePainter::default();
+    for (page, view_box, w, h) in [
+        (0, "0 0 5120 5760", "80pt", "90pt"),
+        (1, "0 0 7936 7040", "124pt", "110pt"),
+    ] {
+        let svg = painter
+            .paint_page_svg(&layout, opened.geometry(), page)
+            .unwrap();
+        let doc = Document::parse(&svg).unwrap();
+        let root = doc.root_element();
+        assert_eq!(root.attribute("viewBox"), Some(view_box));
+        assert_eq!(root.attribute("width"), Some(w));
+        assert_eq!(root.attribute("height"), Some(h));
+        assert!(elements(&doc, "use").next().is_some());
+    }
+    let odd = layout
+        .open_sized_section_pages(fixture!("physical-odd-page-section"))
+        .unwrap();
+    let blank = (0..odd.geometry().rows.len())
+        .find(|&i| odd.geometry().is_parity_blank(i) == Some(true))
+        .unwrap();
+    let svg = painter
+        .paint_page_svg(&layout, odd.geometry(), blank)
+        .unwrap();
+    let doc = Document::parse(&svg).unwrap();
+    assert_eq!(elements(&doc, "rect").count(), 1);
+    assert_eq!(elements(&doc, "use").count(), 0);
+}
+
+#[test]
+fn rejects_non_body_layers_instead_of_silently_exporting_partial_ink() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let fixtures: &[(Layer, &[u8])] = &[
+        (Layer::Header, fixture!("physical-default-page-stories")),
+        (Layer::ListLabels, fixture!("physical-decimal-lists")),
+        (Layer::Tables, fixture!("physical-fixed-grid-table")),
+        (Layer::GlyphColors, fixture!("physical-direct-run-colors")),
+        (Layer::Links, fixture!("physical-direct-hyperlink")),
+        (Layer::Images, fixture!("physical-inline-png")),
+        (Layer::Underlines, fixture!("physical-direct-underlines")),
+        (Layer::Footnotes, fixture!("physical-direct-footnote")),
+    ];
+    for &(layer, bytes) in fixtures {
+        let opened = layout.open_sized_section_pages(bytes).unwrap();
+        let geometry = opened.geometry();
+        let check = |snapshot: &PhysicalSnapshot, page| match layer {
+            Layer::Header => snapshot
+                .page_story(page, rocx_layout::StoryKind::Header)
+                .is_some(),
+            Layer::ListLabels => !snapshot.page_list_labels(page).unwrap().is_empty(),
+            Layer::Tables => !snapshot.page_table_rows(page).unwrap().is_empty(),
+            Layer::GlyphColors => !snapshot.page_glyph_colors(page).unwrap().is_empty(),
+            Layer::Links => !snapshot.page_links(page).unwrap().is_empty(),
+            Layer::Images => !snapshot.page_images(page).unwrap().is_empty(),
+            Layer::Underlines => !snapshot.page_underlines(page).unwrap().is_empty(),
+            Layer::Footnotes => !snapshot.page_footnotes(page).unwrap().is_empty(),
+            Layer::Footer => unreachable!(),
+        };
+        let page = (0..geometry.rows.len())
+            .find(|&page| check(geometry, page))
+            .unwrap();
+        assert_eq!(
+            painter.paint_page_svg(&layout, geometry, page),
+            Err(RenderError::UnsupportedLayer { page, layer })
+        );
+    }
+}
+
+#[test]
+fn invalid_page_and_glyph_never_produce_svg() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let mut snapshot = layout.layout_pages(&["A".into()], spec()).unwrap();
+    assert_eq!(
+        painter.paint_page_svg(&layout, &snapshot, 1),
+        Err(RenderError::PageOutOfRange { page: 1 })
+    );
+    Arc::make_mut(&mut snapshot.layout.paragraphs[0])[0].glyphs[0].id = 1 << 16;
+    assert_eq!(
+        painter.paint_page_svg(&layout, &snapshot, 0),
+        Err(RenderError::InvalidGlyph {
+            slot: 0,
+            glyph: 1 << 16
+        })
+    );
+    Arc::make_mut(&mut snapshot.rows[0])[0].line = 12;
+    assert_eq!(
+        painter.paint_page_svg(&layout, &snapshot, 0),
+        Err(RenderError::InvalidPageGeometry { page: 0 })
+    );
+}
+
+#[test]
+fn rejects_a_face_advertising_unsupported_svg_glyphs() {
+    let mut unsupported = FONT.to_vec();
+    // Change only a harmless table's tag. Layout still supplies geometry;
+    // paint must reject the face rather than substitute a monochrome path.
+    let count = usize::from(u16::from_be_bytes(FONT[4..6].try_into().unwrap()));
+    let mut records: Vec<[u8; 16]> = FONT[12..][..count * 16]
+        .chunks_exact(16)
+        .map(|record| record.try_into().unwrap())
+        .collect();
+    records
+        .iter_mut()
+        .find(|record| &record[..4] == b"MATH")
+        .unwrap()[..4]
+        .copy_from_slice(b"SVG ");
+    records.sort_unstable();
+    unsupported[12..][..count * 16].copy_from_slice(records.as_flattened());
+    let mut layout = LayoutSession::new(unsupported, 768).unwrap();
+    let snapshot = layout.layout_pages(&["A".into()], spec()).unwrap();
+    assert_eq!(
+        PagePainter::default().paint_page_svg(&layout, &snapshot, 0),
+        Err(RenderError::UnsupportedFace { slot: 0 })
+    );
+}
