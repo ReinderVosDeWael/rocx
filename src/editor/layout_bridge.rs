@@ -650,6 +650,20 @@ fn section(props: &Node, profile: Profile) -> Check {
                 }
                 continue;
             }
+            if matches!(prop.name.as_str(), "w:formProt" | "w:textDirection") {
+                // These unmodeled properties are inert only in their explicit default forms.
+                attrs(prop, &["w:val"])?;
+                if !prop.children.is_empty() {
+                    return Err(format!("unsupported content in {}", prop.name));
+                }
+                if !matches!(
+                    (prop.name.as_str(), prop.get("w:val")),
+                    ("w:formProt", Some("0" | "false" | "off")) | ("w:textDirection", Some("lrTb"))
+                ) {
+                    return Err(format!("unsupported section property {}", prop.name));
+                }
+                continue;
+            }
         }
         let fields: &[(&str, LayoutField)] = match prop.name.as_str() {
             "w:pgSz" => &[
@@ -810,6 +824,92 @@ mod tests {
                     .to_string()
                     .contains("unsupported section property w:pgNumType")
             );
+        }
+    }
+
+    #[test]
+    fn only_sectioned_profiles_accept_explicit_inactive_protection_and_default_direction() {
+        let root = |body: &str| {
+            Node::parse(
+                format!(
+                    "<w:document xmlns:w='{}'><w:body>{body}</w:body></w:document>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let defaults = [
+            ("w:formProt", "<w:formProt w:val='0'/>"),
+            ("w:formProt", "<w:formProt w:val='false'/>"),
+            ("w:formProt", "<w:formProt w:val='off'/>"),
+            ("w:textDirection", "<w:textDirection w:val='lrTb'/>"),
+        ];
+        let invalid = [
+            ("w:formProt", "<w:formProt/>"),
+            ("w:formProt", "<w:formProt w:val='1'/>"),
+            ("w:formProt", "<w:formProt w:val='true'/>"),
+            ("w:formProt", "<w:formProt w:val='on'/>"),
+            ("w:formProt", "<w:formProt w:val='False'/>"),
+            ("w:formProt", "<w:formProt val='false'/>"),
+            ("w:formProt", "<w:formProt w:val='off' w:extra='0'/>"),
+            ("w:formProt", "<w:formProt w:val='0'><w:p/></w:formProt>"),
+            ("w:formProt", "<w:formProt w:val='0'> </w:formProt>"),
+            (
+                "w:formProt",
+                "<w:formProt w:val='0'/><w:formProt w:val='off'/>",
+            ),
+            ("w:textDirection", "<w:textDirection/>"),
+            ("w:textDirection", "<w:textDirection w:val='tbRl'/>"),
+            ("w:textDirection", "<w:textDirection w:val='lr'/>"),
+            ("w:textDirection", "<w:textDirection val='lrTb'/>"),
+            (
+                "w:textDirection",
+                "<w:textDirection w:val='lrTb' val='lrTb'/>",
+            ),
+            (
+                "w:textDirection",
+                "<w:textDirection w:val='lrTb'><w:p/></w:textDirection>",
+            ),
+            (
+                "w:textDirection",
+                "<w:textDirection w:val='lrTb'><!-- opaque --></w:textDirection>",
+            ),
+            (
+                "w:textDirection",
+                "<w:textDirection w:val='lrTb'/><w:textDirection w:val='lrTb'/>",
+            ),
+        ];
+        for profile in [Profile::SectionedFontSizes, Profile::SectionedTableFlow] {
+            for (accepted, cases) in [(true, defaults.as_slice()), (false, invalid.as_slice())] {
+                for &(name, property) in cases {
+                    for body in [
+                        format!("<w:p/><w:sectPr>{property}</w:sectPr>"),
+                        format!("<w:p><w:pPr><w:sectPr>{property}</w:sectPr></w:pPr></w:p><w:p/>"),
+                    ] {
+                        let root = root(&body);
+                        let result = verify_document_profile(&root, profile);
+                        if accepted {
+                            result.unwrap_or_else(|error| panic!("{property}: {error}"));
+                        } else {
+                            let error = result.expect_err(property);
+                            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+                            assert!(error.to_string().contains(name), "{property}: {error}");
+                        }
+                    }
+                }
+            }
+        }
+        for (name, property) in defaults {
+            let terminal = root(&format!("<w:p/><w:sectPr>{property}</w:sectPr>"));
+            for profile in [Profile::Plain, Profile::Direct, Profile::FontSizes] {
+                let error = verify_document_profile(&terminal, profile).unwrap_err();
+                assert!(
+                    error
+                        .to_string()
+                        .contains(&format!("unsupported section property {name}"))
+                );
+            }
         }
     }
 

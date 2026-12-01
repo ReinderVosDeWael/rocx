@@ -13,7 +13,7 @@ fn writer_documents_do_not_silently_publish_incomplete_geometry() {
     for (input, expected) in [
         (
             WRITER_SINGLE,
-            "terminal section: unsupported section property w:formProt",
+            "styles: unsupported w:suppressAutoHyphens in w:pPr",
         ),
         (WRITER_COLUMNS, "section 0: unsupported columnCount"),
     ] {
