@@ -243,7 +243,10 @@ numbering without implying support for active numbering fields or restarts.
 Native Rust, installed Python, and all 41 native/Wasm parity tests
 passed locally ([PR #162](https://github.com/ReinderVosDeWael/rocx/pull/162)).
 [Explicit decimal page numbering (#163)](https://github.com/ReinderVosDeWael/rocx/issues/163)
-is in progress in `/tmp/opencode/rocx-writer-numbering.welwd392`.
+allows only the explicit default format in the sectioned profile. The
+single-column Writer fixture now reaches `w:formProt`; two columns are
+still rejected. Rust, installed Python, and 41 native/Wasm parity tests
+passed locally ([PR #164](https://github.com/ReinderVosDeWael/rocx/pull/164)).
 [Direct font selection (#159)](https://github.com/ReinderVosDeWael/rocx/issues/159)
 is the next typography slice: an opt-in caller-supplied catalog, one
 effective face per paragraph, no system font discovery, and face-aware
