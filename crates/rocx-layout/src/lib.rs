@@ -13,6 +13,7 @@ mod physical;
 mod selection;
 mod stories;
 mod table_layout;
+mod underlines;
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
 pub use glyph_colors::GlyphColorSpan;
 pub use hyperlinks::LinkRegion;
@@ -25,6 +26,7 @@ pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
 pub(crate) use stories::PageStories;
 pub use stories::{StoryGeometry, StoryKind};
 pub use table_layout::{TableCell, TableRow};
+pub use underlines::UnderlineSegment;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum FlowAlign {

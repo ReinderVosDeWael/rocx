@@ -463,6 +463,34 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("direct underlines match native paint and do not invalidate layout", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [index, [key, suffix]] of [["plain", "-plain"], ["decorated", ""]].entries()) {
+      const docx = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-direct-underlines${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(docx);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.underlines[key];
+        checkPhysical(geometry, native.snapshot, index + 1);
+        assert.deepEqual(native.pages.map((_, page) => geometry.pageUnderlines(page)), native.pages);
+        assert.equal(geometry.pageUnderlines(2), undefined);
+        if (key === "decorated") {
+          assert.equal(geometry.reuse.pageHits, 2);
+          const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+          assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], fixture.underlines.export);
+        }
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("minimum line spacing reserves space but not extra caret height", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-minimum-line-spacing.docx", import.meta.url));

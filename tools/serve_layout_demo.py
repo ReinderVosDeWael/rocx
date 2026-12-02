@@ -48,6 +48,7 @@ def stage(dest):
         "physical-direct-hyperlink.docx",
         "physical-inline-png.docx",
         "physical-minimum-line-spacing.docx",
+        "physical-direct-underlines.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
     ):

@@ -17,6 +17,7 @@ const verticalmerge = "physical-vertical-table-merge.docx";
 const colored = "physical-direct-run-colors.docx";
 const linked = "physical-direct-hyperlink.docx";
 const pictured = "physical-inline-png.docx";
+const underlined = "physical-direct-underlines.docx";
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -38,8 +39,9 @@ async function loadAsset(name, method) {
 
 function layoutSource({
   docx, sized, sectioned, pageStories, decimalLists, fixedGridTables,
-  tableSpan, repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng,
+  tableSpan, repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, runUnderlines,
 }) {
+  if (runUnderlines) return underlined;
   if (inlinePng) return pictured;
   if (hyperlinks) return linked;
   if (runColors) return colored;
@@ -108,6 +110,7 @@ async function start() {
         index: body.index, spec: metrics.spec, ...pack(body), listLabels: snapshot.pageListLabels(i),
         tableRows: snapshot.pageTableRows(i) ?? [],
         glyphColors: snapshot.pageGlyphColors(i),
+        underlines: snapshot.pageUnderlines(i),
         // Targets are metadata; the renderer only needs rectangles.
         linkRects: snapshot.pageLinks(i)?.map(({ rect }) => rect) ?? [],
         images,
@@ -147,7 +150,7 @@ async function start() {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
     const next = { layoutId, source };
     try {
-      if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured].includes(source)) {
+      if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured, underlined].includes(source)) {
         next.opened = docxSession.openSizedSectionPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {

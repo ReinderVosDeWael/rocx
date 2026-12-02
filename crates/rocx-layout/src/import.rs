@@ -4,6 +4,7 @@ use crate::{
     hyperlinks::LinkSpan,
     inline_images::ImageInput,
     table_layout::{CellInput, TableInput},
+    underlines::UnderlineSpan,
 };
 use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
@@ -13,7 +14,7 @@ use rocx::editor::{
         resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
     },
 };
-use rocx::{BreakType, Color, RunFormat};
+use rocx::{BreakType, Color, RunFormat, Underline};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Profile {
@@ -32,6 +33,7 @@ pub(crate) struct Projection {
     pub sizes: Vec<ParagraphSize>,
     // Sectioned body slots, including an empty entry for each table or image.
     pub(crate) colors: Vec<Vec<ColorSpan>>,
+    pub(crate) underlines: Vec<Vec<UnderlineSpan>>,
     // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
     pub(crate) draft_sizes: Vec<i32>,
@@ -197,6 +199,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     } else {
         Vec::new()
     };
+    let mut underlines = Vec::new();
     let mut styles = match profile {
         Profile::Plain => Vec::new(),
         _ => Vec::with_capacity(body.len()),
@@ -220,6 +223,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 // numbering, section ends and edit targets keep their original indices.
                 paragraphs.push(String::new());
                 colors.push(Vec::new());
+                underlines.push(Vec::new());
                 links.push(Vec::new());
                 sizes.push(ParagraphSize {
                     default: baseline,
@@ -264,6 +268,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             // As for tables, only the non-text item paints this source slot.
             paragraphs.push(String::new());
             colors.push(Vec::new());
+            underlines.push(Vec::new());
             links.push(Vec::new());
             sizes.push(ParagraphSize {
                 default: baseline,
@@ -279,6 +284,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             // The sectioned opener validates and projects numbering after
             // the guarded text/size projection, before composing geometry.
             let mut spans = Vec::new();
+            let mut underline_spans = Vec::new();
             let guarded = checked_links.next().ok_or_else(|| {
                 contextualize("raw and typed hyperlink projections differ".into())
             })?;
@@ -286,9 +292,11 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 &paragraph.inline_structure,
                 metrics,
                 Some(&mut spans),
+                Some(&mut underline_spans),
                 Some((guarded, &mut link_spans)),
             );
             colors.push(spans);
+            underlines.push(underline_spans);
             projected
         } else {
             paragraph_text(doc, paragraph, metrics)
@@ -324,6 +332,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         styles,
         sizes,
         colors,
+        underlines,
         links,
         draft_sizes,
         sections: page_sections,
@@ -637,13 +646,14 @@ pub(crate) fn project_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
-    project_body_runs(inlines, metrics, None, None)
+    project_body_runs(inlines, metrics, None, None, None)
 }
 
 fn project_body_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
     mut colors: Option<&mut Vec<ColorSpan>>,
+    mut underlines: Option<&mut Vec<UnderlineSpan>>,
     links: Option<(&[ResolvedBodyHyperlink], &mut Vec<LinkSpan>)>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
@@ -668,6 +678,9 @@ fn project_body_runs(
         let expected_format = RunFormat {
             size: metrics.and(run.format.size),
             color: rgb.map(Color::Rgb),
+            underline: run.format.underline.filter(|value| {
+                underlines.is_some() && size.is_some() && *value == Underline::Single
+            }),
             ..RunFormat::default()
         };
         if run.has_opaque_formatting
@@ -710,6 +723,23 @@ fn project_body_runs(
                     colors.push(ColorSpan {
                         start,
                         end: *end,
+                        rgb,
+                    });
+                }
+            }
+            if let (Some(underlines), Some(size), Some(Underline::Single)) =
+                (underlines.as_deref_mut(), size, expected_format.underline)
+            {
+                if let Some(previous) = underlines
+                    .last_mut()
+                    .filter(|span| span.end == start && span.size == size && span.rgb == rgb)
+                {
+                    previous.end = *end;
+                } else {
+                    underlines.push(UnderlineSpan {
+                        start,
+                        end: *end,
+                        size,
                         rgb,
                     });
                 }
@@ -931,6 +961,7 @@ mod tests {
         let err = project_body_runs(
             &paragraph.inline_structure,
             Some(&raw.paragraphs[0]),
+            None,
             None,
             Some((&raw.hyperlinks[0], &mut Vec::new())),
         )

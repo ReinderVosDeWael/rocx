@@ -81,6 +81,7 @@ cp crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx "$scratch/ph
 cp crates/rocx-layout/tests/fixtures/physical-direct-run-colors.docx "$scratch/physical-direct-run-colors.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-hyperlink.docx "$scratch/physical-direct-hyperlink.docx"
 cp crates/rocx-layout/tests/fixtures/physical-inline-png.docx "$scratch/physical-inline-png.docx"
+cp crates/rocx-layout/tests/fixtures/physical-direct-underlines.docx "$scratch/physical-direct-underlines.docx"
 cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
 cargo run --locked --quiet -p rocx-layout --example font_atlas \
   -- "$scratch/font.ttf" > "$scratch/font-atlas.json"
@@ -162,6 +163,8 @@ For the [inline PNG fixture](../../../crates/rocx-layout/tests/fixtures/inline-p
 it checks the decoded image, exact embedded bytes, and edge pixels that
 distinguish the declared stretch from aspect-preserving letterboxing. It
 drags across the image-only sheet without yielding a text hit.
+For the [direct underline fixture](../../../crates/rocx-layout/tests/fixtures/direct-underlines.md),
+it checks separate wrapped paint, run RGB, and pointer-inert decoration.
 
 The smoke also traces calls from the real worker to the Wasm API. It checks
 that stale requests do not mutate or export, edits call `apply` rather than

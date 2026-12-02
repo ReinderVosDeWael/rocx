@@ -46,6 +46,8 @@ The inline PNG fixtures paint an image-only sheet and reuse its position
 when only the package pixels change.
 The minimum-line-spacing fixture reserves more physical row space
 without changing glyph wraps or caret bounds.
+The direct single-underline fixtures compare paint-only revisions with
+the same wraps, pagination, and body scalar geometry.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

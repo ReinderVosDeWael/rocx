@@ -23,7 +23,7 @@ function element() {
 async function setup(t) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
-    "colored", "linked", "pictured", "storyvariants", "oddsection",
+    "colored", "linked", "pictured", "underlined", "storyvariants", "oddsection",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -68,7 +68,7 @@ async function setup(t) {
   });
   const emptyPage = {
     index: 0, lines: new Uint32Array(), glyphs: new Uint32Array(),
-    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [], linkRects: [],
+    glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [], linkRects: [], underlines: [],
     images: [], spec: { width: 3203, height: 4608 },
   };
   const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
@@ -208,6 +208,22 @@ test("link rectangles are inert paint beneath ordinary body selection", async (t
   assert.equal(highlight.children[0].attributes.class, "selection");
   assert.equal(links.children[0].attributes.class, "link-region");
   assert.match(controls.status.textContent, /read-only.*scalar offset 8$/);
+});
+
+test("the underline sample paints copied segments without taking pointer input", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.underlined.click();
+  const request = requests.at(-1);
+  assert.equal(request.runUnderlines, true);
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-direct-underlines.docx", editable: false,
+    pages: [{ ...emptyPage, underlines: [{ left: 100, right: 300, top: 450, thickness: 24, rgb: [37, 60, 153] }] }],
+  });
+  const [, , ink] = controls.pages.children[0].children;
+  assert.deepEqual(ink.children[0].attributes, {
+    "data-underline": "", "pointer-events": "none", x: "100", y: "450", width: "200", height: "24",
+    fill: "rgb(37,60,153)",
+  });
 });
 
 test("an image-only sheet paints internal bytes at the placement without a text hit", async (t) => {

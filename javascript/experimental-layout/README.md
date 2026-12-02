@@ -170,6 +170,10 @@ original body slot and declared size. `geometry.imagePng(partName)`
 copies the corresponding embedded bytes. This layer does not add text
 rows or caret stops.
 
+`geometry.pageUnderlines(index)` returns solid underline segments with
+page-local coordinates and source scalar ranges. A `null` RGB value
+uses the renderer's ordinary text color.
+
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can
 outlive the session and share its revision sequence. `page(index)` copies

@@ -338,6 +338,11 @@ direct minimum and the font row's natural height. Retain baseline and
 caret bounds from the font; use the reserved height throughout page fit,
 keep rules, widow/orphan checks, and cache lookahead.
 
+For [#137](https://github.com/ReinderVosDeWael/rocx/issues/137), emit
+solid direct single underlines as separate per-page paint. Use the pinned
+font's underline position and thickness scaled to the run size, and the
+run's text color. Keep decoration out of shaping and pagination keys.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

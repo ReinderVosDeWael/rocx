@@ -14,7 +14,8 @@ const verticalmerge = document.querySelector("#verticalmerge");
 const colored = document.querySelector("#colored");
 const linked = document.querySelector("#linked");
 const pictured = document.querySelector("#pictured");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured];
+const underlined = document.querySelector("#underlined");
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured, underlined];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -148,6 +149,14 @@ function renderPage(page, source, imageUrls) {
   }
 
   paintGlyphs(page, ink, outline, page.glyphColors);
+  for (const { left, right, top, thickness, rgb } of page.underlines) {
+    const attrs = {
+      "data-underline": "", "pointer-events": "none",
+      x: left, y: top, width: right - left, height: thickness,
+    };
+    if (rgb) attrs.fill = `rgb(${rgb.join(",")})`;
+    ink.append(svg("rect", attrs));
+  }
   for (const kind of ["header", "footer"]) {
     const story = page[kind];
     if (!story) continue;
@@ -230,6 +239,7 @@ function requestLayout({
   runColors = false,
   hyperlinks = false,
   inlinePng = false,
+  runUnderlines = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
@@ -240,7 +250,7 @@ function requestLayout({
   syncEditor();
   worker.postMessage({
     ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
-    repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, alternate,
+    repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, runUnderlines, alternate,
   });
 }
 
@@ -366,6 +376,7 @@ verticalmerge.addEventListener("click", () => requestLayout({ docx: true, vertic
 colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
 linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
 pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
+underlined.addEventListener("click", () => requestLayout({ docx: true, runUnderlines: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

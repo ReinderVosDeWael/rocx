@@ -141,6 +141,7 @@ impl LayoutSession {
             even_page_stories,
             tables,
             colors,
+            underlines,
             links,
             images,
             ..
@@ -158,6 +159,7 @@ impl LayoutSession {
                 images: &images,
                 paint: crate::hyperlinks::BodyPaint {
                     colors: &colors,
+                    underlines: &underlines,
                     links: &links,
                 },
             },
@@ -186,6 +188,7 @@ impl LayoutSession {
                 even_page_stories: false,
                 tables: Vec::new(),
                 colors: Vec::new(),
+                underlines: Vec::new(),
                 links: Vec::new(),
                 images: Vec::new(),
             })

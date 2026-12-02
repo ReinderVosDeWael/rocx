@@ -241,6 +241,19 @@ export interface ExperimentalLayoutImagePlacement {
   readonly height: number;
 }
 
+/** Solid underline paint in page-local 1/64 pt, with a half-open scalar range. */
+export interface ExperimentalLayoutUnderlineSegment {
+  readonly paragraph: number;
+  readonly start: number;
+  readonly end: number;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly thickness: number;
+  /** Null uses the renderer's ordinary text color. */
+  readonly rgb: readonly [number, number, number] | null;
+}
+
 export interface ExperimentalLayoutReuse {
   readonly shapedHits: number;
   readonly lineHits: number;

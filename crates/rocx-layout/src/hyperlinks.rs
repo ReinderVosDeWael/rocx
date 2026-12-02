@@ -15,6 +15,7 @@ pub(crate) struct LinkSpan {
 pub(crate) struct BodyPaint<'a> {
     pub(crate) colors: &'a [Vec<ColorSpan>],
     pub(crate) links: &'a [Vec<LinkSpan>],
+    pub(crate) underlines: &'a [Vec<crate::underlines::UnderlineSpan>],
 }
 
 /// One visual portion of a hyperlink. The scalar range describes the
