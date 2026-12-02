@@ -148,6 +148,7 @@ fn main() {
         ),
     );
     let table_look = table_look_fixture(font.clone(), font_size);
+    let table_margins = table_margins_fixture(font.clone(), font_size);
     let vertical_table = table_fixture(
         font.clone(),
         font_size,
@@ -454,6 +455,7 @@ fn main() {
             "tableSpan": table_span,
             "tableHeaders": table_headers,
             "tableLook": table_look,
+            "tableMargins": table_margins,
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
             "exactTableRow": exact_table_row,
@@ -1085,6 +1087,24 @@ fn table_look_fixture(font: Vec<u8>, font_size: i32) -> Value {
         .err()
         .expect("a conditional default table style must reject");
     json!({"inert": inert, "svg": svg, "diagnostic": diagnostic})
+}
+
+fn table_margins_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    macro_rules! input {
+        ($variant:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-table-margins-",
+                $variant,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    json!(
+        [input!("direct"), input!("inherited"), input!("override")]
+            .map(|docx| table_revision(&mut session, docx))
+    )
 }
 
 fn keep_next_fixture(font: Vec<u8>, font_size: i32) -> Value {

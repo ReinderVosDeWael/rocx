@@ -387,6 +387,16 @@ counterpart with the same diagnostic. The standalone Node/Wasm renderer
 checks, 59 demo tests, strict TypeScript, and Wasm Clippy also passed.
 The combined tree passed 133 core bridge tests and 247 layout/renderer tests,
 the focused installed Python replay, and repeat schema/OPC and raw XML checks.
+The next #50 increment on exact #150 `eeb5568` resolves four explicit
+twip margins from the selected default `TableNormal` only when the direct
+table-wide element is absent. Keep the explicit grid and cell widths,
+unsplittable rows, ordinary cell runs, and existing table-style guards.
+Both unmodified header transaction variants now reject
+`body block 1: table row 0: expected explicit row properties`; neither
+opens. Native, installed Python and Node/Wasm checks cover the independent
+fixture trio's geometry, hits, and neighboring edit; Writer PDF extraction
+checks direct/inherited equivalence, not rocx pagination fidelity. See the
+[default cell margins checkpoint](CATALOG-LAYOUT-AUDIT.md#default-cell-margins-checkpoint-forgejo-50).
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).

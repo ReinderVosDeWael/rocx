@@ -1493,6 +1493,40 @@ test("inert table look preserves fixed-grid paint and export without admitting c
   }
 });
 
+test("default table margins match equivalent direct margins, native hits and preview bytes", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const variants = ["direct", "inherited", "override"];
+  const [direct, inherited, override] = fixture.tableMargins;
+  assert.deepEqual(inherited.pages, direct.pages);
+  assert.notDeepEqual(override.pages, inherited.pages);
+  try {
+    for (const [i, variant] of variants.entries()) {
+      const bytes = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-table-margins-${variant}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(bytes);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.tableMargins[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        for (const [page, rows] of native.pages.entries()) {
+          assert.deepEqual(geometry.pageTableRows(page), rows);
+          for (const row of rows) for (const cell of row.cells) for (const line of cell.rows) {
+            assert.equal(geometry.hitTest(page, line.x, line.top), undefined);
+          }
+        }
+        if (variant === "inherited") assert.equal(geometry.reuse.pageHits, geometry.pageCount);
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("horizontal spans occupy their full grid and match native paint and export", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-horizontal-table-span.docx", import.meta.url));

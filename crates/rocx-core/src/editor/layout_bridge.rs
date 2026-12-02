@@ -319,7 +319,7 @@ fn verify_document_markup<'a>(
             "w:tbl" if tables.is_some() => {
                 let tables = tables.as_deref_mut().unwrap();
                 tables.push(
-                    tables::table(block, index)
+                    tables::discover_table(block, index, false)
                         .map_err(|e| error_at(&format!("body block {index}"), e))?,
                 );
             }

@@ -992,6 +992,74 @@ fn inert_table_look_matches_control_geometry_ink_and_hits() {
 }
 
 #[test]
+fn default_table_margins_match_direct_geometry_ink_and_hits() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let direct = layout
+        .open_sized_section_pages(fixture!("physical-table-margins-direct"))
+        .unwrap();
+    let bytes = fixture!("physical-table-margins-inherited");
+    let inherited = layout.open_sized_section_pages(bytes).unwrap();
+    let mut cold_layout = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0).unwrap();
+    let cold = cold_layout.open_sized_section_pages(bytes).unwrap();
+    let snapshot = inherited.geometry();
+    assert_eq!(snapshot.rows, direct.geometry().rows);
+    assert_eq!(snapshot.rows, cold.geometry().rows);
+    assert_eq!(snapshot.layout.reuse.page_hits, snapshot.rows.len());
+    for page in 0..snapshot.rows.len() {
+        let rows = snapshot.page_table_rows(page).unwrap();
+        assert_eq!(Some(rows), direct.geometry().page_table_rows(page));
+        assert_eq!(Some(rows), cold.geometry().page_table_rows(page));
+        assert_eq!(
+            painter.paint_page_svg(&layout, snapshot, page).unwrap(),
+            painter
+                .paint_page_svg(&layout, direct.geometry(), page)
+                .unwrap(),
+        );
+        for line in rows.iter().flat_map(|r| &r.cells).flat_map(|c| &c.rows) {
+            assert_eq!(snapshot.hit_test(page, line.x, line.top), None);
+        }
+    }
+    let overridden = layout
+        .open_sized_section_pages(fixture!("physical-table-margins-override"))
+        .unwrap();
+    for (geometry, (horizontal, vertical)) in
+        [(snapshot, (346, 0)), (overridden.geometry(), (128, 128))]
+    {
+        let first = (0..geometry.rows.len())
+            .find_map(|page| geometry.page_table_rows(page).unwrap().first())
+            .unwrap();
+        let cell = &first.cells[0];
+        let line = &cell.rows[0];
+        assert_eq!(cell.width, 2560);
+        assert_eq!(
+            (line.x - cell.x, line.top - first.top),
+            (horizontal, vertical)
+        );
+    }
+    let caret = snapshot
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    assert_eq!(
+        snapshot.hit_test(caret.page, caret.x, caret.top),
+        Some((2, 2))
+    );
+    assert_eq!(
+        inherited
+            .preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap(),
+        cold.preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap(),
+    );
+}
+
+#[test]
 fn table_layer_keeps_zero_height_continuations_and_precedes_image_ink() {
     let mut layout = session();
     let opened = layout

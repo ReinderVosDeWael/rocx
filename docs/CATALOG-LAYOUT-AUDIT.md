@@ -116,6 +116,37 @@ wheel, and pinned Node 26.13.1/Wasm reproduced all 15 outcomes on the
 Rust-authored packages. This repeated cold admission, not independent
 catalog authoring across bindings.
 
+## Default cell margins checkpoint (Forgejo #50)
+
+On exact #150 `eeb5568`, resolve all four cell margins from the
+relationship-selected default `TableNormal` only when `w:tblCellMar` is
+absent from the table itself. The style must have no base or conditional
+formatting; an absent or incomplete source is not a request to invent
+insets. A complete direct set still wins. Widths remain explicit and must
+agree, and the inherited insets must leave text width in each grid column.
+This does not add implicit row properties, split rows with inherited
+margins, or bold cell text.
+
+The untouched Rust-authored `header-shared` and `header-local` variants now
+first reject `body block 1: table row 0: expected explicit row properties`.
+Native Rust, an installed CPython 3.15.2 wheel and Node 26.3.1/Wasm agree
+on all 15 outcomes on the Rust-authored packages; none opens. Adding only a
+direct `w:cantSplit` to the first row in scratch copies, without inserting
+margins, advances both native probes to
+`body block 1: table row 0: cell 0: run 0: unsupported w:b`.
+
+The isolated `physical-table-margins-{direct,inherited,override}` fixtures
+are not catalog derivatives. They agree on body, grid and cell widths and
+show that an explicit 0/108-twip set and the default source give the same
+geometry and ink, while a differing direct set moves the cell text. The
+preview changes only `word/document.xml`, with the table bytes and selected
+style payload intact. All three inputs and the preview pass independent
+python-docx readback and Transitional schema/OPC validation.
+LibreOffice Writer 25.8.7.3 PDF exports also give identical extracted word
+boxes for the direct and inherited pair; the override moves the first cell
+word 3.4 pt left and 2 pt down. This is within-Writer equivalence only:
+Writer and rocx paginate the fixtures differently.
+
 ## Inherited body spacing checkpoint (#44)
 
 Native Rust regenerated all 15 variants from the `3d412d9` base with the

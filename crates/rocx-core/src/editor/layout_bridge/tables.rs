@@ -9,7 +9,7 @@ use crate::{
     ooxml::WordParts,
 };
 
-/// Explicit table-wide cell insets in source twips.
+/// Effective table-wide cell insets in source twips.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TableMarginsTwips {
     pub top: u32,
@@ -131,12 +131,24 @@ pub fn resolve_sectioned_table_flow(
     // Direct w:tblStyle and the settings override are rejected above. A
     // validated w:tblLook can only select conditions of the effective table
     // style, and this guard excludes both conditional formatting and bases.
-    if !tables.is_empty()
+    let default_margins = if !tables.is_empty()
         && let Some(style) = resolver.default_table_style()?
     {
-        verify_inert_table_style(style)
+        let margins = verify_inert_table_style(style)
             .map_err(|error| Diagnostic::new(Rule::UnsupportedProfile, error).at("styles"))?;
-    }
+        margins.filter(|_| style.get("w:styleId") == Some("TableNormal"))
+    } else {
+        None
+    };
+    let tables = tables
+        .into_iter()
+        .map(|table| {
+            let index = table.body_index;
+            table.with_margins(default_margins).map_err(|error| {
+                Diagnostic::new(Rule::UnsupportedProfile, error).at(format!("body block {index}"))
+            })
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     let mut paragraphs = Vec::new();
     let mut paragraph_spacing = Vec::new();
     for (index, block) in body
@@ -175,12 +187,61 @@ pub fn resolve_sectioned_table_flow(
 
 #[derive(Debug)]
 pub(super) struct GuardedTable<'a> {
-    geometry: FixedGridTable,
+    body_index: usize,
+    columns_twips: Vec<u32>,
+    alignment: Option<TableAlignment>,
+    direct_margins: Option<TableMarginsTwips>,
+    header_rows: usize,
+    row_minimum_twips: Vec<u32>,
+    row_exact_twips: Vec<Option<u32>>,
+    row_splittable: Vec<bool>,
     paragraphs: Vec<Vec<&'a Node>>,
     row_spans: Vec<Vec<usize>>,
 }
 
 impl<'a> GuardedTable<'a> {
+    fn with_margins(self, default_margins: Option<TableMarginsTwips>) -> Check<CheckedTable<'a>> {
+        let margins = match self.direct_margins {
+            Some(margins) => margins,
+            None => {
+                let margins = default_margins.ok_or(
+                    "expected direct w:tblCellMar or four explicit cell margins in default TableNormal",
+                )?;
+                if self.row_splittable.contains(&true) {
+                    return Err("default table cell margins require unsplittable rows".into());
+                }
+                for &width in &self.columns_twips {
+                    check_cell_text_width(width, margins)?;
+                }
+                margins
+            }
+        };
+        Ok(CheckedTable {
+            geometry: FixedGridTable {
+                body_index: self.body_index,
+                columns_twips: self.columns_twips,
+                alignment: self.alignment,
+                margins,
+                row_count: self.paragraphs.len(),
+                header_rows: self.header_rows,
+                row_minimum_twips: self.row_minimum_twips,
+                row_exact_twips: self.row_exact_twips,
+                row_splittable: self.row_splittable,
+            },
+            paragraphs: self.paragraphs,
+            row_spans: self.row_spans,
+        })
+    }
+}
+
+#[derive(Debug)]
+struct CheckedTable<'a> {
+    geometry: FixedGridTable,
+    paragraphs: Vec<Vec<&'a Node>>,
+    row_spans: Vec<Vec<usize>>,
+}
+
+impl<'a> CheckedTable<'a> {
     fn resolve(self, resolver: &mut SizeResolver<'a>) -> Result<ResolvedFixedGridTable> {
         let index = self.geometry.body_index;
         let rows = self
@@ -271,7 +332,15 @@ fn exact_elements<const N: usize>(node: &Node) -> Option<[&Node; N]> {
     children.next().is_none().then_some(result)
 }
 
-pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
+fn table(node: &Node, body_index: usize) -> Check<CheckedTable<'_>> {
+    discover_table(node, body_index, true)?.with_margins(None)
+}
+
+pub(super) fn discover_table(
+    node: &Node,
+    body_index: usize,
+    require_direct_margins: bool,
+) -> Check<GuardedTable<'_>> {
     attrs(node, &[])?;
     content(node, Children::Elements)?;
     let mut parts = node.elements();
@@ -313,7 +382,9 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             property.name
         ));
     }
-    let margins = margins.ok_or("expected explicit table-wide cell margins (w:tblCellMar)")?;
+    if require_direct_margins && margins.is_none() {
+        return Err("expected explicit table-wide cell margins (w:tblCellMar)".into());
+    }
     attrs(grid, &[])?;
     content(grid, Children::Elements)?;
     let mut columns_twips = Vec::new();
@@ -327,8 +398,8 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             .get("w:w")
             .and_then(unsigned_decimal)
             .ok_or("unknown grid column width")?;
-        if u64::from(size) <= u64::from(margins.left) + u64::from(margins.right) {
-            return Err("cell margins leave no text width".into());
+        if let Some(margins) = margins {
+            check_cell_text_width(size, margins)?;
         }
         columns_twips.push(size);
     }
@@ -465,20 +536,24 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
         );
     }
     Ok(GuardedTable {
-        geometry: FixedGridTable {
-            body_index,
-            columns_twips,
-            alignment,
-            margins,
-            row_count: paragraphs.len(),
-            header_rows,
-            row_minimum_twips,
-            row_exact_twips,
-            row_splittable,
-        },
+        body_index,
+        columns_twips,
+        alignment,
+        direct_margins: margins,
+        header_rows,
+        row_minimum_twips,
+        row_exact_twips,
+        row_splittable,
         paragraphs,
         row_spans,
     })
+}
+
+fn check_cell_text_width(width: u32, margins: TableMarginsTwips) -> Check<()> {
+    if u64::from(width) <= u64::from(margins.left) + u64::from(margins.right) {
+        return Err("cell margins leave no text width".into());
+    }
+    Ok(())
 }
 
 fn table_alignment(node: &Node) -> Check<TableAlignment> {
@@ -546,13 +621,14 @@ fn verify_table_look(node: &Node) -> Check<()> {
     Ok(())
 }
 
-fn verify_inert_table_style(style: &Node) -> Check<()> {
+fn verify_inert_table_style(style: &Node) -> Check<Option<TableMarginsTwips>> {
     attrs(
         style,
         &["w:type", "w:styleId", "w:default", "w:customStyle"],
     )?;
     content(style, Children::Elements)?;
     unique_properties(style)?;
+    let mut margins = None;
     for child in style.elements() {
         match child.name.as_str() {
             "w:name" | "w:aliases" | "w:uiPriority" | "w:hidden" | "w:semiHidden"
@@ -567,10 +643,7 @@ fn verify_inert_table_style(style: &Node) -> Check<()> {
                 for prop in child.elements() {
                     match prop.name.as_str() {
                         "w:tblInd" if twips(prop, "w:tblInd")? == 0 => (),
-                        // All four table-wide margins are explicit in this profile.
-                        "w:tblCellMar" => {
-                            cell_margins(prop)?;
-                        }
+                        "w:tblCellMar" => margins = Some(cell_margins(prop)?),
                         _ => {
                             return Err(format!(
                                 "unsupported inherited table property {}",
@@ -588,7 +661,7 @@ fn verify_inert_table_style(style: &Node) -> Check<()> {
             }
         }
     }
-    Ok(())
+    Ok(margins)
 }
 
 fn twips(node: &Node, name: &str) -> Check<u32> {
@@ -843,6 +916,213 @@ mod tests {
 
     const INPUT: &[u8] =
         include_bytes!("../../../../rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
+    const INHERITED: &[u8] = include_bytes!(
+        "../../../../rocx-layout/tests/fixtures/physical-table-margins-inherited.docx"
+    );
+    type Mutation = (fn(&mut Node), &'static str);
+
+    #[test]
+    fn default_cell_margins_require_one_complete_unconditional_source() {
+        let mut doc = ImportedDocument::open(INHERITED).unwrap();
+        assert!(fixed_grid_tables(&doc).is_err(), "direct-only discovery");
+        let (path, styles) = doc.style_part().unwrap().unwrap();
+        let expected = TableMarginsTwips {
+            top: 0,
+            left: 108,
+            bottom: 0,
+            right: 108,
+        };
+        let resolve = |doc: &ImportedDocument| {
+            resolve_sectioned_table_flow(doc, 768).map(|flow| flow.tables[0].geometry.margins)
+        };
+        assert_eq!(resolve(&doc).unwrap(), expected);
+        let style_index = styles
+            .children
+            .iter()
+            .position(|child| {
+                matches!(child, Content::Element(n) if n.get("w:styleId") == Some("TableNormal"))
+            })
+            .unwrap();
+        let changed_style = |change: fn(&mut Node)| {
+            let mut styles = styles.clone();
+            let Content::Element(style) = &mut styles.children[style_index] else {
+                unreachable!()
+            };
+            change(style);
+            styles
+        };
+        let unsupported_source = "expected direct w:tblCellMar or four explicit cell margins";
+        let mutations: &[Mutation] = &[
+            (|style| style.set("w:default", "0"), unsupported_source),
+            (
+                |style| style.set("w:default", "invalid"),
+                "invalid w:default on table style",
+            ),
+            (|style| style.set("w:styleId", "Other"), unsupported_source),
+            (|style| style.remove("w:tblPr"), unsupported_source),
+            (
+                |style| default_style_margins(style).remove("w:left"),
+                "expected four explicit cell margins",
+            ),
+            (
+                |style| default_style_margins(style).push(Node::new("w:start")),
+                "unsupported cell margin w:start",
+            ),
+            (
+                |style| {
+                    default_style_margins(style)
+                        .child_mut("w:left")
+                        .unwrap()
+                        .set("w:type", "pct");
+                },
+                "expected w:left in explicit twips",
+            ),
+            (
+                |style| style.push(Node::new("w:basedOn").attr("w:val", "Other")),
+                "unsupported default table style property w:basedOn",
+            ),
+            (
+                |style| style.push(Node::new("w:tblStylePr").attr("w:type", "firstCol")),
+                "unsupported default table style property w:tblStylePr",
+            ),
+            (
+                |style| {
+                    default_style_margins(style)
+                        .child_mut("w:left")
+                        .unwrap()
+                        .set("w:w", 692);
+                },
+                "cell margins leave no text width",
+            ),
+        ];
+        for &(change, diagnostic) in mutations {
+            doc.package.put(&path, changed_style(change)).unwrap();
+            let error = resolve(&doc).unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(diagnostic), "{error}");
+        }
+        let mut duplicate = styles.clone();
+        duplicate.push(
+            Node::new("w:style")
+                .attr("w:type", "table")
+                .attr("w:default", "1")
+                .attr("w:styleId", "Other"),
+        );
+        doc.package.put(&path, duplicate).unwrap();
+        assert!(
+            resolve(&doc)
+                .unwrap_err()
+                .to_string()
+                .contains("duplicate default table styles")
+        );
+
+        let wider = changed_style(|style| {
+            default_style_margins(style)
+                .child_mut("w:left")
+                .unwrap()
+                .set("w:w", 109);
+        });
+        doc.package.put(&path, wider).unwrap();
+        assert_eq!(
+            resolve(&doc).unwrap(),
+            TableMarginsTwips {
+                left: 109,
+                ..expected
+            }
+        );
+    }
+
+    fn default_style_margins(style: &mut Node) -> &mut Node {
+        style
+            .child_mut("w:tblPr")
+            .unwrap()
+            .child_mut("w:tblCellMar")
+            .unwrap()
+    }
+
+    #[test]
+    fn default_cell_margins_do_not_relax_direct_markup_guards() {
+        let mut doc = ImportedDocument::open(INHERITED).unwrap();
+        let main = doc.package.word(&doc.main).unwrap();
+        let mutations: &[Mutation] = &[
+            (
+                |table| {
+                    table
+                        .child_mut("w:tblPr")
+                        .unwrap()
+                        .push(Node::new("w:tblCellMar"))
+                },
+                "expected four explicit cell margins",
+            ),
+            (
+                |table| {
+                    table
+                        .child_mut("w:tblPr")
+                        .unwrap()
+                        .child_mut("w:tblW")
+                        .unwrap()
+                        .set("w:w", 1599)
+                },
+                "table width must match the sum",
+            ),
+            (
+                |table| {
+                    first_cell(table)
+                        .child_mut("w:tcPr")
+                        .unwrap()
+                        .child_mut("w:tcW")
+                        .unwrap()
+                        .set("w:w", 799)
+                },
+                "cell width differs from its covered grid columns",
+            ),
+            (
+                |table| {
+                    table
+                        .child_mut("w:tr")
+                        .unwrap()
+                        .child_mut("w:trPr")
+                        .unwrap()
+                        .child_mut("w:cantSplit")
+                        .unwrap()
+                        .set("w:val", "0")
+                },
+                "default table cell margins require unsplittable rows",
+            ),
+            (
+                |table| {
+                    first_cell(table)
+                        .child_mut("w:p")
+                        .unwrap()
+                        .child_mut("w:r")
+                        .unwrap()
+                        .children
+                        .insert(
+                            0,
+                            Content::Element(Node::new("w:rPr").with(Node::new("w:b"))),
+                        )
+                },
+                "unsupported w:b",
+            ),
+        ];
+        for &(change, diagnostic) in mutations {
+            let mut root = main.clone();
+            change(
+                root.child_mut("w:body")
+                    .unwrap()
+                    .child_mut("w:tbl")
+                    .unwrap(),
+            );
+            doc.package.put(&doc.main, root).unwrap();
+            let error = resolve_sectioned_table_flow(&doc, 768).unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(diagnostic), "{error}");
+        }
+    }
+
+    fn first_cell(table: &mut Node) -> &mut Node {
+        table.child_mut("w:tr").unwrap().child_mut("w:tc").unwrap()
+    }
 
     #[test]
     fn table_look_rejects_unknown_conflicting_and_nonempty_forms() {
