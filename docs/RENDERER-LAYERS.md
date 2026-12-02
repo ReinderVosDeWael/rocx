@@ -48,3 +48,41 @@ ink positions, layer order, or the expected absence of ink. Successful
 parity alone cannot catch a layer omitted by both targets. Keep links and
 selection overlays out of the SVG; test interaction against the layout
 snapshot.
+
+## Cross-target consumer check (#67)
+
+The native entry point is
+[`PagePainter::paint_page_svg`](../crates/rocx-render/README.md), with a
+`paint_page` example that writes an SVG to stdout. The browser entry point is
+[`ExperimentalLayoutSession.paintPageSvg`](../javascript/experimental-layout/README.md),
+declared in the generated `pkg/rocx.d.ts`; its physical page types are
+[documented in the adapter](../javascript/experimental-layout/page.d.ts).
+
+Run the standalone HTTP consumer from the checkout with the Wasm Rust target,
+the matching `wasm-bindgen` CLI, Python 3, Firefox, and `geckodriver`:
+
+```sh
+CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_RELEASE_DEBUG=0 \
+  python3 -B tools/check_renderer_consumer.py
+```
+
+Set `FIREFOX_BIN` if WebDriver cannot find the intended Firefox. The command
+builds the native oracle and Wasm in a clean, automatically removed target by
+default. Set `CARGO_TARGET_DIR` only when reusing a scratch target owned by this
+qualification run, not another worktree's build output.
+
+The consumer uses real Wasm imports and Firefox SVG decoding without the demo
+or its fallback painter. It compares SVG bytes, page count, section metrics,
+body row placement and parity flags. It checks exact renderer error names and
+messages for a missing page, a foreign snapshot and links, followed by a
+successful retry. Canvas probes check fixture colors, underlines, margin
+stories, border visibility, stretched PNG/JPEG, a column rule, list gutters,
+stacked/spilled note ink, and opaque white parity sheets. The probes check
+regions rather than pinning browser antialiasing across versions.
+
+Run the adapter's [native/Node Wasm layout and edit/export check](../javascript/experimental-layout/README.md)
+separately: its `test.mjs` compares complete DOCX preview and working-export
+bytes, not renderer output. Keep Firefox demo integration and interaction
+qualification separate as well. Table paint and browser presentation must be
+qualified on the merged #65/#66 candidate; this standalone check does not
+stand in for those gates or select a production native raster adapter.

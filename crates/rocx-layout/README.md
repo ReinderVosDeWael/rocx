@@ -40,6 +40,9 @@ diagnostic for each input. In inventory mode, a rejected artifact is a
 result, not a failed invocation. Add `--require-supported` before the
 font path to fail the command if any artifact was rejected. This checks
 admission only, not layout fidelity, cache behavior, or cross-host parity.
+The [authored catalog audit](../../docs/CATALOG-LAYOUT-AUDIT.md) compares
+all three bindings' catalog bytes and cold outcomes against a complete
+inventory; layout qualification remains a separate gate.
 
 ## Physical pages and edits
 
@@ -297,6 +300,12 @@ glyph ink, and top and bottom margins, or that exceeds a fresh page body.
 Exact heights cannot be combined with splittable rows, repeated headers,
 or vertical merges in the same table. Automatic and implicit height rules
 on `trHeight` remain unsupported (omit `trHeight` for content-sized rows).
+Direct table alignment (`w:jc` left, center, or right) places a rectangular
+fixed grid within the section's body width. For center, an odd spare layout
+unit goes on the right. It moves the row, cell, and cell text origins, not
+cell wrapping, pagination, or carets. Directional or inherited alignment,
+table indentation or floating positioning, and explicit alignment combined
+with spans, repeated headers, split rows, or explicit heights are unsupported.
 The sectioned entry points are Rust `open_sized_section_pages`, Python
 `open_sized_section_pages`, and JavaScript `openSizedSectionPages`;
 the row bounds are returned by Rust `page_table_rows`, Python

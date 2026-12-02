@@ -1107,6 +1107,43 @@ test("exact table row height reserves an atomic row without clipping or adding t
   }
 });
 
+test("direct fixed-grid table alignment translates table geometry across revisions", async () => {
+  const bytes = (name) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-align-${name}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [index, [name, x]] of [["left", 640], ["center", 961], ["right", 1283]].entries()) {
+      const docx = await bytes(name);
+      const source = session.openSizedSectionPages(docx);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.alignedTable.variants[index];
+        checkPhysical(geometry, native.snapshot, index + 1);
+        assert.equal(geometry.reuse.pageHits, index === 0 ? 0 : 1);
+        assert.deepEqual(native.pages.map((_, page) => geometry.pageTableRows(page)), native.pages);
+        for (const page of [1, 2]) {
+          const [row] = geometry.pageTableRows(page);
+          assert.equal(row.x, x);
+          assert.deepEqual(row.cells.map((cell) => cell.x), [x, x + 2560]);
+          const ink = row.cells[0].rows[0];
+          assert.equal(ink.x, x + 128);
+          assert.equal(geometry.hitTest(page, ink.x, ink.top), undefined);
+        }
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    const unsupported = await bytes("height");
+    assert.throws(() => session.openSizedSectionPages(unsupported),
+      (error) => error.message === fixture.alignedTable.diagnostic);
+  } finally {
+    session.free();
+  }
+});
+
 test("vertical continuations preserve cell identities without painting twice", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-vertical-table-merge.docx", import.meta.url));

@@ -159,6 +159,31 @@ fn main() {
         )).err().expect("exact row must not clip");
         json!({"fit": fit, "clipping": clipping})
     };
+    let aligned_table = {
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        let variants = [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-align-left.docx"
+            )
+            .as_slice(),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-align-center.docx"
+            )
+            .as_slice(),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-align-right.docx"
+            )
+            .as_slice(),
+        ]
+        .map(|input| table_revision(&mut session, input));
+        let diagnostic = session
+            .open_sized_section_pages(include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-align-height.docx"
+            ))
+            .err()
+            .expect("alignment with an explicit row height must reject");
+        json!({"variants": variants, "diagnostic": diagnostic})
+    };
     let fragmented_table = {
         let original = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-table-row-fragments.docx"
@@ -362,6 +387,7 @@ fn main() {
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
             "exactTableRow": exact_table_row,
+            "alignedTable": aligned_table,
             "fragmentedTable": fragmented_table,
             "colors": colors,
             "hyperlinks": hyperlinks,

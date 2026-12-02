@@ -1,4 +1,5 @@
 import { PagePresentation, viewportToPage } from "./page-presentation.mjs";
+import { editorKey } from "./editor-keys.mjs";
 
 const pages = document.querySelector("#pages");
 const change = document.querySelector("#change");
@@ -45,6 +46,8 @@ let pendingDownload;
 let pointId = 0;
 let picked;
 let pointer;
+let awaitingPoint;
+const keys = [];
 
 const presentation = new PagePresentation({
   async prepare(markup) {
@@ -291,6 +294,7 @@ function syncEditor() {
     for (const button of layoutButtons) button.disabled = !!pending && pending.type !== "layout";
   }
   editor.hidden = !current?.editable;
+  pages.tabIndex = editor.hidden ? -1 : 0;
   apply.disabled = editor.hidden || !!pending || pointer !== undefined || !picked;
   cancel.disabled = editor.hidden || !!pending || pointer !== undefined;
   download.disabled = editor.hidden || !!pending || !!pendingDownload;
@@ -338,6 +342,8 @@ function requestLayout({
     pages.releasePointerCapture(pointer);
   }
   pointer = undefined;
+  awaitingPoint = undefined;
+  keys.length = 0;
   pending = { type: "layout", id: ++requestId };
   presentation.setSnapshot();
   diagnostic.textContent = "";
@@ -353,6 +359,7 @@ function fail(message) {
   status.textContent = `Layout demo error: ${message}`;
   for (const button of layoutButtons) button.disabled = true;
   current = undefined;
+  keys.length = 0;
   presentation.setSnapshot();
   unpaintedLayout = pendingDownload = undefined;
   syncEditor();
@@ -388,6 +395,7 @@ function paintLayout(data) {
   if (data.geometry) showGeometry(data.geometry);
   else syncEditor();
   resumePagePresentation();
+  sendNextKey();
 }
 
 function resumePagePresentation() {
@@ -442,12 +450,20 @@ worker.addEventListener("message", ({ data }) => {
       diagnostic.textContent = "No text changed.";
       syncEditor();
       resumePagePresentation();
+      sendNextKey();
+    } else if (data.type === "navigation" && pending?.type === "navigate" &&
+               data.id === pending.id && isCurrent(data)) {
+      pending = undefined;
+      showGeometry(data);
+      sendNextKey();
     } else if (data.type === "page-svg") {
       presentation.accept(data).catch((error) => {
         if (!pending && isCurrent(data)) fail(`SVG page ${data.page + 1}: ${error.message}`);
       });
     } else if (data.type === "point" && !pending && isCurrent(data) && data.id === pointId) {
+      awaitingPoint = undefined;
       showGeometry(data);
+      sendNextKey();
     } else if (data.type === "download" && matchesDownload(data)) {
       pendingDownload = undefined;
       syncEditor();
@@ -464,6 +480,8 @@ worker.addEventListener("message", ({ data }) => {
                  (!pending && isCurrent(data) && data.request === "point" && data.id === pointId)) {
         const restore = data.request === "layout" && unpaintedLayout;
         const wasPending = !!pending;
+        keys.length = 0;
+        awaitingPoint = undefined;
         if (restore) paintLayout(unpaintedLayout);
         showDiagnostic(data);
         pending = undefined;
@@ -505,15 +523,36 @@ footnoted.addEventListener("click", () => {
   requestLayout({ docx: true, footnotes: footnoteSample });
   footnoteSample = footnoteSample === true ? "stacked" : true;
 });
-apply.addEventListener("click", () => {
-  pending = { type: "edit", id: ++requestId };
-  presentation.setSnapshot();
+function sendCommand(command) {
+  pending = { type: command.type, id: ++requestId };
+  if (command.type === "edit") presentation.setSnapshot();
   diagnostic.textContent = "";
   syncEditor();
   worker.postMessage({
-    ...pending, layoutId: current.id, revision: current.revision, pointId, text: replace.value,
+    ...command, ...pending, layoutId: current.id, revision: current.revision, pointId,
   });
+}
+
+function sendNextKey() {
+  if (awaitingPoint !== undefined || pending || pointer !== undefined) return;
+  if (!current?.editable || !picked) {
+    keys.length = 0;
+  } else if (keys.length) {
+    sendCommand(keys.shift());
+  }
+}
+
+pages.addEventListener("keydown", (event) => {
+  if (!current?.editable || pointer !== undefined ||
+      (pending && pending.type !== "edit" && pending.type !== "navigate")) return;
+  if (!picked && awaitingPoint === undefined) return;
+  const command = editorKey(event);
+  if (!command) return;
+  event.preventDefault();
+  keys.push(command);
+  sendNextKey();
 });
+apply.addEventListener("click", () => sendCommand({ type: "edit", text: replace.value }));
 cancel.addEventListener("click", () => {
   pending = { type: "cancel", id: ++requestId };
   presentation.setSnapshot();
@@ -552,6 +591,7 @@ function sendPoint(event, begin) {
     type: "point", id: ++pointId, layoutId: current.id, revision: current.revision, begin,
     page, ...point,
   });
+  awaitingPoint = pointId;
   picked = undefined;
   syncEditor();
   return true;
@@ -559,6 +599,7 @@ function sendPoint(event, begin) {
 
 pages.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || pointer !== undefined || !sendPoint(event, true)) return;
+  if (current.editable) pages.focus({ preventScroll: true });
   pages.setPointerCapture(event.pointerId);
   pointer = event.pointerId;
   syncEditor();

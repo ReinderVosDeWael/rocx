@@ -150,6 +150,7 @@ def check(args, target):
         check_vertical_table_merge(session, target)
         check_minimum_table_row_height(session, target)
         check_exact_table_row_height(session, target)
+        check_fixed_grid_table_alignment(target)
         check_direct_run_colors(session, target)
         check_direct_hyperlinks(session, target)
         check_direct_bookmarks(session, target)
@@ -754,6 +755,47 @@ def check_exact_table_row_height(session, target):
         assert set(before.namelist()) == set(after.namelist())
         assert [n for n in before.namelist() if before.read(n) != after.read(n)] == ["word/document.xml"]
         assert table(before) == table(after)
+
+
+def check_fixed_grid_table_alignment(target):
+    from docx import Document
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    from xml.etree import ElementTree as ET
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+    def table(package):
+        return ET.tostring(ET.fromstring(package.read("word/document.xml")).find(f".//{w}tbl"))
+
+    for name, x in (("left", 640), ("center", 961), ("right", 1283)):
+        path = TESTS / "fixtures" / f"physical-fixed-grid-align-{name}.docx"
+        original = path.read_bytes()
+        opened = session.open_sized_section_pages(original)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == 3
+        assert snapshot.reuse[2] == (0 if name == "left" else 1)
+        for page, expected in enumerate(native):
+            assert json.loads(snapshot.page_table_rows_json(page)) == expected["tables"]
+            assert json.loads(snapshot.page_json(page)) == expected["rows"]
+            for row in expected["tables"]:
+                assert row["x"] == x and [cell["x"] for cell in row["cells"]] == [x, x + 2560]
+                ink = row["cells"][0]["rows"][0]
+                assert ink["x"] == x + 128
+                assert snapshot.hit_test(page, ink["x"], ink["top"]) is None
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        assert snapshot.hit_test(caret.page, caret.x, caret.top) == (2, 2)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+        document = Document(BytesIO(edited))
+        assert document.paragraphs[1].text == "Af!ter"
+        assert document.tables[0].alignment == WD_TABLE_ALIGNMENT[name.upper()]
+        with ZipFile(BytesIO(original)) as before, ZipFile(BytesIO(edited)) as after:
+            assert set(before.namelist()) == set(after.namelist())
+            assert [n for n in before.namelist() if before.read(n) != after.read(n)] == ["word/document.xml"]
+            assert table(before) == table(after)
+    check_sectioned_rejection(session, target, path.with_name("physical-fixed-grid-align-height.docx"))
 
 
 def check_direct_run_colors(session, target):
