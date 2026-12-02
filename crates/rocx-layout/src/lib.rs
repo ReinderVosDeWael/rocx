@@ -446,11 +446,12 @@ fn matches_theme_family(bytes: &[u8], expected: &str) -> bool {
         {
             // Compare without allocating or accepting aliases, case folding,
             // malformed UTF-16, or a conflicting typographic family.
-            if !record.name.len().is_multiple_of(2)
-                || !record
-                    .name
-                    .chunks_exact(2)
-                    .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]))
+            let (units, trailing) = record.name.as_chunks::<2>();
+            if !trailing.is_empty()
+                || !units
+                    .iter()
+                    .copied()
+                    .map(u16::from_be_bytes)
                     .eq(expected.encode_utf16())
             {
                 return false;
