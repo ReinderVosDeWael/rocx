@@ -121,6 +121,14 @@ impl Session {
         .map_err(PyValueError::new_err)
     }
 
+    /// Create a 12 pt session from the exact pinned Book/Bold subsets.
+    #[staticmethod]
+    fn with_weight_pair(book: Vec<u8>, bold: Vec<u8>) -> PyResult<Self> {
+        LayoutSession::with_weight_pair(book, bold)
+            .map(Self)
+            .map_err(PyValueError::new_err)
+    }
+
     #[getter]
     fn cache_stats(&self) -> crate::CacheStats {
         self.0.cache_stats().into()
@@ -190,6 +198,14 @@ impl Session {
     fn open_direct_font_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
         self.0
             .open_direct_font_section_pages(docx)
+            .map(Mutex::new)
+            .map(Sectioned)
+            .map_err(PyValueError::new_err)
+    }
+    /// Display stored inline control text without enabling control edits.
+    fn open_weight_pair_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
+        self.0
+            .open_weight_pair_section_pages(docx)
             .map(Mutex::new)
             .map(Sectioned)
             .map_err(PyValueError::new_err)

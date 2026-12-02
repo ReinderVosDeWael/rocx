@@ -578,16 +578,57 @@ impl LayoutSession {
             bytes[usize::from(slot)] = Some(font);
         }
         if bytes.iter().all(Option::is_some) {
-            let regular = self.physical_font_metrics(0)?;
-            let alternate = self.physical_font_metrics(1)?;
-            if regular.em != alternate.em {
-                return Err("mixed font faces require equal units per em".into());
-            }
-            if regular != alternate {
-                return Err("mixed font faces require equal vertical metrics".into());
-            }
+            self.verify_equal_face_metrics()?;
         }
         Ok(crate::text::ShapeFonts { bytes, plan })
+    }
+
+    pub(super) fn verify_equal_face_metrics(&self) -> Result<(), String> {
+        let regular = self.physical_font_metrics(0)?;
+        let alternate = self.physical_font_metrics(1)?;
+        if regular.em != alternate.em {
+            return Err("mixed font faces require equal units per em".into());
+        }
+        if regular != alternate {
+            return Err("mixed font faces require equal vertical metrics".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn layout_locked_weight_control(
+        &mut self,
+        flow: &rocx::editor::layout_bridge::ResolvedLockedWeightFlow,
+        spec: PageSpec,
+    ) -> Result<PhysicalSnapshot, String> {
+        let mut spans = Vec::new();
+        let mut plans = vec![crate::FacePlan::default(); flow.text.len()];
+        if let Some(range) = &flow.bold_range {
+            let end = u32::try_from(flow.text[flow.control_paragraph].len())
+                .map_err(|_| "too many scalars")?;
+            spans.extend([
+                crate::FaceSpan {
+                    end: range.start,
+                    slot: 0,
+                },
+                crate::FaceSpan {
+                    end: range.end,
+                    slot: 1,
+                },
+                crate::FaceSpan { end, slot: 0 },
+            ]);
+            plans[flow.control_paragraph].spans = &spans;
+        }
+        self.layout_page_plan(
+            &flow.text,
+            &[crate::SectionPages::next(flow.text.len(), spec)],
+            Styles::Uniform(FlowStyle::default()),
+            None,
+            false,
+            Layers {
+                face_plans: &plans,
+                ..Layers::default()
+            },
+        )
     }
 
     fn physical_font_metrics(&self, slot: u8) -> Result<FontMetrics, String> {

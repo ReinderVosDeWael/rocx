@@ -39,6 +39,17 @@ impl<'a> SizeResolver<'a> {
             .collect()
     }
 
+    pub(super) fn require_document_face(&self, family: &str) -> Result<()> {
+        if self.document_defaults.font.latin != Some(family) {
+            return Err(unsupported(
+                "styles",
+                format!("expected literal w:ascii and w:hAnsi document defaults for {family}"),
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     pub(super) fn sectioned_body_paragraph(
         &mut self,
         paragraph: &'a Node,
@@ -317,7 +328,7 @@ impl<'a> Catalog<'a> {
         profile: Profile,
     ) -> Check<(Self, StyleDefaults<'a>, bool)> {
         let inherited_faces = match profile {
-            Profile::DirectFontFaces => InheritedFaces::LatinOnly,
+            Profile::DirectFontFaces | Profile::LockedWeightControl => InheritedFaces::LatinOnly,
             Profile::SectionedDirectFontFaces => InheritedFaces::WithInactiveSlots,
             _ => InheritedFaces::Disallowed,
         };

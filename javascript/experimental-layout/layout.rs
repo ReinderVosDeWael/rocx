@@ -115,6 +115,16 @@ impl ExperimentalLayoutSession {
         })
     }
 
+    /// Create a 12 pt session from the exact pinned Book/Bold subsets.
+    #[wasm_bindgen(js_name = withWeightPair)]
+    pub fn with_weight_pair(book: Vec<u8>, bold: Vec<u8>) -> Result<Self, JsError> {
+        Ok(Self {
+            session: LayoutSession::with_weight_pair(book, bold).map_err(js_error)?,
+            revision: 0,
+            painter: Default::default(),
+        })
+    }
+
     /// Paint an existing body-only physical page without shaping or reflow.
     #[wasm_bindgen(js_name = paintPageSvg)]
     pub fn paint_page_svg(
@@ -242,6 +252,15 @@ impl ExperimentalLayoutSession {
         #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
     ) -> Result<ExperimentalSectionedPages, JsError> {
         self.open_section_pages_with(bytes, LayoutSession::open_direct_font_section_pages)
+    }
+
+    /// Display stored inline control text without enabling control edits.
+    #[wasm_bindgen(js_name = openWeightPairSectionPages)]
+    pub fn open_weight_pair_section_pages(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
+    ) -> Result<ExperimentalSectionedPages, JsError> {
+        self.open_section_pages_with(bytes, LayoutSession::open_weight_pair_section_pages)
     }
 
     /// Open a working-text draft for one zero-based editable paragraph.

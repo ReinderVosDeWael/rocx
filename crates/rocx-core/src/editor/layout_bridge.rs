@@ -24,6 +24,7 @@ mod hyperlinks;
 mod inline_controls;
 mod inline_images;
 mod inline_page_breaks;
+mod locked_weight_control;
 mod numbering;
 mod page_borders;
 mod sectioned;
@@ -41,6 +42,9 @@ pub use direct_faces::{
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::{ResolvedBodyHyperlink, ResolvedHyperlinkTarget};
 pub use inline_images::{ImageFormat, ResolvedBodyImage};
+pub use locked_weight_control::{
+    LOCKED_CONTROL_FAMILY, ResolvedLockedWeightFlow, resolve_locked_weight_control_flow,
+};
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
 pub use spacing::{ResolvedLineSpacing, ResolvedParagraphSpacing};
 pub use stored_fields::{ResolvedStoredInline, StoredInlineKind};
@@ -68,6 +72,7 @@ enum Profile {
     StoryPaint,
     StoryPrimaryFace,
     CellFontSizes,
+    LockedWeightControl,
 }
 
 impl Profile {
@@ -209,7 +214,7 @@ fn size_resolver<'a>(
     profile: Profile,
 ) -> Result<SizeResolver<'a>> {
     let resolver = SizeResolver::new(styles, baseline, profile)?;
-    if profile.allows_sections()
+    if (profile.allows_sections() || matches!(profile, Profile::LockedWeightControl))
         && let Some((path, settings)) = Part::Settings.load(&doc.package, &doc.main)?
     {
         let check = || -> Check {
@@ -404,6 +409,9 @@ const PARAGRAPH_IDS: &[&str] = &[
 fn paragraph(node: &Node, profile: Profile) -> Check {
     attrs(node, PARAGRAPH_IDS)?;
     content(node, Children::Elements)?;
+    if matches!(profile, Profile::LockedWeightControl) {
+        return locked_weight_control::verify_paragraph(node);
+    }
     let mut children = node.elements().peekable();
     let mut justified = false;
     if children.peek().is_some_and(|p| p.name == "w:pPr") {

@@ -467,6 +467,7 @@ pub struct LayoutSession {
     owner: Arc<()>,
     font: Arc<[u8]>,
     direct_fonts: Option<DirectFonts>,
+    weight_pair_bold: Option<Arc<[u8]>>,
     size: i32,
     entries: LruCache<u64, Entry>,
     cache_hash: RandomState,
@@ -479,6 +480,25 @@ pub struct LayoutSession {
 impl LayoutSession {
     pub fn new(font: Vec<u8>, font_size: i32) -> Result<Self, String> {
         Self::with_cache_budget(font, font_size, 16 << 20)
+    }
+
+    /// Open a 12 pt session for the exact pinned DejaVu Sans Book/Bold subsets
+    /// (slot 0 and slot 1). The supplied bytes are verified in that order.
+    pub fn with_weight_pair(book: Vec<u8>, bold: Vec<u8>) -> Result<Self, String> {
+        use sha2::{Digest, Sha256};
+        const BOOK: &str = "ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4";
+        const BOLD: &str = "a8af352a6475348ef855f1b1bbb58c3aee4a12cf5137af6d238c5af4a1f1975a";
+        if book.len() != 52_736
+            || bold.len() != 46_716
+            || format!("{:x}", Sha256::digest(&book)) != BOOK
+            || format!("{:x}", Sha256::digest(&bold)) != BOLD
+        {
+            return Err("expected the pinned DejaVu Sans Book/Bold pair in that order".into());
+        }
+        let mut session = Self::new(book, 12 * 64)?;
+        session.weight_pair_bold = Some(bold.into());
+        session.verify_equal_face_metrics()?;
+        Ok(session)
     }
 
     /// Create a session with two named, caller-supplied faces at index zero.
@@ -523,9 +543,17 @@ impl LayoutSession {
     fn font_for_slot(&self, slot: u8) -> Option<&[u8]> {
         match slot {
             0 => Some(&self.font),
-            1 => Some(&self.direct_fonts.as_ref()?.alternate_font),
+            1 => self.alternate_font().map(AsRef::as_ref),
             _ => None,
         }
+    }
+
+    fn alternate_font(&self) -> Option<&Arc<[u8]>> {
+        self.weight_pair_bold.as_ref().or_else(|| {
+            self.direct_fonts
+                .as_ref()
+                .map(|direct| &direct.alternate_font)
+        })
     }
 
     /// Immutable face bytes at index zero, in glyph face-slot order.
@@ -535,14 +563,8 @@ impl LayoutSession {
         &self,
         snapshot: &PhysicalSnapshot,
     ) -> Option<[Option<Arc<[u8]>>; 2]> {
-        Arc::ptr_eq(&self.owner, &snapshot.session_owner).then(|| {
-            [
-                Some(Arc::clone(&self.font)),
-                self.direct_fonts
-                    .as_ref()
-                    .map(|direct| Arc::clone(&direct.alternate_font)),
-            ]
-        })
+        Arc::ptr_eq(&self.owner, &snapshot.session_owner)
+            .then(|| [Some(Arc::clone(&self.font)), self.alternate_font().cloned()])
     }
 
     /// Inspect cache occupancy on demand, without changing recency.
@@ -578,6 +600,7 @@ impl LayoutSession {
             owner: Arc::new(()),
             font: font.into(),
             direct_fonts: None,
+            weight_pair_bold: None,
             size,
             // Grow on demand. Enforce both limits at insertion, without
             // allocating a full hash table for a one-paragraph session.

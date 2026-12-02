@@ -106,6 +106,22 @@ pub fn plain_section(doc: &ImportedDocument) -> Result<(Vec<String>, PageSpec), 
     Ok((projection.text, projection.page))
 }
 
+pub(crate) fn locked_weight_page(doc: &ImportedDocument) -> Result<PageSpec, String> {
+    let sections = doc.sections().map_err(|e| e.to_string())?;
+    let [section] = sections.as_slice() else {
+        return Err("expected exactly one section".into());
+    };
+    section_start(section, 0, false)?;
+    if !doc
+        .stories()
+        .map_err(|e| format!("section 0: {e}"))?
+        .is_empty()
+    {
+        return Err("section 0: unsupported margin stories in locked control profile".into());
+    }
+    page_spec(section, 0, false)
+}
+
 /// The bound DOCX profile adds direct `left`, `center`, and `right` alignment
 /// and direct `before`/`after` spacing in nonnegative twips. It also accepts
 /// nonnegative `left`/`right` indents and either `firstLine` or `hanging`.
