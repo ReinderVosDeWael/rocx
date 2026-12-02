@@ -10,8 +10,9 @@ use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
     ImportedRowChild, ImportedSection, ImportedTable, ImportedTableChild, LayoutField, LayoutValue,
     layout_bridge::{
-        ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes, ResolvedStoredField,
-        resolve_font_sizes, resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
+        ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes,
+        ResolvedStoredInline, resolve_font_sizes, resolve_sectioned_table_flow, verify_direct_flow,
+        verify_plain_flow,
     },
 };
 use rocx::{BreakType, Color, RunFormat, Underline};
@@ -36,6 +37,7 @@ pub(crate) struct Projection {
     pub(crate) underlines: Vec<Vec<UnderlineSpan>>,
     pub(crate) tab_stops: Vec<Vec<i32>>,
     pub(crate) field_paragraphs: Vec<usize>,
+    pub(crate) control_paragraphs: Vec<usize>,
     pub(crate) revision_paragraphs: Vec<usize>,
     // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
@@ -187,14 +189,14 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 resolve_sectioned_table_flow(doc, baseline).map_err(|e| e.to_string())?;
             if resolved.paragraphs.len() + resolved.tables.len() != body.len()
                 || resolved.hyperlinks.len() != resolved.paragraphs.len()
-                || resolved.stored_fields.len() != resolved.paragraphs.len()
+                || resolved.stored_inlines.len() != resolved.paragraphs.len()
             {
                 return Err("sized source and body projection differ".into());
             }
             (
                 resolved.paragraphs,
                 resolved.hyperlinks,
-                resolved.stored_fields,
+                resolved.stored_inlines,
                 resolved.tables,
                 resolved.images,
                 resolved.even_page_stories,
@@ -218,6 +220,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
     let mut checked_links = checked_links.iter();
     let mut checked_fields = checked_fields.iter();
     let mut field_paragraphs = Vec::new();
+    let mut control_paragraphs = Vec::new();
     let mut revision_paragraphs = Vec::new();
     let mut resolved = resolved.iter();
     let mut paragraphs = Vec::with_capacity(body.len());
@@ -335,8 +338,11 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             let fields = checked_fields.next().ok_or_else(|| {
                 contextualize("raw and typed simple field projections differ".into())
             })?;
-            if !fields.is_empty() {
+            if fields.iter().any(|field| !field.control) {
                 field_paragraphs.push(index);
+            }
+            if fields.iter().any(|field| field.control) {
+                control_paragraphs.push(index);
             }
             if paragraph
                 .inline_structure
@@ -413,6 +419,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         underlines,
         tab_stops,
         field_paragraphs,
+        control_paragraphs,
         revision_paragraphs,
         links,
         draft_sizes,
@@ -742,7 +749,7 @@ fn project_body_runs(
     mut colors: Option<&mut Vec<ColorSpan>>,
     mut underlines: Option<&mut Vec<UnderlineSpan>>,
     links: Option<(&[ResolvedBodyHyperlink], &mut Vec<LinkSpan>)>,
-    fields: &[ResolvedStoredField],
+    fields: &[ResolvedStoredInline],
     allow_tabs: bool,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     let mut text = String::new();
@@ -755,14 +762,14 @@ fn project_body_runs(
     let mut fields = fields.iter().peekable();
     const SIZE_MISMATCH: &str = "resolved run sizes differ from the paragraph projection";
     const LINK_MISMATCH: &str = "raw and typed hyperlink projections differ";
-    const FIELD_MISMATCH: &str = "raw and typed simple field projections differ";
+    const FIELD_MISMATCH: &str = "raw and typed stored inline projections differ";
     let mut run_count = 0;
     let mut project_run = |fragment: TextRun<'_>, linked: bool, end: &mut u32| {
         let first_byte = text.len();
         let (size, rgb, underline) = match fragment {
             TextRun::Stored(stored) => {
                 if stored.chars().any(char::is_control) {
-                    return Err("unsupported control character in stored field result".into());
+                    return Err("unsupported control character in stored inline text".into());
                 }
                 text.push_str(stored);
                 (Some(metrics.ok_or(SIZE_MISMATCH)?.default_size), None, None)
@@ -859,8 +866,12 @@ fn project_body_runs(
     for (index, node) in inlines.iter().enumerate() {
         let checked = guarded.next_if(|link| link.inline_index == index);
         if let Some(field) = fields.next_if(|field| field.inline_index == index) {
-            if checked.is_some()
-                || !matches!(node, ImportedInlineNode::Opaque(name) if name == "w:fldSimple")
+            let tag = if field.control {
+                "w:sdt"
+            } else {
+                "w:fldSimple"
+            };
+            if checked.is_some() || !matches!(node, ImportedInlineNode::Opaque(name) if name == tag)
             {
                 return Err(format!("inline {index}: {FIELD_MISMATCH}"));
             }

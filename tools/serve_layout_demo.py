@@ -52,6 +52,7 @@ def stage(dest):
         "physical-direct-left-tabs.docx",
         "physical-stored-simple-field.docx",
         "physical-final-text-revisions.docx",
+        "physical-inline-plain-text-control.docx",
         "physical-variant-page-stories.docx",
         "physical-odd-page-section.docx",
     ):

@@ -24,6 +24,7 @@ pub struct SectionedPages(BoundPages);
 
 struct BoundPages {
     field_paragraphs: Vec<usize>,
+    control_paragraphs: Vec<usize>,
     revision_paragraphs: Vec<usize>,
     source: ImportedDocument,
     geometry: Arc<PhysicalSnapshot>,
@@ -129,6 +130,7 @@ impl LayoutSession {
                 source,
                 geometry,
                 field_paragraphs: Vec::new(),
+                control_paragraphs: Vec::new(),
                 revision_paragraphs: Vec::new(),
             },
         })
@@ -151,6 +153,7 @@ impl LayoutSession {
             underlines,
             tab_stops,
             field_paragraphs,
+            control_paragraphs,
             revision_paragraphs,
             links,
             images,
@@ -181,6 +184,7 @@ impl LayoutSession {
             source,
             geometry: Arc::new(geometry),
             field_paragraphs,
+            control_paragraphs,
             revision_paragraphs,
         }))
     }
@@ -204,6 +208,7 @@ impl LayoutSession {
                 underlines: Vec::new(),
                 tab_stops: Vec::new(),
                 field_paragraphs: Vec::new(),
+                control_paragraphs: Vec::new(),
                 revision_paragraphs: Vec::new(),
                 links: Vec::new(),
                 images: Vec::new(),
@@ -458,6 +463,9 @@ impl BoundPages {
         }
         if self.field_paragraphs.binary_search(&paragraph).is_ok() {
             return Err("simple field paragraphs are read-only in this layout profile".into());
+        }
+        if self.control_paragraphs.binary_search(&paragraph).is_ok() {
+            return Err("content control paragraphs are read-only in this layout profile".into());
         }
         if self.revision_paragraphs.binary_search(&paragraph).is_ok() {
             return Err("tracked revision paragraphs are read-only in this layout profile".into());

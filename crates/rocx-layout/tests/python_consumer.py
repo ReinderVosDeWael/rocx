@@ -153,6 +153,7 @@ def check(args, target):
         check_direct_left_tabs(session, target)
         check_stored_simple_fields(session, target)
         check_final_text_revisions(session, target)
+        check_inline_plain_text_controls(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -804,6 +805,35 @@ def check_final_text_revisions(session, target):
         assert [node.get(qn("w:author")) for node in (delete, insert)] == [author, author]
         assert delete.find(f"{qn('w:r')}/{qn('w:delText')}").text == deleted
         assert insert.find(f"{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
+        assert second.text == "Af!ter"
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_inline_plain_text_controls(session, target):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    for suffix, tag in (("", "Original"), ("-alt", "Alternate")):
+        path = TESTS / "fixtures" / f"physical-inline-plain-text-control{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == snapshot.page_count == 2
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+        assert len(snapshot.selection_rects((0, 4), (0, 15))) == 2
+        caret = snapshot.caret_box(0, 4, downstream=True)
+        expect_value_error(opened.preview_insert, caret.page, caret.x, caret.top, "!")
+        after = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(after.page, after.x, after.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--control-edit")
+        first, second = Document(BytesIO(edited)).paragraphs
+        control, = first._p.xpath("./w:sdt")
+        assert control.find(f"{qn('w:sdtPr')}/{qn('w:tag')}").get(qn("w:val")) == tag
+        assert control.find(f"{qn('w:sdtContent')}/{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
         assert second.text == "Af!ter"
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
