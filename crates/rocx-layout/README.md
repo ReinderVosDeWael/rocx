@@ -97,7 +97,7 @@ unchanged draft exports the original bytes exactly.
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
 | Identify section-parity padding | `is_parity_blank` | same spelling | `isParityBlank` |
 | Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
-| Read decimal list label paint geometry | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
+| Read decimal and Roman list label paint | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |

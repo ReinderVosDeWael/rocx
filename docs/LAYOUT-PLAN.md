@@ -375,6 +375,11 @@ The first profile has one trailing reference on one left-aligned body row,
 one ordinary note entry with a plain paragraph, and default numbering.
 Keep and widow rules are refused in these documents during this slice.
 
+For [#150](https://github.com/ReinderVosDeWael/rocx/issues/150), direct
+single-level `upperRoman` and `lowerRoman` reuse the decimal fixed
+tab/gutter contract. Counters run from 1 to 3999 and label changes do
+not enter body cache keys.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break
