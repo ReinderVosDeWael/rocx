@@ -479,6 +479,12 @@ end marker. Reject dirty, nested, unbalanced, cross-paragraph, or non-text
 fields. Instruction and marker runs add no scalar offsets. A preview edit
 to an ordinary neighboring paragraph preserves the field markup.
 
+A separate #52 increment admits bare `AUTHOR`, `TITLE`, and `SUBJECT`
+instructions in that same complex form. Display the saved cache even when
+the package's current core property differs. Keep simple metadata fields,
+arguments and switches, `PAGE`/`NUMPAGES`, and nested, dirty, or rich caches
+outside this increment.
+
 For [#143](https://github.com/ReinderVosDeWael/rocx/issues/143), show
 plain direct insertions and omit direct deletions in the final-text
 view. Scalar coordinates count only displayed text. Mark paragraphs

@@ -87,6 +87,12 @@ The [complex-field fixtures](../crates/rocx-layout/tests/fixtures/stored-complex
 exercise the same stored-text rule in Rust and Python
 `open_sized_section_pages` and JavaScript `openSizedSectionPages`.
 They reject a dirty cache and compare neighbor-edit bytes across hosts.
+The [complex metadata field fixtures](../crates/rocx-layout/tests/fixtures/stored-metadata-fields.md)
+also exercise clean bare `AUTHOR` and `TITLE` caches in these openers
+(`SUBJECT` is covered by the native guard tests).
+The authoring catalogs include a clean locked `TITLE` example,
+using `FieldInstruction::raw` (Rust), `FieldInstruction.raw` (Python), and
+`{ kind: "raw", text: " TITLE " }` (JavaScript).
 The tracked-text fixtures display inserted but not deleted text,
 without accepting or rejecting the package revisions.
 The inline control fixtures render the same stored text when only the

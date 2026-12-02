@@ -415,6 +415,16 @@ native/Wasm parity tests passed locally. Independent OOXML/OPC and readback
 checks confirm that an edit to the next paragraph preserves field markup
 and all non-main package payloads.
 
+[Complex metadata field caches (Forgejo #52)](http://forgejo.home/reinder/rocx/issues/52)
+admit bare `AUTHOR`, `TITLE`, and `SUBJECT` in the existing guarded
+complex form. Keep simple metadata fields, dynamic page fields, and
+nested, dirty, or rich caches out of scope. Independent `AUTHOR`, `TITLE`,
+and rejected `PAGE` fixtures pass schema and OPC validation. The native
+suites (112 core and 191 layout tests), 62 native/Wasm comparisons
+on Node 26.13.1, and the installed CPython 3.15.2 layout consumer passed.
+Neighbor edits match across hosts byte for byte, retain field markup
+and non-main payloads, and do not evaluate the instruction.
+
 [Standalone inline ellipse (#56)](http://forgejo.home/reinder/rocx/issues/56):
 the sectioned opener checks the locked-canvas form used by shape authoring
 and measures its intrinsic extent and solid RGB fill. It still rejects the

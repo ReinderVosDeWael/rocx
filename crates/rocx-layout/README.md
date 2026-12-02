@@ -358,13 +358,15 @@ left alignment only when the same body paragraph explicitly disables
 Active bidirectional text and inherited logical alignment remain unsupported.
 
 The same sectioned openers can display unformatted stored result text
-in a direct, clean simple or complex `DATE` or `TIME` field. A complex
-field must fit in one body paragraph and use standalone begin, instruction,
-separator, and end runs, with a nonempty plain-text cache. Nested, dirty,
-and malformed fields and instructions with switches are outside the profile.
-The layout engine never evaluates the instruction. Only the stored text
-contributes to scalar offsets; the entire field paragraph is selectable but
-not editable through layout previews.
+in a direct, clean simple or complex `DATE` or `TIME` field. They also admit
+bare `AUTHOR`, `TITLE`, and `SUBJECT` instructions in the complex form only.
+A complex field must fit in one body paragraph and use standalone begin,
+instruction, separator, and end runs, with a nonempty plain-text cache.
+Nested, dirty, rich, and malformed fields, instructions with arguments or
+switches, and dynamic page fields such as `PAGE` remain outside this profile.
+The layout engine never evaluates the instruction or reads metadata to
+replace the cache. Only the stored text contributes to scalar offsets; the
+entire field paragraph is selectable but not editable through layout previews.
 
 For eligible direct text-only tracked revisions the sectioned openers
 show the final text: inserted text is visible, deleted text is not.

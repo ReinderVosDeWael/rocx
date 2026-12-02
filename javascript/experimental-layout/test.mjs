@@ -686,6 +686,7 @@ test("note height reflows body while note and marker paint match native", async 
 for (const [name, file, key, error] of [
   ["simple fields display stored results", "stored-simple-field", "fields", /simple field paragraphs are read-only/],
   ["complex fields display stored results", "stored-complex-field", "complexFields", /complex field paragraphs are read-only/],
+  ["complex metadata fields display stored results", "stored-metadata-field", "metadataFields", /complex field paragraphs are read-only/],
   ["tracked revisions display final text", "final-text-revisions", "finalText", /tracked revision paragraphs are read-only/],
   ["plain-text controls display stored text", "inline-plain-text-control", "controls", /content control paragraphs are read-only/],
   ["drop-down controls display the stored selection", "inline-dropdown-control", "dropdowns", /content control paragraphs are read-only/],
@@ -730,6 +731,19 @@ test("dirty complex fields reject without publishing layout", async () => {
     const data = await readFile(new URL(
       "../../crates/rocx-layout/tests/fixtures/physical-stored-complex-field-dirty.docx", import.meta.url));
     assert.throws(() => session.openSizedSectionPages(data), /complex field requires a clean stored result/);
+  } finally {
+    session.free();
+  }
+});
+
+test("complex metadata support does not admit PAGE", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const data = await readFile(new URL(
+      "../../crates/rocx-layout/tests/fixtures/physical-stored-metadata-field-page.docx", import.meta.url));
+    assert.match(fixture.metadataPageError, /complex field requires a bare DATE, TIME, AUTHOR, TITLE or SUBJECT/);
+    assert.throws(() => session.openSizedSectionPages(data),
+      (error) => error.message === fixture.metadataPageError);
   } finally {
     session.free();
   }
