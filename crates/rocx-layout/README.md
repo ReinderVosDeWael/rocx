@@ -367,8 +367,21 @@ markers are direct children of one ordinary body text paragraph. Read them with
 Unicode scalars. Use the usual caret and selection APIs to locate the range
 on one or more sheets. The markers add no paint, glyphs, or offsets; their
 paragraph is read-only, while previews in other paragraphs retain the pair.
-Collapsed, cross-paragraph, nested, column-scoped and ambiguous bookmarks,
-comment ranges, and internal bookmark hyperlinks remain unsupported.
+Collapsed, cross-paragraph, nested, column-scoped and ambiguous bookmarks
+and comment ranges remain unsupported.
+
+Direct body text links with only `w:anchor` can target an exact name from
+those guarded body bookmarks. Use `geometry.bookmark_links()` in Rust,
+`geometry.bookmark_links_json()` in Python, or `geometry.bookmarkLinks()` in
+JavaScript. Each record has the source `paragraph`, `start`, and `end` in
+body Unicode scalars and a `target` with the destination bookmark's name
+and full range. Links are returned in source order. They are not URLs,
+do not appear in external page-link regions, and add no link paint or
+navigation. Both source and destination paragraphs are selectable but
+read-only in layout previews. Unresolved and mixed relationship/anchor
+links, additional internal link attributes, and links in other stories
+are outside the profile. Bookmark destinations still require ordinary
+direct text runs, so a source link cannot share its destination paragraph.
 
 A body paragraph containing exactly one plain embedded inline PNG, JPEG, or GIF can
 occupy its own extent in the sectioned flow. Image-only sheets have no

@@ -246,7 +246,7 @@ body row's existing glyph stream. The query does not affect positioning;
 unmentioned glyphs use the renderer's default color.
 
 `geometry.pageLinks(index)` returns the read-only rectangles of guarded
-inline hyperlinks with body paragraph and scalar coordinates. A wrapped
+external inline hyperlinks with body paragraph and scalar coordinates. A wrapped
 link can return several rectangles. The demo marks the regions without
 creating navigation targets.
 
@@ -255,6 +255,12 @@ creating navigation targets.
 to ordinary caret and selection queries even if they wrap onto another sheet.
 The markers are not painted, and bookmark paragraphs are read-only. See
 the [Rust and Python spellings](../../crates/rocx-layout/README.md).
+
+`geometry.bookmarkLinks()` returns direct same-document body links as
+`{paragraph, start, end, target}`, with a bookmark-range record in `target`.
+Use ordinary caret and selection queries for the source or destination
+endpoints. The links add no rectangles to `pageLinks`, link paint, or
+navigation, and their source paragraphs are read-only.
 
 `geometry.pageImages(index)` returns atomic PNG/JPEG placements with their
 original body slot, declared size, and canonical `mime_type`.

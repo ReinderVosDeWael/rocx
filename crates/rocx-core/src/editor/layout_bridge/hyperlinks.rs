@@ -1,33 +1,53 @@
 //! Guarded direct body hyperlinks. Targets are data, never package part names.
 
-use std::{collections::BTreeMap, net::Ipv6Addr, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    net::Ipv6Addr,
+    sync::Arc,
+};
 
-use super::{Check, Children, Profile, attrs, content, run};
-use crate::{Diagnostic, Result, Rule, editor::ImportedDocument, xml::Node};
+use super::{Check, Children, Profile, ResolvedBodyBookmark, attrs, content, run};
+use crate::{BookmarkName, Diagnostic, Result, Rule, editor::ImportedDocument, xml::Node};
 
 const HYPERLINK_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 
-/// Matched physical inline and relationship for typed body projection.
+/// Matched physical inline and target for typed body projection.
 #[derive(Debug)]
 pub struct ResolvedBodyHyperlink {
     pub inline_index: usize,
-    pub relationship_id: String,
     pub run_count: usize,
-    pub target: Arc<str>,
+    pub target: ResolvedHyperlinkTarget,
+}
+
+#[derive(Debug)]
+pub enum ResolvedHyperlinkTarget {
+    External {
+        relationship_id: String,
+        url: Arc<str>,
+    },
+    Bookmark(String),
 }
 
 pub(super) fn verify_shape(link: &Node) -> Check {
-    attrs(link, &["r:id", "w:history"])?;
+    attrs(link, &["r:id", "w:anchor", "w:history"])?;
     content(link, Children::Elements)?;
-    if link.get("r:id").is_none_or(str::is_empty) {
-        return Err("w:hyperlink requires a nonempty r:id".into());
-    }
-    if !matches!(
-        link.get("w:history"),
-        None | Some("true" | "false" | "1" | "0" | "on" | "off")
-    ) {
-        return Err("invalid w:hyperlink w:history".into());
+    match (link.get("r:id"), link.get("w:anchor")) {
+        (Some(id), None) if !id.is_empty() => {
+            if !matches!(
+                link.get("w:history"),
+                None | Some("true" | "false" | "1" | "0" | "on" | "off")
+            ) {
+                return Err("invalid w:hyperlink w:history".into());
+            }
+        }
+        (None, Some(name)) => {
+            BookmarkName::new(name).map_err(|e| format!("w:hyperlink w:anchor: {e}"))?;
+            if link.get("w:history").is_some() {
+                return Err("bookmark hyperlinks do not support w:history".into());
+            }
+        }
+        _ => return Err("w:hyperlink requires exactly one nonempty r:id or w:anchor".into()),
     }
     if link.elements().next().is_none() {
         return Err("w:hyperlink requires at least one text run".into());
@@ -48,9 +68,12 @@ pub(super) fn verify_shape(link: &Node) -> Check {
 pub(super) fn resolve(
     doc: &ImportedDocument,
     body: &Node,
+    bookmarks: &[ResolvedBodyBookmark],
 ) -> Result<Vec<Vec<ResolvedBodyHyperlink>>> {
     let mut relationships = None;
     let mut resolved = BTreeMap::<&str, Arc<str>>::new();
+    let names: BTreeSet<_> = bookmarks.iter().map(|range| range.name.as_str()).collect();
+    let mut count = 0;
     body.elements()
         .enumerate()
         .filter(|(_, block)| block.name == "w:p")
@@ -65,6 +88,22 @@ pub(super) fn resolve(
                     let error = |message| {
                         Diagnostic::new(Rule::UnsupportedProfile, message).at(&location)
                     };
+                    count += 1;
+                    if count > 4096 {
+                        return Err(error("too many hyperlinks for this layout profile".into()).into());
+                    }
+                    if let Some(name) = link.get("w:anchor") {
+                        if !names.contains(name) {
+                            return Err(error(format!(
+                                "bookmark hyperlink w:anchor {name:?} has no exact guarded body destination"
+                            )).into());
+                        }
+                        return Ok(ResolvedBodyHyperlink {
+                            inline_index,
+                            run_count: link.elements().count(),
+                            target: ResolvedHyperlinkTarget::Bookmark(name.into()),
+                        });
+                    }
                     let id = link.get("r:id").expect("guarded by verify_shape");
                     let target = if let Some(target) = resolved.get(id) {
                         target.clone()
@@ -91,9 +130,11 @@ pub(super) fn resolve(
                     };
                     Ok(ResolvedBodyHyperlink {
                         inline_index,
-                        relationship_id: id.into(),
                         run_count: link.elements().count(),
-                        target,
+                        target: ResolvedHyperlinkTarget::External {
+                            relationship_id: id.into(),
+                            url: target,
+                        },
                     })
                 })
                 .collect()
@@ -207,6 +248,10 @@ mod tests {
             "<w:hyperlink r:id='rIdLink' w:history='1'>{text}</w:hyperlink>"
         ));
         super::super::paragraph(&valid, Profile::SectionedTableFlow).unwrap();
+        let internal = paragraph(&format!(
+            "<w:hyperlink w:anchor='Destination'>{text}</w:hyperlink>"
+        ));
+        super::super::paragraph(&internal, Profile::SectionedTableFlow).unwrap();
         for profile in [
             Profile::Plain,
             Profile::Direct,
@@ -216,6 +261,7 @@ mod tests {
             Profile::CellFontSizes,
         ] {
             assert!(super::super::paragraph(&valid, profile).is_err());
+            assert!(super::super::paragraph(&internal, profile).is_err());
         }
         for extra in [
             "w:anchor='bookmark'",
@@ -249,6 +295,18 @@ mod tests {
         }
         let p = paragraph(&format!("<w:hyperlink>{text}</w:hyperlink>"));
         assert!(super::super::paragraph(&p, Profile::SectionedTableFlow).is_err());
+        for attrs in [
+            "w:anchor=''",
+            "w:anchor='bad name'",
+            "w:anchor='Destination' w:history='1'",
+            "w:anchor='Destination' w:docLocation='part'",
+        ] {
+            let p = paragraph(&format!("<w:hyperlink {attrs}>{text}</w:hyperlink>"));
+            assert!(
+                super::super::paragraph(&p, Profile::SectionedTableFlow).is_err(),
+                "{attrs}"
+            );
+        }
     }
 
     #[test]
@@ -342,9 +400,16 @@ mod tests {
             panic!("expected one guarded link");
         };
         assert_eq!(link.inline_index, 1);
-        assert_eq!(link.relationship_id, "rIdLink");
         assert_eq!(link.run_count, 2);
-        assert_eq!(link.target.as_ref(), "https://selected.test/p?x=1&y=2");
+        let ResolvedHyperlinkTarget::External {
+            relationship_id,
+            url,
+        } = &link.target
+        else {
+            panic!("expected an external link");
+        };
+        assert_eq!(relationship_id, "rIdLink");
+        assert_eq!(url.as_ref(), "https://selected.test/p?x=1&y=2");
         assert_eq!(flow.paragraphs[0].run_sizes.len(), 4);
         assert_eq!(flow.paragraphs[0].run_sizes[1], 960);
 

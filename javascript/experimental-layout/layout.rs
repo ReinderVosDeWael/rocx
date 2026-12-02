@@ -537,6 +537,12 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&self.snapshot.bookmarks())
     }
 
+    /// Copy read-only same-document bookmark links in source body/inline order, or [].
+    #[wasm_bindgen(js_name = bookmarkLinks, unchecked_return_type = "readonly ExperimentalLayoutBookmarkLink[]")]
+    pub fn bookmark_links(&self) -> Result<JsValue, JsError> {
+        to_js(&self.snapshot.bookmark_links())
+    }
+
     /// Copy body underline paint: [] if empty, undefined if the sheet is missing.
     #[wasm_bindgen(js_name = pageUnderlines, unchecked_return_type = "readonly ExperimentalLayoutUnderlineSegment[] | undefined")]
     pub fn page_underlines(

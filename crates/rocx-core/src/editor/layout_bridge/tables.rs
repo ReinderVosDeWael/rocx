@@ -71,9 +71,10 @@ pub struct ResolvedSectionedFlow {
 }
 
 /// Check sectioned markup with fixed-grid tables, direct RGB body runs, and
-/// ordinary text hyperlinks to external HTTP(S) targets and image-only
-/// paragraphs with one embedded PNG or JPEG in the body. A standalone trailing inline
-/// page break may separate two ordinary text paragraphs in the same section.
+/// ordinary text hyperlinks to external HTTP(S) targets or guarded body
+/// bookmarks, and image-only paragraphs with one embedded PNG or JPEG in
+/// the body. A standalone trailing inline page break may separate two
+/// ordinary text paragraphs in the same section.
 ///
 /// Allows default, first- and even-page header and footer references.
 /// Callers still check the typed section, story and numbering projections.
@@ -132,7 +133,7 @@ pub fn resolve_sectioned_table_flow(
             .map_err(|error| Diagnostic::new(Rule::UnsupportedProfile, error).at("styles"))?;
     }
     let paragraphs = resolver.body_with_links(body, true)?;
-    let hyperlinks = hyperlinks::resolve(doc, body)?;
+    let hyperlinks = hyperlinks::resolve(doc, body, &bookmarks)?;
     let footnotes = super::footnotes::resolve(doc, body)?;
     let stored_inlines = super::stored_fields::collect(body);
     let images = inline_images::resolve(doc, images)?;

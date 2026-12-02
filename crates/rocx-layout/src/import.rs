@@ -1,7 +1,7 @@
 use crate::{
     BookmarkRange, FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SectionStart,
     SizeSpan,
-    bookmarks::{BOOKMARK_MISMATCH, BookmarkProjection},
+    bookmarks::{BOOKMARK_MISMATCH, BookmarkLinkSpan, BookmarkProjection},
     glyph_colors::ColorSpan,
     hyperlinks::LinkSpan,
     inline_images::ImageInput,
@@ -14,10 +14,10 @@ use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
     ImportedRowChild, ImportedSection, ImportedTable, ImportedTableChild, LayoutField, LayoutValue,
     layout_bridge::{
-        ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedParagraphSizes,
-        ResolvedStoredInline, StoredInlineKind, resolve_direct_font_faces, resolve_font_sizes,
-        resolve_sectioned_direct_font_faces, resolve_sectioned_table_flow, verify_direct_flow,
-        verify_plain_flow,
+        ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedHyperlinkTarget,
+        ResolvedParagraphSizes, ResolvedStoredInline, StoredInlineKind, resolve_direct_font_faces,
+        resolve_font_sizes, resolve_sectioned_direct_font_faces, resolve_sectioned_table_flow,
+        verify_direct_flow, verify_plain_flow,
     },
 };
 use rocx::{BreakType, Color, RunFormat, TableAlignment, Underline};
@@ -64,6 +64,7 @@ pub(crate) struct Projection {
     // One entry per source body slot; legacy profiles and non-text slots contain no links.
     pub(crate) links: Vec<Vec<LinkSpan>>,
     pub(crate) bookmarks: Vec<BookmarkRange>,
+    pub(crate) bookmark_links: Vec<BookmarkLinkSpan>,
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
     pub(crate) section_numbering: Vec<crate::page_numbers::SectionNumbering>,
@@ -387,6 +388,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let mut checked_links = checked_links.iter();
     let mut checked_bookmarks = checked_bookmarks.as_slice();
     let mut bookmarks = Vec::new();
+    let mut bookmark_links = Vec::new();
     let mut checked_fields = checked_fields.iter();
     let mut field_paragraphs = Vec::new();
     let mut control_paragraphs = Vec::new();
@@ -648,7 +650,12 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 paragraph_metrics,
                 Some(&mut spans),
                 Some(&mut underline_spans),
-                Some((guarded, &mut link_spans)),
+                Some(ParagraphLinks {
+                    paragraph: index,
+                    guarded,
+                    external: &mut link_spans,
+                    bookmarks: &mut bookmark_links,
+                }),
                 fields,
                 RunPolicy {
                     allow_tabs: !stops.is_empty(),
@@ -664,7 +671,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     || style.first_line != 0
                     || !spans.is_empty()
                     || !underline_spans.is_empty()
-                    || !link_spans.is_empty()
+                    || !guarded.is_empty()
                     || doc
                         .paragraph_numbering(&paragraph.anchor)
                         .map_err(|e| contextualize(e.to_string()))?
@@ -785,6 +792,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             .collect(),
         links,
         bookmarks,
+        bookmark_links,
         draft_sizes,
         sections: page_sections,
         section_numbering,
@@ -1283,12 +1291,19 @@ struct RunPolicy<'a> {
     bookmarks: Option<BookmarkProjection<'a>>,
 }
 
+struct ParagraphLinks<'a> {
+    paragraph: usize,
+    guarded: &'a [ResolvedBodyHyperlink],
+    external: &'a mut Vec<LinkSpan>,
+    bookmarks: &'a mut Vec<BookmarkLinkSpan>,
+}
+
 fn project_body_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
     mut colors: Option<&mut Vec<ColorSpan>>,
     mut underlines: Option<&mut Vec<UnderlineSpan>>,
-    links: Option<(&[ResolvedBodyHyperlink], &mut Vec<LinkSpan>)>,
+    mut links: Option<ParagraphLinks<'_>>,
     fields: &[ResolvedStoredInline],
     mut policy: RunPolicy<'_>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
@@ -1296,9 +1311,11 @@ fn project_body_runs(
     let mut spans: Vec<SizeSpan> = Vec::new();
     let mut end = 0u32;
     let allow_revisions = links.is_some();
-    let (guarded, mut link_spans) =
-        links.map_or((&[][..], None), |(raw, spans)| (raw, Some(spans)));
-    let mut guarded = guarded.iter().peekable();
+    let mut guarded = links
+        .as_ref()
+        .map_or(&[][..], |links| links.guarded)
+        .iter()
+        .peekable();
     let mut fields = fields.iter().peekable();
     const SIZE_MISMATCH: &str = "resolved run sizes differ from the paragraph projection";
     const FONT_MISMATCH: &str = "raw and typed direct font declarations differ";
@@ -1522,10 +1539,18 @@ fn project_body_runs(
                 }
             }
             (ImportedInlineNode::Hyperlink(link), Some(raw)) => {
-                if link.relationship_id.as_deref() != Some(&raw.relationship_id)
-                    || link.bookmark.is_some()
-                    || link.tooltip.is_some()
-                    || link.children.len() != raw.run_count
+                let target_matches = match &raw.target {
+                    ResolvedHyperlinkTarget::External {
+                        relationship_id, ..
+                    } => {
+                        link.relationship_id.as_ref() == Some(relationship_id)
+                            && link.bookmark.is_none()
+                    }
+                    ResolvedHyperlinkTarget::Bookmark(name) => {
+                        link.relationship_id.is_none() && link.bookmark.as_ref() == Some(name)
+                    }
+                };
+                if !target_matches || link.tooltip.is_some() || link.children.len() != raw.run_count
                 {
                     return Err(format!("inline {index}: {LINK_MISMATCH}"));
                 }
@@ -1539,14 +1564,24 @@ fn project_body_runs(
                 if start == end {
                     return Err(format!("inline {index}: hyperlink requires nonempty text"));
                 }
-                link_spans
-                    .as_deref_mut()
-                    .ok_or(LINK_MISMATCH)?
-                    .push(LinkSpan {
-                        start,
-                        end,
-                        target: raw.target.clone(),
-                    });
+                let links = links.as_mut().ok_or(LINK_MISMATCH)?;
+                match &raw.target {
+                    ResolvedHyperlinkTarget::External { url, .. } => {
+                        links.external.push(LinkSpan {
+                            start,
+                            end,
+                            target: url.clone(),
+                        })
+                    }
+                    ResolvedHyperlinkTarget::Bookmark(name) => {
+                        links.bookmarks.push(BookmarkLinkSpan {
+                            paragraph: links.paragraph,
+                            start,
+                            end,
+                            name: name.clone(),
+                        })
+                    }
+                }
             }
             (_, Some(_)) => return Err(format!("inline {index}: {LINK_MISMATCH}")),
             (node, None) => {
@@ -1861,7 +1896,12 @@ mod tests {
             Some(&raw.paragraphs[0]),
             None,
             None,
-            Some((&raw.hyperlinks[0], &mut Vec::new())),
+            Some(ParagraphLinks {
+                paragraph: 0,
+                guarded: &raw.hyperlinks[0],
+                external: &mut Vec::new(),
+                bookmarks: &mut Vec::new(),
+            }),
             &[],
             RunPolicy::default(),
         )

@@ -21,7 +21,7 @@ mod selection;
 mod stories;
 mod table_layout;
 mod underlines;
-pub use bookmarks::BookmarkRange;
+pub use bookmarks::{BookmarkLink, BookmarkRange};
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
 pub use footnotes::FootnoteGeometry;
 pub use glyph_colors::GlyphColorSpan;

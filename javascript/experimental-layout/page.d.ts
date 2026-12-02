@@ -267,6 +267,14 @@ export interface ExperimentalLayoutBookmarkRange {
   readonly end: number;
 }
 
+/** One same-document link: half-open source scalar offsets and the resolved body bookmark. */
+export interface ExperimentalLayoutBookmarkLink {
+  readonly paragraph: number;
+  readonly start: number;
+  readonly end: number;
+  readonly target: ExperimentalLayoutBookmarkRange;
+}
+
 /** One atomically placed body image. Geometry uses page-local 1/64 pt. */
 export interface ExperimentalLayoutImagePlacement {
   /** Zero-based position in the source body. */

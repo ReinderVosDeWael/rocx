@@ -36,7 +36,7 @@ pub use direct_faces::{
     ResolvedDirectFontParagraph, resolve_direct_font_faces, resolve_sectioned_direct_font_faces,
 };
 pub use footnotes::ResolvedFootnote;
-pub use hyperlinks::ResolvedBodyHyperlink;
+pub use hyperlinks::{ResolvedBodyHyperlink, ResolvedHyperlinkTarget};
 pub use inline_images::{ImageFormat, ResolvedBodyImage};
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
 pub use stored_fields::{ResolvedStoredInline, StoredInlineKind};

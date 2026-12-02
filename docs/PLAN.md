@@ -563,7 +563,23 @@ are read-only in layout previews. Qualify source ordering, invalid-pair
 rejection, and unrelated edit preservation across native, installed Python,
 and Wasm. The native integration test passes, including byte equality with
 the direct editor, and the independent fixtures pass OOXML/OPC validation.
-Internal links and comment ranges remain separate slices.
+The next guarded slice adds direct body bookmark hyperlinks with a bare
+`w:anchor` resolving to an exact bookmark name in the same body. The source
+and destination scalar ranges remain metadata only; reject unresolved
+targets, cluster cuts, mixed relationship/anchor links, additional internal
+link attributes, and story links. Source and destination paragraphs stay
+read-only. The native layout suite, core link guards, SVG renderer tests,
+Clippy, the installed Python 3.15 consumer, all 61 Node/Wasm parity cases,
+and strict TypeScript passed.
+Four independent fixtures and the native preview passed schema and OPC
+validation. The preview matches the direct editor byte for byte and
+preserves both link subtrees, the bookmark markers, and all non-main
+payloads. Comment ranges and navigation remain separate slices.
+On the combined #131 base `d66c6c0`, all eight focused native bookmark and
+link tests and the binding syntax checks passed. The example keeps both
+slices' modes and all page JSON fields. CLI smoke checks exercised bookmark
+inspection and exact preview preservation, rejection diagnostics,
+justification edits, and line-number output.
 
 [Guarded page borders (#47)](http://forgejo.home/reinder/rocx/issues/47)
 address the #57 catalog probe's initial `section 0: unsupported borderOffset`.

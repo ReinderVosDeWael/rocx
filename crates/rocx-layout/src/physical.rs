@@ -82,6 +82,7 @@ pub struct PhysicalSnapshot {
     pub(crate) links: PageLinks,
     #[serde(skip)]
     pub(crate) bookmarks: Vec<crate::BookmarkRange>,
+    pub(crate) bookmark_links: Vec<crate::BookmarkLink>,
     #[serde(skip)]
     pub(crate) images: PageImages,
     #[serde(skip)]
@@ -1255,6 +1256,7 @@ impl LayoutSession {
             parity_blanks,
             links: PageLinks::default(),
             bookmarks: Vec::new(),
+            bookmark_links: Vec::new(),
             images: page_images,
             underlines: Vec::new(),
             page_borders: Vec::new(),

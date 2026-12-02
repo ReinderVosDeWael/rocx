@@ -225,6 +225,7 @@ impl LayoutSession {
             page_break_paragraphs,
             links,
             bookmarks,
+            bookmark_links,
             images,
             footnotes,
             ..
@@ -256,6 +257,7 @@ impl LayoutSession {
             },
         )?;
         geometry.set_bookmarks(bookmarks)?;
+        geometry.set_bookmark_links(bookmark_links)?;
         geometry.set_page_numbering(&section_numbering)?;
         geometry.stories = stories;
         geometry.place_page_borders(&borders);
@@ -301,6 +303,7 @@ impl LayoutSession {
                 page_break_paragraphs: Vec::new(),
                 links: Vec::new(),
                 bookmarks: Vec::new(),
+                bookmark_links: Vec::new(),
                 images: Vec::new(),
                 footnotes: Vec::new(),
             })
@@ -564,7 +567,7 @@ impl BoundPages {
                 "footnote reference paragraphs are read-only in this layout profile".into(),
             );
         }
-        if self.geometry.has_hyperlink(paragraph) {
+        if self.geometry.has_hyperlink(paragraph) || self.geometry.has_bookmark_link(paragraph) {
             return Err("hyperlink paragraphs are read-only in this layout profile".into());
         }
         if self.geometry.has_bookmark(paragraph) {

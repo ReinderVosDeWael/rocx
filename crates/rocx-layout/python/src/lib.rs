@@ -494,6 +494,12 @@ impl Physical {
         serde_json::to_string(self.0.bookmarks()).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize same-document bookmark links in source body/inline order, or `"[]"`.
+    fn bookmark_links_json(&self) -> PyResult<String> {
+        serde_json::to_string(self.0.bookmark_links())
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// Serialize page-local underline paint, or return None for a missing page.
     fn page_underlines_json(&self, index: usize) -> PyResult<Option<String>> {
         self.0

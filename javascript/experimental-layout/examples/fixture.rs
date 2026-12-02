@@ -215,6 +215,7 @@ fn main() {
     let colors = color_fixture(font.clone(), font_size);
     let hyperlinks = hyperlink_fixture(font.clone(), font_size);
     let bookmarks = bookmark_fixture(font.clone(), font_size);
+    let bookmark_links = bookmark_links_fixture(font.clone(), font_size);
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let underlines = underline_fixture(font.clone(), font_size);
@@ -456,6 +457,7 @@ fn main() {
             "colors": colors,
             "hyperlinks": hyperlinks,
             "bookmarks": bookmarks,
+            "bookmarkLinks": bookmark_links,
             "images": images,
             "lineSpacing": line_spacing,
             "underlines": underlines,
@@ -877,6 +879,40 @@ fn bookmark_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!({
         "snapshot": physical_result(geometry),
         "ranges": geometry.bookmarks(),
+        "rejected": rejected,
+        "export": export
+    })
+}
+
+fn bookmark_links_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link.docx");
+    let unresolved = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link-unresolved.docx"
+    );
+    let cluster = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link-cluster.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_section_pages(input).unwrap();
+    let geometry = source.geometry();
+    let rejected = [unresolved.as_slice(), cluster.as_slice()]
+        .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = source
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({
+        "snapshot": physical_result(geometry),
+        "links": geometry.bookmark_links(),
         "rejected": rejected,
         "export": export
     })

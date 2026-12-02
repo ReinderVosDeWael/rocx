@@ -6,7 +6,13 @@ use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--bookmark-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit|--control-edit|--inline-break-edit|--justify-edit|--keep-oversized]";
+    let usage = concat!(
+        "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--bookmark-links",
+        "|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit",
+        "|--spacing-edit|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
+        "|--bookmark-link-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit",
+        "|--control-edit|--inline-break-edit|--justify-edit|--keep-oversized]"
+    );
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
     let mut insert = "!";
@@ -23,6 +29,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(mode) if mode == "--bookmarks" && args.next().is_none() => {
             let opened = LayoutSession::new(font, 768)?.open_sized_section_pages(&input)?;
             println!("{}", serde_json::to_string(opened.geometry().bookmarks())?);
+            return Ok(());
+        }
+        Some(mode) if mode == "--bookmark-links" && args.next().is_none() => {
+            let opened = LayoutSession::new(font, 768)?.open_sized_section_pages(&input)?;
+            println!(
+                "{}",
+                serde_json::to_string(opened.geometry().bookmark_links())?
+            );
             return Ok(());
         }
         Some(mode) if mode == "--edit" && args.next().is_none() => Some(TextPoint {
@@ -52,6 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if (mode == "--table-edit"
                 || mode == "--image-edit"
                 || mode == "--spacing-edit"
+                || mode == "--bookmark-link-edit"
                 || mode == "--footnote-edit")
                 && args.next().is_none() =>
         {
