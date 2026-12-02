@@ -410,7 +410,17 @@ try {
   await keyboard(keyDown("\uE008"), ...tap("\uE012"), keyUp("\uE008"));
   await waitFor(() => document.querySelector(".selection") &&
     document.querySelector("#status").textContent.endsWith("scalar offset 17"), "Shift+Left selects Y");
-  await keyboard(...tap("Z"), ...tap("\uE003"), ...tap("\uE012"), ...tap("\uE017"));
+  await keyboard(...tap("Z"), ...tap("\uE003"));
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 16") &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 17"), "replace Y and erase Z");
+  await keyboard(...tap("\uE012"));
+  await waitFor(() => !document.querySelector("#apply").disabled, "left navigation resolves");
+  // At a soft wrap, Left can move to the other visual stop at the same scalar.
+  if (await evaluate(() => document.querySelector("#status").textContent.endsWith("scalar offset 17"))) {
+    await keyboard(...tap("\uE012"));
+  }
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("scalar offset 16"), "move before X");
+  await keyboard(...tap("\uE017"));
   await waitFor(() => document.querySelector("#status").textContent.includes("draft 17") &&
     document.querySelector("#status").textContent.endsWith("scalar offset 16") &&
     document.querySelector(".caret") && !document.querySelector(".selection"), "typed replacement and both erase keys");
