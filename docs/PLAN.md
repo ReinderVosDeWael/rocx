@@ -149,6 +149,23 @@ display capture. Record real same-frame ink and caret samples and latency
 on the target display before claiming #64 acceptance; timing for bursts
 and larger editing workloads is still unmeasured.
 
+The [#65](http://forgejo.home/reinder/rocx/issues/65) table increment paints
+fixed-grid cells from page-local fragments in the shared Rust and Wasm SVG
+painter. Match reference layering after list labels and before images, with
+no grid/fill paint or body offsets. Native and Wasm witnesses cover table-only
+pages, horizontal spans, repeated headers, vertical merges, split rows, and
+a zero-height merge continuation on a sheet with an embedded image.
+Rust 1.88 passed all 190 layout and 21 renderer tests, and the new fixture
+passed independent readback and Transitional schema/OPC validation. A clean
+Node/Wasm run matched 15 table-scene SVG sheets byte for byte with native
+Rust; all 60 layout parity cases, 41 demo tests and strict TypeScript passed.
+On the `f9071204` integration base, standalone Firefox 161 matched 49 SVGs
+and 39 renderer diagnostics across 19 fixtures, with 48 decoded raster
+checks. The six table scenes also matched native cell and fragment geometry,
+with no table text in body hits, carets or selections. The combined Node
+run passed 61 layout parity cases and 49 demo tests. The table demo remains
+on its reference painter pending integrated presentation qualification.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates

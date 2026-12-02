@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rocx_layout::{LayoutSession, PageSpec, PhysicalSnapshot, StoryKind};
+use rocx_layout::{Affinity, LayoutSession, PageSpec, StoryKind, TextPoint};
 use rocx_render::{Layer, PagePainter, RenderError};
 use roxmltree::{Document, Node};
 
@@ -728,33 +728,183 @@ fn footnote_markers_and_stories_paint_without_becoming_body_hits() {
 }
 
 #[test]
-fn rejects_unqualified_layers_instead_of_silently_exporting_partial_ink() {
+fn tables_paint_only_placed_cell_lines_without_adding_body_offsets() {
     let mut layout = session();
     let mut painter = PagePainter::default();
-    let fixtures: &[(Layer, &[u8])] = &[
-        (Layer::Tables, fixture!("physical-fixed-grid-table")),
-        (Layer::Links, fixture!("physical-direct-hyperlink")),
+    let face = ttf_parser::Face::parse(FONT, 0).unwrap();
+    let fixtures: &[(&[u8], usize)] = &[
+        (fixture!("physical-fixed-grid-table"), 3),
+        (fixture!("physical-horizontal-table-span"), 2),
+        (fixture!("physical-vertical-table-merge"), 3),
+        (fixture!("physical-repeated-table-headers"), 4),
+        (fixture!("physical-table-row-fragments"), 2),
     ];
-    for &(layer, bytes) in fixtures {
+    for &(bytes, pages) in fixtures {
         let opened = layout.open_sized_section_pages(bytes).unwrap();
         let geometry = opened.geometry();
-        let check = |snapshot: &PhysicalSnapshot, page| match layer {
-            Layer::Tables => !snapshot.page_table_rows(page).unwrap().is_empty(),
-            Layer::Links => !snapshot.page_links(page).unwrap().is_empty(),
-            Layer::Header
-            | Layer::Footer
-            | Layer::Images
-            | Layer::ListLabels
-            | Layer::Footnotes => unreachable!(),
-        };
-        let page = (0..geometry.rows.len())
-            .find(|&page| check(geometry, page))
-            .unwrap();
+        assert_eq!(geometry.rows.len(), pages);
+        let point = |paragraph, offset| TextPoint { paragraph, offset };
+        let selection = || geometry.selection_rects(point(0, 0), point(2, 5)).unwrap();
+        let before = selection();
+        assert_eq!(before.len(), 2, "select only Before and After");
         assert_eq!(
-            painter.paint_page_svg(&layout, geometry, page),
-            Err(RenderError::UnsupportedLayer { page, layer })
+            before.iter().map(|rect| rect.page).collect::<Vec<_>>(),
+            [0, pages - 1]
         );
+        assert_eq!(geometry.caret_box(point(1, 0), Affinity::Downstream), None);
+        for page in 0..pages {
+            let svg = painter.paint_page_svg(&layout, geometry, page).unwrap();
+            assert_eq!(
+                painter.paint_page_svg(&layout, geometry, page).unwrap(),
+                svg
+            );
+            let doc = Document::parse(&svg).unwrap();
+            let rows = geometry.page_table_rows(page).unwrap();
+            let groups = elements(&doc, "g")
+                .filter(|node| node.has_attribute("data-table-row"))
+                .collect::<Vec<_>>();
+            assert_eq!(groups.len(), rows.len());
+            assert_eq!(
+                elements(&doc, "rect").count(),
+                1,
+                "only the paper, no grid or fills"
+            );
+            assert_eq!(elements(&doc, "text").count(), 0);
+            if let Some(group) = groups.first() {
+                let table_layer = group.parent_element().unwrap();
+                let body_layer = table_layer.prev_sibling_element().unwrap();
+                assert_eq!(body_layer.attribute("fill"), Some("black"));
+                assert_eq!(
+                    body_layer.first_element_child().is_none(),
+                    geometry.rows[page].is_empty()
+                );
+                assert_eq!(table_layer.attribute("pointer-events"), Some("none"));
+                assert_eq!(table_layer.attribute("fill"), Some("black"));
+            }
+            for (group, row) in groups.into_iter().zip(rows) {
+                for (key, expected) in [
+                    ("data-table-row", row.row),
+                    ("data-body-index", row.body_index),
+                    ("data-fragment-start", row.fragment_start),
+                    ("data-fragment-end", row.fragment_end),
+                ] {
+                    assert_eq!(group.attribute(key), Some(expected.to_string().as_str()));
+                }
+                assert_eq!(
+                    group.attribute("data-repeated-header"),
+                    row.repeated_header.then_some("true")
+                );
+                let cells = group
+                    .children()
+                    .filter(Node::is_element)
+                    .collect::<Vec<_>>();
+                assert_eq!(cells.len(), row.cells.len());
+                for (index, (node, cell)) in cells.into_iter().zip(&row.cells).enumerate() {
+                    assert_eq!(
+                        node.attribute("data-table-cell"),
+                        Some(index.to_string().as_str())
+                    );
+                    let span = (cell.row_span != 1).then(|| cell.row_span.to_string());
+                    assert_eq!(node.attribute("data-table-row-span"), span.as_deref());
+                    let mut ink = node.children().filter(|node| node.has_tag_name("use"));
+                    for placed in &cell.rows {
+                        assert_eq!(geometry.hit_test(page, placed.x, placed.top), None);
+                        for glyph in &cell.lines[placed.line].glyphs {
+                            let id = glyph.id.try_into().unwrap();
+                            if face.glyph_bounding_box(ttf_parser::GlyphId(id)).is_none() {
+                                continue;
+                            }
+                            let glyph_ink = ink.next().expect("missing placed cell glyph");
+                            let scale = f64::from(glyph.font_size) / f64::from(face.units_per_em());
+                            let href = format!("#f0g{id}");
+                            let transform = format!(
+                                "translate({} {}) scale({scale} -{scale})",
+                                placed.x + glyph.x,
+                                placed.baseline + glyph.y
+                            );
+                            assert_eq!(glyph_ink.attribute("href"), Some(href.as_str()));
+                            assert_eq!(glyph_ink.attribute("transform"), Some(transform.as_str()));
+                        }
+                    }
+                    assert!(
+                        ink.next().is_none(),
+                        "must not duplicate or add unplaced glyphs"
+                    );
+                }
+            }
+        }
+        assert_eq!(selection(), before);
     }
+}
+
+#[test]
+fn table_layer_keeps_zero_height_continuations_and_precedes_image_ink() {
+    let mut layout = session();
+    let opened = layout
+        .open_sized_section_pages(fixture!("physical-renderer-table-layers"))
+        .unwrap();
+    let geometry = opened.geometry();
+    assert_eq!(geometry.rows.len(), 1);
+    assert_eq!(geometry.page_images(0).unwrap().len(), 1);
+    let [restart, continuation] = geometry.page_table_rows(0).unwrap() else {
+        panic!("expected a restart and its covered row");
+    };
+    assert!(restart.bottom > restart.top);
+    assert_eq!(continuation.top, continuation.bottom);
+    let svg = PagePainter::default()
+        .paint_page_svg(&layout, geometry, 0)
+        .unwrap();
+    let doc = Document::parse(&svg).unwrap();
+    let layer = elements(&doc, "g")
+        .find(|node| node.has_attribute("pointer-events"))
+        .unwrap();
+    let mut rows = layer.children().filter(Node::is_element);
+    let restart = rows.next().unwrap();
+    let continuation = rows.next().unwrap();
+    assert!(rows.next().is_none());
+    assert_eq!(
+        restart
+            .descendants()
+            .filter(|node| node.has_tag_name("use"))
+            .count(),
+        8
+    );
+    assert_eq!(
+        continuation
+            .children()
+            .filter(|node| node.attribute("data-table-row-span") == Some("0"))
+            .count(),
+        2
+    );
+    assert!(
+        !continuation
+            .descendants()
+            .any(|node| node.has_tag_name("use"))
+    );
+    assert_eq!(
+        layer.next_sibling_element().unwrap().attribute("href"),
+        Some("#m0")
+    );
+}
+
+#[test]
+fn rejects_links_instead_of_silently_exporting_partial_ink() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let opened = layout
+        .open_sized_section_pages(fixture!("physical-direct-hyperlink"))
+        .unwrap();
+    let geometry = opened.geometry();
+    let page = (0..geometry.rows.len())
+        .find(|&page| !geometry.page_links(page).unwrap().is_empty())
+        .unwrap();
+    assert_eq!(
+        painter.paint_page_svg(&layout, geometry, page),
+        Err(RenderError::UnsupportedLayer {
+            page,
+            layer: Layer::Links,
+        })
+    );
 }
 
 #[test]

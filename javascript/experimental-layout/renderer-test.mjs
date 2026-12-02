@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const [glue, fontPath, fixtureDir, svgPath, firstSectionSvg, secondSectionSvg, colorsSvg,
@@ -21,7 +21,7 @@ const sections = session.openSizedSectionPages(await load("physical-next-page-se
 const mixed = session.openSizedSectionPages(await load("physical-renderer-mixed-sections"));
 const colors = session.openSizedSectionPages(await load("physical-direct-run-colors"));
 const underlines = session.openSizedSectionPages(await load("physical-direct-underlines"));
-const unsupported = session.openSizedSectionPages(await load("physical-fixed-grid-table"));
+const linked = session.openSizedSectionPages(await load("physical-direct-hyperlink"));
 const png = session.openSizedSectionPages(await load("physical-inline-png"));
 const jpeg = session.openSizedSectionPages(await load("physical-inline-jpeg"));
 const bordered = session.openSizedSectionPages(await load("physical-page-borders"));
@@ -36,7 +36,7 @@ const sectionPages = sections.geometry();
 const mixedPages = mixed.geometry();
 const coloredPages = colors.geometry();
 const underlinedPages = underlines.geometry();
-const withTable = unsupported.geometry();
+const withLinks = linked.geometry();
 const pngPages = png.geometry();
 const jpegPages = jpeg.geometry();
 const withBorders = bordered.geometry();
@@ -76,10 +76,34 @@ try {
   assert.deepEqual(session.cacheStats, cacheStats);
   assert.throws(() => session.paintPageSvg(page, page.pageCount), { name: "PageOutOfRange" });
   assert.throws(() => foreignSession.paintPageSvg(page, 0), { name: "ForeignSnapshot" });
-  const tablePage = Array.from({ length: withTable.pageCount }, (_, i) => i)
-    .find(i => withTable.pageTableRows(i)?.length);
-  assert.notEqual(tablePage, undefined);
-  assert.throws(() => session.paintPageSvg(withTable, tablePage), { name: "UnsupportedLayer", message: /Tables/ });
+  for (const scene of ["fixed-grid-table", "horizontal-table-span", "vertical-table-merge",
+    "repeated-table-headers", "table-row-fragments", "renderer-table-layers"]) {
+    const opened = session.openSizedSectionPages(await load(`physical-${scene}`));
+    const snapshot = opened.geometry();
+    try {
+      const selection = () => snapshot.selectionRects({ paragraph: 0, offset: 0 }, { paragraph: 2, offset: 5 });
+      const before = selection();
+      assert.deepEqual(before.map(rect => rect.page), [0, snapshot.pageCount - 1]);
+      assert.equal(snapshot.caretBox({ paragraph: 1, offset: 0 }, "downstream"), undefined);
+      for (let i = 0; i < snapshot.pageCount; i++) {
+        const expected = await readFile(join(dirname(svgPath), `${scene}-${i}.svg`), "utf8");
+        assert.equal(session.paintPageSvg(snapshot, i), expected, `${scene} page ${i}`);
+        for (const row of snapshot.pageTableRows(i)) {
+          for (const cell of row.cells) {
+            for (const line of cell.rows) assert.equal(snapshot.hitTest(i, line.x, line.top), undefined);
+          }
+        }
+      }
+      assert.deepEqual(selection(), before);
+    } finally {
+      snapshot.free();
+      opened.free();
+    }
+  }
+  const linkPage = Array.from({ length: withLinks.pageCount }, (_, i) => i)
+    .find(i => withLinks.pageLinks(i)?.length);
+  assert.notEqual(linkPage, undefined);
+  assert.throws(() => session.paintPageSvg(withLinks, linkPage), { name: "UnsupportedLayer", message: /Links/ });
   for (const [pages, path, mime] of [[pngPages, pngSvg, "image/png"], [jpegPages, jpegSvg, "image/jpeg"]]) {
     const expected = await readFile(path, "utf8");
     const svg = session.paintPageSvg(pages, 1);
@@ -145,13 +169,13 @@ try {
   withBorders.free();
   jpegPages.free();
   pngPages.free();
-  withTable.free();
+  withLinks.free();
   underlinedPages.free();
   coloredPages.free();
   sectionPages.free();
   mixedPages.free();
   page.free();
-  unsupported.free();
+  linked.free();
   jpeg.free();
   png.free();
   bordered.free();

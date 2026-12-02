@@ -30,11 +30,14 @@ variants, and draws generated column separators and list labels from
 physical coordinates without adding source offsets.
 Footnote markers and note stories use their separate layout geometry,
 including stacked notes and notes that move to another sheet with
-their references.
-If a page has tables or links, it returns
-`UnsupportedLayer` instead of exporting partial ink. The renderer does
-not open DOCX files, shape, wrap, edit, or calculate selection and caret
-overlays.
+their references. Fixed-grid table fragments paint black cell glyphs
+after list labels and before images, matching the browser reference
+painter. Continued rows paint only their placed lines, repeated headers
+paint once per placed copy, and vertical-merge continuations add no ink.
+Tables add neither grid/fill paint nor body text offsets.
+If a page has links, it returns `UnsupportedLayer` instead of exporting
+partial ink. The renderer does not open DOCX files, shape, wrap, edit, or
+calculate selection and caret overlays.
 
 From the repository root, draw page two of the independent fixture (the
 example opens the file before invoking the painter):
@@ -50,6 +53,12 @@ cargo test --locked -p rocx-render --all-targets
 `python-docx`. Its two differently sized sheets each have 12 pt and
 19.5 pt runs on the same baseline. The renderer tests check both sheets'
 SVG transforms and compare their bytes between native Rust and Wasm.
+
+`physical-renderer-table-layers.docx` independently combines a fixed-grid
+table with a PNG on one sheet. The doubly merged row has two empty
+continuations and no extra height; its restart row already reserves enough
+for both cells. The tests also verify that image ink follows the table layer.
+
 The [cross-target consumer check](../../docs/RENDERER-LAYERS.md#cross-target-consumer-check-67)
 also compares physical geometry and typed diagnostics in Firefox and verifies
 decoded pixels independently of SVG byte equality.
