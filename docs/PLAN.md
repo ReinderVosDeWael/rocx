@@ -203,6 +203,16 @@ standalone Firefox consumer matched 52 SVGs and 40 diagnostics across 20
 fixtures and decoded all 52 sheets. Independent fixture readback verified
 the original and alternate packages differ only in the relationship target.
 
+On the #138 integration base (`1c3573e9`), the standalone native and Firefox
+consumer also checks default and colored margin stories: inherited part
+selection, row placement, and authored RGB in the decoded margins. The
+decimal-list witness now requires inert label pixels next to a valid body
+stop and no repeated label on a wrapped row. The existing table, note,
+image, and parity-blank witnesses are unchanged. From one clean target,
+Firefox 161 matched 59 native SVGs and 44 diagnostics across 22 fixtures,
+decoded all 59 sheets, and all 22 native renderer tests passed. This is
+layer evidence, not a viewer-fidelity or integrated-demo gate.
+
 ## Browser draft text input (Forgejo #63)
 
 On the #112 baseline `3068715`, focus a native text control at the
@@ -252,6 +262,14 @@ soft-wrapped selection with a combining accent and astral scalar; it
 also checked the source view after edits, cancel, and ink eviction.
 Rich reading order, screen-reader interaction, and browser memory
 measurement remain separate qualification work.
+
+The [long-document Firefox witness](BROWSER-VIEWPORT-RECORD.md) on exact
+#138 `1c3573e9` exercises scroll jumps and CSS zoom, caret and source
+retention, cross-page copy, and drafts changing with real old paints in
+flight. Record decoded DOM timing, payload bytes and sampled Firefox
+process RSS as proxies; keep physical-display M1, richer reading order,
+and isolated memory/reclamation qualification open. Keep page-level paint
+invalidation for this guarded workload pending representative measurements.
 
 ## Interactive working text (#98, landed)
 

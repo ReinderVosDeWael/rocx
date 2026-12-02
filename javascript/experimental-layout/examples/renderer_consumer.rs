@@ -1,12 +1,27 @@
 //! Native reference for the standalone Firefox renderer qualification.
 use std::{io, path::Path};
 
-use rocx_layout::LayoutSession;
+use rocx_layout::{LayoutSession, Row, StoryKind};
 use rocx_render::{PagePainter, RenderError};
 use serde_json::{Value, json};
 
 fn diagnostic(error: RenderError) -> Value {
     json!({ "name": error.code(), "message": error.to_string() })
+}
+
+fn row_words(rows: &[Row]) -> Vec<i32> {
+    rows.iter()
+        .flat_map(|row| {
+            [
+                row.paragraph as i32,
+                row.line as i32,
+                row.x,
+                row.top,
+                row.baseline,
+                row.bottom,
+            ]
+        })
+        .collect()
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -34,18 +49,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 let metrics = snapshot.page_metrics(index).unwrap();
                 let spec = metrics.spec;
-                let rows: Vec<_> = rows
-                    .iter()
-                    .flat_map(|row| {
-                        [
-                            row.paragraph as i32,
-                            row.line as i32,
-                            row.x,
-                            row.top,
-                            row.baseline,
-                            row.bottom,
-                        ]
+                let stories = [StoryKind::Header, StoryKind::Footer].map(|kind| {
+                    snapshot.page_story(index, kind).map(|story| {
+                        json!({
+                            "partName": story.part_name,
+                            "inherited": story.inherited,
+                            "rows": row_words(&story.rows),
+                            "glyphColors": story.glyph_colors,
+                        })
                     })
+                });
+                let labels: Vec<_> = snapshot
+                    .page_list_labels(index)
+                    .unwrap()
+                    .iter()
+                    .map(|label| (label.paragraph, &label.text, label.x, label.baseline))
                     .collect();
                 json!({
                     "metrics": {
@@ -57,7 +75,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "spaceBefore": spec.space_before, "spaceAfter": spec.space_after,
                         },
                     },
-                    "rows": rows,
+                    "rows": row_words(rows),
+                    "stories": stories,
+                    "listLabels": labels,
                     "tableRows": snapshot.page_table_rows(index),
                     "links": snapshot.page_links(index),
                     "parityBlank": snapshot.is_parity_blank(index),

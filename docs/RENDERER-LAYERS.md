@@ -43,7 +43,8 @@ view; clicks and drags remain body interactions and do not navigate.
 | `physical-direct-underlines.docx` | Body page with underlined runs | Underline geometry follows the layout segments; plain runs remain undecorated. |
 | `physical-default-page-stories.docx` | Later sheet with inherited margin stories | Verify both margin stories, separate from body ink and hits. |
 | `physical-variant-page-stories.docx` | First and even sheets with distinct stories | Verify chosen story text and location; unused variants do not paint. |
-| `physical-decimal-lists.docx` | Page with two list instances | Verify labels in the gutter, without adding source text stops. |
+| `physical-colored-page-stories.docx` | First, even, default, and inherited first sheets | Decode the authored RGB in selected story rows only; preserve the default-black footer run and keep the story ink inert. |
+| `physical-decimal-lists.docx` | Page with two list instances | Verify label ink at first-row baselines, a white continuation gutter, and an inert gutter hit beside a valid body start. |
 | `physical-repeated-table-headers.docx` | Continuation with a repeated leading row | The header paints again without becoming a different source row. |
 | `physical-fixed-grid-table.docx` | Table-only page | Cell text is visible; body caret remains absent. |
 | `physical-horizontal-table-span.docx` | Page with a cell spanning both columns | A single line paints across the original column seam. |
@@ -87,15 +88,17 @@ qualification run, not another worktree's build output.
 
 The consumer uses real Wasm imports and Firefox SVG decoding without the demo
 or its fallback painter. It compares SVG bytes, page count, section metrics,
-body row placement, table fragment and cell geometry, link metadata, and
-parity flags. It checks body-only hits, carets and selection in the table and
-link fixtures, and exact renderer errors for a missing page and a foreign
-snapshot, followed by a successful retry. Canvas probes check fixture colors,
-underlines, margin stories, border visibility, stretched PNG/JPEG, a column
-rule, list gutters, stacked/spilled note ink, opaque white parity sheets,
-and cell-line ink in the fixed-grid table scenes. Both wrapped link fragments
-must also have glyph pixels and no demo marking. The probes check regions
-rather than pinning browser antialiasing across versions.
+body row placement, selected margin stories and list label geometry, table
+fragment and cell geometry, link metadata, and parity flags. It checks body-only
+hits, carets and selection in the table and link fixtures, and exact renderer
+errors for a missing page and a foreign snapshot, followed by a successful
+retry. Canvas probes check fixture colors, underlines, inherited margin stories
+and authored story RGB, border visibility, stretched PNG/JPEG, a column rule,
+list gutters, stacked/spilled note ink, opaque white parity sheets, and
+cell-line ink in the fixed-grid table scenes. Decoded margin and list label ink
+must not resolve to a body hit. Both wrapped link fragments must also have glyph
+pixels and no demo marking. The probes check regions rather than pinning
+browser antialiasing across versions.
 
 Run the adapter's [native/Node Wasm layout and edit/export check](../javascript/experimental-layout/README.md)
 separately: its `test.mjs` compares complete DOCX preview and working-export

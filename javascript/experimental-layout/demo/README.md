@@ -286,6 +286,43 @@ the package APIs, and consecutive downloads capture distinct revisions.
 It logs `apply` and `exportDocx` timings separately; the tiny fixture and
 browser clock granularity make these observations, not performance limits.
 
+## Long-document viewport witness (#66)
+
+Run the bounded Firefox diagnostic separately from the full browser smoke:
+
+```sh
+(
+  set -eu
+  scratch=$(mktemp -d /tmp/opencode/rocx-viewport.XXXXXXXX)
+  trap 'rm -r -- "$scratch"' EXIT
+  CARGO_TARGET_DIR="$scratch/target" CARGO_BUILD_JOBS=2 \
+    CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_RELEASE_DEBUG=0 \
+    .venv/bin/python tools/serve_layout_demo.py --viewport-witness
+)
+```
+
+It needs the same build, Firefox, GeckoDriver, Node and `python-docx`
+prerequisites as the smoke, plus Linux `ps` for sampled process RSS. The
+launcher generates a long variant of `working-text.docx` only in the staging
+directory. The demo code is unchanged; a test-only preload observes real
+worker replies, decode promises, and DOM mounts. The run checks 100%/200%
+CSS zoom, distant jumps, paint after eviction, retained caret/input, exact
+source order and cross-page clipboard text. It deliberately postpones four
+old replies or decode completions during each of edit, cancel and reopen,
+then checks that none installs stale ink.
+
+The JSON timings are action-to-animation-callback observations of visible,
+decoded DOM images, not display latency. `first` starts at the long DOCX
+open, after the fixed sample has initialized Wasm. `coldJump` visits a
+previously unrequested middle page, zoom checks the retained image, and
+`evictedRevisit` requests and decodes the same page again in the same
+session. This does not control the browser's internal decode or data-URL
+caches. SVG sizes count UTF-8 payload bytes before URL encoding, not retained
+decoded image bytes. Summed Firefox process-tree RSS includes the browser
+environment, can double-count shared mappings, and can miss short peaks; it
+does not isolate Wasm, JS, image caches, surfaces or GPU memory.
+See the [qualification record](../../../docs/BROWSER-VIEWPORT-RECORD.md).
+
 For a manual IME check, use a desktop input method that can commit text
 supported by the fixture's pinned font and layout profile. Select text in the
 editable paragraph, start composition, and check candidate position at the

@@ -69,16 +69,19 @@ async function raster(svg, spec) {
       const i = 4 * (Math.floor(y * SCALE) * canvas.width + Math.floor(x * SCALE));
       return data.subarray(i, i + 4);
     };
-    const count = (match, [x0, y0, x1, y1] = [0, 0, w, h]) => {
+    const scan = (match, [x0, y0, x1, y1] = [0, 0, w, h], first = false) => {
       let total = 0;
       for (let y = Math.ceil(Math.max(0, y0) * SCALE); y < Math.floor(Math.min(h, y1) * SCALE); y++) {
         for (let x = Math.ceil(Math.max(0, x0) * SCALE); x < Math.floor(Math.min(w, x1) * SCALE); x++) {
-          if (match(...sample(x / SCALE, y / SCALE))) total++;
+          if (match(...sample(x / SCALE, y / SCALE))) {
+            if (first) return [(x + 0.5) * 64 / SCALE, (y + 0.5) * 64 / SCALE];
+            total++;
+          }
         }
       }
-      return total;
+      return first ? undefined : total;
     };
-    return { w, h, sample, count };
+    return { w, h, sample, count: scan, find: (match, bounds) => scan(match, bounds, true) };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -131,9 +134,61 @@ function tableWitness(name, geometry, page, image) {
   return rows.length ? name : "plain-body";
 }
 
+function inertInk(geometry, page, image, bounds, match, label) {
+  const point = image.find(match, bounds);
+  check(point, `missing ${label} ink`);
+  equal(geometry.hitTest(page, ...point), undefined, `${label} ink leaked a body hit`);
+}
+
+function storyWitness(name, geometry, page, { section, spec }, image) {
+  // Sheet prediction from variant-page-stories.md; RGB from generate_colored_page_stories.py.
+  const colored = name === "colored-page-stories";
+  const red = color(192, 32, 48), blue = color(32, 80, 176), violet = color(99, 48, 153);
+  const headerPart = colored ? [2, 3, 1, 2][page] : 1;
+  const headerRows = colored ? [[red], [blue], [red, blue], [red]][page]
+    : section === 0 ? [dark, dark] : [dark];
+  const footerRows = !colored || page === 2 ? [colored ? violet : dark] : [];
+  const bodyBottom = image.h - pt(spec.bottom);
+  for (const [kind, rows, band] of [
+    ["header", headerRows, [0, pt(spec.top)]],
+    ["footer", footerRows, [bodyBottom, image.h]],
+  ]) {
+    const story = geometry.pageStory(page, kind);
+    if (!rows.length) {
+      equal(story, undefined, `unselected ${kind} story`);
+      equal(image.count(dark, [0, band[0], image.w, band[1]]), 0, `unselected ${kind} ink`);
+      continue;
+    }
+    equal(story?.inherited, section === 1, `${kind} inheritance`);
+    equal(story.partName, `word/${kind}${kind === "header" ? headerPart : 1}.xml`, `${kind} part`);
+    equal(story.geometry.rows.length, rows.length * 6, `${kind} row count`);
+    rows.forEach((expectedInk, i) => {
+      const [, , x, top, , bottom] = story.geometry.rows.slice(i * 6, i * 6 + 6);
+      equal(x, spec.left, `${kind} left margin`);
+      check(pt(top) >= band[0] && pt(bottom) <= band[1], `${kind} row escapes its band`);
+      const bounds = [pt(x), pt(top), image.w - pt(spec.right), pt(bottom)];
+      inertInk(geometry, page, image, bounds, expectedInk, `${kind} row ${i}`);
+      if (colored) {
+        for (const unused of [red, blue, violet].filter(match => match !== expectedInk)) {
+          equal(image.count(unused, bounds), 0, `unexpected RGB on ${kind} row ${i}`);
+        }
+        if (kind === "footer") {
+          inertInk(geometry, page, image, bounds, color(0, 0, 0), "default-black footer run");
+        }
+      }
+    });
+  }
+  if (colored) {
+    equal(image.count((...rgb) => red(...rgb) || blue(...rgb) || violet(...rgb),
+      [0, pt(spec.top), image.w, bodyBottom]), 0, "story RGB leaked into body ink");
+  }
+  return section === 1 ? name : "local-story";
+}
+
 // Expectations are from the independent DOCX fixture descriptions and generators,
 // not native SVG sampling. Return one witness per successfully decoded page.
-async function witness(name, geometry, page, spec, svg) {
+async function witness(name, geometry, page, metrics, svg) {
+  const { spec } = metrics;
   const image = await raster(svg, spec);
   const { w, h, sample, count } = image;
   check(color(255, 255, 255, 0)(...sample(1, 1)) && sample(1, 1)[3] === 255, "missing white paper");
@@ -145,6 +200,8 @@ async function witness(name, geometry, page, spec, svg) {
   check(count(dark) > 0, "unexpected empty sheet");
   if (Object.hasOwn(tableScenes, name)) {
     return tableWitness(name, geometry, page, image);
+  } else if (name === "default-page-stories" || name === "colored-page-stories") {
+    return storyWitness(name, geometry, page, metrics, image);
   } else if (name.startsWith("direct-hyperlink")) {
     const links = geometry.pageLinks(page);
     equal(links.map(({ paragraph, start, end, target }) => [paragraph, start, end, target]),
@@ -200,10 +257,27 @@ async function witness(name, geometry, page, spec, svg) {
     equal(count(dark, [39.5, 30, 40.5, 35]) > 0, page === 0, "gutter rule after last occupied row");
   } else if (name === "decimal-lists") {
     const labels = geometry.pageListLabels(page);
-    equal(labels.map(label => label.text), ["1.", "2.", "1.", "3.", "2."], "displayed list counters");
-    for (const { baseline, x } of labels) {
-      check(count(dark, [pt(x), pt(baseline) - 10, 39, pt(baseline) + 1]) > 0, "missing list gutter ink");
+    equal(labels.map(({ paragraph, text }) => [paragraph, text]),
+      [[1, "1."], [3, "2."], [4, "1."], [5, "3."], [6, "2."]], "displayed list counters");
+    const { rows } = geometry.page(page);
+    let continuations = 0;
+    for (let i = 0; i < rows.length; i += 6) {
+      const [paragraph, line, x, top, baseline, bottom] = rows.slice(i, i + 6);
+      const label = labels.find(label => label.paragraph === paragraph);
+      if (!label) continue;
+      // Authored 10pt margin, 30pt body indent, and 24pt hanging indent.
+      equal([pt(label.x), pt(x)], [16, 40], "label and list text origins");
+      const bounds = [pt(label.x), pt(top), pt(x), pt(bottom)];
+      if (line === 0) {
+        equal(label.baseline, baseline, "label and first body baseline");
+        inertInk(geometry, page, image, bounds, dark, "list gutter");
+        equal(geometry.hitPosition(page, x, top)?.point, { paragraph, offset: 0 }, "first body stop");
+      } else {
+        equal(count(dark, bounds), 0, "wrapped list row repeated the label");
+        continuations++;
+      }
     }
+    check(continuations > 0, "fixture never wrapped a list item");
   } else if (name.startsWith("multiple-footnotes")) {
     const notes = JSON.parse(geometry.pageFootnotesJson(page));
     const expected = name.endsWith("-spill") ? [[1], [2]] : [[1, 2]];
@@ -235,6 +309,9 @@ window.rendererQualification = (async () => {
       const name = ref.file.replace(/^physical-/, "").replace(/\.docx$/, "");
       try {
         equal(geometry.pageCount, ref.pages.length, `${name}: page count`);
+        if (name === "default-page-stories" || name === "colored-page-stories") {
+          equal(geometry.pageCount, name === "default-page-stories" ? 3 : 4, "authored story fixture page count");
+        }
         if (Object.hasOwn(tableScenes, name)) {
           equal(geometry.pageCount, tableScenes[name].length, "authored table fixture page count");
           const before = { paragraph: 0, offset: 0 }, after = { paragraph: 2, offset: 5 };
@@ -252,6 +329,15 @@ window.rendererQualification = (async () => {
             const metrics = geometry.pageMetrics(page);
             equal(metrics, expected.metrics, "sheet metrics");
             equal([...geometry.page(page).rows], expected.rows, "body row geometry");
+            equal(["header", "footer"].map(kind => {
+              const story = geometry.pageStory(page, kind);
+              return story ? {
+                partName: story.partName, inherited: story.inherited,
+                rows: [...story.geometry.rows], glyphColors: story.glyphColors,
+              } : null;
+            }), expected.stories, "selected margin story geometry");
+            equal(geometry.pageListLabels(page).map(({ paragraph, text, x, baseline }) =>
+              [paragraph, text, x, baseline]), expected.listLabels, "list label geometry");
             equal(geometry.pageTableRows(page), expected.tableRows, "table fragment and cell geometry");
             equal(geometry.pageLinks(page), expected.links, "page link metadata");
             equal(geometry.isParityBlank(page), expected.parityBlank, "parity");
@@ -261,7 +347,7 @@ window.rendererQualification = (async () => {
             if (name === "direct-hyperlink") originalLinkInk[page] = svg;
             if (name === "direct-hyperlink-alternate") equal(svg, originalLinkInk[page], "target-only ink parity");
             painted++;
-            const feature = await witness(name, geometry, page, metrics.spec, svg);
+            const feature = await witness(name, geometry, page, metrics, svg);
             if (feature) {
               witnesses.add(feature);
               rasters++;
@@ -283,6 +369,7 @@ window.rendererQualification = (async () => {
     session.free();
   }
   for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg",
+    "default-page-stories", "colored-page-stories", "decimal-lists",
     "direct-hyperlink", "direct-hyperlink-alternate", ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);
   }
