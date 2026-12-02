@@ -199,6 +199,8 @@ const keyUp = (value) => ({ type: "keyUp", value });
 const tap = (key) => [keyDown(key), keyUp(key)];
 
 const click = (selector) => evaluate((selector) => document.querySelector(selector).click(), selector);
+const sourceParagraphs = () => evaluate(() =>
+  Array.from(document.querySelectorAll("#source-text:not([hidden]) #source-paragraphs > p"), (p) => p.textContent));
 const choose = async (from, to = from) => {
   await waitForInk();
   await mouse(move(from), down, move(to), up);
@@ -439,6 +441,9 @@ try {
   await waitForInk();
   assert.equal(await evaluate(() => document.querySelector("svg.docx").getAttribute("viewBox")),
     "0 0 4163 4608");
+  const originalSource = ["Ae\u0301😀B", "Keep", "", "two runs", "one\ntwo"];
+  assert.deepEqual(await sourceParagraphs(), originalSource);
+  assert.equal(await evaluate(() => document.querySelector("#pages").getAttribute("aria-hidden")), "true");
   await saveDownload("original");
 
   // These physical coordinates target the fixture at its pinned 12 pt.
@@ -456,6 +461,29 @@ try {
   await saveDownload("insert");
   await waitForInk();
   const panelInsertInk = await evaluate(() => document.querySelector("img.page-ink").src);
+  assert.deepEqual(await sourceParagraphs(), ["Ae\u0301😀 small wordsB", ...originalSource.slice(1)]);
+
+  // Reverse-select from the terminal caret on the second row through the
+  // combining cluster and astral scalar on the first. Read the actual
+  // clipboard, not data from a simulated ClipboardEvent.
+  await choose(await evaluate(pagePoint, 0, 52, 40), await evaluate(pagePoint, 0, 18, 12));
+  assert.match(await evaluate(() => document.querySelector("#status").textContent), /scalar offset 1$/);
+  assert.ok(await evaluate(() => document.querySelectorAll(".selection").length > 1));
+  await evaluate(() => {
+    window.trustedCopy = false;
+    document.querySelector("#native-input").addEventListener("copy", (e) => {
+      window.trustedCopy = e.isTrusted;
+    }, { once: true });
+  });
+  await keyboard(keyDown("\uE009"), ...tap("c"), keyUp("\uE009"));
+  assert.ok(await evaluate(() => window.trustedCopy));
+  const copiedText = await session("/execute/async", "POST", {
+    args: [],
+    script: `const done = arguments[0];
+      navigator.clipboard.readText().then(done, (error) => done(String(error)));`,
+  });
+  assert.equal(copiedText, "e\u0301😀 small wordsB");
+  console.log("Firefox trusted clipboard copy: reversed wrapped selection retains exact source scalars");
 
   const accentStart = await evaluate(pagePoint, 0, 18, 12);
   const accentEnd = await evaluate(pagePoint, 0, 26, 12);
@@ -495,6 +523,7 @@ try {
   assert.equal(await evaluate(() => document.querySelector("#pages").dataset.revision), beforeFailure);
   assert.ok(await evaluate(() => !document.querySelector("#apply").disabled &&
     !!document.querySelector(".caret")));
+  assert.deepEqual(await sourceParagraphs(), ["Ao\u0301😀 small words", ...originalSource.slice(1)]);
   await saveDownload("after-rejection");
 
   await click("#cancel");
@@ -503,6 +532,7 @@ try {
   assert.notEqual(await evaluate(() => document.querySelector("#pages").dataset.revision), beforeFailure);
   assert.ok(await evaluate(() => document.querySelector("#apply").disabled &&
     !document.querySelector(".caret, .selection")));
+  assert.deepEqual(await sourceParagraphs(), originalSource);
   await saveDownload("after-cancel");
 
   const checker = fileURLToPath(new URL("./check-downloads.py", import.meta.url));
@@ -628,6 +658,8 @@ try {
   });
   await waitFor(() => !window.beforeEviction.ink.isConnected, "eviction of the focused first page's ink");
   assert.ok(await evaluate(focusedAtCaret), "off-window ink eviction did not move or blur native input");
+  assert.deepEqual(await sourceParagraphs(),
+    [`Ae\u0301😀${" small words".repeat(24)}B`, ...originalSource.slice(1)]);
   await showInkPage(0);
   assert.ok(await evaluate(() => {
     const { overlay, ink, source, caret, input, revision } = window.beforeEviction;

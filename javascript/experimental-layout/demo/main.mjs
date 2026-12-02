@@ -4,6 +4,8 @@ import { editorKey } from "./editor-keys.mjs";
 const pages = document.querySelector("#pages");
 const editingSurface = document.querySelector("#editing-surface");
 const nativeInput = document.querySelector("#native-input");
+const sourceText = document.querySelector("#source-text");
+const sourceParagraphs = document.querySelector("#source-paragraphs");
 const change = document.querySelector("#change");
 const open = document.querySelector("#open");
 const styled = document.querySelector("#styled");
@@ -47,6 +49,7 @@ let unpaintedLayout;
 let pendingDownload;
 let pointId = 0;
 let picked;
+let selectedText;
 let pointer;
 let awaitingPoint;
 let caretLine;
@@ -330,7 +333,7 @@ function positionInput() {
 }
 new ResizeObserver(positionInput).observe(editingSurface);
 
-function showGeometry({ caret, focus, selection }) {
+function showGeometry({ caret, focus, selection, copyText }) {
   for (const { cursor, highlight } of views) {
     cursor.replaceChildren();
     highlight.replaceChildren();
@@ -349,6 +352,7 @@ function showGeometry({ caret, focus, selection }) {
   }
   positionInput();
   picked = focus;
+  selectedText = copyText;
   status.textContent = focus
     ? `${sourceStatus()} · paragraph ${focus.paragraph + 1} · scalar offset ${focus.offset}`
     : `${sourceStatus()} · no text hit`;
@@ -397,6 +401,7 @@ function fail(message) {
   inputQueue.length = 0;
   resetNativeInput();
   presentation.setSnapshot();
+  showSourceText();
   unpaintedLayout = pendingDownload = undefined;
   syncEditor();
   worker.terminate();
@@ -411,6 +416,18 @@ function matchesDownload({ id, layoutId, revision }) {
     pendingDownload.revision === revision;
 }
 
+function showSourceText(paragraphs) {
+  sourceText.hidden = !paragraphs;
+  // The source region replaces the ink in the reading order, not the
+  // native input control, which stays beside the pages in the DOM.
+  pages.setAttribute("aria-hidden", !!paragraphs);
+  sourceParagraphs.replaceChildren(...(paragraphs ?? []).map((text) => {
+    const node = document.createElement("p");
+    node.textContent = text;
+    return node;
+  }));
+}
+
 function paintLayout(data) {
   if (data.renderer === "svg") {
     views = data.pages.map((page) => imagePage(page, data.source));
@@ -422,11 +439,12 @@ function paintLayout(data) {
     throw new Error("missing or unknown layout renderer");
   }
   pages.replaceChildren(...views.map(({ root, frame }) => frame ?? root));
+  showSourceText(data.sourceParagraphs);
   const { id, revision, source, editable, edition } = data;
   current = { id, revision, source, editable, edition };
   pages.dataset.revision = revision;
   status.textContent = `${sourceStatus()} · ${views.length} pages`;
-  unpaintedLayout = pending = picked = undefined;
+  unpaintedLayout = pending = picked = selectedText = undefined;
   replace.value = "";
   if (data.geometry) showGeometry(data.geometry);
   else {
@@ -619,6 +637,15 @@ nativeInput.addEventListener("paste", (event) => {
   compositionCommit = undefined;
   const text = event.clipboardData?.getData("text/plain");
   if (text && !composing && acceptsInput()) enqueueInput({ type: "edit", text });
+});
+nativeInput.addEventListener("copy", (event) => {
+  // ClipboardEvent data must be set synchronously. The cached text came from
+  // the worker reply that installed the displayed selection, never the DOM.
+  event.preventDefault();
+  if (acceptsInput() && picked && !pending && awaitingPoint === undefined &&
+      !composing && selectedText) {
+    event.clipboardData?.setData("text/plain", selectedText);
+  }
 });
 nativeInput.addEventListener("compositionstart", () => {
   compositionCommit = undefined;

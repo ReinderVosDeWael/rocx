@@ -365,6 +365,7 @@ test("working DOCX edits match native snapshots and export without rebasing", as
     const alias = keep(draft.geometry());
     checkPhysical(initial, native.initial, 1);
     assert.deepEqual(draft.exportDocx(alias), Uint8Array.from(docx));
+    assert.deepEqual(draft.sourceParagraphs(alias), native.sourceParagraphs);
 
     const at = native.steps[0].anchor;
     const start = position(alias, at);
@@ -377,6 +378,7 @@ test("working DOCX edits match native snapshots and export without rebasing", as
     assert.throws(() => draft.cancel(other, alias), /another layout session/);
     assert.throws(() => draft.cancel(session, foreign), /stale or foreign draft geometry/);
     assert.throws(() => draft.exportDocx(foreign), /stale or foreign draft geometry/);
+    assert.throws(() => draft.sourceParagraphs(foreign), /stale or foreign draft geometry/);
     for (const text of ["\uD800", "\uDC00"]) {
       assert.throws(() => draft.apply(session, start, start, text), /unpaired surrogate/);
     }
@@ -390,6 +392,7 @@ test("working DOCX edits match native snapshots and export without rebasing", as
     const noOp = keep(draft.geometry());
     assert.deepEqual(position(noOp, at), start);
     assert.deepEqual(draft.exportDocx(alias), Uint8Array.from(docx));
+    assert.deepEqual(draft.sourceParagraphs(alias), native.sourceParagraphs);
 
     for (const [i, step] of native.steps.entries()) {
       const anchor = position(current, step.anchor);
@@ -408,6 +411,8 @@ test("working DOCX edits match native snapshots and export without rebasing", as
       assert.throws(() => draft.apply(session, anchor, focus, ""), /stale caret position revision/);
       assert.throws(() => draft.cancel(session, previous), /stale or foreign draft geometry/);
       assert.throws(() => draft.exportDocx(previous), /stale or foreign draft geometry/);
+      assert.throws(() => draft.sourceParagraphs(previous), /stale or foreign draft geometry/);
+      assert.deepEqual(draft.sourceParagraphs(current), step.sourceParagraphs);
       if (i === 2) {
         assert.deepEqual(draft.exportDocx(current), Uint8Array.from(native.traceExport));
         assert.deepEqual(draft.exportDocx(current), Uint8Array.from(native.traceExport));
@@ -422,6 +427,7 @@ test("working DOCX edits match native snapshots and export without rebasing", as
     assert.notEqual(position(cancelled, at).snapshotId, start.snapshotId);
     assert.throws(() => draft.exportDocx(current), /stale or foreign draft geometry/);
     assert.deepEqual(draft.exportDocx(cancelled), Uint8Array.from(docx));
+    assert.deepEqual(draft.sourceParagraphs(cancelled), native.sourceParagraphs);
     assert.deepEqual(position(initial, at), start); // Old geometry remains readable.
 
     draft.cancel(session, cancelled); // Cancel still publishes when already at the original text.
@@ -519,6 +525,7 @@ test("sized opening and draft export match native run sizes and geometry", async
     try {
       checkPhysical(edited, fixture.sized.edited, 3);
       assert.deepEqual([...draft.exportDocx(edited)], fixture.sized.export);
+      assert.deepEqual(draft.sourceParagraphs(edited), fixture.sized.sourceParagraphs);
     } finally {
       edited.free();
     }

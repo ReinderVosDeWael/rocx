@@ -1,5 +1,6 @@
 import init, { ExperimentalLayoutSession } from "./pkg/rocx.js";
 import { matchesPageSnapshot } from "./page-presentation.mjs";
+import { sourceSelection } from "./source-selection.mjs";
 
 const pt = 64;
 const fontSize = 13 * pt;
@@ -114,7 +115,9 @@ async function start() {
     state?.opened?.free();
   }
 
-  function postLayout({ snapshot, layoutId, source, edition, draft, opened }, requestId, geometry) {
+  function postLayout(state, requestId, geometry) {
+    const { snapshot, layoutId, source, edition, draft, opened } = state;
+    const sourceParagraphs = state.sourceParagraphs = draft?.sourceParagraphs(snapshot);
     const transfer = [];
     const imageParts = new Map();
     const renderer = svgSources.has(source) ? "svg" : "reference";
@@ -180,7 +183,7 @@ async function start() {
     });
     self.postMessage({
       type: "layout", id: layoutId, requestId, revision: snapshot.revision, pages, source,
-      editable: !!draft, edition, geometry, imageParts, renderer,
+      editable: !!draft, edition, geometry, imageParts, renderer, sourceParagraphs,
       ...(source === directFaces && { alternateAtlas }),
     }, transfer);
   }
@@ -226,31 +229,32 @@ async function start() {
     }
   }
 
-  function describe(snapshot, start, focus) {
+  function describe(snapshot, start, focus, sourceParagraphs) {
     return {
       focus: focus?.point,
       caret: focus && snapshot.caretBox(focus.point, focus.affinity),
       selection: start && focus ? snapshot.selectionRects(start.point, focus.point) : [],
+      copyText: sourceSelection(sourceParagraphs, start?.point, focus?.point),
     };
   }
 
   // Wasm has already committed the mutation. If publishing unexpectedly
   // fails, stop rather than letting the UI operate on an outdated revision.
   function publishDraft(requestId, edition, caret) {
-    let snapshot;
+    const next = { ...current, edition, snapshot: undefined };
     try {
-      snapshot = current.draft.geometry();
+      const snapshot = next.snapshot = current.draft.geometry();
       const geometry = caret && describe(snapshot, caret, caret);
-      postLayout({ ...current, snapshot, edition }, requestId, geometry);
+      postLayout(next, requestId, geometry);
     } catch (error) {
-      snapshot?.free();
+      next.snapshot?.free();
       release(current);
       current = undefined;
       self.postMessage({ type: "error", message: error.message });
       return;
     }
     current.snapshot.free();
-    current = { ...current, snapshot, edition };
+    current = next;
     anchor = focus = caret;
   }
 
@@ -285,7 +289,8 @@ async function start() {
     }
     if (!extend) anchor = focus;
     self.postMessage({
-      type: "navigation", id, layoutId, revision: snapshot.revision, ...describe(snapshot, anchor, focus),
+      type: "navigation", id, layoutId, revision: snapshot.revision,
+      ...describe(snapshot, anchor, focus, current.sourceParagraphs),
     });
   }
 
@@ -364,7 +369,7 @@ async function start() {
       if (data.begin || (anchor && hit)) focus = hit;
       self.postMessage({
         type: "point", id: data.id, layoutId, revision: snapshot.revision,
-        ...describe(snapshot, anchor, focus),
+        ...describe(snapshot, anchor, focus, current.sourceParagraphs),
       });
     } catch (error) {
       if (data.type === "layout" && data.id !== latestLayoutId) return;

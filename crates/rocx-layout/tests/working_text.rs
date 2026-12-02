@@ -66,6 +66,16 @@ fn repeated_scalar_edits_match_cold_geometry_and_export_from_original() {
     let mut session = session();
     let mut draft = session.open_working_pages(INPUT, 0).unwrap();
     let original_geometry = draft.geometry().clone();
+    let foreign_geometry = session
+        .open_working_pages(INPUT, 0)
+        .unwrap()
+        .geometry()
+        .clone();
+    assert_eq!(
+        draft.source_paragraphs(&original_geometry).unwrap(),
+        ["Ae\u{301}😀B", "Keep", "", "two runs", "one\ntwo"]
+    );
+    assert!(draft.source_paragraphs(&foreign_geometry).is_err());
     assert_eq!(draft.export_docx(&original_geometry).unwrap(), INPUT);
     for (start, end, replacement, expected) in [
         (4, 4, " small words", "Ae\u{301}😀 small wordsB"),
@@ -85,7 +95,12 @@ fn repeated_scalar_edits_match_cold_geometry_and_export_from_original() {
         );
         assert!(draft.apply(&mut session, &a, &b, "").is_err());
         assert!(draft.export_docx(&old).is_err());
+        assert!(draft.source_paragraphs(&old).is_err());
         expected_text[0] = expected.into();
+        assert_eq!(
+            draft.source_paragraphs(draft.geometry()).unwrap(),
+            expected_text
+        );
         let cold = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0)
             .unwrap()
             .layout_pages(&expected_text, spec)
@@ -115,6 +130,10 @@ fn repeated_scalar_edits_match_cold_geometry_and_export_from_original() {
     draft.cancel(&mut session, &edited).unwrap();
     assert_eq!(draft.geometry().rows, original_geometry.rows);
     assert!(draft.export_docx(&original_geometry).is_err());
+    assert_eq!(
+        draft.source_paragraphs(draft.geometry()).unwrap(),
+        ["Ae\u{301}😀B", "Keep", "", "two runs", "one\ntwo"]
+    );
     assert_eq!(draft.export_docx(draft.geometry()).unwrap(), INPUT);
 }
 
@@ -140,6 +159,7 @@ fn no_op_and_rejection_retain_geometry_and_empty_drafts_are_editable() {
     assert!(draft.apply(&mut engine, &at(&old, 1, 0), &b, "A").is_err());
     assert!(draft.apply(&mut session(), &a, &b, "A").is_err());
     assert!(Arc::ptr_eq(&old, draft.geometry()));
+    assert_eq!(draft.source_paragraphs(&old).unwrap()[0], "Ae\u{301}😀B");
     let caret = draft.apply(&mut engine, &a, &b, "").unwrap().unwrap();
     assert_eq!(caret.point.offset, 0);
     let empty_docx = draft.export_docx(draft.geometry()).unwrap();

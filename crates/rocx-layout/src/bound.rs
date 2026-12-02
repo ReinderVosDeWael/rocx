@@ -337,6 +337,13 @@ impl WorkingPages {
         self.paragraph
     }
 
+    /// The guarded body text in source paragraph order at this draft revision.
+    /// Includes empty paragraphs and authored line breaks, never layout wraps.
+    pub fn source_paragraphs(&self, current: &PhysicalSnapshot) -> Result<&[String], String> {
+        self.check_geometry(current)?;
+        Ok(&self.text)
+    }
+
     fn check_session(&self, session: &LayoutSession) -> Result<(), String> {
         if !Arc::ptr_eq(&self.session_owner, &session.owner) {
             return Err("draft belongs to another layout session".into());

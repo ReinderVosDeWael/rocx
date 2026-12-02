@@ -356,6 +356,13 @@ impl Working {
     fn paragraph(&self) -> PyResult<usize> {
         Ok(self.inner()?.paragraph())
     }
+    /// Source-order body paragraphs for this draft geometry, without soft wraps.
+    fn source_paragraphs(&self, current: &Physical) -> PyResult<Vec<String>> {
+        self.inner()?
+            .source_paragraphs(&current.0)
+            .map(<[String]>::to_vec)
+            .map_err(PyValueError::new_err)
+    }
     fn apply(
         &self,
         session: &mut Session,

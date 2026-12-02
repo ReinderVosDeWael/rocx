@@ -45,6 +45,7 @@ async function setup(t, {
     "pages", "change", "open", "styled", "sections", "columns", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
     "tablefragments", "colored", "linked", "pictured", "jpeg", "underlined", "footnoted", "bordered", "storyvariants", "oddsection", "directfonts",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic", "native-input", "editing-surface",
+    "source-text", "source-paragraphs",
   ].map((id) => [id, element()]));
   const root = {
     dataset: { page: "0" },
@@ -148,6 +149,72 @@ const pageSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" heigh
 const pointerAt = { button: 0, pointerId: 1, clientX: 15, clientY: 105, preventDefault() {} };
 const beforeText = (input, data) => input.emit("beforeinput", {
   inputType: "insertText", data, cancelable: true, preventDefault() {},
+});
+
+test("source reading order and clipboard follow only accepted layout and selection replies", async (t) => {
+  const { controls, requests, reply, emptyPage, opened } = await setup(t);
+  const input = controls["native-input"];
+  const paragraphs = () => controls["source-paragraphs"].children.map((p) => p.textContent);
+  const copied = [];
+  const copy = () => input.emit("copy", {
+    clipboardData: { setData: (...args) => copied.push(args) },
+  });
+  controls.open.click();
+  const source = ["Ae\u0301😀B", "", "one\ntwo"];
+  const opening = requests.at(-1);
+  const publish = (id, revision, texts, extra) => reply({
+    type: "layout", id, revision, pages: [emptyPage], editable: !!texts, sourceParagraphs: texts,
+    source: texts ? "working-text.docx" : "rich.docx", ...extra,
+  });
+  publish(opening.id, opening.id, source);
+  assert.deepEqual(paragraphs(), source);
+  assert.equal(controls.pages.attributes["aria-hidden"], "true");
+  assert.equal(controls["source-text"].hidden, false);
+
+  controls.pages.emit("pointerdown", pointerAt);
+  controls.pages.emit("pointerup", pointerAt);
+  const hit = requests.at(-1);
+  const focus = { paragraph: 0, offset: 4 };
+  reply({ ...hit, revision: opened.id, focus, copyText: "old" });
+  copy();
+  assert.deepEqual(copied, []);
+  reply({ ...hit, focus, copyText: "e\u0301😀" });
+  copy();
+  assert.deepEqual(copied, [["text/plain", "e\u0301😀"]]);
+
+  input.emit("keydown", { key: "ArrowLeft", shiftKey: true });
+  const navigation = requests.at(-1);
+  assert.equal(navigation.type, "navigate");
+  copy();
+  assert.equal(copied.length, 1, "pending navigation cannot copy the old selection");
+  reply({ ...navigation, type: "navigation", focus, copyText: "😀" });
+  copy();
+  assert.deepEqual(copied.at(-1), ["text/plain", "😀"]);
+  input.emit("compositionstart");
+  copy();
+  assert.equal(copied.length, 2);
+  input.emit("compositionend", { data: "" });
+  beforeText(input, "X");
+  const edit = requests.at(-1);
+  copy();
+  assert.equal(copied.length, 2);
+  publish(opening.id, opening.id + 1, ["Ae\u0301XB", ...source.slice(1)], {
+    requestId: edit.id, geometry: { focus },
+  });
+  assert.deepEqual(paragraphs(), ["Ae\u0301XB", "", "one\ntwo"]);
+  copy();
+  assert.equal(copied.length, 2, "a collapsed caret does not overwrite the clipboard");
+
+  controls.tabled.click();
+  const rich = requests.at(-1);
+  publish(rich.id - 1, opening.id, source);
+  assert.deepEqual(paragraphs(), ["Ae\u0301XB", "", "one\ntwo"]);
+  publish(rich.id, rich.id + 1, undefined);
+  assert.deepEqual(paragraphs(), []);
+  assert.equal(controls["source-text"].hidden, true);
+  assert.equal(controls.pages.attributes["aria-hidden"], "false");
+  copy();
+  assert.equal(copied.length, 2);
 });
 
 test("typing and paste share the hit/revision queue and continue after rejection", async (t) => {

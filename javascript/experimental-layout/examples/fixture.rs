@@ -1505,6 +1505,7 @@ fn sized_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!({
         "snapshot": physical_result(opened.geometry()),
         "edited": physical_result(draft.geometry()),
+        "sourceParagraphs": draft.source_paragraphs(draft.geometry()).unwrap(),
         "export": draft.export_docx(draft.geometry()).unwrap(),
     })
 }
@@ -1634,6 +1635,10 @@ fn working_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let mut working = session.open_working_pages(docx, 0).unwrap();
     let spec = page_spec(working.spec());
     let initial = physical_result(working.geometry());
+    let source_paragraphs = working
+        .source_paragraphs(working.geometry())
+        .unwrap()
+        .to_vec();
     let point = |offset| TextPoint {
         paragraph: 0,
         offset,
@@ -1668,6 +1673,7 @@ fn working_fixture(font: Vec<u8>, font_size: i32) -> Value {
         let state = json!({
             "anchor": anchor, "focus": focus, "text": text,
             "caret": position_json(&caret), "snapshot": physical_result(working.geometry()),
+            "sourceParagraphs": working.source_paragraphs(working.geometry()).unwrap(),
         });
         steps.push(state);
         if steps.len() == 3 {
@@ -1690,6 +1696,7 @@ fn working_fixture(font: Vec<u8>, font_size: i32) -> Value {
     working.cancel(&mut session, &before_cancel).unwrap();
     json!({
         "spec": spec, "initial": initial, "steps": steps,
+        "sourceParagraphs": source_paragraphs,
         "traceExport": trace_export.unwrap(), "cancelled": physical_result(working.geometry()),
     })
 }

@@ -126,7 +126,10 @@ UTF-16 surrogates. Only a single eligible paragraph can be edited.
 
 `draft.exportDocx(currentGeometry)` returns DOCX bytes without rebasing the
 draft. `draft.cancel(session, currentGeometry)` restores the original text
-and publishes fresh geometry, invalidating the previous positions. Both
+and publishes fresh geometry, invalidating the previous positions.
+`draft.sourceParagraphs(currentGeometry)` returns source-order paragraph
+strings, including empty paragraphs and authored line breaks but not soft
+wraps. All three methods
 accept any live handle from the active revision. Free the draft and its
 geometry handles separately when done; old geometry remains readable.
 
