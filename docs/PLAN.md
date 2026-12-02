@@ -253,6 +253,14 @@ also checked the source view after edits, cancel, and ink eviction.
 Rich reading order, screen-reader interaction, and browser memory
 measurement remain separate qualification work.
 
+The [long-document Firefox witness](BROWSER-VIEWPORT-RECORD.md) on exact
+#138 `1c3573e9` exercises scroll jumps and CSS zoom, caret and source
+retention, cross-page copy, and drafts changing with real old paints in
+flight. Record decoded DOM timing, payload bytes and sampled Firefox
+process RSS as proxies; keep physical-display M1, richer reading order,
+and isolated memory/reclamation qualification open. Keep page-level paint
+invalidation for this guarded workload pending representative measurements.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
