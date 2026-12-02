@@ -36,6 +36,8 @@ snapshot created by that session and returns a self-contained SVG. It throws
 an `Error` with a renderer category in `name` (e.g. `PageOutOfRange`,
 `ForeignSnapshot`, `UnsupportedLayer`). Direct RGB body glyph colors,
 solid underlines and page-local fixed-grid table cell ink are included.
+Supported hyperlink glyphs are ordinary body ink. The SVG never includes
+link targets or interaction regions; inspect those with `snapshot.pageLinks`.
 See the [paint profile and native example](../../crates/rocx-render/README.md)
 for the scope.
 Run the [standalone Firefox consumer check](../../docs/RENDERER-LAYERS.md#cross-target-consumer-check-67)

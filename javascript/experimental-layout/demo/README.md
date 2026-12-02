@@ -92,8 +92,9 @@ text to inspect the same scalar carets and selections. Colors are not applied
 to margin stories, list labels, or table cells.
 
 Choose **Open hyperlink DOCX sample** to see the rectangles of a direct link
-that wraps across body rows. The sample is read-only. Click and drag place
-ordinary body carets and selections; the demo never visits or fetches targets.
+that wraps across body rows. The read-only sample uses shared SVG glyphs and
+a separate inert cyan backdrop. Click and drag place ordinary body carets and
+selections; the demo never visits, fetches, or sends targets to the page view.
 
 Choose **Open inline PNG DOCX sample** or **Open inline JPEG DOCX sample**
 to see a 40 × 34 pt picture on its own sheet between two text sheets. Both
@@ -246,8 +247,9 @@ it compares the served bytes, checks colored glyphs against the row-local
 spans and observes the decoded image pixels. Dragging over colored text
 updates scalar selection without replacing the displayed ink.
 For the [direct hyperlink fixture](../../../crates/rocx-layout/tests/fixtures/direct-hyperlinks.md),
-it compares link regions with both the painted rectangles and scalar selection
-geometry, and clicks and drags inside the link without navigating.
+it compares the inert rectangles with scalar selection geometry and checks
+the Firefox page composite for both cyan markings and dark glyphs. It clicks
+and drags inside the link without replacing the page image or navigating.
 For the [inline PNG fixture](../../../crates/rocx-layout/tests/fixtures/inline-png.md),
 it checks the presented SVG image, exact embedded bytes, and edge pixels that
 distinguish the declared stretch from aspect-preserving letterboxing. It

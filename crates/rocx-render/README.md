@@ -37,9 +37,11 @@ after list labels and before images, matching the browser reference
 painter. Continued rows paint only their placed lines, repeated headers
 paint once per placed copy, and vertical-merge continuations add no ink.
 Tables add neither grid/fill paint nor body text offsets.
-If a page has links, it returns `UnsupportedLayer` instead of exporting
-partial ink. The renderer does not open DOCX files, shape, wrap, edit, or
-calculate selection and caret overlays.
+Supported hyperlink runs paint as ordinary body glyphs, with no implicit
+link styling. The SVG does not contain targets, anchors, or link region
+markings. Hosts can use layout's `page_links` / `pageLinks` to draw their
+own inert markings separately. The renderer does not open DOCX files,
+shape, wrap, edit, or calculate selection and caret overlays.
 
 From the repository root, draw page two of the independent fixture (the
 example opens the file before invoking the painter):

@@ -59,6 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     },
                     "rows": rows,
                     "tableRows": snapshot.page_table_rows(index),
+                    "links": snapshot.page_links(index),
                     "parityBlank": snapshot.is_parity_blank(index),
                     "paint": paint,
                 })
