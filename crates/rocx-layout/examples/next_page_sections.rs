@@ -6,7 +6,7 @@ use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--bookmark-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit|--control-edit|--inline-break-edit|--keep-oversized]";
+    let usage = "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit|--spacing-edit|--color-edit|--link-edit|--bookmark-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit|--control-edit|--inline-break-edit|--justify-edit|--keep-oversized]";
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
     let mut insert = "!";
@@ -69,6 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 || mode == "--field-edit"
                 || mode == "--revision-edit"
                 || mode == "--control-edit"
+                || mode == "--justify-edit"
                 || mode == "--inline-break-edit")
                 && args.next().is_none() =>
         {
@@ -129,6 +130,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "borders": geometry.page_borders(page),
                     "columnSeparator": geometry.page_column_separator(page),
                     "pageNumberLabel": geometry.page_number_label(page),
+                    "lineNumbers": geometry.page_line_numbers(page),
                 })
             })
             .collect();

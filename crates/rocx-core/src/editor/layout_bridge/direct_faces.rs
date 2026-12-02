@@ -72,10 +72,15 @@ fn resolve_body_faces(
             let location = format!("body block {index}");
             let (sizes, inherited) =
                 resolver.paragraph_with_inherited_face(paragraph, &location)?;
-            let (face, run_fonts) = paragraph_faces(paragraph, inherited.unwrap_or(primary_name))
-                .map_err(|message| {
-                Diagnostic::new(Rule::UnsupportedProfile, message).at(&location)
-            })?;
+            if inherited.has_inactive_slots {
+                verify_ascii_body_text(paragraph).map_err(|message| {
+                    Diagnostic::new(Rule::UnsupportedProfile, message).at(&location)
+                })?;
+            }
+            let (face, run_fonts) =
+                paragraph_faces(paragraph, inherited.latin.unwrap_or(primary_name)).map_err(
+                    |message| Diagnostic::new(Rule::UnsupportedProfile, message).at(&location),
+                )?;
             Ok(ResolvedDirectFontParagraph {
                 sizes,
                 face: (face != primary_name).then(|| face.to_owned()),
@@ -87,6 +92,27 @@ fn resolve_body_faces(
 
 pub(super) fn declaration(fonts: &Node) -> std::result::Result<&str, String> {
     attrs(fonts, &["w:ascii", "w:hAnsi"])?;
+    latin_pair(fonts)
+}
+
+pub(super) fn inherited_with_inactive_slots(
+    fonts: &Node,
+) -> std::result::Result<(&str, bool), String> {
+    attrs(fonts, &["w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"])?;
+    let latin = latin_pair(fonts)?;
+    let mut has_inactive_slots = false;
+    for key in ["w:eastAsia", "w:cs"] {
+        if let Some(name) = fonts.get(key) {
+            if name.trim().is_empty() {
+                return Err(format!("w:rFonts requires a nonempty {key} name"));
+            }
+            has_inactive_slots = true;
+        }
+    }
+    Ok((latin, has_inactive_slots))
+}
+
+fn latin_pair(fonts: &Node) -> std::result::Result<&str, String> {
     if !fonts.children.is_empty() {
         return Err("unsupported content in w:rFonts".into());
     }
@@ -94,6 +120,28 @@ pub(super) fn declaration(fonts: &Node) -> std::result::Result<&str, String> {
         .get("w:ascii")
         .filter(|&name| !name.trim().is_empty() && fonts.get("w:hAnsi") == Some(name))
         .ok_or_else(|| "w:rFonts requires equal, nonempty w:ascii and w:hAnsi names".into())
+}
+
+fn verify_ascii_body_text(paragraph: &Node) -> std::result::Result<(), String> {
+    // The raw profile has already excluded run/paragraph switches that can
+    // force another slot. Printable ASCII therefore selects the explicit
+    // Latin pair. Do not guess the routing for any other text, even if the
+    // layout kernel could shape it with the selected font.
+    for run in paragraph.elements().filter(|node| node.name == "w:r") {
+        for text in run.elements().filter(|node| node.name == "w:t") {
+            for item in &text.children {
+                if let Content::Text(value) = item
+                    && let Some(ch) = value.chars().find(|ch| !matches!(ch, ' '..='~'))
+                {
+                    return Err(format!(
+                        "unsupported text character U+{:04X}: inherited non-Latin font slots require printable ASCII",
+                        u32::from(ch)
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn paragraph_faces<'a>(
@@ -491,6 +539,86 @@ mod tests {
                 error.contains("body block 1") && error.contains(expected),
                 "{error}"
             );
+        }
+    }
+
+    #[test]
+    fn inactive_slots_are_inherited_by_selected_ascii_paragraphs_only() {
+        let style = "<w:style w:type='paragraph' w:styleId='Base'><w:rPr>\
+                     <w:rFonts w:ascii='Alt' w:hAnsi='Alt' w:eastAsia='Unused'/>\
+                     </w:rPr></w:style>\
+                     <w:style w:type='paragraph' w:styleId='Leaf'><w:basedOn w:val='Base'/>\
+                     <w:rPr><w:rFonts w:ascii='Primary' w:hAnsi='Primary'/></w:rPr></w:style>";
+        let body = |text: &str| {
+            format!(
+                "<w:p><w:r><w:t>é</w:t></w:r></w:p>\
+                 <w:p><w:pPr><w:pStyle w:val='Leaf'/></w:pPr>\
+                 <w:r><w:t>{text}</w:t><w:br/><w:t>B</w:t></w:r></w:p>"
+            )
+        };
+        let ascii = body("A");
+        let doc = document(&ascii, style);
+        let resolved = resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap();
+        assert!(resolved.iter().all(|paragraph| paragraph.face.is_none()));
+        reject(&ascii, style, "attribute w:eastAsia");
+
+        let doc = document(&body("é"), style);
+        let err = resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap_err();
+        assert_eq!(err.rule(), Some(Rule::UnsupportedProfile));
+        assert!(
+            err.to_string()
+                .contains("body block 1: unsupported text character U+00E9")
+        );
+    }
+
+    #[test]
+    fn inactive_slot_allowlist_does_not_admit_theme_hint_or_explicit_routing() {
+        let resolve = |body: &str, style: &str| {
+            let err = resolve_sectioned_direct_font_faces(&document(body, style), 768, "Primary")
+                .unwrap_err();
+            assert_eq!(err.rule(), Some(Rule::UnsupportedProfile));
+            err.to_string()
+        };
+        let paragraph = "<w:p><w:r><w:t>A</w:t></w:r></w:p>";
+        let pair = "w:ascii='Alt' w:hAnsi='Alt'";
+        let style = |attrs: &str| {
+            format!(
+                "<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts {attrs}/>\
+                 </w:rPr></w:rPrDefault></w:docDefaults>"
+            )
+        };
+        for (attrs, expected) in [
+            (format!("{pair} w:eastAsia=' '"), "nonempty w:eastAsia name"),
+            (format!("{pair} w:cs=''"), "nonempty w:cs name"),
+            (
+                format!("{pair} w:eastAsiaTheme='minorEastAsia'"),
+                "attribute w:eastAsiaTheme",
+            ),
+            (
+                format!("{pair} w:cstheme='minorBidi'"),
+                "attribute w:cstheme",
+            ),
+            (format!("{pair} w:hint='eastAsia'"), "attribute w:hint"),
+            (
+                "w:eastAsia='Unused' w:cs='Unused'".into(),
+                "equal, nonempty",
+            ),
+        ] {
+            let error = resolve(paragraph, &style(&attrs));
+            assert!(error.contains(expected), "{error}");
+        }
+        let styles = style(&format!("{pair} w:cs='Unused'"));
+        for (props, expected) in [
+            ("<w:rtl/>".into(), "unsupported w:rtl"),
+            ("<w:cs/>".into(), "unsupported w:cs"),
+            (
+                format!("<w:rFonts {pair} w:cs='Unused'/>"),
+                "attribute w:cs",
+            ),
+        ] {
+            let body = format!("<w:p><w:r><w:rPr>{props}</w:rPr><w:t>A</w:t></w:r></w:p>");
+            let error = resolve(&body, &styles);
+            assert!(error.contains(expected), "{error}");
         }
     }
 }

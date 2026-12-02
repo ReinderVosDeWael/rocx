@@ -56,6 +56,14 @@ struct PositionedGlyph {
 struct PositionedCaret {
     offset: u32,
     x: i128,
+    kind: CaretKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaretKind {
+    Blank,
+    SpaceGap,
+    Content,
 }
 
 #[derive(Clone, Debug)]
@@ -262,6 +270,7 @@ fn shape_hard_line(
         line.carets.push(PositionedCaret {
             offset: start,
             x: 0,
+            kind: CaretKind::Blank,
         });
         return Ok((line, end));
     }
@@ -275,6 +284,7 @@ fn shape_hard_line(
             let tab = PositionedCaret {
                 offset: run[0].start,
                 x: pen,
+                kind: CaretKind::Blank,
             };
             line.tabs.push(Tab {
                 caret: tab.clone(),
@@ -297,6 +307,7 @@ fn shape_hard_line(
     line.carets.push(PositionedCaret {
         offset: end,
         x: pen,
+        kind: CaretKind::Blank,
     });
     // Record the field's scalar syntax independently of the selected tab
     // mode. Changing a stop must not change shaping or its cache key.
@@ -409,6 +420,13 @@ fn shape_run<'a>(
             line.carets.push(PositionedCaret {
                 offset: grapheme.start,
                 x: cluster_x + advance * factor,
+                kind: if count == 1 && grapheme.text == " " {
+                    CaretKind::SpaceGap
+                } else if grapheme.text.chars().all(char::is_whitespace) {
+                    CaretKind::Blank
+                } else {
+                    CaretKind::Content
+                },
             });
         }
         previous = cluster_graphemes.last();
@@ -424,6 +442,19 @@ pub(crate) fn wrap_with_tabs(
     shaped: &Shaped,
     widths: Widths,
     stops: &[TabStop],
+) -> Result<Vec<Line>, String> {
+    wrap_rows(shaped, widths, stops, false)
+}
+
+pub(crate) fn wrap_justified(shaped: &Shaped, widths: Widths) -> Result<Vec<Line>, String> {
+    wrap_rows(shaped, widths, &[], true)
+}
+
+fn wrap_rows(
+    shaped: &Shaped,
+    widths: Widths,
+    stops: &[TabStop],
+    justify: bool,
 ) -> Result<Vec<Line>, String> {
     if widths.first <= 0 || widths.rest <= 0 {
         return Err("wrap width must be positive".into());
@@ -465,12 +496,12 @@ pub(crate) fn wrap_with_tabs(
                 .iter()
                 .rposition(|b| b.preferred)
                 .unwrap_or_else(|| fitting.saturating_sub(1));
-            lines.push(materialize(
-                line,
-                from,
-                &remaining[relative_end],
-                &shaped.scale,
-            )?);
+            let to = &remaining[relative_end];
+            let mut row = materialize(line, from, to, &shaped.scale)?;
+            if justify && relative_end + 1 < remaining.len() && row.width < width {
+                justify_row(&mut row, &line.carets[from.caret..to.caret], width)?;
+            }
+            lines.push(row);
             start += relative_end + 1;
             if start + 1 == line.breaks.len() {
                 break;
@@ -478,6 +509,57 @@ pub(crate) fn wrap_with_tabs(
         }
     }
     Ok(lines)
+}
+
+fn justify_row(row: &mut Line, starts: &[PositionedCaret], width: i32) -> Result<(), String> {
+    let Some(first) = starts.iter().position(|c| c.kind == CaretKind::Content) else {
+        return Ok(());
+    };
+    let last = starts
+        .iter()
+        .rposition(|c| c.kind == CaretKind::Content)
+        .unwrap();
+    let gaps = starts[first..last]
+        .iter()
+        .filter(|c| c.kind == CaretKind::SpaceGap)
+        .count();
+    if gaps == 0 {
+        return Ok(());
+    }
+
+    // Distribute rounded units in scalar order after choosing the break.
+    // Glyph origins, space advances and carets all use the same shift.
+    let slack = (width - row.width) as usize;
+    let share = (slack / gaps) as i32;
+    let mut remainder = slack % gaps;
+    let mut shift = 0;
+    let mut clusters = row
+        .glyphs
+        .chunk_by_mut(|a, b| a.cluster == b.cluster)
+        .peekable();
+    for (i, (start, caret)) in starts.iter().zip(&mut row.carets).enumerate() {
+        caret.x += shift;
+        if clusters
+            .peek()
+            .is_some_and(|glyphs| glyphs[0].cluster == caret.offset)
+        {
+            let glyphs = clusters.next().unwrap();
+            for glyph in &mut *glyphs {
+                glyph.x = coordinate(i128::from(glyph.x) + i128::from(shift))?;
+            }
+            if (first..last).contains(&i) && start.kind == CaretKind::SpaceGap {
+                let extra = share + i32::from(remainder != 0);
+                remainder = remainder.saturating_sub(1);
+                let glyph = glyphs.last_mut().unwrap();
+                glyph.advance = coordinate(i128::from(glyph.advance) + i128::from(extra))?;
+                shift += extra;
+            }
+        }
+    }
+    debug_assert_eq!(shift as usize, slack);
+    row.carets.last_mut().unwrap().x += shift;
+    row.width = width;
+    Ok(())
 }
 
 fn materialize_tabbed(
@@ -654,6 +736,68 @@ mod tests {
 
     fn layout(text: &str, width: i32) -> Vec<Line> {
         wrap(&shape(text, FONT, SIZE).unwrap(), width).unwrap()
+    }
+
+    #[test]
+    fn justification_distributes_remainder_in_scalar_order() {
+        let prefix = "  A  é\u{00a0}😀 x\u{0323} \u{0323}A ";
+        let shaped = shape(&format!("{prefix}ZZZ"), FONT, SIZE).unwrap();
+        let widths = Widths {
+            first: layout(prefix, i32::MAX)[0].width + 5,
+            rest: 3_000,
+        };
+        let plain = wrap_widths(&shaped, widths).unwrap();
+        let justified = wrap_justified(&shaped, widths).unwrap();
+        assert_eq!(plain.len(), 2);
+        assert_eq!((plain[0].start, plain[0].end), (0, 15));
+        assert_eq!(
+            plain[0].carets.iter().map(|c| c.offset).collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15]
+        );
+        let mut expected = plain[0].clone();
+        expected.width = widths.first;
+        let shift = |offset| match offset {
+            0..=3 => 0,
+            4 => 2,
+            5..=8 => 4,
+            _ => 5,
+        };
+        for caret in &mut expected.carets {
+            caret.x += shift(caret.offset);
+        }
+        for glyph in &mut expected.glyphs {
+            glyph.x += shift(glyph.cluster);
+            glyph.advance += match glyph.cluster {
+                3 | 4 => 2,
+                8 => 1,
+                _ => 0,
+            };
+        }
+        assert_eq!(justified[0], expected);
+        assert_eq!(justified[1], plain[1]);
+    }
+
+    #[test]
+    fn justification_leaves_hard_final_and_gapless_rows_untouched() {
+        let text = "A\u{00a0}A Z\nA A W A\nA A\n";
+        let first = layout("A\u{00a0}A ", i32::MAX)[0].width + 5;
+        let rest = layout("A A ", i32::MAX)[0].width + 7;
+        let widths = Widths { first, rest };
+        let shaped = shape(text, FONT, SIZE).unwrap();
+        let plain = wrap_widths(&shaped, widths).unwrap();
+        let justified = wrap_justified(&shaped, widths).unwrap();
+        assert_eq!(
+            justified
+                .iter()
+                .map(|r| (r.start, r.end))
+                .collect::<Vec<_>>(),
+            [(0, 4), (4, 5), (6, 10), (10, 13), (14, 17), (18, 18)]
+        );
+        assert_eq!(justified[2].width, rest);
+        assert_eq!(justified[2].width - plain[2].width, 7);
+        for i in [0, 1, 3, 4, 5] {
+            assert_eq!(justified[i], plain[i]);
+        }
     }
 
     #[test]

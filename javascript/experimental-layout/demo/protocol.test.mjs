@@ -9,8 +9,9 @@ function element() {
     dataset: {},
     attributes: {},
     children: [],
+    style: {},
     addEventListener(type, listener) { listeners.set(type, listener); },
-    emit(type, event) { listeners.get(type)?.(event); },
+    emit(type, event) { listeners.get(type)?.(event && { preventDefault() {}, ...event }); },
     click() { if (!this.disabled) this.emit("click"); },
     append(...nodes) { this.children.push(...nodes); },
     prepend(...nodes) { this.children.unshift(...nodes); },
@@ -19,7 +20,7 @@ function element() {
     setAttribute(name, value) { this.attributes[name] = String(value); },
     hasPointerCapture() { return false; },
     setPointerCapture() {},
-    focus() {},
+    getBoundingClientRect() { return { left: 5, top: 10, width: 100, height: 200 }; },
   };
 }
 
@@ -29,7 +30,7 @@ async function setup(t, {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "columns", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
     "tablefragments", "colored", "linked", "pictured", "jpeg", "underlined", "footnoted", "bordered", "storyvariants", "oddsection", "directfonts",
-    "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
+    "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic", "native-input", "editing-surface",
   ].map((id) => [id, element()]));
   const root = {
     dataset: { page: "0" },
@@ -67,7 +68,13 @@ async function setup(t, {
       }),
     },
     Worker: class { constructor() { return worker; } },
+    ResizeObserver: class { observe() {} },
     DOMPoint: class { matrixTransform() { return { x: 643, y: 640 }; } },
+  };
+  controls["native-input"].focus = () => { fakeGlobals.document.activeElement = controls["native-input"]; };
+  controls["native-input"].blur = () => {
+    fakeGlobals.document.activeElement = undefined;
+    controls["native-input"].emit("blur");
   };
   for (const [key, value] of Object.entries(fakeGlobals)) globalThis[key] = value;
   t.after(() => {
@@ -103,7 +110,7 @@ async function setup(t, {
   layout(opened, true);
 
   const pick = () => {
-    const pointer = { button: 0, pointerId: 1, clientX: 15, clientY: 105 };
+    const pointer = { button: 0, pointerId: 1, clientX: 15, clientY: 105, preventDefault() {} };
     controls.pages.emit("pointerdown", pointer);
     controls.pages.emit("pointerup", pointer);
     const point = requests.at(-1);
@@ -116,15 +123,24 @@ async function setup(t, {
 
 const pageSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100"/></svg>';
 
-test("direct typing waits for its pointer hit and drains on the latest draft revision", async (t) => {
+const pointerAt = { button: 0, pointerId: 1, clientX: 15, clientY: 105, preventDefault() {} };
+const beforeText = (input, data) => input.emit("beforeinput", {
+  inputType: "insertText", data, cancelable: true, preventDefault() {},
+});
+
+test("typing and paste share the hit/revision queue and continue after rejection", async (t) => {
   const { controls, requests, reply, layout, opened } = await setup(t);
-  const pointer = { button: 0, pointerId: 1, clientX: 15, clientY: 105 };
-  controls.pages.emit("pointerdown", pointer);
-  controls.pages.emit("pointerup", pointer);
+  const input = controls["native-input"];
+  controls.pages.emit("pointerdown", pointerAt);
+  controls.pages.emit("pointerup", pointerAt);
   const point = requests.at(-1);
-  const type = (key) => controls.pages.emit("keydown", { key, preventDefault() {} });
-  type("a");
-  type("b");
+  beforeText(input, "a");
+  let pastePrevented = false;
+  input.emit("paste", {
+    clipboardData: { getData: (type) => type === "text/plain" ? "é😀" : "<p>wrong</p>" },
+    preventDefault() { pastePrevented = true; },
+  });
+  assert.equal(pastePrevented, true);
   assert.equal(requests.at(-1), point);
   reply({ ...point, focus: { paragraph: 0, offset: 2 } });
   const first = requests.at(-1);
@@ -133,11 +149,72 @@ test("direct typing waits for its pointer hit and drains on the latest draft rev
     focus: { paragraph: 0, offset: 3 },
   });
   const second = requests.at(-1);
-  assert.deepEqual([second.type, second.text, second.revision], ["edit", "b", opened.id + 1]);
-  type("c");
+  assert.deepEqual([second.type, second.text, second.revision], ["edit", "é😀", opened.id + 1]);
+  beforeText(input, "c");
   reply({ ...second, type: "error", request: "edit", message: "reflow rejected" });
-  assert.equal(requests.at(-1), second, "rejecting an edit discards queued keys");
+  const third = requests.at(-1);
+  assert.deepEqual([third.type, third.text, third.revision], ["edit", "c", opened.id + 1]);
+  reply({ ...third, type: "error", request: "edit", message: "reflow rejected" });
   assert.match(controls.diagnostic.textContent, /reflow rejected/);
+});
+
+test("composition commits once after an in-flight edit and drops preedit on cancel or blur", async (t) => {
+  const { controls, requests, reply, layout, pick, opened } = await setup(t);
+  const input = controls["native-input"];
+  pick();
+  beforeText(input, "a");
+  const first = requests.at(-1);
+  input.emit("compositionstart");
+  input.value = "preedit";
+  input.emit("beforeinput", { inputType: "insertCompositionText", data: "preedit", isComposing: true });
+  input.emit("input", { inputType: "insertCompositionText", data: "preedit", isComposing: true });
+  input.emit("keydown", { key: "ArrowLeft" });
+  assert.equal(input.value, "preedit");
+  assert.equal(requests.at(-1), first);
+  input.emit("compositionend", { data: "o\u0301😀" });
+  beforeText(input, "o\u0301😀"); // Alternate browser ordering: duplicate committed text.
+  input.emit("input", { inputType: "insertFromComposition", data: "o\u0301😀" });
+  assert.equal(input.value, "");
+  assert.equal(requests.at(-1), first);
+  layout({ ...opened, revision: opened.id + 1 }, true, first.id, { focus: { paragraph: 0, offset: 1 } });
+  const commit = requests.at(-1);
+  assert.deepEqual([commit.type, commit.text, commit.revision], ["edit", "o\u0301😀", opened.id + 1]);
+  reply({ ...commit, type: "unchanged" });
+  assert.equal(requests.at(-1), commit, "no duplicate composition command");
+  input.emit("compositionstart");
+  input.emit("compositionend", { data: "" });
+  input.emit("compositionstart");
+  input.blur();
+  input.emit("compositionend", { data: "stale" });
+  assert.equal(requests.at(-1), commit, "cancel and blur leave the draft alone");
+  pick();
+  input.emit("input", { inputType: "insertText", data: "😀" });
+  assert.equal(requests.at(-1).text, "😀", "noncancelable browser input fallback");
+});
+
+test("reopening fences stale browser input and a new keystroke can repeat a commit", async (t) => {
+  const { controls, requests, reply, layout, pick } = await setup(t);
+  const input = controls["native-input"];
+  pick();
+  input.emit("compositionstart");
+  input.emit("compositionend", { data: "e" });
+  const commit = requests.at(-1);
+  input.emit("keydown", { key: "e" });
+  beforeText(input, "e");
+  reply({ ...commit, type: "unchanged" });
+  const typed = requests.at(-1);
+  assert.notEqual(typed, commit);
+  assert.equal(typed.text, "e");
+  reply({ ...typed, type: "unchanged" });
+  input.emit("compositionstart");
+  controls.open.click();
+  const reopened = requests.at(-1);
+  layout(reopened, true);
+  pick();
+  const picked = requests.at(-1);
+  input.emit("compositionend", { data: "stale" });
+  input.emit("input", { inputType: "insertFromComposition", data: "stale" });
+  assert.equal(requests.at(-1), picked);
 });
 
 test("SVG demo discards late ink and points across edit and reopen", async (t) => {

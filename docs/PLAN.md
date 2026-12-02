@@ -77,6 +77,22 @@ reuse the checkout's Cargo target for routine checks and clean up isolated
 packed JavaScript runs by default. Hosted artifact jobs explicitly retain
 output without changing the clean Wasm build and replay requirements.
 
+[Shared Cargo target (#1)](http://forgejo.home/reinder/rocx/issues/1):
+use an `rlib`-only core target for ordinary builds so Cargo hashes its
+dependency filename. Keep the same PyO3 module and let maturin request a
+`cdylib` only when building the extension. Set `bindings = "pyo3"` explicitly
+so maturin does not auto-select the Rust CLI. The
+[two-toolchain witness](../tests/README.md#shared-cargo-target-regression)
+uses the root and nested workspaces in one clean target. On `f470652`,
+stable 1.97.1 `plain` → 1.88.0 nested `fixture` → stable `notes` fails with
+E0514 against `debug/deps/librocx.rlib` from rustc 1.88.0. The corrected
+sequence and the reverse toolchain switch pass with hashed artifacts and
+byte-identical layout fixture JSON and plain DOCX. Independent
+installed-consumer and package replay checks still require isolated targets.
+Rust 1.88 crate verification and the packaged quickstart passed. Maturin
+1.16 built a `cp315-abi3` Linux wheel that passed the installed quickstart
+on CPython 3.15.2.
+
 Repository closeout: remove finished worktrees and verified stale topic
 branches as part of completing each task. Follow the cleanup and preservation
 rules in [AGENTS.md](../AGENTS.md).
@@ -110,9 +126,11 @@ Keep visual navigation and multi-width cache reuse in the cross-host gates.
 Local qualification: 53 layout tests, ten native/Wasm consumer tests,
 TypeScript declarations and installed Python geometry/package parity. The
 Firefox smoke test also compared downloaded DOCX payloads independently.
-The Python extension is a separate crate; its installed-consumer oracle uses
-one cleaned scratch target to isolate a legacy root rlib collision when
-switching compilers ([#96](https://github.com/ReinderVosDeWael/rocx/issues/96)).
+The layout Python extension is a separate crate; its installed-consumer
+oracle uses one cleaned scratch target so installed and checkout artifacts
+remain independent. The historical root rlib collision is tracked in
+[Forgejo #1](http://forgejo.home/reinder/rocx/issues/1), originally
+[GitHub #96](https://github.com/ReinderVosDeWael/rocx/issues/96).
 [PR #97](https://github.com/ReinderVosDeWael/rocx/pull/97) landed on `main`
 after hosted qualification, and #95 is closed. The layout interfaces remain
 experimental and unpublished.
@@ -135,6 +153,60 @@ parity, and full Firefox 161 smoke from a clean Cargo target. Real pointer
 actions at 100% and 200% page zoom matched both soft-wrap stops and
 cross-page selection without replacing the decoded image. The smoke also
 preserved the rich reference fixtures and working-text download checks.
+
+[Keyboard-to-visible qualification (#64)](http://forgejo.home/reinder/rocx/issues/64):
+keep browser proxies separate from presentation evidence. On the #112
+head, the separate Firefox 161 headless witness matched decoded page ink
+and caret geometry at revision 4 after a trusted isolated `X` keydown
+(one animation callback, 12 ms on the browser clock, zero presentation
+samples). Full Firefox smoke also passed from a clean scratch target.
+The [display evidence procedure](../javascript/experimental-layout/demo/README.md#keyboard-to-visible-evidence-64)
+and offline adapter reuse revision accounting but do not certify actual
+presentation. This host has no accessible desktop session or calibrated
+display capture. Record real same-frame ink and caret samples and latency
+on the target display before claiming #64 acceptance; timing for bursts
+and larger editing workloads is still unmeasured.
+
+The [#65](http://forgejo.home/reinder/rocx/issues/65) table increment paints
+fixed-grid cells from page-local fragments in the shared Rust and Wasm SVG
+painter. Match reference layering after list labels and before images, with
+no grid/fill paint or body offsets. Native and Wasm witnesses cover table-only
+pages, horizontal spans, repeated headers, vertical merges, split rows, and
+a zero-height merge continuation on a sheet with an embedded image.
+Rust 1.88 passed all 190 layout and 21 renderer tests, and the new fixture
+passed independent readback and Transitional schema/OPC validation. A clean
+Node/Wasm run matched 15 table-scene SVG sheets byte for byte with native
+Rust; all 60 layout parity cases, 41 demo tests and strict TypeScript passed.
+On the `f9071204` integration base, standalone Firefox 161 matched 49 SVGs
+and 39 renderer diagnostics across 19 fixtures, with 48 decoded raster
+checks. The six table scenes also matched native cell and fragment geometry,
+with no table text in body hits, carets or selections. The combined Node
+run passed 61 layout parity cases and 49 demo tests. The table demo remains
+on its reference painter pending integrated presentation qualification.
+
+## Browser draft text input (Forgejo #63)
+
+On the #112 baseline `3068715`, focus a native text control at the
+rendered caret without moving source text, selection, or export authority
+out of the worker. Submit browser typing, plain-text paste, and nonempty
+composition commits through the same revision-checked queue. Unsupported
+input leaves the draft intact and does not discard later queued commands.
+Preedit stays out of the draft and is not painted. Keep OS-driven IME
+candidate placement, commit/cancel, and platform coverage open; browser
+tests that dispatch composition events are not OS IME evidence.
+
+Local qualification on `ced0d25`: 46 Node demo tests and the full Firefox
+161 smoke from a clean Cargo target passed. Firefox checked native input
+focus at the caret after zoom and reflow, and compared trusted typing,
+trusted clipboard paste, and a synthetic composition commit with the
+matching Apply edits byte for byte.
+
+Combined with the exact #116 candidate `d4349b5`, all 51 Node demo tests
+and the isolated Firefox 161 smoke passed. The updated headless proxy
+recorded one trusted keydown and one trusted `beforeinput` at the native
+control, and matched revision 4's DOM ink and caret in 20 ms. It recorded
+zero presentation samples; physical-display and OS IME qualification
+remain open.
 
 ## Interactive working text (#98, landed)
 
@@ -204,6 +276,19 @@ pair checks physical placement, body-only hits, and a one-unit clipping
 boundary; a separate one-unit pagination test checks warm/cold equality.
 The native layout suite and independent Transitional schema and OPC
 validation of both fixtures passed locally.
+The next #50 slice admits direct left, center, and right alignment of
+rectangular fixed-grid tables with whole, content-sized rows. Alignment
+translates the row, cell, and text origins within the owning section's body
+width without changing cell wrapping, pagination, or body hits. Alignment
+with spans, repeated headers, split rows, and explicit row heights remains
+guarded. This is a geometry slice; it does not change renderer support.
+The independent fixture set verifies odd-unit centering, asymmetric page
+margins, alignment-only cache invalidation, and rejection of an otherwise
+eligible row with an explicit height. The four packages pass Transitional
+schema and OPC validation. Native tests cover cold/warm equality and the
+61-case Node/Wasm suite and the installed CPython 3.15 consumer match
+native placement, diagnostics, and preview bytes. Independent Python
+readback confirms the preview retains table markup and all non-main parts.
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
@@ -322,7 +407,18 @@ rejected `w:pgNumType/@w:fmt` (page-number format, not paper size); don't
 treat that as a pagination result. Capture the exact first rejection per
 fixture before changing a guard, then advance accepted cases one property
 at a time.
-The unmodified Writer baseline now isolates `gridCharSpace` for the
+
+The [Forgejo #13 corpus record](../crates/rocx-layout/tests/fixtures/application-corpus/writer-provenance.md)
+replays both unchanged Writer exports, verifies ordinary-editor copies with
+independent `python-docx` readback and schema/OPC validation, and identifies both
+repository templates as python-docx artifacts. On `f470652` the first
+sectioned-layout rejection for both Writer exports is inherited `w:rFonts`;
+focused installed Python and Wasm checks agree with Rust. The synthetic
+two-level list control passes cross-host preview byte parity. This is not
+an application-authored layout acceptance result. An admitted Writer sample
+and a verified Microsoft Word runner and sample remain missing.
+
+Earlier admission work isolated `gridCharSpace` for the
 single-column document and `columnCount` for the two-column counterpart.
 Neither publishes geometry at this baseline. The exact diagnostics agree
 in native Rust, installed Python, and Wasm (41 parity tests passed locally).
@@ -376,6 +472,37 @@ Sectioned ordinary body faces ([#45](http://forgejo.home/reinder/rocx/issues/45)
 compose that cascade with `NextPage` page geometry in an explicit two-face
 opening. Keep stories, tables, lists, other rich inlines, mixed faces within
 a paragraph, theme/script routing, and fallback outside this slice.
+The follow-up admits a Writer-derived probe which retains literal
+`w:eastAsia` and `w:cs` declarations in the inherited font cascade. These
+slots are unused only in the guarded printable ASCII profile. The
+Latin-only control checks geometry and reuse, and distinct CJK,
+Devanagari, RTL, and accented Latin probes check rejection on reopening.
+Both derivatives pass independent Python readback and Transitional/OPC
+validation. The layout and bridge suites, Clippy, and the Rust 1.88 layout
+test build passed locally, along with 61 native/Wasm parity cases and strict
+TypeScript declarations. Installed Python 3.15 matched native geometry,
+diagnostics, and complete preview bytes; only the main OPC payload changed.
+The untouched Writer exports, script routing, and broader #45 acceptance
+remain open.
+
+[Guarded Latin justification (#41)](http://forgejo.home/reinder/rocx/issues/41)
+expands interior U+0020 gaps on soft-wrapped ordinary body rows in the
+sized sectioned opener. It keeps the natural breaks, page placements,
+scalar offsets and shape-cache entries, with a separate wrap-cache mode.
+The alignment-only fixture pair checks remainder distribution, geometry and
+paint, and byte-identical previews without changing the justified source
+paragraph. Inherited alignment, stories, columns and rich inline
+combinations are outside this slice. Rust 1.88 layout, renderer, and
+raw bridge tests and layout/renderer Clippy passed. The independent
+fixtures match regenerated bytes and pass Transitional schema and OPC checks.
+The installed CPython 3.15.2 comparison and all 61 Node 26.13.1 native/Wasm
+cases passed from clean targets, including byte-identical previews and
+native/Wasm SVG. Strict TypeScript passed before integration. The combined
+#120 candidate keeps justification separate from gutter line numbering,
+even on a suppressed row, and from two-column flow. Rust 1.88 bridge and
+focused justification, line-numbering, equal-column, and fixed-grid table
+tests passed on the combined tree. Combined consumer qualification remains
+in hosted CI.
 
 [Direct bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51)
 start with nonempty, disjoint pairs in one sectioned body paragraph.
@@ -396,6 +523,14 @@ four independent DOCX fixtures passed schema/OPC checks. Do not admit
 columns or claim that the full sections catalog is supported; those are
 separate admission gates.
 
+[Authored catalog qualification (#57)](http://forgejo.home/reinder/rocx/issues/57)
+starts with the [three-binding audit](CATALOG-LAYOUT-AUDIT.md): require
+complete package identity and pin each original artifact's first cold
+sectioned-layout outcome. At `f470652`, all 15 authored ZIPs match across
+the bindings; none opens in the sectioned profile. Keep admission separate
+from geometry, paint, source hits, warm/cold parity, exports, browser
+checks, and performance.
+
 ## Experimental physical-page renderer (Forgejo #61)
 
 The [first renderer slice](../crates/rocx-render/README.md) consumes an
@@ -413,6 +548,16 @@ cases, strict TypeScript, native/Wasm Clippy, and the Rust 1.88 renderer
 check passed. Independent librsvg rasters confirmed black ink on white
 paper in the mixed-size and later-section SVGs. Hosted runs are pending.
 
+[#67](http://forgejo.home/reinder/rocx/issues/67) adds a standalone
+[Firefox consumer check](RENDERER-LAYERS.md#cross-target-consumer-check-67)
+for the existing painter. Compare native/Wasm SVG, page metrics, body rows
+and renderer diagnostics, and verify decoded ink against the independent
+DOCX fixtures. Local Firefox 161 qualification covered 13 fixtures, 34
+matching SVGs, 33 raster checks and 27 matching diagnostics. The separate
+60-case native/Node Wasm layout and edit/export suite and strict TypeScript
+check passed. Rerun on the integrated #65/#66 candidate and qualify its
+table and presentation coverage before closing #67.
+
 [Guarded complex-field caches (Forgejo #52)](http://forgejo.home/reinder/rocx/issues/52)
 extend the sectioned profile to display stored plain text for direct clean
 `DATE` or `TIME` fields. Instructions are never evaluated; field paragraphs
@@ -429,6 +574,12 @@ paragraph until atomic pagination, separate paint in all three hosts, and
 the [no-body-hit policy](LAYOUT-PLAN.md#standalone-inline-ellipse-56) are
 qualified. The raw guard tests pass on Rust 1.88, and the independent
 fixture passes reproducibility, python-docx readback, schema and OPC checks.
+An [unmodified Writer export and ink witness](../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.md)
+now isolate a standalone inline ellipse in an actual application package.
+Writer paints it between the neighboring text lines; rocx still rejects the
+`mc:AlternateContent` run. Its WPS choice is not a locked canvas and its
+declared and transform heights differ by one layout unit. Keep admission
+closed until choice/extent handling and the separate paint path are qualified.
 
 ## Active interface milestone: local MCP server (#52)
 

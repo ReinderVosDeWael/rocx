@@ -4,7 +4,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use serde::Serialize;
 
 use crate::{
-    FlowStyle, LayoutSession, Line, PageSpec, ParagraphSize, PhysicalSnapshot, Row, SectionPages,
+    FlowAlign, FlowStyle, LayoutSession, Line, PageSpec, ParagraphSize, PhysicalSnapshot, Row,
+    SectionPages,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -37,6 +38,7 @@ pub struct TableRow {
 pub(crate) struct TableInput {
     pub(crate) body_index: usize,
     pub(crate) width: i32,
+    pub(crate) align: FlowAlign,
     pub(crate) header_rows: usize,
     pub(crate) row_minimum: Vec<i32>,
     pub(crate) row_exact: Vec<Option<i32>>,
@@ -111,7 +113,7 @@ impl PreparedTable {
             row,
             fragment_start: begin,
             fragment_end: end,
-            x,
+            x: self.rows[row].x + x,
             top,
             bottom: top + (bounds[end] - bounds[begin]),
             repeated_header: false,
@@ -247,6 +249,22 @@ impl LayoutSession {
                     "body block {block}: table exceeds the page body width"
                 ));
             }
+            if input.width <= 0 {
+                return Err(format!("body block {block}: expected positive table width"));
+            }
+            // Store body-relative origins in the prepared rows so page matching
+            // sees alignment changes while cell shaping and wrapping do not.
+            let spare = width - input.width;
+            let row_x = match input.align {
+                FlowAlign::Left => 0,
+                FlowAlign::Center => spare / 2,
+                FlowAlign::Right => spare,
+                FlowAlign::Justify => {
+                    return Err(format!(
+                        "body block {block}: table justification is unsupported"
+                    ));
+                }
+            };
             let [top, right, bottom, left] = input.margins;
             if input.margins.iter().any(|&margin| margin < 0) {
                 return Err(format!(
@@ -308,7 +326,7 @@ impl LayoutSession {
                     ));
                 }
                 let mut cells = Vec::with_capacity(cell_inputs.len());
-                let mut x = 0;
+                let mut x = row_x;
                 let mut deepest = minimum;
                 let exact = input.row_exact[row];
                 if exact.is_some_and(|exact| exact > height) {
@@ -434,7 +452,7 @@ impl LayoutSession {
                     row,
                     fragment_start: 0,
                     fragment_end: bands[row].len().saturating_sub(1).max(1),
-                    x: 0,
+                    x: row_x,
                     top: 0,
                     bottom: exact.unwrap_or(deepest),
                     repeated_header: false,
@@ -588,7 +606,7 @@ fn resolve_spans(
 impl TableRow {
     pub(crate) fn placed(&self, x: i32, top: i32) -> Self {
         let mut row = self.clone();
-        row.x = x;
+        row.x += x;
         row.top = top;
         row.bottom += top;
         for cell in &mut row.cells {
@@ -669,6 +687,7 @@ mod tests {
         let mut tables = [TableInput {
             body_index: 1,
             width: 2560,
+            align: FlowAlign::Left,
             header_rows: 1,
             row_minimum: vec![0; 3],
             row_exact: vec![None; 3],
@@ -764,6 +783,7 @@ mod tests {
         let mut input = [TableInput {
             body_index: 1,
             width: 2560,
+            align: FlowAlign::Left,
             header_rows: 0,
             row_minimum: vec![0; 2],
             row_exact: vec![None; 2],
@@ -893,6 +913,7 @@ mod tests {
         TableInput {
             body_index: 1,
             width: 6000,
+            align: FlowAlign::Left,
             header_rows: 0,
             row_minimum: vec![0, 0],
             row_exact: vec![None, None],
