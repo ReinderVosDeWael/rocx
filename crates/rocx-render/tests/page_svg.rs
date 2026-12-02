@@ -39,6 +39,45 @@ fn elements<'a, 'input: 'a>(
 }
 
 #[test]
+fn inherited_complex_size_does_not_change_named_body_or_story_ink() {
+    let mut layout = LayoutSession::with_direct_fonts(
+        "Layout Primary".into(),
+        FONT.to_vec(),
+        "Layout Alternate".into(),
+        ALT.to_vec(),
+        768,
+    )
+    .unwrap();
+    let control = layout
+        .open_direct_font_section_pages(fixture!("physical-named-script-size-control"))
+        .unwrap();
+    let mut painter = PagePainter::default();
+    for input in [
+        fixture!("physical-named-script-size-defaults").as_slice(),
+        fixture!("physical-named-script-size-style").as_slice(),
+    ] {
+        let opened = layout.open_direct_font_section_pages(input).unwrap();
+        for page in 0..4 {
+            let svg = painter
+                .paint_page_svg(&layout, opened.geometry(), page)
+                .unwrap();
+            assert_eq!(
+                svg,
+                painter
+                    .paint_page_svg(&layout, control.geometry(), page)
+                    .unwrap()
+            );
+            let parsed = Document::parse(&svg).unwrap();
+            let groups: Vec<_> = elements(&parsed, "g").collect();
+            assert_eq!(groups.len(), 3);
+            for g in groups {
+                assert!(g.children().any(|child| child.has_tag_name("use")));
+            }
+        }
+    }
+}
+
+#[test]
 fn line_numbers_paint_primary_face_outlines_separately_from_body() {
     let mut layout = session();
     let control = layout

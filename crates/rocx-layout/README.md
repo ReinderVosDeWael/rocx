@@ -272,6 +272,15 @@ declarations, and script routing remain unsupported. The
 [Writer-derived probe](tests/fixtures/application-corpus/writer-provenance.md#inherited-font-probe-45)
 isolates this case; it is not an admission result for the untouched export.
 
+The same sectioned named-face opening can retain inherited `w:szCs` from
+document defaults or selected paragraph-style ancestry when every affected
+body or referenced story paragraph stays within that printable-ASCII guard.
+Only the Latin size (`w:sz`) contributes to geometry and ink. This also
+checks dormant story variants. Direct `w:szCs`, complex-script text,
+run language (`w:lang`), theme fonts and forced-script formatting do not
+gain support. Source-bound previews preserve the inherited declarations;
+reopening the edited document checks eligibility again.
+
 Text headers and footers are separate paint layers for sectioned openings.
 Paragraphs wrap at the effective section's content width, and each line
 aligns within those same margins.
