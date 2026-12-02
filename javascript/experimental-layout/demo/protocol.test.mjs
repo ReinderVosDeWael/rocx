@@ -236,13 +236,13 @@ test("footnote note and marker outlines paint without taking pointer input", asy
     type: "layout", id: request.id, revision: 4, source: "physical-direct-footnote-long.docx", editable: false,
     pages: [{
       ...emptyPage,
-      footnote: {
+      footnotes: [{
         source_id: "1",
         marker: [line],
         marker_x: 100,
         marker_baseline: 300,
         story: { rows: [{ paragraph: 0, line: 0, x: 200, baseline: 650 }], layout: { paragraphs: [[line]] } },
-      },
+      }],
     }],
   });
   const page = controls.pages.children[0];

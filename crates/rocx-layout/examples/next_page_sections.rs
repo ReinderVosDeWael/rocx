@@ -98,6 +98,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "images": geometry.page_images(page),
                     "underlines": geometry.page_underlines(page),
                     "footnote": geometry.page_footnote(page),
+                    "footnotes": geometry.page_footnotes(page),
                 })
             })
             .collect();

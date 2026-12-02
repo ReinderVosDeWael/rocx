@@ -463,6 +463,36 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("multiple notes stack and spill while warm paint matches native bytes", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, suffix] of ["", "-repaint", "-spill"].entries()) {
+      const data = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-multiple-footnotes${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(data);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.stackedNotes[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        const all = native.all.map((_, page) => JSON.parse(geometry.pageFootnotesJson(page)));
+        assert.deepEqual(all, native.all);
+        const ids = all.map((page) => page.map((note) => [note.source_id, note.number]));
+        assert.deepEqual(ids, i < 2 ? [[["9", 1], ["2", 2]], []] : [[["9", 1]], [["2", 2]]]);
+        assert.deepEqual(JSON.parse(geometry.pageFootnoteJson(0)), all[0][0]);
+        assert.equal(geometry.pageFootnotesJson(geometry.pageCount), undefined);
+        if (i === 1) assert.equal(geometry.reuse.pageHits, geometry.pageCount);
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("note height reflows body while note and marker paint match native", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

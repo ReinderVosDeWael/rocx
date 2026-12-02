@@ -177,6 +177,8 @@ uses the renderer's ordinary text color.
 `geometry.pageFootnoteJson(index)` returns JSON for the note band and its
 separately positioned body marker, or `undefined` if the sheet has no
 note. Neither the band nor the marker introduces editable body scalars.
+`geometry.pageFootnotesJson(index)` returns all note bands in body
+reference order (`"[]"` on a sheet with no notes).
 
 The fixed-line grid remains available as `layout(paragraphs, width,
 linesPerPage)` and `hitRow(page, row, x)`. Both kinds of snapshots can

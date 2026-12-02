@@ -375,6 +375,13 @@ The first profile has one trailing reference on one left-aligned body row,
 one ordinary note entry with a plain paragraph, and default numbering.
 Keep and widow rules are refused in these documents during this slice.
 
+[#152](https://github.com/ReinderVosDeWael/rocx/issues/152) allows one
+distinct reference per eligible paragraph, up to 64 per document. Number
+in reference order, regardless of source IDs or entry order. Reserve all
+notes on the sheet, with a gap before each note. A candidate row must fit
+with its own note as well as notes already placed. The page cache compares
+reservation heights only; note ink and marker numbers are repainted.
+
 For [#150](https://github.com/ReinderVosDeWael/rocx/issues/150), direct
 single-level `upperRoman` and `lowerRoman` reuse the decimal fixed
 tab/gutter contract. Counters run from 1 to 3999 and label changes do

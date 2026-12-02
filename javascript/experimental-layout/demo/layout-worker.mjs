@@ -19,6 +19,7 @@ const linked = "physical-direct-hyperlink.docx";
 const pictured = "physical-inline-png.docx";
 const underlined = "physical-direct-underlines.docx";
 const footnoted = "physical-direct-footnote-long.docx";
+const stackedNotes = "physical-multiple-footnotes.docx";
 const spec = {
   width: 350 * pt, height: 190 * pt,
   left: 30 * pt, right: 30 * pt, top: 24 * pt, bottom: 24 * pt,
@@ -42,6 +43,7 @@ function layoutSource({
   docx, sized, sectioned, pageStories, decimalLists, fixedGridTables,
   tableSpan, repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, runUnderlines, footnotes,
 }) {
+  if (footnotes === "stacked") return stackedNotes;
   if (footnotes) return footnoted;
   if (runUnderlines) return underlined;
   if (inlinePng) return pictured;
@@ -113,7 +115,7 @@ async function start() {
         tableRows: snapshot.pageTableRows(i) ?? [],
         glyphColors: snapshot.pageGlyphColors(i),
         underlines: snapshot.pageUnderlines(i),
-        footnote: JSON.parse(snapshot.pageFootnoteJson(i) ?? "null"),
+        footnotes: JSON.parse(snapshot.pageFootnotesJson(i) ?? "[]"),
         // Targets are metadata; the renderer only needs rectangles.
         linkRects: snapshot.pageLinks(i)?.map(({ rect }) => rect) ?? [],
         images,
@@ -153,7 +155,7 @@ async function start() {
     docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
     const next = { layoutId, source };
     try {
-      if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured, underlined, footnoted].includes(source)) {
+      if ([sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured, underlined, footnoted, stackedNotes].includes(source)) {
         next.opened = docxSession.openSizedSectionPages(sourceBytes);
         next.snapshot = next.opened.geometry();
       } else {

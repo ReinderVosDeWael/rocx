@@ -452,6 +452,15 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize all footnotes on the sheet in reference order.
+    fn page_footnotes_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_footnotes(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// Serialize body image placements in page-local 1/64 pt. Return `"[]"` if
     /// the zero-based page has no images or None if the page is missing.
     fn page_images_json(&self, index: usize) -> PyResult<Option<String>> {
