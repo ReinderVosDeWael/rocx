@@ -50,6 +50,8 @@ pub struct ResolvedFixedGridTable {
 #[derive(Debug)]
 pub struct ResolvedSectionedFlow {
     pub paragraphs: Vec<ResolvedParagraphSizes>,
+    /// Effective spacing for body paragraphs using the inherited spacing profile.
+    pub paragraph_spacing: Vec<Option<super::ResolvedParagraphSpacing>>,
     /// Guarded hyperlinks in physical inline order, one vector per paragraph.
     pub hyperlinks: Vec<Vec<hyperlinks::ResolvedBodyHyperlink>>,
     /// Guarded bookmark pairs in physical body and inline order.
@@ -132,7 +134,18 @@ pub fn resolve_sectioned_table_flow(
         verify_inert_table_style(style)
             .map_err(|error| Diagnostic::new(Rule::UnsupportedProfile, error).at("styles"))?;
     }
-    let paragraphs = resolver.body_with_links(body, true)?;
+    let mut paragraphs = Vec::new();
+    let mut paragraph_spacing = Vec::new();
+    for (index, block) in body
+        .elements()
+        .enumerate()
+        .filter(|(_, block)| block.name == "w:p")
+    {
+        let (sizes, spacing) =
+            resolver.sectioned_body_paragraph(block, &format!("body block {index}"))?;
+        paragraphs.push(sizes);
+        paragraph_spacing.push(spacing);
+    }
     let hyperlinks = hyperlinks::resolve(doc, body, &bookmarks)?;
     let footnotes = super::footnotes::resolve(doc, body)?;
     let stored_inlines = super::stored_fields::collect(body);
@@ -143,6 +156,7 @@ pub fn resolve_sectioned_table_flow(
         .collect::<Result<_>>()?;
     Ok(ResolvedSectionedFlow {
         paragraphs,
+        paragraph_spacing,
         hyperlinks,
         bookmarks,
         stored_inlines,

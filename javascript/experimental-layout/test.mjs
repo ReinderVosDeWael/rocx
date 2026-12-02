@@ -1031,6 +1031,31 @@ test("automatic line spacing changes physical flow, reuses wraps, and preserves 
   }
 });
 
+test("inherited body spacing matches native geometry, scalar hits, and preview bytes", async () => {
+  const [control, inherited] = await Promise.all(["control", "inherited"].map(suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-inherited-spacing-${suffix}.docx`, import.meta.url))));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const native = fixture.inheritedSpacing;
+  try {
+    for (const [index, bytes] of [control, inherited, Uint8Array.from(native.export)].entries()) {
+      const source = session.openSizedSectionPages(bytes);
+      const geometry = source.geometry();
+      try {
+        checkPhysical(geometry, native.snapshots[index], index + 1);
+        if (index === 1) {
+          const caret = geometry.caretBox({ paragraph: 4, offset: 6 }, "downstream");
+          assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+        }
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("inline PNG, JPEG and static GIF paint use original package bytes without invalidating placement", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

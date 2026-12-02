@@ -9,7 +9,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let usage = concat!(
         "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--bookmark-links",
         "|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit",
-        "|--spacing-edit|--auto-spacing|--auto-spacing-edit|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
+        "|--spacing-edit|--auto-spacing|--auto-spacing-edit|--inherited-spacing-edit",
+        "|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
         "|--bookmark-link-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit",
         "|--control-edit|--inline-break-edit|--justify-edit|--keep-oversized]"
     );
@@ -67,6 +68,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             paragraph: 4,
             offset: 2,
         }),
+        Some(mode) if mode == "--inherited-spacing-edit" && args.next().is_none() => {
+            Some(TextPoint {
+                paragraph: 4,
+                offset: 6,
+            })
+        }
         Some(mode)
             if (mode == "--table-edit"
                 || mode == "--image-edit"

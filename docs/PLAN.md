@@ -411,11 +411,27 @@ sized profile. The independently authored 1× / 1.25× pair checks pagination,
 cached wraps, scalar hits, and source-preserving edits. The full native layout
 suite, Clippy, the installed Python parity case, all 61 Node/Wasm parity
 cases, and independent schema/OPC validation of both inputs passed locally.
-Exact and inherited spacing, multipliers below 1×, sectioned multipliers,
-and heading/default layout remain open.
+That first increment excluded exact and inherited spacing, multipliers below
+1×, sectioned multipliers, and heading/default layout.
 The #131 integration keeps this profile separate from sectioned justification,
 line numbering, and named-face openings. Their existing witnesses remain in
 the combined suite; this slice does not add combinations with them.
+The next #44 increment on `3d412d9` adds a guarded inherited spacing cascade
+in the sized sectioned body opener only. Nonnegative before/after twips
+cascade independently from document defaults through the selected paragraph
+style's `basedOn` chain to direct overrides; only an explicit `auto` line pair
+of at least 240 inherits. A complete direct line pair can replace it.
+Keep rich paragraphs, margin stories, cells, contextual/automatic gaps,
+partial line pairs and unsupported pagination combinations guarded.
+The independent fixture pair changes only styles, and checks physical
+spacing, scalar hits, page reuse, and an exact neighboring edit. The Rust
+bridge, layout and renderer suites and strict Clippy passed. Installed
+CPython 3.15.2 and all 74 Node 26.3.1/Wasm parity cases passed from a clean
+scratch target. Independent python-docx readback and Transitional/OPC
+validation cover both inputs and the preview, which changes only
+`word/document.xml`. The five catalog variants now reach inherited theme
+`w:rFonts` in the native opener; none is admitted. See the
+[catalog checkpoint](CATALOG-LAYOUT-AUDIT.md#inherited-body-spacing-checkpoint-44).
 [Single run underlines (#137)](https://github.com/ReinderVosDeWael/rocx/issues/137)
 add decoration-only paint ([PR #139](https://github.com/ReinderVosDeWael/rocx/pull/139)).
 [Explicit left tabs (#140)](https://github.com/ReinderVosDeWael/rocx/issues/140)

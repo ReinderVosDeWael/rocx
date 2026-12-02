@@ -232,7 +232,7 @@ fn corpus_rejections_do_not_publish_incomplete_geometry_or_disturb_the_control()
         (
             "branded report template",
             BRANDED,
-            "styles: unsupported w:spacing in w:pPr",
+            "styles: unsupported inherited run property w:rFonts",
         ),
     ] {
         let diagnostic = session
