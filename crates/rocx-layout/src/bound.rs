@@ -131,6 +131,8 @@ impl LayoutSession {
     /// without inherited spacing.
     /// For printable ASCII, the guarded inherited language tuple applies
     /// explicit English shaping to both body and margins.
+    /// The guarded inherited minor-Latin theme tuple requires an exact
+    /// family match in the supplied static regular face's bytes.
     pub fn open_direct_font_section_pages(
         &mut self,
         bytes: &[u8],
@@ -160,7 +162,12 @@ impl LayoutSession {
             even_page_stories,
             ..
         } = crate::import::section_direct_font_flow(
-            &source, self.size, primary, alternate, sectioned,
+            &source,
+            self.size,
+            primary,
+            alternate,
+            self.theme_verified_slots(),
+            sectioned,
         )?;
         let geometry = Arc::new(if sectioned {
             let stories = self.prepare_page_stories(

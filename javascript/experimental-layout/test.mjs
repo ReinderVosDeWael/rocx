@@ -2216,6 +2216,52 @@ test("inherited English reaches cached shaping, body and header ink, and exact e
   }
 });
 
+test("relationship-selected Latin theme matches native geometry, ink and exact export", async () => {
+  const readVariant = suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-named-theme-${suffix}.docx`, import.meta.url));
+  const readFont = name => readFile(new URL(`../../crates/rocx-layout/tests/fonts/${name}.ttf`, import.meta.url));
+  const exact = await readFont("EnglishWitness");
+  const other = await readFont("NotoSans-subset");
+  const create = primary => wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout English Witness", primary, "Layout Alternate", other, fixture.fontSize);
+  const session = create(exact);
+  const relabeled = create(other);
+  try {
+    for (const [index, suffix] of ["literal", "defaults", "style", "defaults"].entries()) {
+      const source = session.openDirectFontSectionPages(await readVariant(suffix));
+      const geometry = source.geometry();
+      const native = fixture.namedTheme.opened[index];
+      try {
+        checkPhysical(geometry, native.snapshot, index + 1);
+        for (const [page, expected] of native.pages.entries()) {
+          assert.equal(session.paintPageSvg(geometry, page), expected.svg);
+          const { geometry: header } = geometry.pageStory(page, "header");
+          assert.deepEqual(unpack(header), expected.header.rows.map(({ paragraph, line }) => ({
+            paragraph, line, geometry: expected.header.layout.paragraphs[paragraph][line],
+          })));
+          const [, , x, top] = header.rows;
+          assert.equal(geometry.hitTest(page, x, top), undefined);
+        }
+        const caret = geometry.caretBox({ paragraph: 0, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    for (const [suffix, message] of fixture.namedTheme.rejected) {
+      const input = await readVariant(suffix);
+      assert.throws(() => session.openDirectFontSectionPages(input), { message });
+    }
+    const input = await readVariant("dormant-only");
+    assert.throws(() => relabeled.openDirectFontSectionPages(input),
+      /section 0 footer .* supplied font bytes do not verify theme family "Layout English Witness"/);
+  } finally {
+    session.free();
+    relabeled.free();
+  }
+});
+
 test("a margin-story color boundary cannot cut a shaped cluster", async () => {
   const input = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-story-color-cluster-cut.docx", import.meta.url));

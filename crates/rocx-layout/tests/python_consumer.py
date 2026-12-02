@@ -193,6 +193,7 @@ def check(args, target):
         check_named_inherited_spacing(target)
         check_named_script_size(target)
         check_named_language(target)
+        check_named_theme(target)
         check_justification(target)
         check_trailing_inline_break(session, target)
         check_keep_next(session, target)
@@ -2094,26 +2095,45 @@ def check_named_script_size(target):
 
 
 def check_named_language(target):
+    check_named_face_witness(
+        target, "language", "Layout Primary",
+        ("control", "defaults", "style", "control"),
+        ("dormant-language", "dormant-script", "hyphenation"),
+    )
+
+
+def check_named_theme(target):
+    check_named_face_witness(
+        target, "theme", "Layout English Witness",
+        ("literal", "defaults", "style", "defaults"),
+        ("missing", "unsupported", "dormant-script"),
+    )
+
+
+def check_named_face_witness(target, kind, family, accepted, rejected):
     from docx import Document
 
     font = TESTS / "fonts" / "EnglishWitness.ttf"
     alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
     session = LayoutSession.with_direct_fonts(
-        "Layout Primary", font.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+        family, font.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
     )
 
     def fixture(suffix):
-        return TESTS / "fixtures" / f"physical-named-language-{suffix}.docx"
+        return TESTS / "fixtures" / f"physical-named-{kind}-{suffix}.docx"
 
-    for suffix in ("control", "defaults", "style", "control"):
+    def native(path, mode, primary=font):
+        return native_output(
+            target, "direct_font_pages", alternate, path, mode, "--primary-family", family, font=primary,
+        )
+
+    for suffix in accepted:
         path = fixture(suffix)
         source = path.read_bytes()
         opened = session.open_direct_font_section_pages(source)
         geometry = opened.geometry
-        rows = json.loads(native_output(target, "direct_font_pages", alternate, path, "--sectioned", font=font))
-        stories = json.loads(native_output(
-            target, "direct_font_pages", alternate, path, "--sectioned-stories", font=font,
-        ))
+        rows = json.loads(native(path, "--sectioned"))
+        stories = json.loads(native(path, "--sectioned-stories"))
         assert geometry.page_count == len(rows)
         for page, expected in enumerate(rows):
             assert [row + [geometry.paragraph_font_slot(row[0]["paragraph"])]
@@ -2126,21 +2146,26 @@ def check_named_language(target):
         caret = geometry.caret_box(0, 2, downstream=True)
         assert geometry.hit_test(caret.page, caret.x, caret.top) == (0, 2)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
-        assert edited == native_output(
-            target, "direct_font_pages", alternate, path, "--sectioned-language-edit", font=font,
-        )
+        assert edited == native(path, "--sectioned-language-edit")
         assert Document(BytesIO(edited)).paragraphs[0].text == "AA!A AAA AAA"
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert set(before.namelist()) == set(after.namelist())
             assert {p for p in before.namelist() if before.read(p) != after.read(p)} == {
                 "word/document.xml"
             }
-    for suffix in ("dormant-language", "dormant-script", "hyphenation"):
+    for suffix in rejected:
         path = fixture(suffix)
-        expected = json.loads(native_output(
-            target, "direct_font_pages", alternate, path, "--sectioned-diagnostic", font=font,
-        ))
+        expected = json.loads(native(path, "--sectioned-diagnostic"))
         assert expect_value_error(session.open_direct_font_section_pages, path.read_bytes()) == expected
+    if kind == "theme":
+        relabeled = LayoutSession.with_direct_fonts(
+            family, alternate.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+        )
+        path = fixture("dormant-only")
+        expected = json.loads(native(path, "--sectioned-diagnostic", primary=alternate))
+        assert expected.startswith("section 0 footer word/footer1.xml: story block 0: ")
+        assert "supplied font bytes do not verify theme family" in expected
+        assert expect_value_error(relabeled.open_direct_font_section_pages, path.read_bytes()) == expected
 
 
 def check_application_corpus(session, target):

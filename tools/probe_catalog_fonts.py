@@ -30,7 +30,8 @@ FONTS = {
 }
 LANGUAGE = {"val": "en-US", "eastAsia": "en-US", "bidi": "ar-SA"}
 SIZED_ERROR = "styles: unsupported inherited run property w:rFonts"
-NAMED_ERROR = "styles: unsupported w:rFonts attribute w:asciiTheme"
+NAMED_ERROR = 'body block 0: unknown theme font "Cambria"'
+RELABELED_ERROR = 'body block 0: supplied font bytes do not verify theme family "Cambria"'
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -154,10 +155,18 @@ def main():
             args.example_dir / "direct_font_pages", primary, alternate, path,
             "--writer-sectioned-diagnostic",
         ]))
+        relabeled = json.loads(subprocess.check_output([
+            args.example_dir / "direct_font_pages", primary, alternate, path,
+            "--writer-sectioned-diagnostic", "--primary-family", "Cambria",
+        ]))
         assert result["artifact"] == str(path)
         assert result["status"] == "rejected" and result["diagnostic"] == SIZED_ERROR
         assert named == NAMED_ERROR
-        report[name] = {**details, "sized": result["diagnostic"], "named": named}
+        assert relabeled == RELABELED_ERROR
+        report[name] = {
+            **details, "sized": result["diagnostic"], "named": named,
+            "named_with_relabeled_bytes": relabeled,
+        }
     if args.wasm_glue:
         check_consumers(args.wasm_glue, primary, alternate, artifacts)
         report = {"hosts": ["native Rust", "installed Python", "Node/Wasm"], "variants": report}

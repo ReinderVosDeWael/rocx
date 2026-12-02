@@ -262,7 +262,7 @@ The follow-up accepts literal inherited `w:eastAsia` and `w:cs` names along
 with an equal explicit Latin pair, only for affected paragraphs containing
 printable ASCII and ordinary line breaks. No catalog entry is needed for
 those unused slots. Reject non-ASCII text in such paragraphs until routing
-is implemented; keep themes, font hints, direct non-Latin slot declarations,
+is implemented; keep font hints, direct non-Latin slot declarations,
 and forced script modes guarded. Reuse the existing sectioned face opening
 and compare the Writer-derived probe to its Latin-only control.
 
@@ -273,8 +273,18 @@ Do not apply any complex-script metrics. On these same printable-ASCII
 paths, admit the exact inherited catalog `w:lang` tuple (`en-US`, `en-US`,
 `ar-SA`), apply the active Latin language at shaping time, and key cached
 shapes and wraps by language. Keep other language declarations, direct
-complex-script sizes, themes, and forced script modes guarded. No proofing
+complex-script sizes and forced script modes guarded. No proofing
 UI or dictionary hyphenation is added.
+
+The guarded minor-Latin theme increment is limited to that same named
+sectioned ASCII path. Read the main part's unique internal theme
+relationship and verify the literal minor Latin typeface against the
+catalog label and supplied index-zero font metadata. Guard direct and
+overlapping literal/theme declarations rather than assuming precedence.
+Keep other theme requests, overrides, embedded fonts, fallback and script
+routing outside this increment. Verify the synthetic exact-face case
+against literal-reference geometry, hits, paint, cache reuse and edit
+bytes; do not count a substitute or synthesized face as Cambria evidence.
 
 For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
 break-only run after ordinary text sets the existing physical break

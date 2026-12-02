@@ -169,10 +169,15 @@ face.
 The sectioned opening alone allows explicit inherited East Asian and
 complex-script font names alongside the equal Latin pair for paragraphs
 with printable ASCII text and ordinary line breaks. It never selects or
-loads those other slots. Theme names, hints, and script routing stay guarded.
+loads those other slots. Font hints and script routing stay guarded.
 The one [guarded inherited language tuple](../../crates/rocx-layout/README.md)
 passes active `en-US` to shaping and can affect wrapping in the body and
 margin stories; it does not enable spell checking or dictionary hyphenation.
+The same opening accepts one inherited minor-Latin theme tuple for
+printable ASCII. It requires a relationship-selected literal family and
+matching family metadata in the supplied face bytes. The shared
+[named sectioned profile](../../crates/rocx-layout/README.md) defines the
+exact tuple and guards; there is no fallback.
 
 For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
 returns a source-bound handle without a document-wide `spec`. Query

@@ -1,6 +1,6 @@
 use super::{
     ImportedDocument, Profile, ResolvedParagraphSizes, ResolvedParagraphSpacing, SizeResolver,
-    attrs, inline_page_breaks, sectioned, size_resolver, stories, verify_document_profile,
+    attrs, inline_page_breaks, sectioned, size_resolver, stories, theme, verify_document_profile,
 };
 use crate::{
     Diagnostic, Result, Rule,
@@ -14,6 +14,9 @@ pub struct ResolvedDirectFontParagraph {
     pub sizes: ResolvedParagraphSizes,
     /// The paragraph's effective catalog name, or `None` for the named primary.
     pub face: Option<String>,
+    /// The effective name came from the selected theme; verify index-zero
+    /// face identity against the supplied font bytes, not just the slot label.
+    pub theme_face: bool,
     /// Exact direct declarations, one per raw run (including non-text runs).
     pub run_fonts: Vec<Option<String>>,
     /// Effective spacing when using the inherited sectioned body profile.
@@ -56,6 +59,8 @@ pub fn resolve_sectioned_direct_font_faces(
 /// printable-ASCII paragraphs; the Latin size cascade is unchanged.
 /// For the guarded inherited language tuple, callers must shape those
 /// paragraphs using the resolved Latin language, not ignore the declaration.
+/// For the guarded inherited theme tuple, callers must verify the exact
+/// supplied face's family before using it.
 pub fn resolve_sectioned_direct_font_flow(
     doc: &ImportedDocument,
     baseline: i32,
@@ -90,14 +95,21 @@ fn resolve_body_faces(
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut resolver = size_resolver(doc, styles, baseline, profile)?;
     resolver.verify_default_character_style(styles)?;
+    let theme = theme::MinorLatin::new(doc, &doc.main);
     let paragraphs: Vec<_> = body
         .elements()
         .enumerate()
         .filter(|(_, node)| node.name == "w:p")
         .map(|(index, paragraph)| {
             let location = format!("body block {index}");
-            let mut resolved =
-                resolve_paragraph(&mut resolver, paragraph, &location, primary_name, profile)?;
+            let mut resolved = resolve_paragraph(
+                &mut resolver,
+                paragraph,
+                &location,
+                primary_name,
+                profile,
+                &theme,
+            )?;
             resolved.trailing_page_break = breaks
                 .binary_search_by_key(&index, |&(body, _)| body)
                 .ok()
@@ -121,6 +133,7 @@ pub(super) fn resolve_paragraph<'a>(
     location: &str,
     primary_name: &str,
     profile: Profile,
+    theme: &theme::MinorLatin<'_>,
 ) -> Result<ResolvedDirectFontParagraph> {
     let unsupported =
         |message: String| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);
@@ -131,8 +144,14 @@ pub(super) fn resolve_paragraph<'a>(
         let (sizes, inherited) = resolver.paragraph_with_inherited_face(paragraph, location)?;
         (sizes, inherited, None)
     };
-    if inherited.has_inactive_slots || inherited.has_complex_size || sizes.language.is_some() {
-        let property = if inherited.has_inactive_slots {
+    if inherited.minor_theme_latin
+        || inherited.has_inactive_slots
+        || inherited.has_complex_size
+        || sizes.language.is_some()
+    {
+        let property = if inherited.minor_theme_latin {
+            "inherited theme font requires"
+        } else if inherited.has_inactive_slots {
             "inherited non-Latin font slots require"
         } else if inherited.has_complex_size {
             "inherited w:szCs requires"
@@ -141,11 +160,31 @@ pub(super) fn resolve_paragraph<'a>(
         };
         verify_ascii_text(paragraph, property).map_err(unsupported)?;
     }
-    let (face, run_fonts) = paragraph_faces(paragraph, inherited.latin.unwrap_or(primary_name))
+    let inherited_name = if inherited.minor_theme_latin {
+        if inherited.latin.is_some()
+            || paragraph.elements().any(|run| {
+                run.name == "w:r"
+                    && run
+                        .child("w:rPr")
+                        .and_then(|p| p.child("w:rFonts"))
+                        .is_some()
+            })
+        {
+            return Err(unsupported(
+                "unsupported mixed inherited theme and literal font declarations".into(),
+            )
+            .into());
+        }
+        theme.face().map_err(unsupported)?
+    } else {
+        inherited.latin.unwrap_or(primary_name)
+    };
+    let (face, run_fonts) = paragraph_faces(paragraph, inherited_name)
         .map_err(|message| unsupported(message.into()))?;
     Ok(ResolvedDirectFontParagraph {
         sizes,
         face: (face != primary_name).then(|| face.to_owned()),
+        theme_face: inherited.minor_theme_latin,
         run_fonts,
         spacing,
         trailing_page_break: None,
@@ -677,7 +716,7 @@ mod tests {
             ),
             (
                 format!("<w:rFonts w:asciiTheme='minorHAnsi'/>{size}"),
-                "attribute w:asciiTheme",
+                "requires the exact minor Latin theme tuple",
             ),
             (format!("{size}{size}"), "duplicate w:szCs"),
             (
@@ -782,7 +821,7 @@ mod tests {
     }
 
     #[test]
-    fn named_inherited_spacing_does_not_enable_theme_fonts_or_trailing_break_combinations() {
+    fn named_inherited_spacing_does_not_enable_partial_theme_or_trailing_break_combinations() {
         let inherited = "<w:pPrDefault><w:pPr><w:spacing w:after='200' w:line='276' w:lineRule='auto'/>\
                          </w:pPr></w:pPrDefault>";
         let defaults = format!(
@@ -797,7 +836,9 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            error.to_string().contains("attribute w:asciiTheme"),
+            error
+                .to_string()
+                .contains("requires the exact minor Latin theme tuple"),
             "{error}"
         );
 
@@ -812,6 +853,63 @@ mod tests {
             error.to_string(),
             "unsupported inherited spacing interaction with trailing page breaks"
         );
+    }
+
+    #[test]
+    fn inherited_theme_does_not_guess_literal_precedence_or_script_routing() {
+        let themed = "<w:rFonts w:asciiTheme='minorHAnsi' w:hAnsiTheme='minorHAnsi' \
+            w:eastAsiaTheme='minorEastAsia' w:cstheme='minorBidi'/>";
+        let literal = "<w:rFonts w:ascii='Cambria' w:hAnsi='Cambria'/>";
+        let run = |props: &str| format!("<w:rPr>{props}</w:rPr>");
+        let defaults = |props: &str| {
+            format!(
+                "<w:docDefaults><w:rPrDefault>{}</w:rPrDefault></w:docDefaults>",
+                run(props)
+            )
+        };
+        let style = |props: &str| {
+            format!(
+                "<w:style w:styleId='Normal' w:default='1'>{}</w:style>",
+                run(props)
+            )
+        };
+        for (styles, direct) in [
+            (defaults(themed), run(literal)),
+            (
+                format!("{}{}", defaults(themed), style(literal)),
+                String::new(),
+            ),
+            (
+                format!("{}{}", defaults(literal), style(themed)),
+                String::new(),
+            ),
+        ] {
+            let doc = document(
+                &format!("<w:p><w:r>{direct}<w:t>A</w:t></w:r></w:p>"),
+                &styles,
+            );
+            let error = resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("mixed inherited theme and literal font"),
+                "{error}"
+            );
+        }
+        for (replacement, expected) in [
+            (
+                ("minorHAnsi", "majorHAnsi"),
+                "exact minor Latin theme tuple",
+            ),
+            (("/>", " w:hint='eastAsia'/>"), "attribute w:hint"),
+        ] {
+            let doc = document(
+                "<w:p><w:r><w:t>A</w:t></w:r></w:p>",
+                &defaults(&themed.replace(replacement.0, replacement.1)),
+            );
+            let error = resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
     }
 
     #[test]
@@ -844,7 +942,7 @@ mod tests {
     }
 
     #[test]
-    fn inactive_slot_allowlist_does_not_admit_theme_hint_or_explicit_routing() {
+    fn inactive_slot_allowlist_does_not_admit_mixed_theme_hint_or_explicit_routing() {
         let resolve = |body: &str, style: &str| {
             let err = resolve_sectioned_direct_font_faces(&document(body, style), 768, "Primary")
                 .unwrap_err();
@@ -864,12 +962,9 @@ mod tests {
             (format!("{pair} w:cs=''"), "nonempty w:cs name"),
             (
                 format!("{pair} w:eastAsiaTheme='minorEastAsia'"),
-                "attribute w:eastAsiaTheme",
+                "attribute w:ascii",
             ),
-            (
-                format!("{pair} w:cstheme='minorBidi'"),
-                "attribute w:cstheme",
-            ),
+            (format!("{pair} w:cstheme='minorBidi'"), "attribute w:ascii"),
             (format!("{pair} w:hint='eastAsia'"), "attribute w:hint"),
             (
                 "w:eastAsia='Unused' w:cs='Unused'".into(),

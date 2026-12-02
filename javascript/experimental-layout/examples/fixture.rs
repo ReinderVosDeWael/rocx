@@ -427,6 +427,7 @@ fn main() {
     ]
     .map(|input| named_story_fixture(font.clone(), font_size, input, 8));
     let named_language = named_language_fixture(font_size);
+    let named_theme = named_theme_fixture(font_size);
     let inline_break = trailing_page_break_fixture(font.clone(), font_size);
     let justification = justification_fixture(font.clone(), font_size);
     let borders = {
@@ -565,6 +566,7 @@ fn main() {
             "namedSpacingControl": named_spacing_control,
             "namedScriptSizes": named_script_sizes,
             "namedLanguage": named_language,
+            "namedTheme": named_theme,
             "inlineBreak": inline_break,
             "justification": justification,
             "keepNext": keep_next,
@@ -1616,6 +1618,56 @@ fn named_language_fixture(font_size: i32) -> [Value; 4] {
             },
         )
     })
+}
+
+fn named_theme_fixture(font_size: i32) -> Value {
+    macro_rules! theme {
+        ($name:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-named-theme-",
+                $name,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::with_direct_fonts(
+        "Layout English Witness".into(),
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/EnglishWitness.ttf").to_vec(),
+        "Layout Alternate".into(),
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf").to_vec(),
+        font_size,
+    )
+    .unwrap();
+    let opened = [
+        theme!("literal"),
+        theme!("defaults"),
+        theme!("style"),
+        theme!("defaults"),
+    ]
+    .map(|input| {
+        let source = session.open_direct_font_section_pages(input).unwrap();
+        story_result(
+            &session,
+            &source,
+            TextPoint {
+                paragraph: 0,
+                offset: 2,
+            },
+        )
+    });
+    let rejected = [
+        ("missing", theme!("missing")),
+        ("unsupported", theme!("unsupported")),
+        ("dormant-script", theme!("dormant-script")),
+    ]
+    .map(|(variant, input)| {
+        (
+            variant,
+            session.open_direct_font_section_pages(input).err().unwrap(),
+        )
+    });
+    json!({ "opened": opened, "rejected": rejected })
 }
 
 fn story_result(session: &LayoutSession, source: &SectionedPages, edit: TextPoint) -> Value {

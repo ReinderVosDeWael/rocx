@@ -148,6 +148,8 @@ pub struct ResolvedStoryParagraph {
     pub sizes: ResolvedParagraphSizes,
     /// Raw direct face declarations for the named-face profile's typed join.
     pub run_fonts: Option<Vec<Option<String>>>,
+    /// The primary face must also match the exact theme family in its bytes.
+    pub theme_face: bool,
 }
 
 /// Resolve only the sizes from the guarded header/footer paragraph projection.
@@ -228,6 +230,7 @@ fn resolve_paragraphs(
         let styles = styles.as_ref().map(|(_, root)| root);
         let mut resolver = size_resolver(doc, styles, baseline, Profile::SectionedDirectFontFaces)?;
         resolver.verify_default_character_style(styles)?;
+        let theme = super::theme::MinorLatin::new(doc, part);
         return root
             .elements()
             .zip(alignments)
@@ -240,6 +243,7 @@ fn resolve_paragraphs(
                     &location,
                     primary_name,
                     profile,
+                    &theme,
                 )?;
                 if let Some(face) = resolved.face {
                     return Err(unsupported(
@@ -252,6 +256,7 @@ fn resolve_paragraphs(
                     alignment,
                     sizes: resolved.sizes,
                     run_fonts: Some(resolved.run_fonts),
+                    theme_face: resolved.theme_face,
                 })
             })
             .collect();
@@ -267,6 +272,7 @@ fn resolve_paragraphs(
             alignment,
             sizes,
             run_fonts: None,
+            theme_face: false,
         })
         .collect())
 }

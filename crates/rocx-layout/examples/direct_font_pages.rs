@@ -6,7 +6,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let usage = "usage: direct_font_pages PRIMARY ALTERNATE INPUT \
         [--edit|--inherited-edit|--sectioned|--sectioned-edit|--sectioned-stories|\
         --sectioned-story-edit|--sectioned-spacing-edit|--sectioned-language-edit|--sectioned-diagnostic|--writer-sectioned|\
-        --writer-sectioned-edit|--writer-sectioned-break-edit|--writer-sectioned-diagnostic]";
+        --writer-sectioned-edit|--writer-sectioned-break-edit|--writer-sectioned-diagnostic] \
+        [--primary-family FAMILY]";
     let primary = fs::read(args.next().ok_or(usage)?)?;
     let alternate = fs::read(args.next().ok_or(usage)?)?;
     let input = fs::read(args.next().ok_or(usage)?)?;
@@ -32,11 +33,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ if stories => (true, None, "Layout Primary"),
         _ => return Err(usage.into()),
     };
-    if args.next().is_some() {
-        return Err(usage.into());
-    }
+    let primary_name = match args.next() {
+        None => primary_name.to_owned(),
+        Some(flag) if flag == "--primary-family" => args
+            .next()
+            .filter(|_| args.next().is_none())
+            .and_then(|name| name.into_string().ok())
+            .ok_or(usage)?,
+        _ => return Err(usage.into()),
+    };
     let mut session = LayoutSession::with_direct_fonts(
-        primary_name.into(),
+        primary_name,
         primary,
         "Layout Alternate".into(),
         alternate,
