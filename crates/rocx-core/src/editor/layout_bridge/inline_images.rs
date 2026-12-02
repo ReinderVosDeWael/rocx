@@ -1,6 +1,7 @@
-//! Guard standalone body drawings. Only embedded PNGs proceed to layout.
+//! Guard standalone body drawings before reserving layout and exposing paint.
 
 mod ellipse;
+mod gif;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -27,6 +28,7 @@ const MAX_JPEG_PIXELS: usize = 32 * 1024 * 1024;
 pub enum ImageFormat {
     Png,
     Jpeg,
+    Gif,
 }
 
 impl ImageFormat {
@@ -34,6 +36,7 @@ impl ImageFormat {
         match self {
             Self::Png => "image/png",
             Self::Jpeg => "image/jpeg",
+            Self::Gif => "image/gif",
         }
     }
 }
@@ -352,6 +355,7 @@ pub(super) fn resolve(
         .collect();
     let mut assets = BTreeMap::<String, Asset>::new();
     let mut jpeg_pixels_left = MAX_JPEG_PIXELS;
+    let mut gif_pixels_left = gif::MAX_GIF_PIXELS;
     images
         .into_iter()
         .map(|image| {
@@ -379,14 +383,14 @@ pub(super) fn resolve(
                 asset.clone()
             } else {
                 let mime = doc.package.content_type_for(&part)?;
-                let format = [ImageFormat::Png, ImageFormat::Jpeg]
+                let format = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Gif]
                     .into_iter()
                     .find(|format| {
                         mime.as_ref()
                             .is_some_and(|mime| mime.eq_ignore_ascii_case(format.mime_type()))
                     })
                     .ok_or_else(|| {
-                        error("embedded image requires image/png or image/jpeg content type".into())
+                        error("embedded image requires image/png, image/jpeg or image/gif content type".into())
                     })?;
                 let bytes = doc
                     .package
@@ -396,6 +400,7 @@ pub(super) fn resolve(
                 match format {
                     ImageFormat::Png => verify_png(bytes),
                     ImageFormat::Jpeg => verify_jpeg(bytes, &mut jpeg_pixels_left),
+                    ImageFormat::Gif => gif::verify(bytes, &mut gif_pixels_left),
                 }
                 .map_err(error)?;
                 let asset = (Arc::from(part.as_str()), format, Arc::clone(bytes));
@@ -426,6 +431,34 @@ mod tests {
     const MAIN_RELS: &str = "word/_rels/document.xml.rels";
     const PNG: &str = "word/media/image1.png";
     const JPEG: &[u8] = include_bytes!("../../../tests/fixtures/images/sample.jpg");
+
+    #[test]
+    fn resolves_the_authored_gif_picture_at_its_explicit_extent() {
+        use crate::{Document, ImageRun, ImageTransformation, Paragraph, Section};
+
+        let media = include_bytes!("../../../tests/fixtures/images/sample.gif");
+        let image = ImageRun::new(media.to_vec()).with_transformation(Some(
+            ImageTransformation::default()
+                .with_width(40.)
+                .with_height(34.),
+        ));
+        let paragraph = Paragraph::from_children(vec![image.into()]);
+        let document = Document::new(vec![Section::new(vec![paragraph.into()]).into()]);
+        let bytes = futures::executor::block_on(document.resolve())
+            .unwrap()
+            .to_docx()
+            .unwrap();
+        let imported = ImportedDocument::open(&bytes).unwrap();
+        let main = imported.package.word(&imported.main).unwrap();
+        let picture = main.child("w:body").unwrap().child("w:p").unwrap();
+        let images = resolve(&imported, vec![verify_shape(picture, 0).unwrap()]).unwrap();
+        let [image] = images.as_slice() else {
+            panic!("expected one authored GIF");
+        };
+        assert_eq!(image.format, ImageFormat::Gif);
+        assert_eq!((image.width, image.height), (2560, 2176));
+        assert_eq!(image.bytes.as_ref(), media);
+    }
 
     #[test]
     fn jpeg_checks_format_and_pixel_budgets_before_decoding() {
@@ -656,8 +689,11 @@ mod tests {
         assert_rejected(&reopen(external), "must select internal media");
 
         let mut wrong_type = package.clone();
-        wrong_type.content_type(alternate, "image/gif").unwrap();
-        assert_rejected(&reopen(wrong_type), "requires image/png or image/jpeg");
+        wrong_type.content_type(alternate, "image/tiff").unwrap();
+        assert_rejected(
+            &reopen(wrong_type),
+            "requires image/png, image/jpeg or image/gif",
+        );
 
         let mut png_as_jpeg = package.clone();
         png_as_jpeg.content_type(alternate, "image/jpeg").unwrap();

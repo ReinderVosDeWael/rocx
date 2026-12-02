@@ -9,7 +9,7 @@ use std::{
 use base64::{display::Base64Display, engine::general_purpose::STANDARD};
 use rocx_layout::{
     Glyph, GlyphColorSpan, ImagePlacement, LayoutSession, Line, PageBorderPaint, PageBorderSide,
-    PageBorderStyle, PhysicalSnapshot, Row, StoryGeometry, StoryKind, outline,
+    PageBorderStyle, PhysicalSnapshot, Row, StoryGeometry, StoryKind, TableRow, outline,
 };
 use ttf_parser::{Face, Tag, head::IndexToLocationFormat};
 
@@ -103,6 +103,8 @@ impl PagePainter {
     /// Serialize a self-contained, white-paper SVG from an existing snapshot.
     /// Dimensions are in points; the viewBox and positions use 1/64 point.
     /// Direct body glyph colors and solid underlines use snapshot paint data.
+    /// Fixed-grid table cells are painted from page-local fragments, separately
+    /// from body text.
     /// Unsupported layers and non-static/non-TrueType resources fail closed.
     pub fn paint_page_svg(
         &mut self,
@@ -247,6 +249,26 @@ impl PagePainter {
         if !colors.is_empty() {
             return Err(invalid);
         }
+        let mut line_number_ink = String::new();
+        for label in snapshot
+            .page_line_numbers(page)
+            .ok_or_else(|| invalid.clone())?
+        {
+            writeln!(
+                line_number_ink,
+                r#"<g data-line-number="{}" fill="black">"#,
+                label.number
+            )
+            .unwrap();
+            write_glyphs(
+                &mut line_number_ink,
+                (label.x, label.baseline),
+                &label.glyphs,
+                0,
+                &[],
+            )?;
+            line_number_ink.push_str("</g>\n");
+        }
         let mut note_ink = String::new();
         for note in snapshot
             .page_footnotes(page)
@@ -316,6 +338,13 @@ impl PagePainter {
             )?;
             list_ink.push_str("</g>\n");
         }
+        let table_rows = snapshot
+            .page_table_rows(page)
+            .ok_or_else(|| invalid.clone())?;
+        let table_ink = write_tables(table_rows, page, |ink, row, line| {
+            // Guarded table cells always use the primary face with no run color.
+            write_glyphs(ink, (row.x, row.baseline), &line.glyphs, 0, &[])
+        })?;
         // Match the reference painter: decoration goes over the body glyphs.
         for span in snapshot
             .page_underlines(page)
@@ -367,9 +396,11 @@ impl PagePainter {
         svg.push_str("<g fill=\"black\">\n");
         svg.push_str(&body);
         svg.push_str("</g>\n");
+        svg.push_str(&line_number_ink);
         svg.push_str(&note_ink);
         svg.push_str(&margin_ink);
         svg.push_str(&list_ink);
+        svg.push_str(&table_ink);
         svg.push_str(&image_ink);
         write_page_borders(&mut svg, borders, false, page)?;
         svg.push_str("</svg>\n");
@@ -382,6 +413,60 @@ fn story_lines(story: &StoryGeometry) -> impl Iterator<Item = Option<(&Row, &Lin
         let line = story.layout.paragraphs.get(row.paragraph)?.get(row.line)?;
         Some((row, line))
     })
+}
+
+fn write_tables(
+    rows: &[TableRow],
+    page: usize,
+    mut write_line: impl FnMut(&mut String, &Row, &Line) -> Result<(), RenderError>,
+) -> Result<String, RenderError> {
+    let mut ink = String::new();
+    if rows.is_empty() {
+        return Ok(ink);
+    }
+    let invalid = RenderError::InvalidPageGeometry { page };
+    ink.push_str("<g fill=\"black\" pointer-events=\"none\">\n");
+    for row in rows {
+        if row.fragment_start >= row.fragment_end || row.top > row.bottom || row.cells.is_empty() {
+            return Err(invalid);
+        }
+        write!(
+            ink,
+            r#"<g data-table-row="{}" data-body-index="{}" data-fragment-start="{}" data-fragment-end="{}""#,
+            row.row, row.body_index, row.fragment_start, row.fragment_end
+        )
+        .unwrap();
+        if row.repeated_header {
+            ink.push_str(r#" data-repeated-header="true""#);
+        }
+        ink.push_str(">\n");
+        for (index, cell) in row.cells.iter().enumerate() {
+            if cell.width <= 0
+                || cell.rows.len() != cell.lines.len()
+                || (cell.row_span == 0 && !cell.rows.is_empty())
+            {
+                return Err(invalid);
+            }
+            write!(ink, r#"<g data-table-cell="{index}""#).unwrap();
+            if cell.row_span != 1 {
+                write!(ink, r#" data-table-row-span="{}""#, cell.row_span).unwrap();
+            }
+            ink.push_str(">\n");
+            // Split cells index their fragment-local lines from zero.
+            // A merged restart can extend below this row; only its continuation
+            // is empty. Don't reapply offsets or clip it to the source row.
+            for (index, (row, line)) in cell.rows.iter().zip(cell.lines.iter()).enumerate() {
+                if row.line != index {
+                    return Err(invalid);
+                }
+                write_line(&mut ink, row, line)?;
+            }
+            ink.push_str("</g>\n");
+        }
+        ink.push_str("</g>\n");
+    }
+    ink.push_str("</g>\n");
+    Ok(ink)
 }
 
 fn write_images<'a>(
@@ -401,6 +486,7 @@ fn write_images<'a>(
         let mime = match image.mime_type {
             "image/png" => "image/png",
             "image/jpeg" => "image/jpeg",
+            "image/gif" => "image/gif",
             _ => {
                 return Err(RenderError::UnsupportedLayer {
                     page,
@@ -495,12 +581,9 @@ fn write_page_borders(
 }
 
 fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> {
-    [
-        (Layer::Tables, nonempty(snapshot.page_table_rows(page))),
-        (Layer::Links, nonempty(snapshot.page_links(page))),
-    ]
-    .into_iter()
-    .find_map(|(layer, present)| present.then_some(layer))
+    [(Layer::Links, nonempty(snapshot.page_links(page)))]
+        .into_iter()
+        .find_map(|(layer, present)| present.then_some(layer))
 }
 
 fn nonempty<T>(layer: Option<&[T]>) -> bool {
@@ -561,6 +644,40 @@ fn is_empty_outline(face: &Face<'_>, id: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_table_fragments_fail_closed() {
+        let mut session = LayoutSession::new(
+            include_bytes!("../../rocx-layout/tests/fonts/DejaVuSans-subset.ttf").to_vec(),
+            768,
+        )
+        .unwrap();
+        let opened = session
+            .open_sized_section_pages(include_bytes!(
+                "../../rocx-layout/tests/fixtures/physical-table-row-fragments.docx"
+            ))
+            .unwrap();
+        let row = &opened.geometry().page_table_rows(1).unwrap()[0];
+        let reject = |broken| {
+            assert_eq!(
+                write_tables(&[broken], 1, |_, _, _| Ok(())),
+                Err(RenderError::InvalidPageGeometry { page: 1 })
+            );
+        };
+
+        let mut broken = row.clone();
+        broken.fragment_end = broken.fragment_start;
+        reject(broken);
+        let mut broken = row.clone();
+        broken.cells[0].rows.pop();
+        reject(broken);
+        let mut broken = row.clone();
+        broken.cells[0].rows[1].line = 0;
+        reject(broken);
+        let mut broken = row.clone();
+        broken.cells[0].row_span = 0;
+        reject(broken);
+    }
 
     #[test]
     fn repeated_image_parts_share_one_definition() {

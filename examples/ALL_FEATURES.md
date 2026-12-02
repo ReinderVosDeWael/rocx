@@ -15,6 +15,10 @@ disables the paragraph cache and checks that `apply` and `cancel` still
 reuse unchanged wraps from the live draft in Rust, installed Python and Wasm.
 The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
+The [direct justification fixture pair](../crates/rocx-layout/tests/fixtures/justification.md)
+compares natural and justified soft wraps, scalar geometry, and exact
+neighbor-edit preview bytes. It uses `open_sized_section_pages` in Rust and
+installed Python and `openSizedSectionPages` in Wasm.
 The trailing page-break fixture also has an explicitly left-to-right `start`
 alignment variant. It uses the same sectioned openers and checks equivalent
 geometry, read-only break text, and exact preview bytes.
@@ -29,6 +33,11 @@ The logical page-number fixtures qualify decimal and lower-Roman
 labels and positive restarts at ordinary `NextPage` boundaries.
 `page_number_label` (Rust), `page_number_label_json` (Python), and
 `pageNumberLabel` (Wasm) return metadata; they do not evaluate fields.
+The separate experimental [line-numbering fixtures](../crates/rocx-layout/tests/fixtures/line-numbering.md)
+cover the three restart policies, direct suppression, and right-aligned
+gutter ink without changing body hits. Read the paint with `page_line_numbers`
+(Rust), `page_line_numbers_json` (Python), or `pageLineNumbers` (Wasm).
+The independent samples are not a claim that the mixed sections catalog opens.
 The NextPage fixture renders two differently sized sheets, keeps global
 body paragraph coordinates, and previews an edit in the later section.
 The separate sectioned face fixture uses the pinned DejaVu/Noto catalog
@@ -36,6 +45,10 @@ across two section sizes, exercising inherited faces, an empty row, and
 an edit in the later section. Open it with `open_direct_font_section_pages`
 (Rust and Python) or `openDirectFontSectionPages` (JavaScript); this
 experimental profile is for ordinary body paragraphs only.
+The same opening has a separate Writer-derived probe for literal inherited
+East Asian and complex-script font names that are unused by printable
+ASCII body text. It compares geometry and preview bytes without qualifying
+the untouched Writer export, non-ASCII routing, or fallback.
 The default-story fixture repeats shared header and footer text across
 sheets, wrapping the inherited header at each section's width. These
 margin layers are read-only and separate from body editing.
@@ -87,6 +100,12 @@ The [complex-field fixtures](../crates/rocx-layout/tests/fixtures/stored-complex
 exercise the same stored-text rule in Rust and Python
 `open_sized_section_pages` and JavaScript `openSizedSectionPages`.
 They reject a dirty cache and compare neighbor-edit bytes across hosts.
+The [complex metadata field fixtures](../crates/rocx-layout/tests/fixtures/stored-metadata-fields.md)
+also exercise clean bare `AUTHOR` and `TITLE` caches in these openers
+(`SUBJECT` is covered by the native guard tests).
+The authoring catalogs include a clean locked `TITLE` example,
+using `FieldInstruction::raw` (Rust), `FieldInstruction.raw` (Python), and
+`{ kind: "raw", text: " TITLE " }` (JavaScript).
 The tracked-text fixtures display inserted but not deleted text,
 without accepting or rejecting the package revisions.
 The inline control fixtures render the same stored text when only the

@@ -9,6 +9,7 @@ import init, {
   type ExperimentalLayoutPageBorderPaint,
   type ExperimentalLayoutColumnSeparator,
   type ExperimentalLayoutPageNumberLabel,
+  type ExperimentalLayoutLineNumberLabel,
   type ExperimentalLayoutUnderlineSegment,
   type ExperimentalLayoutListLabel,
   type ExperimentalLayoutPageMetrics,
@@ -158,6 +159,15 @@ const separator: ExperimentalLayoutColumnSeparator | undefined = physical.pageCo
 const pageLabel: ExperimentalLayoutPageNumberLabel | undefined = physical.pageNumberLabel(0);
 const pageLabelText: string | undefined = pageLabel?.text;
 void pageLabelText;
+const lineLabels: readonly ExperimentalLayoutLineNumberLabel[] | undefined = physical.pageLineNumbers(0);
+const lineFontSize: number | undefined = lineLabels?.[0]?.glyphs[0]?.font_size;
+void lineFontSize;
+// @ts-expect-error Line-number paint is read-only.
+lineLabels?.pop();
+// @ts-expect-error Only physical snapshots have line-number paint.
+snapshot.pageLineNumbers(0);
+// @ts-expect-error Page indices are numbers.
+physical.pageLineNumbers("0");
 const separatorBottom: number | undefined = separator?.bottom;
 void separatorBottom;
 void borders;
@@ -200,7 +210,7 @@ if (image) {
   const { body_index, x, top, width, height }: Record<"body_index" | "x" | "top" | "width" | "height", number> = image;
   const png: Uint8Array<ArrayBuffer> | undefined = physical.imagePng(image.part_name);
   const media: Uint8Array<ArrayBuffer> | undefined = physical.imageBytes(image.part_name);
-  const mime: "image/png" | "image/jpeg" = image.mime_type;
+  const mime: "image/png" | "image/jpeg" | "image/gif" = image.mime_type;
   // @ts-expect-error Image placement keys follow Rust, not camelCase.
   image.partName;
   // @ts-expect-error Image placements are read-only.

@@ -11,7 +11,9 @@ homepage = "https://reindervosdewael.github.io/rocx/"
 documentation = "https://reindervosdewael.github.io/rocx/"
 
 [lib]
-crate-type = ["rlib", "cdylib"]
+# Keep Rust dependency artifacts hashed in shared targets (Forgejo #1).
+# Maturin requests cdylib explicitly for the Python extension.
+crate-type = ["rlib"]
 
 [features]
 # Enables integration tests requiring an external Python + python-docx install.
@@ -20,7 +22,7 @@ python-bindings = ["dep:pyo3"]
 # Internal workspace transport bridge, not part of the supported editor API.
 mcp-bridge = []
 # Internal source-profile inspection for the experimental layout workspace crate.
-layout-bridge = ["dep:jpeg-decoder"]
+layout-bridge = ["dep:jpeg-decoder", "dep:weezl"]
 
 [dependencies]
 pyo3 = { version = "0.30", optional = true, features = ["abi3-py315"] }
@@ -34,6 +36,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 jpeg-decoder = { version = "0.3.2", optional = true, default-features = false }
+weezl = { version = "0.1.10", optional = true, default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 futures = { version = "0.3", default-features = false, features = ["std", "executor"] }

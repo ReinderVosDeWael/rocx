@@ -40,6 +40,9 @@ diagnostic for each input. In inventory mode, a rejected artifact is a
 result, not a failed invocation. Add `--require-supported` before the
 font path to fail the command if any artifact was rejected. This checks
 admission only, not layout fidelity, cache behavior, or cross-host parity.
+The [authored catalog audit](../../docs/CATALOG-LAYOUT-AUDIT.md) compares
+all three bindings' catalog bytes and cold outcomes against a complete
+inventory; layout qualification remains a separate gate.
 
 ## Physical pages and edits
 
@@ -128,6 +131,26 @@ unchanged draft exports the original bytes exactly.
 | Read physical page border paint | `page_borders` | `page_borders_json` | `pageBorders` |
 | Read the generated column separator | `page_column_separator` | `page_column_separator_json` | `pageColumnSeparator` |
 | Read the logical page number and display label | `page_number_label` | `page_number_label_json` | `pageNumberLabel` |
+| Read generated gutter line numbers | `page_line_numbers` | `page_line_numbers_json` | `pageLineNumbers` |
+
+The sized section opener supports a guarded line-numbering profile for
+single-column `NextPage` flow. Every section supplies a validated `start`,
+`countBy`, positive `distance`, and the same explicit restart policy.
+`newPage` restarts after the first sheet of each section; `newSection`
+continues within a section; `continuous` carries across sections with
+zero start, while a positive start resets the count. The next counted line
+is `start + 1` after a reset; labels appear at multiples of `countBy`.
+Directly suppressed paragraphs and structurally empty section closers do not
+count. Other empty paragraphs and wrapped or hard-break text are excluded.
+Labels use the session's primary face and size at the body row's baseline,
+with advances right-aligned to `body_left - distance`. Unfittable labels
+reject opening rather than changing body geometry or scalar hits.
+Mixed numbered/unnumbered sections, custom logical page numbering, active
+grids, rich body content, borders, lists, stories, and same-sheet or parity
+section transitions are outside this slice. Direct paragraph page breaks
+and minimum spacing remain supported. An existing sheet without ink returns
+an empty collection (JSON `[]` in Python); a missing sheet returns
+`None`/`undefined`. The shared Rust and Wasm SVG renderer paints the gutter ink.
 
 The sectioned profile exposes direct single and dashed RGB page borders as
 page-local stroke bands in 1/64 point, separate from text flow and hits.
@@ -215,6 +238,15 @@ lists, rich inlines, and odd/even section starts are not admitted by this
 profile. One-shot previews do not validate the edited document's layout
 until reopened.
 
+Only the sectioned face opening accepts literal `w:eastAsia` and `w:cs`
+font names alongside the equal `w:ascii`/`w:hAnsi` pair in document defaults
+or selected paragraph-style ancestry. Affected paragraphs must contain only
+printable ASCII text and ordinary line breaks, so the other font slots are
+not used or looked up. Theme fonts, font hints, direct non-Latin slot
+declarations, and script routing remain unsupported. The
+[Writer-derived probe](tests/fixtures/application-corpus/writer-provenance.md#inherited-font-probe-45)
+isolates this case; it is not an admission result for the untouched export.
+
 Text headers and footers are separate paint layers for sectioned openings.
 Paragraphs wrap at the effective section's content width, and each line
 aligns within those same margins.
@@ -291,6 +323,12 @@ glyph ink, and top and bottom margins, or that exceeds a fresh page body.
 Exact heights cannot be combined with splittable rows, repeated headers,
 or vertical merges in the same table. Automatic and implicit height rules
 on `trHeight` remain unsupported (omit `trHeight` for content-sized rows).
+Direct table alignment (`w:jc` left, center, or right) places a rectangular
+fixed grid within the section's body width. For center, an odd spare layout
+unit goes on the right. It moves the row, cell, and cell text origins, not
+cell wrapping, pagination, or carets. Directional or inherited alignment,
+table indentation or floating positioning, and explicit alignment combined
+with spans, repeated headers, split rows, or explicit heights are unsupported.
 The sectioned entry points are Rust `open_sized_section_pages`, Python
 `open_sized_section_pages`, and JavaScript `openSizedSectionPages`;
 the row bounds are returned by Rust `page_table_rows`, Python
@@ -321,17 +359,22 @@ paragraph is read-only, while previews in other paragraphs retain the pair.
 Collapsed, cross-paragraph, nested, column-scoped and ambiguous bookmarks,
 comment ranges, and internal bookmark hyperlinks remain unsupported.
 
-A body paragraph containing exactly one plain embedded inline PNG or JPEG can
+A body paragraph containing exactly one plain embedded inline PNG, JPEG, or GIF can
 occupy its own extent in the sectioned flow. Image-only sheets have no
 text-position rows. The placement reports page-local coordinates, an internal
 part name and canonical `mime_type`. Paint uses the original media bytes;
 changing the pixels or format without changing the declared extent reuses placement.
 JPEG admission requires a decodable sequential grayscale or RGB stream,
 matching `image/jpeg` content type, and no bytes after the end marker.
-The pixel edges must be 1–4096, encoded
-media is limited to 8 MiB per part and 16 MiB total, and distinct JPEG parts
-share a 32 Mi-pixel validation budget. External, floating, cropped, transformed,
-or mixed text/image content remains outside this profile.
+GIF admission requires matching `image/gif` content type and a decodable
+single opaque, non-interlaced frame covering the canvas, with a global
+palette, default pixel aspect ratio, no extensions, and no bytes after
+the trailer. Animated and other GIF variants are unsupported.
+Pixel dimensions are limited to 1–4096 on each edge. Encoded media is
+limited to 8 MiB per part and 16 MiB total. Within each opening, distinct
+JPEG parts and distinct GIF parts have separate 32 Mi-pixel validation
+budgets. External, floating, cropped, transformed, or mixed text/image
+content remains outside this profile.
 
 Direct single underlines on eligible sectioned body runs use the pinned
 font and run size. Each visible line fragment reports a separate paint
@@ -349,8 +392,19 @@ the start, midpoint, or end of the following field's shaped advance
 through the next tab or hard row end, including spaces. An empty
 field ends at its stop. A center or right stop that cannot leave a
 positive selectable gap is rejected rather than skipped. Tabbed rows
-that need soft wrapping or fallback stops are rejected; decimal, bar,
-clear, start/end, inherited stops and leaders remain unsupported.
+that need soft wrapping or fallback stops are rejected. Bar, clear,
+start/end, inherited stops and leaders remain unsupported.
+
+A direct decimal stop is supported when it is the only declared stop and
+the relationship-selected settings explicitly set `w:decimalSymbol` to
+`.`. Each tabbed hard row must have one tab followed by a field containing
+only ASCII digits, a period, and ASCII digits. The caret before the period
+lands on the stop; the period must have its own shaping cluster. The same
+positive-gap and no-wrap rules apply. Other separators, signs, grouping,
+missing fractions, mixed or repeated stops, and rich inlines in the
+paragraph are rejected rather than approximated. Tabs and hard breaks must
+be explicit run elements, not control characters inside `w:t`.
+
 Tabbed paragraphs are selectable, not preview-editable.
 The three sectioned openers are `open_sized_section_pages` (Rust and
 Python) and `openSizedSectionPages` (JavaScript).
@@ -360,14 +414,24 @@ left alignment only when the same body paragraph explicitly disables
 `w:bidi`. This also applies to eligible standalone trailing page-break pairs.
 Active bidirectional text and inherited logical alignment remain unsupported.
 
+Direct `w:jc` with `w:val="both"` is available in these same openers for
+ordinary Latin body text with supported sizes and line breaks. Interior
+U+0020 spaces expand on soft-wrapped rows without changing row breaks,
+pagination, or scalar offsets. Hard-ended and final rows keep their natural
+widths. Inherited justification, margin stories, cells, two-column flow,
+lists, gutter line numbering, tabs, and rich inlines are outside this
+justification slice.
+
 The same sectioned openers can display unformatted stored result text
-in a direct, clean simple or complex `DATE` or `TIME` field. A complex
-field must fit in one body paragraph and use standalone begin, instruction,
-separator, and end runs, with a nonempty plain-text cache. Nested, dirty,
-and malformed fields and instructions with switches are outside the profile.
-The layout engine never evaluates the instruction. Only the stored text
-contributes to scalar offsets; the entire field paragraph is selectable but
-not editable through layout previews.
+in a direct, clean simple or complex `DATE` or `TIME` field. They also admit
+bare `AUTHOR`, `TITLE`, and `SUBJECT` instructions in the complex form only.
+A complex field must fit in one body paragraph and use standalone begin,
+instruction, separator, and end runs, with a nonempty plain-text cache.
+Nested, dirty, rich, and malformed fields, instructions with arguments or
+switches, and dynamic page fields such as `PAGE` remain outside this profile.
+The layout engine never evaluates the instruction or reads metadata to
+replace the cache. Only the stored text contributes to scalar offsets; the
+entire field paragraph is selectable but not editable through layout previews.
 
 For eligible direct text-only tracked revisions the sectioned openers
 show the final text: inserted text is visible, deleted text is not.

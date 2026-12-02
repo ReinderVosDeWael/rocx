@@ -56,12 +56,21 @@ struct PositionedGlyph {
 struct PositionedCaret {
     offset: u32,
     x: i128,
+    kind: CaretKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaretKind {
+    Blank,
+    SpaceGap,
+    Content,
 }
 
 #[derive(Clone, Debug)]
 struct Tab {
     caret: PositionedCaret,
     size: i32,
+    decimal_separator: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +78,7 @@ pub(crate) enum TabAlignment {
     Left,
     Center,
     Right,
+    Decimal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -260,6 +270,7 @@ fn shape_hard_line(
         line.carets.push(PositionedCaret {
             offset: start,
             x: 0,
+            kind: CaretKind::Blank,
         });
         return Ok((line, end));
     }
@@ -273,10 +284,12 @@ fn shape_hard_line(
             let tab = PositionedCaret {
                 offset: run[0].start,
                 x: pen,
+                kind: CaretKind::Blank,
             };
             line.tabs.push(Tab {
                 caret: tab.clone(),
                 size: run[0].size,
+                decimal_separator: None,
             });
             line.carets.push(tab);
             previous = None;
@@ -294,8 +307,25 @@ fn shape_hard_line(
     line.carets.push(PositionedCaret {
         offset: end,
         x: pen,
+        kind: CaretKind::Blank,
     });
+    // Record the field's scalar syntax independently of the selected tab
+    // mode. Changing a stop must not change shaping or its cache key.
+    for (tab, field) in line.tabs.iter_mut().zip(text.split('\t').skip(1)) {
+        tab.decimal_separator = decimal_separator(tab.caret.offset, field);
+    }
     Ok((line, end))
+}
+
+fn decimal_separator(tab: u32, field: &str) -> Option<u32> {
+    let (integer, fraction) = field.split_once('.')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(integer) || !digits(fraction) {
+        return None;
+    }
+    // ASCII digits: the byte length is also the scalar count.
+    tab.checked_add(1)?
+        .checked_add(u32::try_from(integer.len()).ok()?)
 }
 
 fn shape_run<'a>(
@@ -390,6 +420,13 @@ fn shape_run<'a>(
             line.carets.push(PositionedCaret {
                 offset: grapheme.start,
                 x: cluster_x + advance * factor,
+                kind: if count == 1 && grapheme.text == " " {
+                    CaretKind::SpaceGap
+                } else if grapheme.text.chars().all(char::is_whitespace) {
+                    CaretKind::Blank
+                } else {
+                    CaretKind::Content
+                },
             });
         }
         previous = cluster_graphemes.last();
@@ -405,6 +442,19 @@ pub(crate) fn wrap_with_tabs(
     shaped: &Shaped,
     widths: Widths,
     stops: &[TabStop],
+) -> Result<Vec<Line>, String> {
+    wrap_rows(shaped, widths, stops, false)
+}
+
+pub(crate) fn wrap_justified(shaped: &Shaped, widths: Widths) -> Result<Vec<Line>, String> {
+    wrap_rows(shaped, widths, &[], true)
+}
+
+fn wrap_rows(
+    shaped: &Shaped,
+    widths: Widths,
+    stops: &[TabStop],
+    justify: bool,
 ) -> Result<Vec<Line>, String> {
     if widths.first <= 0 || widths.rest <= 0 {
         return Err("wrap width must be positive".into());
@@ -446,12 +496,12 @@ pub(crate) fn wrap_with_tabs(
                 .iter()
                 .rposition(|b| b.preferred)
                 .unwrap_or_else(|| fitting.saturating_sub(1));
-            lines.push(materialize(
-                line,
-                from,
-                &remaining[relative_end],
-                &shaped.scale,
-            )?);
+            let to = &remaining[relative_end];
+            let mut row = materialize(line, from, to, &shaped.scale)?;
+            if justify && relative_end + 1 < remaining.len() && row.width < width {
+                justify_row(&mut row, &line.carets[from.caret..to.caret], width)?;
+            }
+            lines.push(row);
             start += relative_end + 1;
             if start + 1 == line.breaks.len() {
                 break;
@@ -461,55 +511,117 @@ pub(crate) fn wrap_with_tabs(
     Ok(lines)
 }
 
+fn justify_row(row: &mut Line, starts: &[PositionedCaret], width: i32) -> Result<(), String> {
+    let Some(first) = starts.iter().position(|c| c.kind == CaretKind::Content) else {
+        return Ok(());
+    };
+    let last = starts
+        .iter()
+        .rposition(|c| c.kind == CaretKind::Content)
+        .unwrap();
+    let gaps = starts[first..last]
+        .iter()
+        .filter(|c| c.kind == CaretKind::SpaceGap)
+        .count();
+    if gaps == 0 {
+        return Ok(());
+    }
+
+    // Distribute rounded units in scalar order after choosing the break.
+    // Glyph origins, space advances and carets all use the same shift.
+    let slack = (width - row.width) as usize;
+    let share = (slack / gaps) as i32;
+    let mut remainder = slack % gaps;
+    let mut shift = 0;
+    let mut clusters = row
+        .glyphs
+        .chunk_by_mut(|a, b| a.cluster == b.cluster)
+        .peekable();
+    for (i, (start, caret)) in starts.iter().zip(&mut row.carets).enumerate() {
+        caret.x += shift;
+        if clusters
+            .peek()
+            .is_some_and(|glyphs| glyphs[0].cluster == caret.offset)
+        {
+            let glyphs = clusters.next().unwrap();
+            for glyph in &mut *glyphs {
+                glyph.x = coordinate(i128::from(glyph.x) + i128::from(shift))?;
+            }
+            if (first..last).contains(&i) && start.kind == CaretKind::SpaceGap {
+                let extra = share + i32::from(remainder != 0);
+                remainder = remainder.saturating_sub(1);
+                let glyph = glyphs.last_mut().unwrap();
+                glyph.advance = coordinate(i128::from(glyph.advance) + i128::from(extra))?;
+                shift += extra;
+            }
+        }
+    }
+    debug_assert_eq!(shift as usize, slack);
+    row.carets.last_mut().unwrap().x += shift;
+    row.width = width;
+    Ok(())
+}
+
 fn materialize_tabbed(
     line: &HardLine,
     scale: &Scale,
     width: i32,
     stops: &[TabStop],
 ) -> Result<Line, String> {
+    if line.tabs.len() != 1
+        && stops
+            .iter()
+            .any(|stop| stop.alignment == TabAlignment::Decimal)
+    {
+        return Err("decimal tabs require one tab per tabbed hard row".into());
+    }
     let mut expanded = line.clone();
     let em = i128::from(scale.em);
     let mut shift = 0;
     let mut glyphs = expanded.glyphs.iter_mut().peekable();
     let mut carets = expanded.carets.iter_mut().peekable();
     for (index, tab) in line.tabs.iter().enumerate() {
-        let tab = &tab.caret;
-        while glyphs
-            .peek()
-            .is_some_and(|glyph| glyph.cluster < tab.offset)
-        {
+        let offset = tab.caret.offset;
+        while glyphs.peek().is_some_and(|glyph| glyph.cluster < offset) {
             glyphs.next().unwrap().pen += shift;
         }
-        while carets
-            .peek()
-            .is_some_and(|caret| caret.offset <= tab.offset)
-        {
+        while carets.peek().is_some_and(|caret| caret.offset <= offset) {
             carets.next().unwrap().x += shift;
         }
-        let x = tab.x + shift;
+        let x = tab.caret.x + shift;
         let stop = stops
             .get(stops.partition_point(|stop| i128::from(stop.position) * em <= x))
             .filter(|stop| stop.position <= width)
-            .ok_or_else(|| format!("no explicit tab stop at scalar {}", tab.offset))?;
+            .ok_or_else(|| format!("no explicit tab stop at scalar {offset}"))?;
         // The unexpanded caret at the next tab (or row end) is the field's
         // advance, including spaces and any run-size seams, but no tab gaps.
         let field_end = line
             .tabs
             .get(index + 1)
             .map_or_else(|| line.carets.last().unwrap().x, |next| next.caret.x);
-        let field_width = field_end - tab.x;
+        let field_width = field_end - tab.caret.x;
         let inset = match stop.alignment {
             TabAlignment::Left => 0,
             TabAlignment::Center => field_width / 2,
             TabAlignment::Right => field_width,
+            TabAlignment::Decimal => {
+                let separator = tab.decimal_separator.ok_or_else(|| {
+                    format!("decimal tab at scalar {offset} requires a field of ASCII digits, a period, and ASCII digits")
+                })?;
+                decimal_inset(line, separator)? - tab.caret.x
+            }
         };
         let field_start = i128::from(stop.position) * em - inset;
         if stop.alignment != TabAlignment::Left
             && scale.to_layout(field_start) <= scale.to_layout(x)
         {
+            let mode = if stop.alignment == TabAlignment::Decimal {
+                "decimal"
+            } else {
+                "center or right"
+            };
             return Err(format!(
-                "center or right tab has no positive selectable advance at scalar {}",
-                tab.offset
+                "{mode} tab has no positive selectable advance at scalar {offset}"
             ));
         }
         shift += field_start - x;
@@ -536,6 +648,27 @@ fn materialize_tabbed(
         placed.font_size.max(tab_size)
     };
     Ok(placed)
+}
+
+fn decimal_inset(line: &HardLine, separator: u32) -> Result<i128, String> {
+    // Do not align to an interpolated caret inside a ligature: the period
+    // must have its own shaping cluster.
+    let cluster_exists = |offset| {
+        line.glyphs
+            .binary_search_by_key(&offset, |glyph| glyph.cluster)
+            .is_ok()
+    };
+    if cluster_exists(separator)
+        && cluster_exists(separator + 1)
+        && let Ok(index) = line
+            .carets
+            .binary_search_by_key(&separator, |caret| caret.offset)
+    {
+        return Ok(line.carets[index].x);
+    }
+    Err(format!(
+        "decimal separator at scalar {separator} must have a distinct glyph cluster"
+    ))
 }
 
 fn coordinate(value: i128) -> Result<i32, String> {
@@ -606,6 +739,68 @@ mod tests {
     }
 
     #[test]
+    fn justification_distributes_remainder_in_scalar_order() {
+        let prefix = "  A  é\u{00a0}😀 x\u{0323} \u{0323}A ";
+        let shaped = shape(&format!("{prefix}ZZZ"), FONT, SIZE).unwrap();
+        let widths = Widths {
+            first: layout(prefix, i32::MAX)[0].width + 5,
+            rest: 3_000,
+        };
+        let plain = wrap_widths(&shaped, widths).unwrap();
+        let justified = wrap_justified(&shaped, widths).unwrap();
+        assert_eq!(plain.len(), 2);
+        assert_eq!((plain[0].start, plain[0].end), (0, 15));
+        assert_eq!(
+            plain[0].carets.iter().map(|c| c.offset).collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 13, 14, 15]
+        );
+        let mut expected = plain[0].clone();
+        expected.width = widths.first;
+        let shift = |offset| match offset {
+            0..=3 => 0,
+            4 => 2,
+            5..=8 => 4,
+            _ => 5,
+        };
+        for caret in &mut expected.carets {
+            caret.x += shift(caret.offset);
+        }
+        for glyph in &mut expected.glyphs {
+            glyph.x += shift(glyph.cluster);
+            glyph.advance += match glyph.cluster {
+                3 | 4 => 2,
+                8 => 1,
+                _ => 0,
+            };
+        }
+        assert_eq!(justified[0], expected);
+        assert_eq!(justified[1], plain[1]);
+    }
+
+    #[test]
+    fn justification_leaves_hard_final_and_gapless_rows_untouched() {
+        let text = "A\u{00a0}A Z\nA A W A\nA A\n";
+        let first = layout("A\u{00a0}A ", i32::MAX)[0].width + 5;
+        let rest = layout("A A ", i32::MAX)[0].width + 7;
+        let widths = Widths { first, rest };
+        let shaped = shape(text, FONT, SIZE).unwrap();
+        let plain = wrap_widths(&shaped, widths).unwrap();
+        let justified = wrap_justified(&shaped, widths).unwrap();
+        assert_eq!(
+            justified
+                .iter()
+                .map(|r| (r.start, r.end))
+                .collect::<Vec<_>>(),
+            [(0, 4), (4, 5), (6, 10), (10, 13), (14, 17), (18, 18)]
+        );
+        assert_eq!(justified[2].width, rest);
+        assert_eq!(justified[2].width - plain[2].width, 7);
+        for i in [0, 1, 3, 4, 5] {
+            assert_eq!(justified[i], plain[i]);
+        }
+    }
+
+    #[test]
     fn aligned_empty_fields_land_on_the_stop_and_centered_overflow_does_not_wrap() {
         let stops = [
             TabStop {
@@ -649,6 +844,42 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error, "tabbed hard row would require soft wrapping");
+    }
+
+    #[test]
+    fn decimal_tabs_reject_unqualified_fields_gaps_and_wrapping() {
+        let layout = |text: &str, position, width| {
+            wrap_with_tabs(
+                &shape_sized_with_tabs(text, FONT, SIZE, &[], true).unwrap(),
+                Widths {
+                    first: width,
+                    rest: width,
+                },
+                &[TabStop {
+                    position,
+                    alignment: TabAlignment::Decimal,
+                }],
+            )
+        };
+        for field in ["", "1.", ".1", "1,2", "-1.2", "1.2.3", "1.2 ", "1.2x"] {
+            assert!(
+                layout(&format!("A\t{field}"), 2560, 3840)
+                    .unwrap_err()
+                    .contains("requires a field of ASCII digits")
+            );
+        }
+        assert_eq!(
+            layout("A\t1.2\t3.4", 2560, 3840).unwrap_err(),
+            "decimal tabs require one tab per tabbed hard row"
+        );
+        assert_eq!(
+            layout("A\t12.3", 600, 3840).unwrap_err(),
+            "decimal tab has no positive selectable advance at scalar 1"
+        );
+        assert_eq!(
+            layout("A\t12.3456", 2560, 3840).unwrap_err(),
+            "tabbed hard row would require soft wrapping"
+        );
     }
 
     #[test]

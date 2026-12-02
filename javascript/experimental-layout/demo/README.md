@@ -7,24 +7,46 @@ same session.
 
 The fixed text, working-text, styled, and multi-section fixtures display
 SVG images painted by Wasm in the worker, including direct run colors and
-solid underlines, guarded page borders, and validated inline PNG/JPEG.
+solid underlines, guarded page borders, and validated inline PNG/JPEG/static GIF.
 The other rich fixtures
 explicitly use the JavaScript reference painter so their layers are not
 silently omitted. A Rust painter failure on the image path is reported rather
 than installing partial ink. The image and the interactive SVG overlay are
 separate: hit-testing, caret movement, and selection do not repaint the image.
 
+On the Wasm path, the demo reserves each page's footprint at its own aspect
+ratio. It requests pages in the window's vertical viewport first, then up to
+two neighboring pages on either side. The window holds at most eight ink
+images and four paint/decode requests at a time. Scrolling out of that range
+removes the image but keeps the page and its hit/selection overlay in place.
+Returning to an evicted page requests fresh ink. When more than eight pages
+fit on screen, only the first eight visible pages get ink. Pointer hits on
+an SVG page still wait for its image to decode. The reference painter remains
+eager. These are count limits for the SVG path, not limits on browser
+image-cache bytes, layout storage, or the number of overlay nodes.
+
 To try editing, choose **Open or reset DOCX sample**. Click into the first
 paragraph and type directly on the rendered page. Drag or use Shift with
-an arrow key to select text. Typing replaces the selection; Backspace and
-Delete remove it, or erase one grapheme at a collapsed caret. Arrow keys
-and Home/End move the caret. You can also use the separate text field and
-**Apply edit**. **Discard
-draft edits** restores the original text in the current opening. **Download
-current DOCX** exports the draft for the revision visible at click time.
+an arrow key to select text. Typing or plain-text paste replaces the selection;
+Backspace and Delete remove it, or erase one grapheme at a collapsed caret.
+Arrow keys and Home/End move the caret. You can also use the separate text
+field and **Apply edit**. **Discard draft edits** restores the original text
+in the current opening. **Download current DOCX** exports the draft for the
+revision visible at click time.
 Reopening starts from the original fixture. Only the designated paragraph
-in each editable sample can change. IME, clipboard operations, undo,
-paragraph splits and merges, and arbitrary uploads aren't supported yet.
+in each editable sample can change. Paste ignores HTML and sends the plain text
+unchanged; the draft rejects unsupported text, including paragraph breaks.
+Copy/cut from document selection, undo, paragraph splits and merges, and
+arbitrary uploads aren't supported.
+
+The browser focuses a native text control positioned at the rendered caret.
+The worker still owns the selection, edits, and export revision. Browser
+composition updates are not painted on the page or written to the draft;
+only a nonempty composition commit is queued. Blurring the control, choosing
+a new point, or discarding/reopening the draft abandons unfinished composition.
+Paste during an active composition is ignored. The composition event path is
+experimental: actual OS IME candidate placement, commit, and cancellation
+have not been qualified.
 
 Choose **Open styled DOCX sample** to see inherited 10.5 pt and direct
 19.5 pt runs on the same pages. Paragraph 3 is the draft target; mixed-size
@@ -100,7 +122,7 @@ printf '%s  %s\n' ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11
   "$font" | sha256sum -c -
 printf '%s  %s\n' 0afd785d3eb73a66dcd69e9c9fa64426705d07b4812d6945aa60731812c5c208 \
   "$alternate_font" | sha256sum -c -
-cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs,page-presentation.mjs} "$scratch/"
+cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs,page-presentation.mjs,editor-keys.mjs} "$scratch/"
 cp "$font" "$scratch/font.ttf"
 cp "$alternate_font" "$scratch/alternate-font.ttf"
 cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
@@ -162,7 +184,9 @@ The [page presentation helper](page-presentation.mjs) correlates a
 painting. The main thread suspends responses during open, edit, or cancel and
 only installs a decoded image if the reply still matches afterward. The
 Node tests exercise that gate, including late replies and decodes after edit
-or reopen, and verify that stale hit replies cannot replace overlays.
+or reopen, and verify that stale hit replies cannot replace overlays. A
+128-page scroll-jump test checks request backpressure, priority, stale decode
+suppression, eviction, and repaint without replacing page overlays.
 
 From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
 test Python environment installed, run the whole check (including build,
@@ -192,8 +216,15 @@ independently checks text with `python-docx`, exact source and rollback
 bytes, unchanged XML outside the edited paragraph, and unchanged non-main ZIP
 payloads. Firefox downloads to a run-owned directory in `$HOME` so Firefox
 Snap can see it; the smoke removes it on completion or failure.
+It also compares direct browser typing, trusted clipboard paste and a
+synthetic composition commit byte-for-byte with the matching Apply edits.
+The smoke checks input focus and bounds at the rendered caret, including after
+reflow and zoom. Dispatched composition events are not evidence of OS IME
+behavior.
 It also checks the multi-section fixture's distinct visible SVG page bounds
 and uses a real pointer to hit and select text on the later section's page.
+The PNG fixture also checks that eviction and repaint preserve the dimensions
+and identity of the hit overlay.
 For the [header and footer fixture](../../../crates/rocx-layout/tests/fixtures/default-page-stories.md),
 it checks direct and inherited story repetition and clicks on both margins to
 verify they don't yield body hits.
@@ -231,6 +262,62 @@ that stale requests do not mutate or export, edits call `apply` rather than
 the package APIs, and consecutive downloads capture distinct revisions.
 It logs `apply` and `exportDocx` timings separately; the tiny fixture and
 browser clock granularity make these observations, not performance limits.
+
+For a manual IME check, use a desktop input method that can commit text
+supported by the fixture's pinned font and layout profile. Select text in the
+editable paragraph, start composition, and check candidate position at the
+rendered caret before committing. Verify one replacement in the download;
+repeat with cancellation and verify an unchanged download.
+
+## Keyboard-to-visible evidence (#64)
+
+While the demo server and GeckoDriver are running, run this separate
+headless diagnostic:
+
+```sh
+node javascript/experimental-layout/demo/keyboard-ink-proxy.mjs http://127.0.0.1:8000/
+```
+
+It inserts `X` after the working-text fixture's emoji with a trusted Firefox
+WebDriver keydown and verifies the resulting trusted `beforeinput` on the
+native control at the caret. Starting from the keydown timestamp, it observes
+the first animation callback where the edited revision, decoded page image
+source, and caret coordinates together match a settled control edit made
+through **Apply edit**. The control verifies that both layers differ from the
+original.
+This is a **browser proxy**: the callback can run before paint, the image
+source is not a displayed pixel, and headless Firefox has no physical
+presentation. The JSON report labels the timing `keydownToMatchingDomMs`;
+the revision accountant must report zero presentation samples.
+
+For an actual display run, collect a continuous, lossless frame stream from
+an accessible display path along with trusted edit inputs and the revisions
+they applied. Keep the fixture, viewport, zoom, scale, and capture geometry
+fixed within each run. Capture settled reference frames for the original
+state and every applied revision, including intermediate revisions that may
+be coalesced during the timed run. Derive separate fingerprints from the
+ink and caret pixels (for example, separate the blue caret stroke from
+neutral ink in a fixed crop of this fixture). Fingerprint each layer
+independently from pixels in the **same frame**, never from the DOM revision,
+decoded image, or a later screenshot. Save the raw recording, reference
+frames and crop settings, clock calibration/uncertainty, input log, and any
+capture drop information alongside the report. Before using results for
+acceptance, check that clock uncertainty and capture cadence are sufficient
+for the chosen latency limit.
+
+The offline [capture adapter](ink-capture.mjs) takes a JSON-compatible
+record with `inputs: [{ session, revision, at }]`,
+`references: [{ session, revision, ink, caret }]`, and
+`frames: [{ session, at, ink, caret }]`. Use an opening-specific `session`
+and one calibrated monotonic millisecond clock for `at`. This adapter
+assumes the trial only changes the opening through the listed applied edits.
+Unknown pixels or signatures shared by more than one revision remain
+unclassified; conflicting layer revisions are counted as mismatches, not
+matching frames. The report separates observed exact revisions, coalesced
+inputs, missing input, and unclassified/stale/mismatched frames. The adapter
+does not acquire frames, digest images, validate capture provenance, or
+select a latency budget. Its Node cases use synthetic signatures and
+cannot substitute for a real display run.
 
 ## Geometry flow
 
@@ -304,8 +391,8 @@ in a separate, pointer-inert layer.
 `pageImages(index)` (`page_images` in Rust; `page_images_json` in Python)
 returns `{ body_index, part_name, mime_type, x, top, width, height }` in
 page-local 1/64 pt. `imageBytes(part_name)` (`image_bytes` in Rust and
-Python) looks up the original embedded PNG or JPEG; JavaScript and Python
+Python) looks up the original embedded PNG, JPEG, or static GIF; JavaScript and Python
 receive copies. `imagePng(part_name)` (`image_png` in Rust and Python)
 still returns bytes only for PNGs. The worker transfers one byte buffer per
-part. The renderer constructs an SVG image data URL using only `image/png`
-or `image/jpeg`; it never fetches the part name or uses it as a URL.
+part. The renderer constructs an SVG image data URL using only `image/png`,
+`image/jpeg`, or `image/gif`; it never fetches the part name or uses it as a URL.
