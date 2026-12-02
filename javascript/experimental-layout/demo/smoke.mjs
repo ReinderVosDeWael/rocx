@@ -81,6 +81,12 @@ const up = { type: "pointerUp", button: 0 };
 const mouse = (...actions) => session("/actions", "POST", {
   actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }],
 });
+const keyboard = (...actions) => session("/actions", "POST", {
+  actions: [{ type: "key", id: "keyboard", actions }],
+});
+const keyDown = (value) => ({ type: "keyDown", value });
+const keyUp = (value) => ({ type: "keyUp", value });
+const tap = (key) => [keyDown(key), keyUp(key)];
 
 const click = (selector) => evaluate((selector) => document.querySelector(selector).click(), selector);
 const choose = async (from, to = from) => {
@@ -326,6 +332,7 @@ try {
   await saveDownload("original");
 
   // These physical coordinates target the fixture at its pinned 12 pt.
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
   const insertPoint = await evaluate(pagePoint, 0, 38, 12);
   await choose(insertPoint);
   assert.match(await evaluate(() => document.querySelector("#status").textContent),
@@ -337,6 +344,8 @@ try {
     /paragraph 1 · scalar offset 16$/);
   assert.ok(await evaluate(() => document.querySelector(".caret") && !document.querySelector(".selection")));
   await saveDownload("insert");
+  await waitForInk();
+  const panelInsertInk = await evaluate(() => document.querySelector("img.page-ink").src);
 
   const accentStart = await evaluate(pagePoint, 0, 18, 12);
   const accentEnd = await evaluate(pagePoint, 0, 26, 12);
@@ -389,6 +398,27 @@ try {
   const checker = fileURLToPath(new URL("./check-downloads.py", import.meta.url));
   const { stdout } = await promisify(execFile)(process.env.PYTHON ?? "python3", [checker, scratch]);
   console.log(stdout.trim());
+
+  // Trusted keyboard events go to the rendered page, not the Apply field.
+  await waitForInk();
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  await choose(await evaluate(pagePoint, 0, 38, 12));
+  assert.equal(await evaluate(() => document.activeElement.id), "pages");
+  await keyboard(...[..." small wordsXY"].flatMap(tap));
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("scalar offset 18"),
+    "a burst of direct typing reaches the rendered caret");
+  await keyboard(keyDown("\uE008"), ...tap("\uE012"), keyUp("\uE008"));
+  await waitFor(() => document.querySelector(".selection") &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 17"), "Shift+Left selects Y");
+  await keyboard(...tap("Z"), ...tap("\uE003"), ...tap("\uE012"), ...tap("\uE017"));
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 17") &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 16") &&
+    document.querySelector(".caret") && !document.querySelector(".selection"), "typed replacement and both erase keys");
+  await waitForInk();
+  assert.equal(await evaluate(() => document.querySelector("img.page-ink").src), panelInsertInk);
+  await saveDownload("keyboard");
+  assert.deepEqual(await readFile(join(scratch, "keyboard.docx")), await readFile(join(scratch, "insert.docx")));
+  console.log("Firefox direct typing: queued edits, Shift selection, both erase keys, and exact DOCX export");
 
   const trace = await session("/execute/async", "POST", {
     args: [traceDraftCalls.toString()],

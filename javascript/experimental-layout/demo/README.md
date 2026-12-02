@@ -14,13 +14,17 @@ silently omitted. A Rust painter failure on the image path is reported rather
 than installing partial ink. The image and the interactive SVG overlay are
 separate: hit-testing, caret movement, and selection do not repaint the image.
 
-To try editing, choose **Open or reset DOCX sample**. Click the first paragraph,
-enter a string, and choose **Apply edit** to insert. Drag within that paragraph
-to replace; leave the field empty to delete a nonempty selection. **Discard
+To try editing, choose **Open or reset DOCX sample**. Click into the first
+paragraph and type directly on the rendered page. Drag or use Shift with
+an arrow key to select text. Typing replaces the selection; Backspace and
+Delete remove it, or erase one grapheme at a collapsed caret. Arrow keys
+and Home/End move the caret. You can also use the separate text field and
+**Apply edit**. **Discard
 draft edits** restores the original text in the current opening. **Download
 current DOCX** exports the draft for the revision visible at click time.
-Reopening the sample starts again from the original fixture. There is no
-arbitrary upload, keyboard editing on the page, or text copying.
+Reopening starts from the original fixture. Only the designated paragraph
+in each editable sample can change. IME, clipboard operations, undo,
+paragraph splits and merges, and arbitrary uploads aren't supported yet.
 
 Choose **Open styled DOCX sample** to see inherited 10.5 pt and direct
 19.5 pt runs on the same pages. Paragraph 3 is the draft target; mixed-size
