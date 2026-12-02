@@ -151,6 +151,7 @@ def check(args, target):
         check_fixed_grid_tables(session, target)
         check_horizontal_table_span(session, target)
         check_repeated_table_headers(session, target)
+        check_inert_table_look(session, target)
         check_vertical_table_merge(session, target)
         check_minimum_table_row_height(session, target)
         check_exact_table_row_height(session, target)
@@ -794,6 +795,37 @@ def check_repeated_table_headers(session, target):
         assert ElementTree.tostring(ElementTree.fromstring(before.read(main)).find(f".//{tag}")) == (
             ElementTree.tostring(ElementTree.fromstring(after.read(main)).find(f".//{tag}"))
         )
+
+
+def check_inert_table_look(session, target):
+    fixtures = TESTS / "fixtures"
+    control_path = fixtures / "physical-table-look-control.docx"
+    path = fixtures / "physical-table-look-inert.docx"
+    conditional_path = fixtures / "physical-table-look-conditional.docx"
+    control = session.open_sized_section_pages(control_path.read_bytes()).geometry
+    opened = session.open_sized_section_pages(path.read_bytes())
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert snapshot.page_count == control.page_count == len(native) == 4
+    for page, output in enumerate(native):
+        assert json.loads(snapshot.page_json(page)) == output["rows"]
+        assert json.loads(control.page_json(page)) == output["rows"]
+        tables = json.loads(snapshot.page_table_rows_json(page))
+        assert tables == json.loads(control.page_table_rows_json(page)) == output["tables"]
+        for row in tables:
+            for cell in row["cells"]:
+                for line in cell["rows"]:
+                    assert snapshot.hit_test(page, line["x"], line["top"]) is None
+    caret = snapshot.caret_box(2, 2, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+    try:
+        session.open_sized_section_pages(conditional_path.read_bytes())
+    except ValueError as error:
+        native_error = json.loads(native_output(target, "next_page_sections", conditional_path, "--diagnostic"))
+        assert str(error) == native_error == "styles: unsupported default table style property w:tblStylePr"
+    else:
+        raise AssertionError("an active conditional table style must reject")
 
 
 def check_vertical_table_merge(session, target):

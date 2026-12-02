@@ -82,6 +82,29 @@ rejections are unchanged.
 Separately, all 73 native/Node Wasm fixture parity cases passed. They do not
 qualify layout for the catalog's combinations.
 
+## Inert table-look checkpoint (Forgejo #50)
+
+On the `3d412d9` base, both unchanged header transaction variants reproduced
+the reported `w:firstColumn` error. Their 4320-twip fixed body tables have
+`w:tblLook` (`04A0`, agreeing with the six explicit switches) but no
+`w:tblStyle` and no direct `w:tblCellMar`. The relationship-selected settings
+contain no table-style override. The only default in the selected styles part
+is `TableNormal`: zero indent and cell margins of 0 top/bottom and 108
+left/right, with no base or conditional regions. Other table styles in that
+part, including styles with first-column effects, are not selected.
+
+After validating the look separately from required direct cell margins, both
+variants actually reject `body block 1: expected explicit table-wide cell
+margins (w:tblCellMar)`. Native Rust and installed CPython 3.15.2 reproduced
+all 15 cold outcomes on the Rust-authored packages; no catalog was admitted,
+and the other 13 diagnostics are unchanged. The
+direct-margin derivatives (copying `TableNormal`'s margins) both reject
+`body block 1: table row 0: expected explicit row properties`. Adding a
+direct `w:cantSplit` to each derivative advances to
+`body block 1: table row 0: cell 0: run 0: unsupported w:b`. These are
+diagnostic probes, not admissions or evidence that the added markup is
+equivalent. The isolated controls test the supported no-effect case.
+
 ## Reproduce
 
 Use the versions in `.python-version` and `.nvmrc`, stable Rust with
