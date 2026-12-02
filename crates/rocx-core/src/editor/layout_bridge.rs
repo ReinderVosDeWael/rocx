@@ -36,7 +36,7 @@ pub use direct_faces::{
     ResolvedDirectFontParagraph, resolve_direct_font_faces, resolve_sectioned_direct_font_faces,
 };
 pub use footnotes::ResolvedFootnote;
-pub use hyperlinks::ResolvedBodyHyperlink;
+pub use hyperlinks::{ResolvedBodyHyperlink, ResolvedHyperlinkTarget};
 pub use inline_images::{ImageFormat, ResolvedBodyImage};
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
 pub use stored_fields::{ResolvedStoredInline, StoredInlineKind};
@@ -495,11 +495,18 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
                         return Err(format!("unreadable w:spacing attribute {attr}"));
                     }
                 }
-                if (prop.get("w:line").is_some() || prop.get("w:lineRule").is_some())
-                    && (prop.get("w:lineRule") != Some("atLeast")
-                        || !values.contains_key(&LineHeight))
-                {
-                    return Err("expected explicit positive atLeast line spacing".into());
+                match (prop.get("w:lineRule"), values.get(&LineHeight)) {
+                    (None, None) if prop.get("w:line").is_none() => (),
+                    (Some("atLeast"), Some(crate::editor::LayoutValue::Integer(_))) => (),
+                    (Some("auto"), height) if matches!(profile, Profile::FontSizes) => {
+                        if !matches!(height, Some(crate::editor::LayoutValue::Integer(n)) if *n >= 240)
+                        {
+                            return Err(
+                                "expected explicit auto line spacing of at least 240".into()
+                            );
+                        }
+                    }
+                    _ => return Err("expected explicit positive atLeast line spacing".into()),
                 }
                 continue;
             }
@@ -1430,6 +1437,74 @@ mod tests {
             "w:line='240' w:lineRule='auto'",
         ] {
             assert!(check_body_for(&paragraph(bad), true).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn explicit_auto_spacing_is_guarded_to_single_section_font_sizes() {
+        let body = |spacing| {
+            Node::parse(
+                format!(
+                    "<w:document xmlns:w='{}'><w:body><w:p><w:pPr><w:spacing {spacing}/></w:pPr>\
+                     <w:r><w:t>Body</w:t></w:r></w:p><w:sectPr/></w:body></w:document>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let valid = body("w:line='300' w:lineRule='auto'");
+        assert!(verify_document_profile(&valid, Profile::FontSizes).is_ok());
+        for (format, expected) in [
+            (
+                crate::ParagraphFormat {
+                    line_height: Some(crate::LineHeight::Multiple(1.5)),
+                    spacing_before: Some(6.),
+                    spacing_after: Some(8.),
+                    ..Default::default()
+                },
+                360,
+            ),
+            (
+                crate::ParagraphFormat {
+                    line_spacing: Some(1.25),
+                    ..Default::default()
+                },
+                300,
+            ),
+        ] {
+            let props = crate::ooxml::wordprocessing::format::paragraph(&format, 20.).unwrap();
+            assert!(paragraph_properties(&props, Profile::FontSizes).is_ok());
+            assert_eq!(
+                layout::inspect(Some(&props), false).get(&LayoutField::LineHeight),
+                Some(&crate::editor::LayoutValue::Integer(expected))
+            );
+        }
+        for profile in [
+            Profile::Plain,
+            Profile::Direct,
+            Profile::DirectFontFaces,
+            Profile::SectionedFontSizes,
+            Profile::SectionedDirectFontFaces,
+            Profile::SectionedTableFlow,
+        ] {
+            assert!(verify_document_profile(&valid, profile).is_err());
+        }
+        for bad in [
+            "w:line='300'",
+            "w:lineRule='auto'",
+            "w:line='0' w:lineRule='auto'",
+            "w:line='239' w:lineRule='auto'",
+            "w:line='300pt' w:lineRule='auto'",
+            "w:line='300' w:lineRule='exact'",
+            "w:line='300' w:lineRule='auto' w:afterLines='0'",
+        ] {
+            let error = verify_document_profile(&body(bad), Profile::FontSizes).unwrap_err();
+            assert_eq!(
+                error.rule(),
+                Some(Rule::UnsupportedProfile),
+                "{bad}: {error}"
+            );
         }
     }
 

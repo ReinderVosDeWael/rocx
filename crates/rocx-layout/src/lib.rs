@@ -21,7 +21,7 @@ mod selection;
 mod stories;
 mod table_layout;
 mod underlines;
-pub use bookmarks::BookmarkRange;
+pub use bookmarks::{BookmarkLink, BookmarkRange};
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
 pub use footnotes::FootnoteGeometry;
 pub use glyph_colors::GlyphColorSpan;
@@ -65,6 +65,8 @@ pub(crate) struct FlowStyle {
     pub first_line: i32,
     pub first_line_min_size: i32,
     pub line_minimum: i32,
+    // In 240ths of a single line. None is also the canonical single-line style.
+    pub line_multiplier: Option<i32>,
 }
 
 impl FlowStyle {

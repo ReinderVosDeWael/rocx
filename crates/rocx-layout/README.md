@@ -367,8 +367,21 @@ markers are direct children of one ordinary body text paragraph. Read them with
 Unicode scalars. Use the usual caret and selection APIs to locate the range
 on one or more sheets. The markers add no paint, glyphs, or offsets; their
 paragraph is read-only, while previews in other paragraphs retain the pair.
-Collapsed, cross-paragraph, nested, column-scoped and ambiguous bookmarks,
-comment ranges, and internal bookmark hyperlinks remain unsupported.
+Collapsed, cross-paragraph, nested, column-scoped and ambiguous bookmarks
+and comment ranges remain unsupported.
+
+Direct body text links with only `w:anchor` can target an exact name from
+those guarded body bookmarks. Use `geometry.bookmark_links()` in Rust,
+`geometry.bookmark_links_json()` in Python, or `geometry.bookmarkLinks()` in
+JavaScript. Each record has the source `paragraph`, `start`, and `end` in
+body Unicode scalars and a `target` with the destination bookmark's name
+and full range. Links are returned in source order. They are not URLs,
+do not appear in external page-link regions, and add no link paint or
+navigation. Both source and destination paragraphs are selectable but
+read-only in layout previews. Unresolved and mixed relationship/anchor
+links, additional internal link attributes, and links in other stories
+are outside the profile. Bookmark destinations still require ordinary
+direct text runs, so a source link cannot share its destination paragraph.
 
 A body paragraph containing exactly one plain embedded inline PNG, JPEG, or GIF can
 occupy its own extent in the sectioned flow. Image-only sheets have no
@@ -477,7 +490,15 @@ the rule. Inherited and implicit widow control are not resolved.
 
 An explicit positive `atLeast` paragraph line spacing reserves a
 minimum row height for pagination without enlarging caret or hit boxes.
-Exact and automatic line spacing are not supported by this profile.
+The single-section sized profile also accepts explicit direct `auto` spacing
+with an integer `w:line` of at least 240 (1×). Use Rust and Python
+`open_sized_pages` / `open_sized_working_pages` or JavaScript `openSizedPages`
+/ `openSizedWorkingPages`. The pinned font's natural line advance, including
+leading, is multiplied by `w:line / 240` and rounded to the nearest layout unit.
+Extra height is reserved below the original caret box. Explicit 1× is
+geometry-equivalent to no line-height request. This does not resolve inherited
+spacing, implicit rules, exact spacing, or multipliers below 1×. The plain,
+direct-font, and sectioned profiles do not gain this feature.
 
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters

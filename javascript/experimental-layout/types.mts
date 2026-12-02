@@ -5,6 +5,7 @@ import init, {
   type ExperimentalLayoutGlyphColorSpan,
   type ExperimentalLayoutImagePlacement,
   type ExperimentalLayoutLinkRegion,
+  type ExperimentalLayoutBookmarkLink,
   type ExperimentalLayoutBookmarkRange,
   type ExperimentalLayoutPageBorderPaint,
   type ExperimentalLayoutColumnSeparator,
@@ -151,6 +152,8 @@ snapshot.pageGlyphColors(0);
 const links: readonly ExperimentalLayoutLinkRegion[] | undefined = physical.pageLinks(0);
 const bookmarks: readonly ExperimentalLayoutBookmarkRange[] = physical.bookmarks();
 void bookmarks;
+const bookmarkLinks: readonly ExperimentalLayoutBookmarkLink[] = physical.bookmarkLinks();
+void bookmarkLinks;
 const underlines: readonly ExperimentalLayoutUnderlineSegment[] | undefined = physical.pageUnderlines(0);
 const footnote: string | undefined = physical.pageFootnoteJson(0);
 const footnotes: string | undefined = physical.pageFootnotesJson(0);

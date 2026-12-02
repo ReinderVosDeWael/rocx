@@ -209,6 +209,11 @@ Direct justified Latin body text uses the same page buffers and hit APIs.
 Paint the reported glyph origins: eligible interior spaces are already
 expanded on soft wraps. Hard-ended and final lines retain their natural widths.
 
+The single-section `openSizedPages` and `openSizedWorkingPages` profiles
+accept explicit direct `auto` paragraph line spacing of 1× or more. The
+multiplier changes row reservation and pagination, not glyph wraps or caret
+bounds. Other profiles retain their existing spacing guards.
+
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.
 Padding has preceding-section metrics but no text, stories or hit regions.
@@ -250,7 +255,7 @@ body row's existing glyph stream. The query does not affect positioning;
 unmentioned glyphs use the renderer's default color.
 
 `geometry.pageLinks(index)` returns the read-only rectangles of guarded
-inline hyperlinks with body paragraph and scalar coordinates. A wrapped
+external inline hyperlinks with body paragraph and scalar coordinates. A wrapped
 link can return several rectangles. The demo marks the regions without
 creating navigation targets.
 
@@ -259,6 +264,12 @@ creating navigation targets.
 to ordinary caret and selection queries even if they wrap onto another sheet.
 The markers are not painted, and bookmark paragraphs are read-only. See
 the [Rust and Python spellings](../../crates/rocx-layout/README.md).
+
+`geometry.bookmarkLinks()` returns direct same-document body links as
+`{paragraph, start, end, target}`, with a bookmark-range record in `target`.
+Use ordinary caret and selection queries for the source or destination
+endpoints. The links add no rectangles to `pageLinks`, link paint, or
+navigation, and their source paragraphs are read-only.
 
 `geometry.pageImages(index)` returns atomic PNG/JPEG placements with their
 original body slot, declared size, and canonical `mime_type`.

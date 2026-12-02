@@ -215,8 +215,10 @@ fn main() {
     let colors = color_fixture(font.clone(), font_size);
     let hyperlinks = hyperlink_fixture(font.clone(), font_size);
     let bookmarks = bookmark_fixture(font.clone(), font_size);
+    let bookmark_links = bookmark_links_fixture(font.clone(), font_size);
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
+    let auto_line_spacing = auto_line_spacing_fixture(font.clone(), font_size);
     let underlines = underline_fixture(font.clone(), font_size);
     let tabs = tab_fixture(
         font.clone(),
@@ -456,8 +458,10 @@ fn main() {
             "colors": colors,
             "hyperlinks": hyperlinks,
             "bookmarks": bookmarks,
+            "bookmarkLinks": bookmark_links,
             "images": images,
             "lineSpacing": line_spacing,
+            "autoLineSpacing": auto_line_spacing,
             "underlines": underlines,
             "tabs": tabs,
             "alignedTabs": aligned_tabs,
@@ -763,6 +767,42 @@ fn line_spacing_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!({"snapshot": physical_result(geometry), "export": export})
 }
 
+fn auto_line_spacing_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let single = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-auto-line-spacing-single.docx"
+    );
+    let multiple = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-auto-line-spacing-multiple.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let first = session.open_sized_pages(single).unwrap();
+    let second = session.open_sized_pages(multiple).unwrap();
+    let warm = session.open_sized_pages(multiple).unwrap();
+    let geometry = second.geometry();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = second
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let rejected = session.open_sized_section_pages(multiple).err().unwrap();
+    let snapshots = [
+        first.geometry().as_ref(),
+        geometry.as_ref(),
+        warm.geometry().as_ref(),
+    ]
+    .map(physical_result);
+    json!({
+        "snapshots": snapshots, "export": export, "rejected": rejected,
+    })
+}
+
 fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let original =
         include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-inline-png.docx");
@@ -887,6 +927,40 @@ fn bookmark_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!({
         "snapshot": physical_result(geometry),
         "ranges": geometry.bookmarks(),
+        "rejected": rejected,
+        "export": export
+    })
+}
+
+fn bookmark_links_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let input =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link.docx");
+    let unresolved = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link-unresolved.docx"
+    );
+    let cluster = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link-cluster.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session.open_sized_section_pages(input).unwrap();
+    let geometry = source.geometry();
+    let rejected = [unresolved.as_slice(), cluster.as_slice()]
+        .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = source
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({
+        "snapshot": physical_result(geometry),
+        "links": geometry.bookmark_links(),
         "rejected": rejected,
         "export": export
     })

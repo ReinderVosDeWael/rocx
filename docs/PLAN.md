@@ -181,8 +181,13 @@ On the `f9071204` integration base, standalone Firefox 161 matched 49 SVGs
 and 39 renderer diagnostics across 19 fixtures, with 48 decoded raster
 checks. The six table scenes also matched native cell and fragment geometry,
 with no table text in body hits, carets or selections. The combined Node
-run passed 61 layout parity cases and 49 demo tests. The table demo remains
-on its reference painter pending integrated presentation qualification.
+run passed 61 layout parity cases and 49 demo tests. On the `bc098b1`
+integration base, the demo opts the five fully supported table sources into
+the shared SVG path and retains the reference painter for mismatched layers.
+The Firefox smoke reads the installed images and checks decoded cell pixels,
+viewport eviction and repaint, body-only selection and inert table hits.
+The full Firefox 161 smoke passed from a clean Cargo target, and all 54 demo
+Node tests passed.
 
 ## Browser draft text input (Forgejo #63)
 
@@ -354,6 +359,17 @@ the shared SVG at its declared extent and found no picture text hit.
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
 reserves additional row space without rewrapping or enlarging text hit boxes
 ([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).
+[Authored paragraph formatting (#44)](http://forgejo.home/reinder/rocx/issues/44)
+adds a guarded direct automatic line-height multiplier in the single-section
+sized profile. The independently authored 1× / 1.25× pair checks pagination,
+cached wraps, scalar hits, and source-preserving edits. The full native layout
+suite, Clippy, the installed Python parity case, all 61 Node/Wasm parity
+cases, and independent schema/OPC validation of both inputs passed locally.
+Exact and inherited spacing, multipliers below 1×, sectioned multipliers,
+and heading/default layout remain open.
+The #131 integration keeps this profile separate from sectioned justification,
+line numbering, and named-face openings. Their existing witnesses remain in
+the combined suite; this slice does not add combinations with them.
 [Single run underlines (#137)](https://github.com/ReinderVosDeWael/rocx/issues/137)
 add decoration-only paint ([PR #139](https://github.com/ReinderVosDeWael/rocx/pull/139)).
 [Explicit left tabs (#140)](https://github.com/ReinderVosDeWael/rocx/issues/140)
@@ -576,7 +592,23 @@ are read-only in layout previews. Qualify source ordering, invalid-pair
 rejection, and unrelated edit preservation across native, installed Python,
 and Wasm. The native integration test passes, including byte equality with
 the direct editor, and the independent fixtures pass OOXML/OPC validation.
-Internal links and comment ranges remain separate slices.
+The next guarded slice adds direct body bookmark hyperlinks with a bare
+`w:anchor` resolving to an exact bookmark name in the same body. The source
+and destination scalar ranges remain metadata only; reject unresolved
+targets, cluster cuts, mixed relationship/anchor links, additional internal
+link attributes, and story links. Source and destination paragraphs stay
+read-only. The native layout suite, core link guards, SVG renderer tests,
+Clippy, the installed Python 3.15 consumer, all 61 Node/Wasm parity cases,
+and strict TypeScript passed.
+Four independent fixtures and the native preview passed schema and OPC
+validation. The preview matches the direct editor byte for byte and
+preserves both link subtrees, the bookmark markers, and all non-main
+payloads. Comment ranges and navigation remain separate slices.
+On the combined #131 base `d66c6c0`, all eight focused native bookmark and
+link tests and the binding syntax checks passed. The example keeps both
+slices' modes and all page JSON fields. CLI smoke checks exercised bookmark
+inspection and exact preview preservation, rejection diagnostics,
+justification edits, and line-number output.
 
 [Guarded page borders (#47)](http://forgejo.home/reinder/rocx/issues/47)
 address the #57 catalog probe's initial `section 0: unsupported borderOffset`.

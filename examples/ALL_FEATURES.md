@@ -88,6 +88,11 @@ The direct bookmark fixture exposes a Unicode-scalar range spanning sheets
 with no change to glyphs or caret hits. Rust, Python, and JavaScript check a
 read-only bookmark paragraph and preserve its markers when exporting an edit
 in a different paragraph.
+The [direct bookmark-link fixtures](../crates/rocx-layout/tests/fixtures/bookmark-links.md)
+check that `bookmark_links()` (Rust), `bookmark_links_json()` (Python), and
+`bookmarkLinks()` (JavaScript) expose source and destination ranges without
+altering hits, paint or placement. An unrelated preview preserves the links
+and the destination markers.
 The inline PNG fixtures paint an image-only sheet and reuse its position
 when only the package pixels change. The guarded
 [inline JPEG fixture](../crates/rocx-layout/tests/fixtures/inline-jpeg.md)
@@ -95,6 +100,11 @@ uses the same placement and original-byte paint layer. See the [layout API
 spellings](../crates/rocx-layout/README.md) for Rust, Python and JavaScript.
 The minimum-line-spacing fixture reserves more physical row space
 without changing glyph wraps or caret bounds.
+The [direct automatic line-spacing fixtures](../crates/rocx-layout/tests/fixtures/auto-line-spacing.md)
+isolate the multiplier used by the catalog's `Multiple` and legacy
+`line_spacing` examples. Rust and Python `open_sized_pages` and JavaScript
+`openSizedPages` compare wrapping, pagination, caret hits, and preview bytes
+at 1× and 1.25×. This does not admit the full headings or defaults catalog.
 The direct single-underline fixtures compare paint-only revisions with
 the same wraps, pagination, and body scalar geometry.
 The explicit left-tab fixtures compare selectable, glyphless advances

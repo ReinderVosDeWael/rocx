@@ -163,7 +163,8 @@ impl Session {
             .map(Opened)
             .map_err(PyValueError::new_err)
     }
-    /// Open a DOCX with resolved font sizes.
+    /// Open a DOCX with resolved font sizes and explicit direct automatic
+    /// line spacing of at least one single line.
     fn open_sized_pages(&mut self, docx: &[u8]) -> PyResult<Opened> {
         self.0
             .open_sized_pages(docx)
@@ -492,6 +493,12 @@ impl Physical {
     /// Serialize read-only source bookmark ranges in body order, or `"[]"`.
     fn bookmarks_json(&self) -> PyResult<String> {
         serde_json::to_string(self.0.bookmarks()).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Serialize same-document bookmark links in source body/inline order, or `"[]"`.
+    fn bookmark_links_json(&self) -> PyResult<String> {
+        serde_json::to_string(self.0.bookmark_links())
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     /// Serialize page-local underline paint, or return None for a missing page.

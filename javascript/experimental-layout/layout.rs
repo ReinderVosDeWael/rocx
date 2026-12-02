@@ -201,7 +201,8 @@ impl ExperimentalLayoutSession {
         self.open_pages_with(bytes, LayoutSession::open_pages)
     }
 
-    /// Open a DOCX with resolved font sizes and bind its geometry and edit previews.
+    /// Bind geometry and edit previews with resolved font sizes and explicit
+    /// direct automatic line spacing of at least one single line.
     #[wasm_bindgen(js_name = openSizedPages)]
     pub fn open_sized_pages(
         &mut self,
@@ -535,6 +536,12 @@ impl ExperimentalPhysicalLayoutSnapshot {
     #[wasm_bindgen(unchecked_return_type = "readonly ExperimentalLayoutBookmarkRange[]")]
     pub fn bookmarks(&self) -> Result<JsValue, JsError> {
         to_js(&self.snapshot.bookmarks())
+    }
+
+    /// Copy read-only same-document bookmark links in source body/inline order, or [].
+    #[wasm_bindgen(js_name = bookmarkLinks, unchecked_return_type = "readonly ExperimentalLayoutBookmarkLink[]")]
+    pub fn bookmark_links(&self) -> Result<JsValue, JsError> {
+        to_js(&self.snapshot.bookmark_links())
     }
 
     /// Copy body underline paint: [] if empty, undefined if the sheet is missing.

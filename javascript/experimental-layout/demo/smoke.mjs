@@ -66,6 +66,109 @@ async function showInkPage(page) {
   await waitForInk(page);
 }
 
+async function checkThirdPageEviction() {
+  const bounds = () => {
+    const last = document.querySelector('svg[data-page="2"]');
+    const { top, width, height } = last.getBoundingClientRect();
+    const relativeTop = top - document.querySelector('svg[data-page="0"]').getBoundingClientRect().top;
+    return [relativeTop, width, height].map((value) => Math.round(value * 1000) / 1000);
+  };
+  await showInkPage(2);
+  const initialBounds = await evaluate(bounds);
+  await evaluate(() => {
+    window.retainedOverlay = document.querySelector('svg[data-page="2"]');
+    window.evictedInk = window.retainedOverlay.previousElementSibling;
+    // Put the scrollport before the three sheets so only the first two are
+    // prefetched. Do not change the page stack's own sizing or markup.
+    document.querySelector("main").style.paddingTop = `${innerHeight + 100}px`;
+    window.scrollTo(0, 0);
+  });
+  await waitFor(() => !window.retainedOverlay.previousElementSibling, "off-window SVG ink eviction");
+  assert.deepEqual(await evaluate(bounds), initialBounds, "eviction did not move or resize the sheet");
+  await evaluate(() => { document.querySelector("main").style.paddingTop = ""; });
+  await showInkPage(2);
+  assert.ok(await evaluate(() => {
+    const last = document.querySelector('svg[data-page="2"]');
+    return last === window.retainedOverlay && last.previousElementSibling !== window.evictedInk;
+  }), "scrolling back decodes fresh ink without replacing the overlay");
+  assert.deepEqual(await evaluate(bounds), initialBounds);
+  await evaluate(() => { delete window.retainedOverlay; delete window.evictedInk; });
+}
+
+async function readTablePage(index) {
+  await showInkPage(index);
+  return evaluate(async (index) => {
+    const overlay = document.querySelector(`svg[data-page="${index}"]`);
+    const image = overlay.previousElementSibling;
+    const svg = new DOMParser().parseFromString(await (await fetch(image.src)).text(), "image/svg+xml");
+    const spec = svg.documentElement.getAttribute("viewBox");
+    if (spec !== overlay.getAttribute("viewBox") || overlay.querySelector("use, [data-table-row]")) {
+      throw new Error("the hit overlay must use the image's bounds without painting table or body ink");
+    }
+    const [, , width, height] = spec.split(" ").map(Number);
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth * 4;
+    canvas.height = image.naturalHeight * 4;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const dx = width / canvas.width, dy = height / canvas.height;
+    const glyph = (use) => {
+      const id = use.getAttribute("href").slice(1);
+      const outline = svg.getElementById(id);
+      if (!/^f0g\d+$/.test(id) || !outline?.matches("defs > path")) {
+        throw new Error(`missing page-local outline for ${id}`);
+      }
+      const [, x, y] = use.getAttribute("transform")
+        .match(/^translate\((-?\d+) (-?\d+)\) scale\(0\.375 -0\.375\)$/).map(Number);
+      const path = new Path2D(outline.getAttribute("d"));
+      // Look for a dark pixel from the installed image inside this 12 pt
+      // outline, not just within the bounding box of nearby ink.
+      for (let j = Math.max(0, Math.floor((y - 768) / dy));
+        j < Math.min(canvas.height, (y + 192) / dy); j++) {
+        for (let i = Math.max(0, Math.floor((x - 192) / dx));
+          i < Math.min(canvas.width, (x + 768) / dx); i++) {
+          const offset = (j * canvas.width + i) * 4;
+          const px = (i + 0.5) * dx, py = (j + 0.5) * dy;
+          if (pixels[offset + 3] === 255 && pixels[offset] < 128 &&
+              context.isPointInPath(path, (px - x) / 0.375, (y - py) / 0.375)) {
+            return { id, y, point: [px / 64, py / 64] };
+          }
+        }
+      }
+      throw new Error(`no decoded pixel for glyph ${id} at ${x}, ${y} on page ${index}`);
+    };
+    return {
+      spec,
+      body: Array.from(svg.querySelectorAll("svg > g > use"), glyph),
+      rows: Array.from(svg.querySelectorAll("[data-table-row]"), (row) => {
+        if (row.parentElement.getAttribute("pointer-events") !== "none") {
+          throw new Error("table paint must be inert");
+        }
+        return {
+          identity: [Number(row.dataset.bodyIndex), Number(row.dataset.tableRow)],
+          range: [Number(row.dataset.fragmentStart), Number(row.dataset.fragmentEnd)],
+          repeated: row.hasAttribute("data-repeated-header"),
+          cells: Array.from(row.querySelectorAll("[data-table-cell]"), (cell) => ({
+            span: Number(cell.dataset.tableRowSpan ?? 1),
+            glyphs: Array.from(cell.querySelectorAll("use"), glyph),
+          })),
+        };
+      }),
+    };
+  }, index);
+}
+
+async function readTablePages() {
+  const pages = await evaluate(() => [...document.querySelectorAll("svg.docx")].map(({ dataset }) => ({
+    index: Number(dataset.page), renderer: dataset.pageRenderer,
+  })));
+  assert.ok(pages.length > 0 && pages.every(({ renderer }) => renderer === "svg"), "table uses the shared SVG path");
+  const result = [];
+  for (const { index } of pages) result.push(await readTablePage(index));
+  return result;
+}
+
 function pagePoint(page, x, y) {
   const svg = document.querySelector(`svg[data-page="${page}"]`);
   const ink = svg.previousElementSibling;
@@ -843,134 +946,90 @@ try {
     "opened fixed-grid table DOCX");
   assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
     ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
-  const tablePages = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) => ({
-    spec: page.getAttribute("viewBox"),
-    bodyInk: !!page.querySelector(":scope > g > use"),
-    tableRows: Array.from(page.querySelectorAll("[data-table-row]"), (row) => ({
-      row: Number(row.dataset.tableRow), bodyIndex: Number(row.dataset.bodyIndex),
-      range: [Number(row.dataset.fragmentStart), Number(row.dataset.fragmentEnd)],
-      cells: Array.from(row.querySelectorAll("[data-table-cell]"), (cell) => {
-        const glyphs = [...cell.querySelectorAll("use")];
-        return {
-          baselines: new Set(glyphs.map((glyph) => glyph.transform.baseVal.getItem(0).matrix.f)).size,
-          visible: glyphs.length > 0 && glyphs.every((glyph) => {
-            const { width, height } = glyph.getBBox();
-            return width > 0 && height > 0 && getComputedStyle(glyph).pointerEvents === "none" &&
-              glyph.transform.baseVal.getItem(1).matrix.a === 768 / 2048 &&
-              document.getElementById(glyph.getAttribute("href").slice(1))?.ownerSVGElement === page;
-          }),
-        };
-      }),
-    })),
-  })));
-  const cell = (baselines) => ({ baselines, visible: true });
-  assert.deepEqual(tablePages.map(({ bodyInk, tableRows }) => ({ bodyInk, tableRows })), [
-    { bodyInk: true, tableRows: [] },
-    { bodyInk: false, tableRows: [{ row: 0, bodyIndex: 1, range: [0, 1], cells: [cell(2), cell(1)] }] },
-    { bodyInk: true, tableRows: [{ row: 1, bodyIndex: 1, range: [0, 1], cells: [cell(1), cell(1)] }] },
+  const tablePages = await readTablePages();
+  const baselines = ({ glyphs }) => new Set(glyphs.map(({ y }) => y)).size;
+  assert.deepEqual(tablePages.map(({ body, rows }) => ({
+    bodyInk: body.length > 0,
+    rows: rows.map(({ identity, range, cells }) => ({ identity, range, cells: cells.map(baselines) })),
+  })), [
+    { bodyInk: true, rows: [] },
+    { bodyInk: false, rows: [{ identity: [1, 0], range: [0, 1], cells: [2, 1] }] },
+    { bodyInk: true, rows: [{ identity: [1, 1], range: [0, 1], cells: [1, 1] }] },
   ], "the first table row wraps on a table-only sheet; the second shares a sheet with body text");
   assert.ok(tablePages.every(({ spec }) => spec === "0 0 7040 4000"), "table-only sheets retain physical bounds");
 
-  const tablePoint = (selector, last = false) => evaluate((selector, last) => {
-    const glyph = [...document.querySelectorAll(selector)].at(last ? -1 : 0);
-    glyph.ownerSVGElement.scrollIntoView({ block: "center" });
-    const { x, y, width, height } = glyph.getBoundingClientRect();
-    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2), duration: 50 };
-  }, selector, last);
-  const tableOnlyCell = await tablePoint('[data-table-row="0"] use');
-  await mouse(move(tableOnlyCell), down, up);
-  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
-    !document.querySelector(".caret, .selection"), "no hit on the table-only sheet");
+  await checkThirdPageEviction();
+  assert.deepEqual(await readTablePage(2), tablePages[2], "the repainted sheet retains its table and body ink");
+  const checkInertCell = async (page, { glyphs }, label, which = 0) => {
+    await showInkPage(page);
+    await mouse(move(await evaluate(pagePoint, page, ...glyphs.at(which).point)), down, up);
+    await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
+      !document.querySelector(".caret, .selection"), label);
+  };
+  await checkInertCell(1, tablePages[1].rows[0].cells[0], "no hit on the table-only sheet");
 
-  const afterTable = 'svg[data-page="2"] > g > use';
-  const afterTableStart = await tablePoint(afterTable);
-  const afterTableEnd = await tablePoint(afterTable, true);
+  await showInkPage(2);
+  const afterTable = tablePages[2].body;
+  const afterTableStart = await evaluate(pagePoint, 2, ...afterTable[0].point);
+  const afterTableEnd = await evaluate(pagePoint, 2, ...afterTable.at(-1).point);
   await mouse(move(afterTableStart), down, move(afterTableEnd), up);
   await waitFor(() => document.querySelector('svg[data-page="2"] .selection') &&
     document.querySelector("#status").textContent.includes("paragraph 3 · scalar offset"),
   "body selection after the table retains its original body slot");
-  const mixedCell = await tablePoint('[data-table-row="1"] use');
-  await mouse(move(mixedCell), down, up);
-  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
-    !document.querySelector(".caret, .selection"), "click on table ink clears body selection without a hit");
-  console.log("Firefox fixed-grid DOCX: wrapped cell outlines, table-only sheet and body-only selection");
+  await checkInertCell(2, tablePages[2].rows[0].cells[0], "click on table ink clears body selection without a hit");
+  console.log("Firefox fixed-grid DOCX: decoded cell ink, viewport repaint and body-only selection");
 
   await click("#spanned");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-horizontal-table-span.docx · read-only"),
     "opened horizontal table span DOCX");
-  const spanPages = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) =>
-    Array.from(page.querySelectorAll("[data-table-cell]"), (cell) =>
-      new Set([...cell.querySelectorAll("use")].map((glyph) => glyph.transform.baseVal.getItem(0).matrix.f)).size)));
-  assert.deepEqual(spanPages, [[1], [1, 1]], "the first physical cell uses its full span without repagination artifacts");
-  const spanCell = await tablePoint('[data-table-row="0"] use');
-  await mouse(move(spanCell), down, up);
-  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no hit on merged cell ink");
+  const spanPages = await readTablePages();
+  assert.deepEqual(spanPages.map(({ rows }) => rows.flatMap(({ cells }) => cells.map(baselines))),
+    [[1], [1, 1]], "the first physical cell uses its full span without repagination artifacts");
+  await checkInertCell(0, spanPages[0].rows[0].cells[0], "no hit on merged cell ink");
   console.log("Firefox table spans: one merged cell before two ordinary cells, on two sheets");
 
   await click("#tableheaders");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-repeated-table-headers.docx · read-only"),
     "opened repeated table headers DOCX");
-  const headerRows = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) =>
-    Array.from(page.querySelectorAll("[data-table-row]"), (row) =>
-      [Number(row.dataset.tableRow), row.hasAttribute("data-repeated-header"), row.querySelectorAll("use").length > 0])));
-  assert.deepEqual(headerRows, [[], [[0, false, true], [1, false, true]], [[0, true, true], [2, false, true]], []]);
-  const repeated = await tablePoint("[data-repeated-header] use");
-  await mouse(move(repeated), down, up);
-  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no body hit on repeated header ink");
+  const headerPages = await readTablePages();
+  assert.deepEqual(headerPages.map(({ rows }) => rows.map(({ identity, repeated, cells }) =>
+    [identity[1], repeated, cells.some(({ glyphs }) => glyphs.length > 0)])),
+  [[], [[0, false, true], [1, false, true]], [[0, true, true], [2, false, true]], []]);
+  const headerGlyphIds = (page) => headerPages[page].rows[0].cells.map(({ glyphs }) => glyphs.map(({ id }) => id));
+  assert.deepEqual(headerGlyphIds(1), headerGlyphIds(2), "the same header glyphs repeat on the continuation sheet");
+  await checkInertCell(2, headerPages[2].rows[0].cells[0], "no body hit on repeated header ink");
   console.log("Firefox repeated headers: paint repeats on the continuation sheet without text stops");
 
   await click("#verticalmerge");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-vertical-table-merge.docx · read-only"),
     "opened vertical merge DOCX");
-  const verticalRows = await evaluate(() => Array.from(document.querySelectorAll("svg.docx"), (page) =>
-    Array.from(page.querySelectorAll("[data-table-row-span]"), (cell) =>
-      [Number(cell.dataset.tableRowSpan),
-        new Set([...cell.querySelectorAll("use")].map((glyph) => glyph.transform.baseVal.getItem(0).matrix.f)).size])));
-  assert.deepEqual(verticalRows, [[], [[2, 3], [0, 0]], []]);
-  const merged = await tablePoint('[data-table-row-span="2"] use', true);
-  await mouse(move(merged), down, up);
-  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit"), "no body hit on vertically merged text");
+  const verticalPages = await readTablePages();
+  assert.deepEqual(verticalPages.map(({ rows }) => rows.flatMap(({ cells }) => cells
+    .filter(({ span }) => span !== 1).map((cell) => [cell.span, baselines(cell)]))), [[], [[2, 3], [0, 0]], []]);
+  const merged = verticalPages[1].rows.flatMap(({ cells }) => cells).find(({ span }) => span === 2);
+  await checkInertCell(1, merged, "no body hit on vertically merged text", -1);
   console.log("Firefox vertical table merge: both rows stay together and the empty continuation adds no ink");
 
   await click("#tablefragments");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-table-row-fragments.docx · read-only") ||
     document.querySelector("#diagnostic").textContent, "opened split table row DOCX");
   assert.equal(await evaluate(() => document.querySelector("#diagnostic").textContent), "");
-  const fragments = await evaluate(() => {
-    const baseline = (glyph) => glyph.transform.baseVal.getItem(0).matrix.f;
-    return Array.from(document.querySelectorAll("svg.docx"), (page) => ({
-      body: Array.from(page.querySelectorAll(":scope > g > use"), baseline),
-      rows: Array.from(page.querySelectorAll("[data-table-row]"), (row) => ({
-        identity: [Number(row.dataset.bodyIndex), Number(row.dataset.tableRow)],
-        range: [Number(row.dataset.fragmentStart), Number(row.dataset.fragmentEnd)],
-        cells: Array.from(row.querySelectorAll("[data-table-cell]"), (cell) =>
-          Array.from(cell.querySelectorAll("use"), (glyph) => ({
-            id: glyph.getAttribute("href").split("-glyph-")[1],
-            y: baseline(glyph),
-            visible: glyph.getBBox().height > 0 && getComputedStyle(glyph).pointerEvents === "none",
-          }))),
-      })),
-    }));
-  });
+  const fragments = await readTablePages();
   assert.deepEqual(fragments.map(({ rows }) => rows.map(({ identity, range, cells }) => ({
-    identity, range, counts: cells.map(({ length }) => length),
+    identity, range, counts: cells.map(({ glyphs }) => glyphs.length),
   }))), [
     [{ identity: [1, 0], range: [0, 2], counts: [2, 2] }],
     [{ identity: [1, 0], range: [2, 4], counts: [2, 0] }],
   ]);
-  const [firstFragment, secondFragment] = fragments.map(({ rows }) => rows[0].cells.flat());
+  const [firstFragment, secondFragment] = fragments.map(({ rows }) => rows[0].cells.flatMap(({ glyphs }) => glyphs));
   const ink = [...firstFragment, ...secondFragment];
-  assert.ok(ink.every(({ visible }) => visible));
   assert.equal(new Set(ink.map(({ id }) => id)).size, 6, "each of A/B/C/D and X/Z paints once");
   assert.ok(fragments.every(({ body }) => body.length > 0));
-  assert.ok(Math.max(...fragments[0].body) < Math.min(...firstFragment.map(({ y }) => y)),
+  assert.ok(Math.max(...fragments[0].body.map(({ y }) => y)) < Math.min(...firstFragment.map(({ y }) => y)),
     "Before paints above the first fragment");
-  assert.ok(Math.min(...fragments[1].body) > Math.max(...secondFragment.map(({ y }) => y)),
+  assert.ok(Math.min(...fragments[1].body.map(({ y }) => y)) > Math.max(...secondFragment.map(({ y }) => y)),
     "After paints below the continuation");
-  const continuationInk = await tablePoint('svg[data-page="1"] [data-table-row] use');
-  await mouse(move(continuationInk), down, up);
-  await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
-    !document.querySelector(".caret, .selection"), "no body hit on table continuation ink");
+  await checkInertCell(1, fragments[1].rows[0].cells[0], "no body hit on table continuation ink");
   console.log("Firefox split table row: distinct bands on two sheets, no continuation ink in the exhausted cell");
 
   const declaredRows = await evaluate(async () => {
@@ -1153,6 +1212,9 @@ try {
   await click("#linked");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-hyperlink.docx · read-only"),
     "opened hyperlink DOCX");
+  assert.ok(await evaluate(() => document.querySelector('svg.docx[data-page-renderer="reference"]') &&
+    !document.querySelector("#pages img.page-ink")),
+    "hyperlink rectangles still use the reference painter");
   assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
     ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
 
@@ -1285,35 +1347,7 @@ try {
   assert.equal(await evaluate(presentedMedia), pngInk);
   console.log("Firefox SVG inline PNG: original bytes, decoded edges, and no text hit");
 
-  const lastPngBounds = () => {
-    const last = document.querySelector('svg[data-page="2"]');
-    const { top, width, height } = last.getBoundingClientRect();
-    const relativeTop = top - document.querySelector('svg[data-page="0"]').getBoundingClientRect().top;
-    // Subtraction after scrolling can introduce subpixel float roundoff.
-    return [relativeTop, width, height].map((value) => Math.round(value * 1000) / 1000);
-  };
-  const fullPageBounds = await evaluate(lastPngBounds);
-  await evaluate(() => {
-    window.retainedOverlay = document.querySelector('svg[data-page="2"]');
-    window.evictedInk = window.retainedOverlay.previousElementSibling;
-    // Put the scrollport before all three sheets so only the first two are
-    // prefetched. Do not change the page stack's own sizing or markup.
-    document.querySelector("main").style.paddingTop = `${innerHeight + 100}px`;
-    window.scrollTo(0, 0);
-  });
-  await waitFor(() => !window.retainedOverlay.previousElementSibling, "off-window SVG ink eviction");
-  assert.deepEqual(await evaluate(lastPngBounds), fullPageBounds, "eviction did not move or resize the sheet");
-  await evaluate(() => {
-    document.querySelector("main").style.paddingTop = "";
-    window.retainedOverlay.scrollIntoView({ block: "center" });
-  });
-  await waitForInk();
-  assert.ok(await evaluate(() => {
-    const last = document.querySelector('svg[data-page="2"]');
-    return last === window.retainedOverlay && last.previousElementSibling !== window.evictedInk;
-  }), "scrolling back decodes fresh ink without replacing the overlay");
-  assert.deepEqual(await evaluate(lastPngBounds), fullPageBounds);
-  await evaluate(() => { delete window.retainedOverlay; delete window.evictedInk; });
+  await checkThirdPageEviction();
   console.log("Firefox viewport: eviction and fresh ink leave the sheet's overlay and bounds unchanged");
 
   const jpegFixture = "physical-inline-jpeg.docx";
@@ -1462,6 +1496,9 @@ try {
   await click("#directfonts");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-faces-alt.docx · read-only"),
     "opened direct font DOCX");
+  assert.ok(await evaluate(() => document.querySelector('svg.docx[data-page-renderer="reference"]') &&
+    !document.querySelector("#pages img.page-ink")),
+    "alternate font faces still use the reference painter");
   const faces = await evaluate(async (fixture) => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();

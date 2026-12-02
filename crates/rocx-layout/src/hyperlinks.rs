@@ -18,7 +18,7 @@ pub(crate) struct BodyPaint<'a> {
     pub(crate) underlines: &'a [Vec<crate::underlines::UnderlineSpan>],
 }
 
-/// One visual portion of a hyperlink. The scalar range describes the
+/// One visual portion of an external hyperlink. The scalar range describes the
 /// entire source link; the rectangle describes only this physical row.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LinkRegion {
@@ -113,7 +113,7 @@ pub(crate) fn paint(snapshot: &PhysicalSnapshot, links: &[Vec<LinkSpan>]) -> Pag
 }
 
 impl PhysicalSnapshot {
-    /// Link annotations for one physical sheet. Querying does not follow their targets.
+    /// External link annotations for one physical sheet. Querying does not follow their targets.
     pub fn page_links(&self, page: usize) -> Option<&[LinkRegion]> {
         self.rows.get(page)?;
         Some(self.links.pages.get(page).map_or(&[], Vec::as_slice))

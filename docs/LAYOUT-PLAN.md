@@ -452,8 +452,13 @@ nonempty, nonoverlapping same-paragraph bookmark pairs in the sectioned
 body profile. Require unambiguous IDs and names, ordinary text runs, and
 valid shaped caret boundaries. Expose half-open body scalar ranges separately
 from paint and cache keys. Block previews in bookmark paragraphs and verify
-that an unrelated preview preserves the markers. Defer collapsed and
-cross-paragraph bookmarks, comments, and bookmark-link targets/navigation.
+that an unrelated preview preserves the markers. The next slice admits
+direct `w:anchor` text hyperlinks whose exact destination is one of those
+guarded body bookmarks. Expose the source and destination endpoints separately
+from external regions, hits and paint. Reject unresolved links, mixed
+relationship/anchor targets and story links. Verify that previews protect
+both paragraphs and preserve their markup across unrelated edits. Defer
+collapsed and cross-paragraph bookmarks, comments, and navigation.
 
 For [#133](https://github.com/ReinderVosDeWael/rocx/issues/133), begin with
 paragraphs containing just one plain embedded inline PNG. Reserve its
@@ -480,6 +485,14 @@ explicit `atLeast` paragraph line height. Reserve the greater of the
 direct minimum and the font row's natural height. Retain baseline and
 caret bounds from the font; use the reserved height throughout page fit,
 keep rules, widow/orphan checks, and cache lookahead.
+
+For [Forgejo #44](http://forgejo.home/reinder/rocx/issues/44), admit explicit
+direct `auto` values at or above 240 in the single-section sized profile.
+Scale the pinned natural line advance once, keeping the original hit box
+and line wrapping; the additional height goes into the row reservation.
+Keep the multiplier in physical placement state, not in shape or wrap
+keys, and normalize 240 to the unchanged single-line style. Do not infer
+an omitted rule or admit inherited or clipping line spacing in this slice.
 
 For [#137](https://github.com/ReinderVosDeWael/rocx/issues/137), emit
 solid direct single underlines as separate per-page paint. Use the pinned

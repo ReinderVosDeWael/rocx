@@ -996,6 +996,34 @@ test("minimum line spacing reserves space but not extra caret height", async () 
   }
 });
 
+test("automatic line spacing changes physical flow, reuses wraps, and preserves preview bytes", async () => {
+  const [single, multiple] = await Promise.all(["single", "multiple"].map(suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-auto-line-spacing-${suffix}.docx`, import.meta.url))));
+  const native = fixture.autoLineSpacing;
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [index, data] of [single, multiple, multiple].entries()) {
+      const opened = session.openSizedPages(data);
+      const geometry = opened.geometry();
+      try {
+        checkPhysical(geometry, native.snapshots[index], index + 1);
+        if (index === 1) {
+          const after = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+          assert.deepEqual([...opened.previewInsert(after.page, after.x, after.top, "!")], native.export);
+          assert.equal(geometry.reuse.lineHits, 3);
+          assert.equal(geometry.reuse.pageHits, 0);
+        }
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    assert.throws(() => session.openSizedSectionPages(multiple), { message: native.rejected });
+  } finally {
+    session.free();
+  }
+});
+
 test("inline PNG, JPEG and static GIF paint use original package bytes without invalidating placement", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];
@@ -1127,6 +1155,59 @@ test("direct bookmarks preserve Unicode scalar hits, selection and export bytes"
     const restored = reopened.geometry();
     snapshots.push(restored);
     assert.deepEqual(restored.bookmarks(), native.ranges);
+  } finally {
+    snapshots.forEach((geometry) => geometry.free());
+    opened.forEach((source) => source.free());
+    session.free();
+  }
+});
+
+test("bookmark links keep body endpoints independent of hits and export exact bytes", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const file = (suffix = "") => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-bookmark-link${suffix}.docx`, import.meta.url));
+  const [marked, plain, ...invalid] = await Promise.all([
+    file(), file("-plain"), file("-unresolved"), file("-cluster"),
+  ]);
+  const opened = [];
+  const snapshots = [];
+  const open = (bytes) => {
+    const document = session.openSizedSectionPages(bytes);
+    opened.push(document);
+    const geometry = document.geometry();
+    snapshots.push(geometry);
+    return [document, geometry];
+  };
+  try {
+    const [source, geometry] = open(marked);
+    const native = fixture.bookmarkLinks;
+    checkPhysical(geometry, native.snapshot, 1);
+    const links = geometry.bookmarkLinks();
+    assert.deepEqual(links, native.links);
+    assert.deepEqual(links.map(({ paragraph, start, end }) => [paragraph, start, end]),
+      [[0, 3, 14], [0, 15, 18]]);
+    assert.deepEqual(links.map(({ target }) => target), [...geometry.bookmarks(), ...geometry.bookmarks()]);
+    const [, unmarked] = open(plain);
+    assert.deepEqual(unmarked.bookmarkLinks(), []);
+    assert.equal(unmarked.reuse.pageHits, geometry.pageCount);
+    for (let page = 0; page < geometry.pageCount; page++) assert.deepEqual(geometry.pageLinks(page), []);
+    for (const { paragraph, start, end } of [links[0], links[0].target]) {
+      const anchor = { paragraph, offset: start };
+      const focus = { paragraph, offset: end };
+      const caret = geometry.caretBox(anchor, "downstream");
+      assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
+        { ...anchor, revision: geometry.revision });
+      assert.deepEqual(geometry.selectionRects(anchor, focus), unmarked.selectionRects(anchor, focus));
+      assert.throws(() => source.previewReplace(anchor, focus, "X"), /read-only/);
+    }
+    invalid.forEach((bytes, i) => {
+      assert.throws(() => session.openSizedSectionPages(bytes), { message: native.rejected[i] });
+    });
+    const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+    const exported = source.previewInsert(caret.page, caret.x, caret.top, "!");
+    assert.deepEqual([...exported], native.export);
+    const [, restored] = open(exported);
+    assert.deepEqual(restored.bookmarkLinks(), links);
   } finally {
     snapshots.forEach((geometry) => geometry.free());
     opened.forEach((source) => source.free());
