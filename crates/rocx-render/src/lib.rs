@@ -302,11 +302,24 @@ impl PagePainter {
                 continue;
             };
             writeln!(margin_ink, r#"<g data-story="{name}" fill="black">"#).unwrap();
-            for line in story_lines(story) {
+            let mut colors = story.glyph_colors.as_ref();
+            for (row_index, line) in story_lines(story).enumerate() {
                 let (row, line) = line.ok_or_else(|| invalid.clone())?;
+                let (row_colors, rest) =
+                    colors.split_at(colors.partition_point(|span| span.row == row_index));
+                colors = rest;
                 // Margin stories are laid out with the primary face, independently
                 // of any body paragraph that happens to share this local index.
-                write_glyphs(&mut margin_ink, (row.x, row.baseline), &line.glyphs, 0, &[])?;
+                write_glyphs(
+                    &mut margin_ink,
+                    (row.x, row.baseline),
+                    &line.glyphs,
+                    0,
+                    row_colors,
+                )?;
+            }
+            if !colors.is_empty() {
+                return Err(invalid);
             }
             margin_ink.push_str("</g>\n");
         }

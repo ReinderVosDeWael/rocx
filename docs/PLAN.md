@@ -318,6 +318,23 @@ physical part supplies formatting, while each effective section supplies
 the width. Story selection, body pagination and body hit testing are
 unchanged. Inherited alignment, justification and richer story content
 remain outside this slice.
+The next #48 increment adds explicit RGB on ordinary story runs, with
+story-local glyph paint in Rust, Python and Wasm. Reuse body placement on a
+color-only change; repaint the selected first/even/default or inherited
+part at the effective width after repagination. Both the shared SVG renderer
+and the demo reference painter use the same spans. Automatic, theme and
+inherited colors, boundaries inside shaped clusters, and other rich story
+formatting remain rejected. The two independently authored fixtures pass
+python-docx readback and Transitional schema/OPC validation; the exported
+body preview also validates. Local qualification passed 209 layout/renderer
+tests, 62 native/Wasm parity cases (including exact story SVG), 44 demo Node
+tests, strict TypeScript, native/Wasm Clippy and the installed Python 3.15
+consumer. The Python and Wasm body preview bytes match Rust; independent
+readback confirms all non-main parts are unchanged.
+Integrate the increment on the exact #126 candidate `aabb7c5`, retaining
+the #119 browser input protocol and #122 standalone Firefox verification.
+Keep justification guards separate: justified body runs still reject
+direct RGB, and painted margin stories still reject justification.
 [Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
 add a blank sheet only when a later section requests it
 ([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132), landed).
@@ -396,8 +413,15 @@ parity cases, installed Python, and Firefox passed locally
 starts with authored continuous footnote starts and decimal/Roman labels
 in existing page-bottom bands. Settings-only fixtures cover a changed
 reservation that moves the second note and its reference, and a case
-change that reuses both pages. Endnote flow and other restart modes remain
-open.
+change that reuses both pages. A follow-up admits up to eight plain direct
+paragraphs per ordinary footnote, in one unsplittable band. The independent
+source pair moves the reference with the taller band, and an oversized
+counterpart remains rejected. Focused native layout, bridge and shared SVG
+tests passed, including exact fit and a one-unit spill. The new packages and a
+neighboring edit passed Transitional schema and OPC validation; the edit
+changed only `word/document.xml`. Installed Python and Wasm qualification
+of the new fixture is pending. Rich formatting, continuation, endnote
+flow, placement and other restart modes remain open.
 [Direct Roman list labels (#150)](https://github.com/ReinderVosDeWael/rocx/issues/150)
 extend the fixed-gutter list profile without changing body scalar positions.
 Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed
@@ -420,8 +444,17 @@ The fixture pair changes only the number format and tests paint-only reuse,
 body scalar hits, and source-preserving previews across the experimental hosts.
 Both fixtures passed schema and relationship validation; 160 layout tests,
 seven numbering bridge tests, and 45 native/Wasm parity tests passed locally.
-Follow with a guarded literal Unicode bullet, then scope start overrides and
-restart rules separately from effective style and multilevel numbering.
+The next #49 slice admits only the direct single-level literal `•`, using
+the same fixed gutter with either a legacy numbering tab or the public
+authoring model's `left` tab at the text indent. Writer PDF extraction
+confirmed identical body placement in the independent decimal/bullet pair.
+Both packages pass schema and OPC validation. All 194 native layout
+tests and 61 Node/Wasm parity cases passed, including bullet paint, page
+reuse, scalar hits and preview bytes. The CPython 3.15 consumer matched
+native paint and preview bytes; independent readback confirmed that only
+`word/document.xml` changed. Keep start overrides and restart rules
+separate from effective style, deeper levels, picture bullets, and other
+symbols; #49 is not complete.
 [Application-authored corpus (#158)](https://github.com/ReinderVosDeWael/rocx/issues/158)
 has a verified Writer admission baseline
 ([PR #160](https://github.com/ReinderVosDeWael/rocx/pull/160)).

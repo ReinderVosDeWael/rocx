@@ -309,6 +309,12 @@ Direct left, center and right paragraph alignment is resolved from the
 physical story part but placed per line at each effective section's width.
 The story remains read-only; do not infer inherited alignment or accept
 justification, and keep the existing band bounds and variant selection.
+The [direct RGB story increment (#48)](http://forgejo.home/reinder/rocx/issues/48)
+accepts only explicit six-digit RGB on ordinary story runs. Map scalar spans
+to glyph spans independently at each effective section width, reject boundaries
+inside a shaped cluster, and keep paint out of body geometry and hit testing.
+Automatic, theme and inherited colors, other run effects, and richer story
+content remain guarded.
 
 [#109](https://github.com/ReinderVosDeWael/rocx/issues/109) supports one
 direct decimal level (`%1.`) per concrete numbering instance, with an
@@ -559,6 +565,13 @@ keys include its text and available width as usual; body wrap keys are
 unchanged. The page cache still depends on reservation heights, not the
 formatted label. Per-section/page restarts, alternate placement, custom
 marks, special entries, continuations and endnote flow are separate work.
+The next guarded increment allows up to eight nonempty unformatted direct
+paragraphs in one ordinary footnote. Only the first paragraph has the leading
+note mark; later paragraphs start unmarked in the same band. The entire band
+reserves space and moves with its body reference; an oversized note is
+rejected rather than split or partially painted. Paragraph formatting and
+rich inline content remain unsupported. Story paragraph indexes are local to
+the note; they add no body scalar offsets.
 
 For [#150](https://github.com/ReinderVosDeWael/rocx/issues/150), direct
 single-level `upperRoman` and `lowerRoman` reuse the decimal fixed
@@ -569,9 +582,13 @@ For [Forgejo #49](http://forgejo.home/reinder/rocx/issues/49), direct
 single-level `upperLetter` and `lowerLetter` reuse that gutter. Repeat the
 letter at each rollover (`Z.`, `AA.`, `BB.`) and bound generated labels to
 32 letters before shaping. Case changes repaint labels without modifying
-body geometry, scalar offsets, or the source numbering part. Keep glyph
-bullets, overrides, explicit restarts, style links, and broader multilevel
-numbering separate.
+body geometry, scalar offsets, or the source numbering part. The direct
+single-level `bullet` slice reuses that gutter with the catalogs' literal
+`•` (U+2022) and a matching explicit `num` or `left` tab. Its positive
+start is validated, but it does not allocate or increment a counter.
+Require glyph coverage and fit in the pinned face. Keep other characters,
+picture bullets, font overrides, start overrides, explicit restarts, style
+links, and broader multilevel numbering separate.
 
 ### Standalone inline ellipse (#56)
 

@@ -153,19 +153,32 @@ pub fn resolve_story_font_sizes(
     story: &ImportedStory,
     baseline: i32,
 ) -> Result<Vec<ResolvedParagraphSizes>> {
-    Ok(resolve_story_paragraphs(doc, story, baseline)?
-        .into_iter()
-        .map(|paragraph| paragraph.sizes)
-        .collect())
+    Ok(
+        resolve_paragraphs(doc, story, baseline, Profile::StoryFontSizes)?
+            .into_iter()
+            .map(|paragraph| paragraph.sizes)
+            .collect(),
+    )
 }
 
 /// Verify and project the caller-selected physical part from this document's
 /// [`ImportedDocument::stories`]. Use the document profile guard to check
 /// eligible slots and the typed story view for selection, text and ownership.
+/// Direct RGB runs are guarded here; callers must paint them from the typed
+/// runs and reject any color boundary that cuts a shaped cluster.
 pub fn resolve_story_paragraphs(
     doc: &ImportedDocument,
     story: &ImportedStory,
     baseline: i32,
+) -> Result<Vec<ResolvedStoryParagraph>> {
+    resolve_paragraphs(doc, story, baseline, Profile::StoryPaint)
+}
+
+fn resolve_paragraphs(
+    doc: &ImportedDocument,
+    story: &ImportedStory,
+    baseline: i32,
+    profile: Profile,
 ) -> Result<Vec<ResolvedStoryParagraph>> {
     let part = &story.part_name;
     let root = story_part(doc, part, story.kind)?;
@@ -178,8 +191,7 @@ pub fn resolve_story_paragraphs(
         if block.name != "w:p" {
             return Err(unsupported(&location, format!("unsupported {}", block.name)).into());
         }
-        paragraph(block, Profile::StoryFontSizes)
-            .map_err(|message| unsupported(&location, message))?;
+        paragraph(block, profile).map_err(|message| unsupported(&location, message))?;
         let align = block
             .child("w:pPr")
             .and_then(|props| props.child("w:jc"))

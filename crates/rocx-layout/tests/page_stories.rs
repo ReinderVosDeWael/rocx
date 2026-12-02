@@ -7,12 +7,14 @@ const INPUT: &[u8] = include_bytes!("fixtures/physical-default-page-stories.docx
 const ALIGNED: &[u8] = include_bytes!("fixtures/physical-aligned-page-stories.docx");
 const JUSTIFIED: &[u8] = include_bytes!("fixtures/physical-justified-page-stories.docx");
 const VARIANTS: &[u8] = include_bytes!("fixtures/physical-variant-page-stories.docx");
+const COLORED: &[u8] = include_bytes!("fixtures/physical-colored-page-stories.docx");
+const CLUSTER_CUT: &[u8] = include_bytes!("fixtures/physical-story-color-cluster-cut.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 
 #[test]
 fn title_precedes_even_and_selection_tracks_physical_parity_after_repagination() {
     use rocx::HeaderFooterType::{Default, Even, First};
-    let source = ImportedDocument::open(VARIANTS).unwrap();
+    let source = ImportedDocument::open(COLORED).unwrap();
     let stories = source.stories().unwrap();
     let physical_part = |variant| {
         stories
@@ -23,7 +25,7 @@ fn title_precedes_even_and_selection_tracks_physical_parity_after_repagination()
             .as_str()
     };
     let mut engine = LayoutSession::new(FONT.to_vec(), 768).unwrap();
-    let opened = engine.open_sized_section_pages(VARIANTS).unwrap();
+    let opened = engine.open_sized_section_pages(COLORED).unwrap();
     let original = opened.geometry();
     assert_eq!(original.rows.len(), 4);
     for (page, variant) in [First, Even, Default, First].into_iter().enumerate() {
@@ -78,7 +80,18 @@ fn title_precedes_even_and_selection_tracks_physical_parity_after_repagination()
     let header = after_move.page_story(2, StoryKind::Header).unwrap();
     assert_eq!(header.part_name.as_ref(), physical_part(Default));
     assert!(header.inherited);
-    assert!(after_move.page_story(2, StoryKind::Footer).is_some());
+    assert_eq!(header.rows.len(), 1);
+    assert_eq!(
+        header
+            .glyph_colors
+            .iter()
+            .map(|span| (span.row, span.rgb))
+            .collect::<Vec<_>>(),
+        [(0, [192, 32, 48]), (0, [32, 80, 176])]
+    );
+    let footer = after_move.page_story(2, StoryKind::Footer).unwrap();
+    assert!(footer.inherited);
+    assert_eq!(footer.glyph_colors[0].rgb, [99, 48, 153]);
 }
 
 #[test]
@@ -239,4 +252,92 @@ fn invalid_story_band_keeps_last_successful_body_checkpoint() {
     for (before, after) in before.geometry().rows.iter().zip(&warm.geometry().rows) {
         assert!(Arc::ptr_eq(before, after));
     }
+}
+
+#[test]
+fn direct_rgb_uses_only_selected_story_glyphs_without_changing_body_source() {
+    let mut engine = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let plain = engine.open_sized_section_pages(VARIANTS).unwrap();
+    let colored = engine.open_sized_section_pages(COLORED).unwrap();
+    let geometry = colored.geometry();
+    assert_eq!(geometry.layout.reuse.page_hits, 4);
+    assert_eq!(
+        geometry.layout.paragraphs,
+        plain.geometry().layout.paragraphs
+    );
+    assert_eq!(geometry.rows, plain.geometry().rows);
+    let red = [192, 32, 48];
+    let blue = [32, 80, 176];
+    let purple = [99, 48, 153];
+    for page in 0..4 {
+        assert!(geometry.page_glyph_colors(page).unwrap().is_empty());
+        for kind in [StoryKind::Header, StoryKind::Footer] {
+            let Some(original) = plain.geometry().page_story(page, kind) else {
+                assert!(geometry.page_story(page, kind).is_none());
+                continue;
+            };
+            let story = geometry.page_story(page, kind).unwrap();
+            assert_eq!(story.part_name, original.part_name);
+            assert_eq!(story.inherited, page == 3);
+            assert_eq!(story.rows, original.rows);
+            assert_eq!(story.layout.paragraphs, original.layout.paragraphs);
+            for (row_index, row) in story.rows.iter().enumerate() {
+                assert!(geometry.hit_test(page, row.x, row.top).is_none());
+                assert!(colored.preview_insert(page, row.x, row.top, "!").is_err());
+                let line = &story.layout.paragraphs[row.paragraph][row.line];
+                for (glyph, placed) in line.glyphs.iter().enumerate() {
+                    let color = story.glyph_colors.iter().find_map(|span| {
+                        (span.row == row_index && (span.start..span.end).contains(&glyph))
+                            .then_some(span.rgb)
+                    });
+                    let expected = match (kind, page, placed.cluster) {
+                        (StoryKind::Footer, _, 0..3) => None,
+                        (StoryKind::Footer, _, _) => Some(purple),
+                        (StoryKind::Header, 1, _) | (StoryKind::Header, 2, 6..) => Some(blue),
+                        _ => Some(red),
+                    };
+                    assert_eq!(color, expected, "{kind:?} page {page} glyph {placed:?}");
+                }
+            }
+        }
+    }
+    assert_eq!(
+        geometry
+            .page_story(2, StoryKind::Header)
+            .unwrap()
+            .rows
+            .len(),
+        2
+    );
+    let cut = engine.open_sized_section_pages(CLUSTER_CUT).err().unwrap();
+    assert!(cut.contains("section 0 header word/header2.xml"), "{cut}");
+    assert!(
+        cut.contains("story block 0: direct color at scalar 2 cuts a shaped cluster"),
+        "{cut}"
+    );
+    let warm = engine.open_sized_section_pages(COLORED).unwrap();
+    assert_eq!(warm.geometry().layout.reuse.page_hits, 4);
+
+    let at = TextPoint {
+        paragraph: 7,
+        offset: 0,
+    };
+    let caret = geometry.caret_box(at, Affinity::Downstream).unwrap();
+    assert_eq!(
+        geometry.hit_test(caret.page, caret.x, caret.top),
+        Some((7, 0))
+    );
+    let edited = colored
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let edited = engine.open_sized_section_pages(&edited).unwrap();
+    let inherited = edited.geometry().page_story(3, StoryKind::Header).unwrap();
+    assert!(inherited.inherited);
+    assert_eq!(
+        inherited.glyph_colors,
+        geometry
+            .page_story(3, StoryKind::Header)
+            .unwrap()
+            .glyph_colors
+    );
 }

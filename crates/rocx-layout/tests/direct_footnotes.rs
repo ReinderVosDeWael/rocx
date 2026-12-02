@@ -3,6 +3,9 @@ use rocx_layout::{Affinity, LayoutSession, TextPoint};
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const SHORT: &[u8] = include_bytes!("fixtures/physical-direct-footnote.docx");
 const LONG: &[u8] = include_bytes!("fixtures/physical-direct-footnote-long.docx");
+const PARAGRAPHS: &[u8] = include_bytes!("fixtures/physical-footnote-paragraphs.docx");
+const PARAGRAPHS_OVERFLOW: &[u8] =
+    include_bytes!("fixtures/physical-footnote-paragraphs-overflow.docx");
 const STACKED: &[u8] = include_bytes!("fixtures/physical-multiple-footnotes.docx");
 const SPILL: &[u8] = include_bytes!("fixtures/physical-multiple-footnotes-spill.docx");
 const REPAINT: &[u8] = include_bytes!("fixtures/physical-multiple-footnotes-repaint.docx");
@@ -280,4 +283,120 @@ fn changed_note_height_revalidates_body_fit_without_rewrapping_body() {
     );
     let restored = session.open_sized_section_pages(SHORT).unwrap();
     assert_eq!(rows(restored.geometry()), rows(a));
+}
+
+#[test]
+fn note_paragraphs_reserve_and_paint_one_band_without_adding_source_offsets() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let single = session.open_sized_section_pages(SHORT).unwrap();
+    let multi = session.open_sized_section_pages(PARAGRAPHS).unwrap();
+    let warm = multi.geometry();
+    let mut oracle = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let cold = oracle.open_sized_section_pages(PARAGRAPHS).unwrap();
+    assert_eq!(warm.rows, cold.geometry().rows);
+    assert_eq!(warm.layout.paragraphs, single.geometry().layout.paragraphs);
+    assert_eq!(warm.layout.reuse.line_hits, 3);
+    assert_eq!(single.geometry().rows[0][1].paragraph, 1);
+    assert_eq!(
+        warm.rows
+            .iter()
+            .map(|rows| rows.iter().map(|row| row.paragraph).collect::<Vec<_>>())
+            .collect::<Vec<_>>(),
+        [vec![0], vec![1], vec![2]]
+    );
+    assert!(warm.page_footnotes(0).unwrap().is_empty());
+    assert!(warm.page_footnotes(2).unwrap().is_empty());
+    let [note] = warm.page_footnotes(1).unwrap() else {
+        panic!("both paragraphs should belong to a single note");
+    };
+    assert_eq!(
+        (note.source_id.as_str(), note.number, note.paragraph),
+        ("1", 1, 1)
+    );
+    assert_eq!(
+        note.marker,
+        single.geometry().page_footnote(0).unwrap().marker
+    );
+    assert_eq!(
+        note.story.rows,
+        cold.geometry().page_footnote(1).unwrap().story.rows
+    );
+    let spec = warm.page_metrics(1).unwrap().spec;
+    let expected = oracle
+        .layout(
+            &["1 Note".into(), "Delta".into()],
+            spec.width - spec.left - spec.right,
+            16,
+        )
+        .unwrap();
+    assert_eq!(note.story.layout.paragraphs, expected.paragraphs);
+    let [first, second] = note.story.rows.as_slice() else {
+        panic!("one row per note paragraph expected");
+    };
+    assert_eq!(
+        [
+            (first.paragraph, first.line),
+            (second.paragraph, second.line)
+        ],
+        [(0, 0), (1, 0)]
+    );
+    assert_eq!(first.bottom, second.top);
+    assert_eq!(second.bottom, spec.height - spec.bottom);
+    assert!(warm.rows[1][0].bottom + 128 <= first.top);
+    for row in [first, second] {
+        assert_eq!(warm.hit_test(1, row.x, row.baseline), None);
+        assert!(multi.preview_insert(1, row.x, row.baseline, "!").is_err());
+    }
+    let body_end = TextPoint {
+        paragraph: 1,
+        offset: 3,
+    };
+    let caret = warm.caret_box(body_end, Affinity::Upstream).unwrap();
+    assert_eq!(caret.page, 1);
+    assert_eq!(note.marker_x - caret.x, 64);
+    assert_eq!(warm.hit_test(1, note.marker_x, note.marker_baseline), None);
+    assert!(
+        warm.caret_box(
+            TextPoint {
+                offset: 4,
+                ..body_end
+            },
+            Affinity::Upstream
+        )
+        .is_none()
+    );
+    assert!(
+        multi
+            .preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap_err()
+            .contains("read-only")
+    );
+
+    let neighbor = warm
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let edited = multi
+        .preview_insert(neighbor.page, neighbor.x, neighbor.top, "!")
+        .unwrap();
+    let reopened = session.open_sized_section_pages(&edited).unwrap();
+    let unchanged = reopened.geometry().page_footnote(1).unwrap();
+    assert_eq!(unchanged.story.rows, note.story.rows);
+    assert_eq!(
+        unchanged.story.layout.paragraphs,
+        note.story.layout.paragraphs
+    );
+
+    assert!(
+        session
+            .open_sized_section_pages(PARAGRAPHS_OVERFLOW)
+            .err()
+            .expect("oversized note must not be partially painted")
+            .contains("story rows do not fit on one page within the band")
+    );
 }

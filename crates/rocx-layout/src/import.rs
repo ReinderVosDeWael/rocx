@@ -877,7 +877,8 @@ fn project_table(
                         .inline_structure(0)
                         .filter(|_| cell.blocks.len() == 1)
                         .ok_or_else(|| context("expected one direct paragraph".into()))?;
-                    let (text, size) = project_runs(inlines, Some(&metrics)).map_err(context)?;
+                    let (text, size) =
+                        project_runs(inlines, Some(&metrics), None).map_err(context)?;
                     Ok(CellInput {
                         text,
                         size: size.ok_or_else(|| context("missing resolved cell size".into()))?,
@@ -1257,11 +1258,12 @@ fn paragraph_text(
 pub(crate) fn project_runs(
     inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
+    colors: Option<&mut Vec<ColorSpan>>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     project_body_runs(
         inlines,
         metrics,
-        None,
+        colors,
         None,
         None,
         &[],

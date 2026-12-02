@@ -119,7 +119,7 @@ unchanged draft exports the original bytes exactly.
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
 | Identify section-parity padding | `is_parity_blank` | same spelling | `isParityBlank` |
 | Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
-| Read decimal, Roman, and alphabetic list label paint | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
+| Read decimal, Roman, alphabetic, and literal bullet label paint | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
@@ -168,6 +168,9 @@ The footnote profile accepts distinct ordinary notes with one trailing
 reference per single-row left-aligned body paragraph. Notes stack in
 reference order and move with their reference rows. Markers and note paint
 are separate from body scalar stops; reference paragraphs are read-only.
+Each note can contain up to eight nonempty unformatted direct paragraphs.
+Only the first paragraph carries the leading note mark. All paragraphs must
+fit in one band on the reference sheet; the layout never paints a partial note.
 The singular queries return the first note. The document settings may
 specify a nonnegative `numStart`, `decimal`, `lowerRoman`, or `upperRoman`
 `numFmt`, and `continuous` `numRestart`. The default is decimal starting at
@@ -253,6 +256,13 @@ alignment and justification are not supported. Story text must fit between
 the explicit header/footer distance and the body margin, and its glyph ink
 must stay within the band. Stories cannot reflow the body or be targeted by
 body hits or body editing.
+Direct six-digit RGB on story runs produces a story-local glyph paint layer:
+`page_story(...).glyph_colors` in Rust, `glyph_colors` in Python's
+`page_story_json(...)`, and `pageStory(...).glyphColors` in JavaScript.
+Uncolored runs use black; automatic, theme and style-derived colors and
+color boundaries that cut a shaped cluster are rejected. A linked story
+retains the direct colors of its physical part. SVG and the demo's reference
+painter apply these overrides separately from body ink.
 Active first-page and even-page variants are
 selected by title-page precedence and physical sheet number; a missing
 effective variant stays blank. Objects, fields, and other unsupported
@@ -286,7 +296,11 @@ of 32 letters (counter 832). An item at level one must follow a parent in
 its own numbering instance. Child counting restarts at its configured start under
 each new parent. Instances advance independently in body order. Each
 left-aligned label must fit before the explicit numbering tab at its text
-indent. Style-linked lists, overrides, explicit restarts, other suffixes,
+indent. A direct single-level `bullet` accepts only the literal `•` (U+2022)
+in the pinned face, with an explicit positive start (unused for bullets),
+left alignment, and a tab suffix. The bullet may use an authored `left`
+tab instead of `num` at the same text indent. Picture bullets, font-dependent
+symbols, style-linked lists, overrides, explicit restarts, other suffixes,
 and conflicting paragraph indents are outside this profile. Generated
 labels are paint-only, do not hit a text caret, and do not change the
 source paragraph's scalar offsets.

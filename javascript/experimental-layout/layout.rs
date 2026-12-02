@@ -6,8 +6,9 @@ use std::sync::{
 use js_sys::{Array, Int32Array, JsString, Reflect, Uint8Array, Uint32Array};
 use rocx::editor::ImportedDocument;
 use rocx_layout::{
-    Affinity, CaretMove, LayoutSession, LayoutSnapshot, ListLabel, OpenedPages, PageSpec,
-    PhysicalSnapshot, Row, SectionedPages, StoryKind, TextPoint, VisualPosition, WorkingPages,
+    Affinity, CaretMove, GlyphColorSpan, LayoutSession, LayoutSnapshot, ListLabel, OpenedPages,
+    PageSpec, PhysicalSnapshot, Row, SectionedPages, StoryKind, TextPoint, VisualPosition,
+    WorkingPages,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -452,6 +453,7 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&PageStory {
             part_name: &story.part_name,
             inherited: story.inherited,
+            glyph_colors: &story.glyph_colors,
             geometry: encode_page(
                 &story.layout,
                 page,
@@ -1126,6 +1128,7 @@ struct PackedPage {
 struct PageStory<'a> {
     part_name: &'a str,
     inherited: bool,
+    glyph_colors: &'a [GlyphColorSpan],
     geometry: PackedPage,
 }
 

@@ -1070,7 +1070,7 @@ impl LayoutSession {
                 },
             )?
         };
-        glyph_colors::validate(&geometry, paint.colors)?;
+        glyph_colors::validate(&geometry, paint.colors, "body block")?;
         hyperlinks::validate(&geometry, paint.links)?;
         let underline_metrics = underlines::validate(&self.font, &geometry, paint.underlines)?;
         let mut prepared_notes = Vec::with_capacity(footnotes.len());
@@ -2227,7 +2227,7 @@ mod tests {
             inline_index: 1,
             source_id: format!("{}", body_index + 1),
             part_name: "word/footnotes.xml".into(),
-            text: " Note".into(),
+            paragraphs: input(&[" Note"]),
             number,
             format: rocx::NoteNumberFormat::Decimal,
         };
@@ -2261,6 +2261,19 @@ mod tests {
         assert!(spill.page_footnote(0).is_none());
         assert!(spill.page_footnote(1).is_some());
 
+        let mut paragraphs = note(1, 1);
+        paragraphs.paragraphs.push("More".into());
+        let paragraphs = [paragraphs];
+        let exact = layout(&mut session, 4 * ROW_HEIGHT + 128, &paragraphs);
+        assert_eq!(exact.rows.len(), 1);
+        let rows = &exact.page_footnote(0).unwrap().story.rows;
+        assert_eq!(exact.rows[0][1].bottom + 128, rows[0].top);
+        assert_eq!(rows[0].bottom, rows[1].top);
+        let spill = layout(&mut session, 4 * ROW_HEIGHT + 127, &paragraphs);
+        assert_eq!(spill.rows.len(), 2);
+        assert!(spill.page_footnote(0).is_none());
+        assert_eq!(spill.page_footnote(1).unwrap().story.rows.len(), 2);
+
         let multiple = [note(0, 1), note(1, 2)];
         let exact = layout(&mut session, 4 * ROW_HEIGHT + 256, &multiple);
         let [first, second] = exact.page_footnotes(0).unwrap() else {
@@ -2288,7 +2301,7 @@ mod tests {
             inline_index: 1,
             source_id: "1".into(),
             part_name: "word/footnotes.xml".into(),
-            text: " Note".into(),
+            paragraphs: input(&[" Note"]),
             number: 1,
             format: rocx::NoteNumberFormat::Decimal,
         }];

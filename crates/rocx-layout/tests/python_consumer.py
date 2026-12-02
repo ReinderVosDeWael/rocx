@@ -141,7 +141,11 @@ def check(args, target):
         check_page_stories(session, target, "default")
         check_page_stories(session, target, "aligned")
         check_rejected_story_alignment(session, target)
-        check_variant_page_stories(session, target)
+        for variant in ("variant", "colored"):
+            check_variant_page_stories(session, target, variant)
+        check_sectioned_rejection(
+            session, target, TESTS / "fixtures" / "physical-story-color-cluster-cut.docx"
+        )
         check_odd_page_section(session, target)
         check_decimal_lists(session, target)
         check_fixed_grid_tables(session, target)
@@ -912,16 +916,18 @@ def check_direct_run_colors(session, target):
             }
 
 
-def check_variant_page_stories(session, target):
+def check_variant_page_stories(session, target, variant):
     from docx import Document
 
-    path = TESTS / "fixtures" / "physical-variant-page-stories.docx"
+    path = TESTS / "fixtures" / f"physical-{variant}-page-stories.docx"
     source = path.read_bytes()
     opened = session.open_sized_section_pages(source)
     snapshot = opened.geometry
     native = json.loads(native_output(target, "next_page_sections", path))
     assert snapshot.page_count == len(native) == 4
     for page, result in enumerate(native):
+        assert json.loads(snapshot.page_json(page)) == result["rows"]
+        assert json.loads(snapshot.page_glyph_colors_json(page)) == []
         for kind in ("header", "footer"):
             found = snapshot.page_story_json(page, kind)
             expected = result[kind]
@@ -931,6 +937,10 @@ def check_variant_page_stories(session, target):
                 actual = json.loads(found)
                 del actual["layout"]["reuse"], expected["layout"]["reuse"]
                 assert actual == expected
+                assert bool(actual["glyph_colors"]) == (variant == "colored")
+                assert actual["inherited"] == (page == 3)
+                for row in actual["rows"]:
+                    assert snapshot.hit_test(page, row["x"], row["top"]) is None
     caret = snapshot.caret_box(7, 0, downstream=True)
     assert caret.page == 3
     edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
@@ -938,6 +948,14 @@ def check_variant_page_stories(session, target):
     doc = Document(BytesIO(edited))
     assert doc.paragraphs[7].text == "!Row 8"
     assert doc.sections[1].first_page_header.paragraphs[0].text == "First"
+    if variant == "colored":
+        inherited = doc.sections[1]
+        assert inherited.first_page_header.is_linked_to_previous
+        [first] = inherited.first_page_header.paragraphs[0].runs
+        assert str(first.font.color.rgb) == "C02030"
+        plain, rgb = inherited.footer.paragraphs[0].runs
+        assert (plain.text, plain.font.color.rgb) == ("Foo", None)
+        assert (rgb.text, str(rgb.font.color.rgb)) == ("ter", "633099")
     with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
         assert set(before.namelist()) == set(after.namelist())
         assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
@@ -1426,8 +1444,12 @@ def check_inline_controls(session, target):
 
 
 def check_direct_footnotes(session, target):
-    for page, suffix in enumerate(("", "-long")):
-        path = TESTS / "fixtures" / f"physical-direct-footnote{suffix}.docx"
+    for name, page, paragraphs in (
+        ("direct-footnote", 0, [0]),
+        ("direct-footnote-long", 1, [0, 0]),
+        ("footnote-paragraphs", 1, [0, 1]),
+    ):
+        path = TESTS / "fixtures" / f"physical-{name}.docx"
         source = path.read_bytes()
         opened = session.open_sized_section_pages(source)
         snapshot = opened.geometry
@@ -1438,8 +1460,10 @@ def check_direct_footnotes(session, target):
         del note["story"]["layout"]["reuse"], expected["story"]["layout"]["reuse"]
         assert note == expected
         assert snapshot.page_footnote_json(snapshot.page_count) is None
-        row = note["story"]["rows"][0]
-        assert snapshot.hit_test(page, row["x"], row["top"]) is None
+        assert [row["paragraph"] for row in note["story"]["rows"]] == paragraphs
+        for row in note["story"]["rows"]:
+            assert snapshot.hit_test(page, row["x"], row["top"]) is None
+        assert snapshot.caret_box(1, 4, downstream=False) is None
         caret = snapshot.caret_box(2, 2, downstream=True)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
         assert edited == native_output(target, "next_page_sections", path, "--footnote-edit")

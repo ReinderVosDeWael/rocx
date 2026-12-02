@@ -171,8 +171,8 @@ async function start() {
         for (const kind of ["header", "footer"]) {
           const story = snapshot.pageStory(i, kind);
           if (story) {
-            const { partName, inherited, geometry } = story;
-            page[kind] = { partName, inherited, geometry: pack(geometry) };
+            const { partName, inherited, geometry, glyphColors } = story;
+            page[kind] = { partName, inherited, geometry: pack(geometry), glyphColors };
           }
         }
       }

@@ -327,8 +327,9 @@ const footerPart: string | undefined = sectionedGeometry.pageStory(1, "footer")?
 if (story) {
   const inherited: boolean = story.inherited;
   const sheet: number = story.geometry.index;
+  const storyColors: readonly ExperimentalLayoutGlyphColorSpan[] = story.glyphColors;
   const transfer: Transferable[] = [story.geometry.rows.buffer, story.geometry.glyphs.buffer];
-  void [inherited, sheet, transfer];
+  void [inherited, sheet, storyColors, transfer];
 }
 // @ts-expect-error Story geometry requires a numeric sheet index.
 sectionedGeometry.pageStory("0", "header");

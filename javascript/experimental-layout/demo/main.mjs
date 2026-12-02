@@ -254,7 +254,7 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
       "data-story": kind, "data-part-name": story.partName, "data-inherited": story.inherited,
       "pointer-events": "none",
     });
-    paintGlyphs(story.geometry, marginInk, paintGlyph);
+    paintGlyphs(story.geometry, marginInk, paintGlyph, story.glyphColors);
     root.append(marginInk);
   }
   if (page.listLabels.length) {

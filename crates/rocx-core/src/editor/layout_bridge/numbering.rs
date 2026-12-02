@@ -22,6 +22,7 @@ pub enum ListLabelFormat {
     LowerRoman,
     UpperLetter,
     LowerLetter,
+    Bullet,
 }
 
 /// The concrete sequence and geometry of a supported direct list item.
@@ -260,8 +261,13 @@ fn read_spec(
         Some("lowerRoman") if !multilevel => ListLabelFormat::LowerRoman,
         Some("upperLetter") if !multilevel => ListLabelFormat::UpperLetter,
         Some("lowerLetter") if !multilevel => ListLabelFormat::LowerLetter,
+        Some("bullet") if !multilevel => ListLabelFormat::Bullet,
         _ if multilevel => return Err("expected explicit decimal format at both levels".into()),
-        _ => return Err("expected an explicit decimal, Roman, or Latin letter format".into()),
+        _ => {
+            return Err(
+                "expected an explicit decimal, Roman, Latin letter, or bullet format".into(),
+            );
+        }
     };
     if matches!(
         format,
@@ -270,7 +276,11 @@ fn read_spec(
     {
         return Err("Roman list counters must be in 1–3999".into());
     }
-    let template = if level.level == 0 { "%1." } else { "%1.%2." };
+    let template = match (format, level.level) {
+        (ListLabelFormat::Bullet, _) => "•",
+        (_, 0) => "%1.",
+        _ => "%1.%2.",
+    };
     if level.text.as_deref() != Some(template)
         || level.alignment != Some(NumberingAlignment::Left)
         || level.suffix != Some(NumberingSuffix::Tab)
@@ -337,7 +347,11 @@ fn read_spec(
     }
     attrs(tab, &["w:val", "w:pos", "w:leader"])?;
     content(tab, Children::Empty)?;
-    if tab.get("w:val") != Some("num")
+    // The public authoring model can emit a regular left tab, not the
+    // legacy numbering tab. For the literal bullet, either fixes the
+    // body start at the same hanging-indent boundary.
+    let tab_kind = tab.get("w:val");
+    if !(tab_kind == Some("num") || (format == ListLabelFormat::Bullet && tab_kind == Some("left")))
         || twips(tab, "w:pos")? != left_twips
         || !matches!(tab.get("w:leader"), None | Some("none"))
     {
@@ -655,6 +669,7 @@ mod tests {
         for (from, to, expected) in [
             ("val='decimal'", "val='lowerRoman'", "decimal format"),
             ("val='decimal'", "val='upperLetter'", "decimal format"),
+            ("val='decimal'", "val='bullet'", "decimal format"),
             ("val='%1.%2.'", "val='%2.'", "label template %1.%2."),
             ("<w:start w:val='5'/>", "", "positive w:start"),
             ("w:pos='960'", "w:pos='961'", "at w:left"),
@@ -698,7 +713,7 @@ mod tests {
                 "<w:start w:val='0'/>",
                 "positive w:start",
             ),
-            ("val='decimal'", "val='bullet'", "Latin letter format"),
+            ("val='decimal'", "val='none'", "bullet format"),
             ("val='%1.'", "val='%1)'", "label template %1."),
             ("<w:suff w:val='tab'/>", "", "tab suffix"),
             ("val='left'", "val='right'", "left alignment"),
@@ -768,6 +783,46 @@ mod tests {
             &base.replace("w:numId='7'", "w:numId='8'"),
             "missing numbering instance",
         );
+    }
+
+    #[test]
+    fn literal_bullet_uses_only_a_single_u2022_and_the_fixed_hanging_gutter() {
+        let body = paragraph_with(NUM_PR);
+        let bullet = LEVEL
+            .replace("val='decimal'", "val='bullet'")
+            .replace("val='%1.'", "val='•'");
+        let specs =
+            |level: &str| direct_list_specs(&document(&body, Some(&catalog(level, INSTANCE))));
+        for tab in ["num", "left"] {
+            assert_eq!(
+                specs(&bullet.replace("val='num'", &format!("val='{tab}'"))).unwrap(),
+                [Some(DirectListSpec {
+                    format: ListLabelFormat::Bullet,
+                    ..SPEC
+                })]
+            );
+        }
+        for (from, to, expected) in [
+            ("val='•'", "val='%1.'", "label template •"),
+            ("val='•'", "val='••'", "label template •"),
+            ("val='•'", "val='\u{f0b7}'", "label template •"),
+            ("val='num'", "val='right'", "numbering tab at w:left"),
+            ("w:pos='600'", "w:pos='601'", "numbering tab at w:left"),
+            ("val='tab'", "val='space'", "tab suffix"),
+            (
+                "</w:lvl>",
+                "<w:lvlPicBulletId w:val='1'/></w:lvl>",
+                "w:lvlPicBulletId",
+            ),
+            (
+                "</w:lvl>",
+                "<w:rPr><w:rFonts w:ascii='Symbol'/></w:rPr></w:lvl>",
+                "content in w:rPr",
+            ),
+        ] {
+            let error = specs(&bullet.replace(from, to)).unwrap_err().to_string();
+            assert!(error.contains(expected), "{error}");
+        }
     }
 
     #[test]

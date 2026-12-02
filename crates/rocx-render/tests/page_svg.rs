@@ -609,6 +609,7 @@ fn selected_margin_stories_paint_with_exact_ink_on_each_sheet() {
     for bytes in [
         fixture!("physical-default-page-stories").as_slice(),
         fixture!("physical-variant-page-stories"),
+        fixture!("physical-colored-page-stories"),
         fixture!("physical-odd-page-section"),
     ] {
         let opened = layout.open_sized_section_pages(bytes).unwrap();
@@ -628,10 +629,10 @@ fn selected_margin_stories_paint_with_exact_ink_on_each_sheet() {
                 assert_eq!(name, kind.as_str());
                 assert_eq!(group.attribute("fill"), Some("black"));
                 let mut ink = group.children().filter(|node| node.has_tag_name("use"));
-                for row in &*story.rows {
+                for (row_index, row) in story.rows.iter().enumerate() {
                     assert!(geometry.hit_test(page, row.x, row.top).is_none());
                     let line = &story.layout.paragraphs[row.paragraph][row.line];
-                    for g in &line.glyphs {
+                    for (glyph, g) in line.glyphs.iter().enumerate() {
                         let id = g.id.try_into().unwrap();
                         if face.glyph_bounding_box(ttf_parser::GlyphId(id)).is_none() {
                             continue;
@@ -646,6 +647,15 @@ fn selected_margin_stories_paint_with_exact_ink_on_each_sheet() {
                         );
                         assert_eq!(placed.attribute("href"), Some(href.as_str()));
                         assert_eq!(placed.attribute("transform"), Some(transform.as_str()));
+                        let color = story.glyph_colors.iter().find_map(|span| {
+                            (span.row == row_index && (span.start..span.end).contains(&glyph)).then(
+                                || {
+                                    let [r, g, b] = span.rgb;
+                                    format!("#{r:02x}{g:02x}{b:02x}")
+                                },
+                            )
+                        });
+                        assert_eq!(placed.attribute("fill"), color.as_deref());
                     }
                 }
                 assert!(ink.next().is_none(), "unused story glyph painted");
@@ -728,6 +738,7 @@ fn footnote_markers_and_stories_paint_without_becoming_body_hits() {
         fixture!("physical-multiple-footnotes"),
         fixture!("physical-multiple-footnotes-spill"),
         fixture!("physical-footnote-numbering-upper-roman"),
+        fixture!("physical-footnote-paragraphs"),
     ] {
         let opened = layout.open_sized_section_pages(bytes).unwrap();
         let geometry = opened.geometry();

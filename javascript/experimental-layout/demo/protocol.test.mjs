@@ -729,7 +729,10 @@ test("margin stories share outlines with body ink without sharing selection laye
     editable: false,
     pages: [{
       ...emptyPage, ...ink(1600, 768),
-      header: { partName: "word/header1.xml", inherited: false, geometry: ink(800, 512) },
+      header: {
+        partName: "word/header1.xml", inherited: false, geometry: ink(800, 512),
+        glyphColors: [{ row: 0, start: 0, end: 1, rgb: [192, 32, 48] }],
+      },
       footer: { partName: "word/footer1.xml", inherited: false, geometry: ink(4000, 1024) },
     }],
     geometry: {
@@ -742,7 +745,7 @@ test("margin stories share outlines with body ink without sharing selection laye
   assert.equal(defs.children[0].attributes.id, "page-0-glyph-0");
   assert.deepEqual([body, header, footer].map((layer) => layer.children.map(({ attributes }) => attributes)), [
     [{ href: "#page-0-glyph-0", transform: "translate(100 1600) scale(0.375 -0.375)" }],
-    [{ href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)" }],
+    [{ href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)", fill: "rgb(192,32,48)" }],
     [{ href: "#page-0-glyph-0", transform: "translate(100 4000) scale(0.5 -0.5)" }],
   ]);
   assert.deepEqual([header, footer].map(({ attributes }) => attributes["data-story"]), ["header", "footer"]);

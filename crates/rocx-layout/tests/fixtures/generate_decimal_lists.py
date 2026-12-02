@@ -38,7 +38,10 @@ def add(parent, name, **attrs):
     return child
 
 
-def generate(number_format="decimal", start=1, *, title="Physical decimal lists fixture (#109)"):
+def generate(
+    number_format="decimal", start=1, *,
+    title="Physical decimal lists fixture (#109)", label="%1.", tab="num",
+):
     doc = Document()
     doc.core_properties.title = title
     stamp = datetime(2000, 1, 1, tzinfo=timezone.utc)
@@ -71,10 +74,10 @@ def generate(number_format="decimal", start=1, *, title="Physical decimal lists 
     add(level, "start", val=start)
     add(level, "numFmt", val=number_format)
     add(level, "suff", val="tab")
-    add(level, "lvlText", val="%1.")
+    add(level, "lvlText", val=label)
     add(level, "lvlJc", val="left")
     level_props = add(level, "pPr")
-    add(add(level_props, "tabs"), "tab", val="num", pos=600)
+    add(add(level_props, "tabs"), "tab", val=tab, pos=600)
     add(level_props, "ind", left=600, hanging=480)
     for id_ in (1, 2):
         add(add(numbering, "num", numId=id_), "abstractNumId", val=0)
