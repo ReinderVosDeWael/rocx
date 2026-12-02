@@ -485,8 +485,8 @@ fn main() {
     let break_export = breaks
         .preview_insert(1, first_after_break.x, first_after_break.top, "X")
         .unwrap();
-    println!(
-        "{}",
+    // Keep the report flat while bounding the expansion depth of each json! group.
+    let groups = [
         json!({
             "fontSize": font_size, "width": width, "linesPerPage": lines_per_page,
             "revisions": revisions, "physical": physical,
@@ -520,6 +520,8 @@ fn main() {
             "exactTableRow": exact_table_row,
             "alignedTable": aligned_table,
             "fragmentedTable": fragmented_table,
+        }),
+        json!({
             "colors": colors,
             "hyperlinks": hyperlinks,
             "bookmarks": bookmarks,
@@ -549,6 +551,8 @@ fn main() {
             "letters": letters,
             "bullets": bullets,
             "nestedLists": nested_lists,
+        }),
+        json!({
             "writerCorpus": writer_corpus,
             "writerInheritedFonts": writer_inherited_fonts,
             "ellipseDiagnostic": ellipse_diagnostic,
@@ -568,8 +572,19 @@ fn main() {
             "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},
             "indented": {"spec": page_spec(indented.spec()), "snapshot":physical_result(indented.geometry())},
             "navigation": vertical_fixture(&mut session),
-        })
-    );
+        }),
+    ];
+    let mut report = serde_json::Map::new();
+    for group in groups {
+        let Value::Object(group) = group else {
+            unreachable!("fixture report groups are JSON objects")
+        };
+        for (key, value) in group {
+            assert!(!report.contains_key(&key), "duplicate fixture key: {key}");
+            report.insert(key, value);
+        }
+    }
+    println!("{}", Value::Object(report));
 }
 
 fn footnote_fixture(font: Vec<u8>, font_size: i32) -> Value {
