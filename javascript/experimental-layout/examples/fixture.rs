@@ -1097,6 +1097,9 @@ fn writer_inherited_fonts(font: Vec<u8>, font_size: i32) -> Value {
     const LOGICAL_START: &[u8] = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/application-corpus/writer-inherited-fonts-logical-start.docx"
     );
+    const INLINE_BREAK: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/application-corpus/writer-inherited-fonts-inline-break.docx"
+    );
     const ALTERNATE: &[u8] =
         include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf");
     let mut session = LayoutSession::with_direct_fonts(
@@ -1111,6 +1114,19 @@ fn writer_inherited_fonts(font: Vec<u8>, font_size: i32) -> Value {
     let opened = session.open_direct_font_section_pages(INPUT).unwrap();
     let logical_start = session
         .open_direct_font_section_pages(LOGICAL_START)
+        .unwrap();
+    let inline_break = session
+        .open_direct_font_section_pages(INLINE_BREAK)
+        .unwrap();
+    let successor = inline_break
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
         .unwrap();
     let geometry = opened.geometry();
     let caret = geometry
@@ -1135,6 +1151,8 @@ fn writer_inherited_fonts(font: Vec<u8>, font_size: i32) -> Value {
         "control": physical_result(control.geometry()),
         "snapshot": physical_result(geometry),
         "logicalStart": physical_result(logical_start.geometry()),
+        "inlineBreak": physical_result(inline_break.geometry()),
+        "inlineBreakExport": inline_break.preview_insert(successor.page, successor.x, successor.top, "!").unwrap(),
         "diagnostics": diagnostics,
         "export": opened.preview_insert(caret.page, caret.x, caret.top, "!").unwrap(),
         "logicalStartExport": logical_start.preview_insert(caret.page, caret.x, caret.top, "!").unwrap(),

@@ -292,6 +292,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         section_markers,
     ) = match profile {
         Profile::Sized(baseline) | Profile::DirectFaces { baseline, .. } => {
+            let mut breaks = Vec::new();
             let resolved = if let Profile::DirectFaces {
                 primary,
                 alternate,
@@ -319,6 +320,9 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                             }
                         });
                         direct_run_fonts.push(resolved.run_fonts);
+                        if let Some(inline) = resolved.trailing_page_break {
+                            breaks.push((index, inline));
+                        }
                         Ok(resolved.sizes)
                     })
                     .collect::<Result<Vec<_>, _>>()?
@@ -336,7 +340,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
-                Vec::new(),
+                breaks,
                 false,
                 Vec::new(),
                 Vec::new(),
@@ -531,6 +535,49 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         }) {
             style.page_break_before = true;
         }
+        let break_index = trailing_page_breaks
+            .binary_search_by_key(&index, |&(body, _)| body)
+            .ok()
+            .map(|slot| trailing_page_breaks[slot].1);
+        let ordinary_metrics;
+        let mut paragraph_metrics = metrics;
+        let mut run_fonts = direct_run_fonts.get(index).map(Vec::as_slice);
+        let inlines = if let Some(break_index) = break_index {
+            let mismatch =
+                || contextualize("raw and typed inline page break projections differ".into());
+            let Some((ImportedInlineNode::Run(last), text)) =
+                paragraph.inline_structure.split_last()
+            else {
+                return Err(mismatch());
+            };
+            let sizes = metrics.ok_or_else(mismatch)?;
+            if text.len() != break_index
+                || sizes.run_sizes.len() != break_index + 1
+                || !matches!(
+                    last.items.as_slice(),
+                    [ImportedInline::Break(BreakType::Page)]
+                )
+            {
+                return Err(mismatch());
+            }
+            if let Some(fonts) = run_fonts {
+                let Some((None, ordinary_fonts)) = fonts.split_last() else {
+                    return Err(mismatch());
+                };
+                if ordinary_fonts.len() != break_index {
+                    return Err(mismatch());
+                }
+                run_fonts = Some(ordinary_fonts);
+            }
+            ordinary_metrics = ResolvedParagraphSizes {
+                default_size: sizes.default_size,
+                run_sizes: sizes.run_sizes[..break_index].to_vec(),
+            };
+            paragraph_metrics = Some(&ordinary_metrics);
+            text
+        } else {
+            &paragraph.inline_structure
+        };
         let mut link_spans = Vec::new();
         let (text, size) = if layered {
             // The sectioned opener validates and projects numbering after
@@ -583,10 +630,6 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 revision_paragraphs.push(index);
             }
             let note = footnotes.binary_search_by_key(&index, |note| note.body_index).ok();
-            let break_index = trailing_page_breaks
-                .binary_search_by_key(&index, |&(body, _)| body)
-                .ok()
-                .map(|slot| trailing_page_breaks[slot].1);
             if style.align == FlowAlign::Justify
                 && (!stops.is_empty()
                     || !guarded.is_empty()
@@ -608,29 +651,11 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     "justification requires ordinary sized text and line breaks".into(),
                 ));
             }
-            let ordinary_metrics;
-            let mut paragraph_metrics = metrics;
-            let inlines = if let Some(break_index) = break_index {
-                let mismatch = || contextualize("raw and typed inline page break projections differ".into());
-                let Some((ImportedInlineNode::Run(last), text)) = paragraph.inline_structure.split_last() else {
-                    return Err(mismatch());
-                };
-                let sizes = metrics.ok_or_else(mismatch)?;
-                if text.len() != break_index
-                    || sizes.run_sizes.len() != break_index + 1
-                    || !matches!(last.items.as_slice(), [ImportedInline::Break(BreakType::Page)])
-                    || note.is_some()
-                {
-                    return Err(mismatch());
+            let inlines = if let Some(note) = note.map(|i| &footnotes[i]) {
+                if break_index.is_some() {
+                    return Err(contextualize("raw and typed inline page break projections differ".into()));
                 }
-                ordinary_metrics = ResolvedParagraphSizes {
-                    default_size: sizes.default_size,
-                    run_sizes: sizes.run_sizes[..break_index].to_vec(),
-                };
-                paragraph_metrics = Some(&ordinary_metrics);
-                text
-            } else if let Some(note) = note.map(|i| &footnotes[i]) {
-                let Some((ImportedInlineNode::Run(reference), text)) = paragraph.inline_structure.split_last() else {
+                let Some((ImportedInlineNode::Run(reference), text)) = inlines.split_last() else {
                     return Err(contextualize("raw and typed footnote reference differ".into()));
                 };
                 if text.len() != note.inline_index
@@ -643,7 +668,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 }
                 text
             } else {
-                &paragraph.inline_structure
+                inlines
             };
             let projected = project_body_runs(
                 inlines,
@@ -687,8 +712,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             tab_stops.push(stops);
             projected
         } else {
-            let run_fonts = direct_run_fonts.get(index).map(Vec::as_slice);
-            paragraph_text(doc, paragraph, metrics, run_fonts)
+            paragraph_text(doc, paragraph, inlines, paragraph_metrics, run_fonts)
         }
         .map_err(contextualize)?;
         if has_line_numbering && ((text.is_empty() && !section_marker) || text.contains('\n')) {
@@ -1252,11 +1276,12 @@ fn paragraph_style(
 fn paragraph_text(
     doc: &ImportedDocument,
     paragraph: &ImportedParagraph,
+    inlines: &[ImportedInlineNode],
     metrics: Option<&ResolvedParagraphSizes>,
     run_fonts: Option<&[Option<String>]>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
     let projected = project_body_runs(
-        &paragraph.inline_structure,
+        inlines,
         metrics,
         None,
         None,

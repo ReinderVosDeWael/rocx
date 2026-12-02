@@ -1,4 +1,4 @@
-//! Guard standalone trailing page breaks in the sectioned table flow only.
+//! Guard standalone trailing page breaks in the sectioned body profiles.
 
 use super::{Check, Children, Content, LayoutField, Node, attrs, content, layout, sectioned};
 use crate::{Diagnostic, Result, Rule, editor::LayoutValue};
@@ -125,7 +125,10 @@ mod tests {
     use crate::{
         editor::{
             ImportedDocument,
-            layout_bridge::{resolve_sectioned_table_flow, verify_direct_flow},
+            layout_bridge::{
+                resolve_sectioned_direct_font_faces, resolve_sectioned_table_flow,
+                verify_direct_flow,
+            },
         },
         ooxml::WordParts,
         xml::W,
@@ -286,6 +289,20 @@ mod tests {
                 error.to_string().contains("body block 0"),
                 "{name}: {error}"
             );
+            let error = resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap_err();
+            assert_eq!(
+                error.rule(),
+                Some(Rule::UnsupportedProfile),
+                "{name}: {error}"
+            );
+            if name == "following special inline" {
+                assert_eq!(error.to_string(), "body block 1: unsupported w:fldSimple");
+            } else {
+                assert!(
+                    error.to_string().contains("body block 0"),
+                    "{name}: {error}"
+                );
+            }
         }
     }
 
@@ -314,17 +331,36 @@ mod tests {
                     error.to_string().contains("body block 0"),
                     "{property}: {error}"
                 );
+                let error = resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap_err();
+                assert_eq!(
+                    error.rule(),
+                    Some(Rule::UnsupportedProfile),
+                    "{property}: {error}"
+                );
+                assert!(
+                    error.to_string().contains("body block 0"),
+                    "{property}: {error}"
+                );
             }
         }
         for next in ["", "<w:tbl/>", "<w:p><w:r><w:t/></w:r></w:p>", "<w:p/>"] {
             let doc = document(&format!("<w:p>{before_break}</w:p>{next}"));
             assert!(resolve_sectioned_table_flow(&doc, 768).is_err(), "{next}");
+            assert!(
+                resolve_sectioned_direct_font_faces(&doc, 768, "Primary").is_err(),
+                "{next}"
+            );
         }
         let doc = document(&format!(
             "<w:p><w:pPr><w:keepNext/></w:pPr>{TEXT}</w:p>\
              <w:p>{before_break}</w:p><w:p>{TEXT}</w:p>"
         ));
         let error = resolve_sectioned_table_flow(&doc, 768).unwrap_err();
+        assert!(
+            error.to_string().contains("cannot follow keep-with-next"),
+            "{error}"
+        );
+        let error = resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap_err();
         assert!(
             error.to_string().contains("cannot follow keep-with-next"),
             "{error}"

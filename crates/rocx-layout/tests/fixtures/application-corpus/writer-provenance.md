@@ -108,6 +108,15 @@ The two spellings produce the same sheets, rows, glyphs, and scalar hits.
 A preview edit on the second sheet preserves the logical alignment and its
 LTR switch.
 
+`writer-inherited-fonts-inline-break.docx` is a fourth **derivative**. Its
+only changed payload relative to the original is `word/styles.xml`, with the
+same isolated face and size declarations as the other probes. Its SHA-256 is
+`73537e34621fe84ae5e6a458100d018354358f03bf1dfa3f2b34bd4ca572cd36`.
+It keeps the byte-identical Writer document part, including the inline break
+run. Its sheets and source offsets match the logical-start break-before
+control. The break paragraph is read-only; previewing a successor insertion
+preserves the break and all other markup (checked on canonicalized XML).
+
 Reproduce and verify the derivatives with `python-docx` and `lxml`:
 
 ```sh
@@ -133,10 +142,12 @@ The original Writer baseline rejected `gridCharSpace` (single column) and
 `columnCount` (two columns). Those are historical observations, not the
 current first diagnostics for the sized opener. With the separately opted-in
 named-face section opener, on `dca9f42` the untouched single-column original
-first rejected `w:jc="start"`. The explicit LTR guard now passes that property
-and the same untouched bytes reject at `body block 0: run 1: unsupported inline
-break; expected an ordinary line break`. The two-column original still
-rejects `section 0: unsupported columnCount` in that opener.
+first rejected `w:jc="start"`. The explicit LTR guard moved the rejection to
+`body block 0: run 1: unsupported inline break; expected an ordinary line
+break` on `9542063`. The shared trailing-break guard now accepts the authored
+break pair; the untouched file is still rejected at
+`styles: unsupported inherited run property w:kern`. The two-column original
+still rejects `section 0: unsupported columnCount` in that opener.
 
 Focused installed Python 3.15.2 and Node/Wasm tests compare the retained
 Writer originals' diagnostics with native Rust. Separate tests verify label
