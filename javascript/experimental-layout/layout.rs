@@ -1052,6 +1052,7 @@ fn encode_page(
     let mut lines = Vec::with_capacity(page.lines.len() * LINE_STRIDE);
     let mut glyphs = Vec::new();
     let mut glyph_sizes = Vec::new();
+    let mut glyph_slots = Vec::new();
     let mut line_sizes = Vec::with_capacity(page.lines.len());
     let mut carets = Vec::new();
     for placement in page.lines.iter() {
@@ -1077,6 +1078,7 @@ fn encode_page(
                 glyph.cluster,
             ]);
             glyph_sizes.push(glyph.font_size);
+            glyph_slots.push(glyph.font_slot);
         }
         for caret in &line.carets {
             carets.extend([caret.offset, caret.x as u32]);
@@ -1102,6 +1104,7 @@ fn encode_page(
         lines: Uint32Array::from(lines.as_slice()),
         glyphs: Uint32Array::from(glyphs.as_slice()),
         glyph_sizes: Int32Array::from(glyph_sizes.as_slice()),
+        glyph_slots: Uint8Array::from(glyph_slots.as_slice()),
         line_sizes: Int32Array::from(line_sizes.as_slice()),
         carets: Uint32Array::from(carets.as_slice()),
         rows,
@@ -1139,6 +1142,8 @@ struct PackedPage {
     glyphs: Uint32Array,
     #[serde(with = "serde_wasm_bindgen::preserve")]
     glyph_sizes: Int32Array,
+    #[serde(with = "serde_wasm_bindgen::preserve")]
+    glyph_slots: Uint8Array,
     #[serde(with = "serde_wasm_bindgen::preserve")]
     line_sizes: Int32Array,
     #[serde(with = "serde_wasm_bindgen::preserve")]
@@ -1182,6 +1187,7 @@ impl<'a> From<&'a ListLabel> for PageListLabel<'a> {
                     advance: glyph.advance,
                     cluster: glyph.cluster,
                     font_size: glyph.font_size,
+                    font_slot: glyph.font_slot,
                 })
                 .collect(),
         }
@@ -1197,6 +1203,7 @@ struct ListLabelGlyph {
     advance: i32,
     cluster: u32,
     font_size: i32,
+    font_slot: u8,
 }
 
 #[derive(Serialize)]

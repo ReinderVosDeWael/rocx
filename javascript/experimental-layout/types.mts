@@ -37,7 +37,8 @@ const shapedHits: number = snapshot.reuse.shapedHits;
 const page = snapshot.page(0);
 if (page) {
   const transfer: Transferable[] = [
-    page.lines.buffer, page.glyphs.buffer, page.glyphSizes.buffer, page.carets.buffer,
+    page.lines.buffer, page.glyphs.buffer, page.glyphSizes.buffer, page.glyphSlots.buffer,
+    page.carets.buffer,
   ];
   void transfer;
 }
@@ -62,7 +63,8 @@ const physicalPage = physical.page(0);
 if (physicalPage) {
   const rows: Int32Array<ArrayBuffer> = physicalPage.rows;
   const sizes: Int32Array<ArrayBuffer> = physicalPage.glyphSizes;
-  const transfer: Transferable[] = [rows.buffer, physicalPage.glyphs.buffer, sizes.buffer];
+  const slots: Uint8Array<ArrayBuffer> = physicalPage.glyphSlots;
+  const transfer: Transferable[] = [rows.buffer, physicalPage.glyphs.buffer, sizes.buffer, slots.buffer];
   void transfer;
 }
 const labels: readonly ExperimentalLayoutListLabel[] | undefined = physical.pageListLabels(0);

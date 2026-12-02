@@ -3,7 +3,7 @@ use std::mem::size_of;
 use rustybuzz::{Direction, Face, Language, UnicodeBuffer};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{Caret, Glyph, LatinLanguage, Line, SizeSpan, Widths};
+use crate::{Caret, FacePlan, FaceSpan, Glyph, LatinLanguage, Line, SizeSpan, Widths};
 
 #[derive(Debug)]
 pub(crate) struct Shaped {
@@ -45,6 +45,7 @@ impl HardLine {
 struct PositionedGlyph {
     pen: i128,
     id: u32,
+    font_slot: u8,
     x: i32,
     y: i32,
     advance: i32,
@@ -122,9 +123,35 @@ pub(crate) fn shape_sized(
     shape_with_properties(text, font, default_size, spans, false, None)
 }
 
-pub(crate) fn shape_with_properties(
+fn shape_with_properties(
     text: &str,
     font: &[u8],
+    default_size: i32,
+    spans: &[SizeSpan],
+    allow_tabs: bool,
+    language: Option<LatinLanguage>,
+) -> Result<Shaped, String> {
+    shape_with_faces(
+        text,
+        ShapeFonts {
+            bytes: [Some(font), None],
+            plan: FacePlan::default(),
+        },
+        default_size,
+        spans,
+        allow_tabs,
+        language,
+    )
+}
+
+pub(super) struct ShapeFonts<'a> {
+    pub(super) bytes: [Option<&'a [u8]>; 2],
+    pub(super) plan: FacePlan<'a>,
+}
+
+pub(super) fn shape_with_faces(
+    text: &str,
+    fonts: ShapeFonts<'_>,
     default_size: i32,
     spans: &[SizeSpan],
     allow_tabs: bool,
@@ -133,7 +160,16 @@ pub(crate) fn shape_with_properties(
     if default_size <= 0 {
         return Err("font size must be positive".into());
     }
-    let face = Face::from_slice(font, 0).ok_or("invalid font face at index 0")?;
+    let faces = fonts.bytes.map(|font| {
+        font.map(|font| Face::from_slice(font, 0).ok_or("invalid font face at index 0"))
+            .transpose()
+    });
+    let [first, second] = faces;
+    let faces = [first?, second?];
+    let em = face_at(&faces, fonts.plan.default)?.units_per_em();
+    if faces.iter().flatten().any(|face| face.units_per_em() != em) {
+        return Err("mixed font faces require equal units per em".into());
+    }
     let language = language.map(|language| match language {
         LatinLanguage::EnUs => "en-US".parse::<Language>().expect("static nonempty tag"),
     });
@@ -148,7 +184,11 @@ pub(crate) fn shape_with_properties(
         scalar_count = next_scalar(scalar_count)?;
     }
     let coalesced = coalesce_sizes(spans, scalar_count)?;
-    let mut spans = coalesced.as_slice();
+    let mut spans = RunSpans {
+        sizes: &coalesced,
+        faces: fonts.plan.spans,
+        default_slot: fonts.plan.default,
+    };
 
     // split preserves leading, consecutive, and trailing empty hard lines.
     let mut hard_lines = Vec::new();
@@ -158,7 +198,7 @@ pub(crate) fn shape_with_properties(
         let (line, end) = shape_hard_line(
             part,
             start,
-            &face,
+            &faces,
             default_size,
             &mut spans,
             language.as_ref(),
@@ -170,11 +210,18 @@ pub(crate) fn shape_with_properties(
     }
     Ok(Shaped {
         hard_lines,
-        scale: Scale {
-            em: face.units_per_em(),
-            default_size,
-        },
+        scale: Scale { em, default_size },
     })
+}
+
+fn face_at<'a, 'font>(
+    faces: &'a [Option<Face<'font>>; 2],
+    slot: u8,
+) -> Result<&'a Face<'font>, String> {
+    faces
+        .get(usize::from(slot))
+        .and_then(Option::as_ref)
+        .ok_or_else(|| format!("unavailable font slot {slot}"))
 }
 
 fn coalesce_sizes(spans: &[SizeSpan], scalar_count: u32) -> Result<Vec<SizeSpan>, String> {
@@ -223,6 +270,7 @@ struct Grapheme<'a> {
     text: &'a str,
     start: u32,
     size: i32,
+    slot: u8,
 }
 
 impl Grapheme<'_> {
@@ -231,29 +279,37 @@ impl Grapheme<'_> {
     }
 }
 
+struct RunSpans<'a> {
+    sizes: &'a [SizeSpan],
+    faces: &'a [FaceSpan],
+    default_slot: u8,
+}
+
 fn shape_hard_line(
     text: &str,
     start: u32,
-    face: &Face<'_>,
+    faces: &[Option<Face<'_>>; 2],
     default_size: i32,
-    spans: &mut &[SizeSpan],
+    spans: &mut RunSpans<'_>,
     language: Option<&Language>,
 ) -> Result<(HardLine, u32), String> {
     let mut graphemes = Vec::new();
     let mut end = start;
     for grapheme in text.graphemes(true) {
         // A span can end at or before this offset (e.g. a size span on LF).
-        while let Some((span, rest)) = spans.split_first() {
-            if span.end > end {
-                break;
-            }
-            *spans = rest;
+        while spans.sizes.first().is_some_and(|span| span.end <= end) {
+            spans.sizes = &spans.sizes[1..];
         }
-        let span = spans.first();
+        while spans.faces.first().is_some_and(|span| span.end <= end) {
+            spans.faces = &spans.faces[1..];
+        }
+        let span = spans.sizes.first();
+        let face_span = spans.faces.first();
         graphemes.push(Grapheme {
             text: grapheme,
             start: end,
             size: span.map_or(default_size, |span| span.size),
+            slot: face_span.map_or(spans.default_slot, |span| span.slot),
         });
         for _ in grapheme.chars() {
             end = next_scalar(end)?;
@@ -263,6 +319,14 @@ fn shape_hard_line(
         {
             return Err(format!(
                 "font size changes inside a grapheme at scalar offset {}",
+                span.end
+            ));
+        }
+        if let Some(span) = face_span
+            && span.end < end
+        {
+            return Err(format!(
+                "font face changes inside a grapheme at scalar offset {}",
                 span.end
             ));
         }
@@ -287,7 +351,7 @@ fn shape_hard_line(
         return Ok((line, end));
     }
     let mut runs = graphemes
-        .chunk_by(|a, b| a.size == b.size && a.text != "\t" && b.text != "\t")
+        .chunk_by(|a, b| a.size == b.size && a.slot == b.slot && a.text != "\t" && b.text != "\t")
         .peekable();
     let mut pen = 0;
     let mut previous = None;
@@ -308,7 +372,15 @@ fn shape_hard_line(
             continue;
         }
         let run_end = runs.peek().map_or(end, |next| next[0].start);
-        pen = shape_run(&mut line, face, run, run_end, previous, pen, language)?;
+        pen = shape_run(
+            &mut line,
+            face_at(faces, run[0].slot)?,
+            run,
+            run_end,
+            previous,
+            pen,
+            language,
+        )?;
         previous = run.last();
     }
     line.breaks.push(Break {
@@ -391,7 +463,7 @@ fn shape_run<'a>(
         }
         let (cluster_graphemes, rest) = remaining_graphemes.split_at(count);
         remaining_graphemes = rest;
-        // Carry text context across size seams without turning them into
+        // Carry text context across face/size seams without turning them into
         // preferred breaks or bypassing either side of a no-break character.
         if let Some(previous) = previous
             && !previous.no_break()
@@ -416,6 +488,7 @@ fn shape_run<'a>(
             }
             line.glyphs.push(PositionedGlyph {
                 id: info.glyph_id,
+                font_slot: run[0].slot,
                 pen,
                 x: pos.x_offset,
                 y: pos.y_offset,
@@ -705,6 +778,7 @@ fn materialize(line: &HardLine, start: &Break, end: &Break, scale: &Scale) -> Re
                 scale.to_layout(pen + i128::from(glyph.advance) * factor) - scale.to_layout(pen);
             Ok(Glyph {
                 id: glyph.id,
+                font_slot: glyph.font_slot,
                 x: coordinate(scale.to_layout(pen + i128::from(glyph.x) * factor))?,
                 // rustybuzz uses y-up; line coordinates use y-down from baseline.
                 y: coordinate(scale.to_layout(-i128::from(glyph.y) * factor))?,

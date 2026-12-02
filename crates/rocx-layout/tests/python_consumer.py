@@ -49,6 +49,7 @@ def check(args, target):
     [(placement, line)] = json.loads(first.page_json(1))
     assert placement == {"paragraph": 1, "line": 0}
     assert line["glyphs"] and first.hit_row(1, 0, line["width"]) == (1, 5)
+    assert {glyph["font_slot"] for glyph in line["glyphs"]} == {0}
     second = session.layout(paragraphs, 20_000, 1)
     assert second.reuse == (2, 2, 2)
     edited = session.layout(["hello", "hello hello"], line["width"], 1)
@@ -1864,12 +1865,17 @@ def check_direct_fonts(target):
         source = path.read_bytes()
         opened = session.open_direct_font_pages(source)
         snapshot = opened.geometry
-        assert [snapshot.paragraph_font_slot(p) for p in range(4)] == [0, revision, 1, None]
+        slots = [0, revision, 1, None]
+        assert [snapshot.paragraph_font_slot(p) for p in range(4)] == slots
         native = json.loads(native_output(target, "direct_font_pages", alternate, path))
         assert len(native) == snapshot.page_count
         for page, rows in enumerate(native):
+            actual = json.loads(snapshot.page_json(page))
+            for row, line in actual:
+                slot = slots[row["paragraph"]]
+                assert all(glyph["font_slot"] == slot for glyph in line["glyphs"])
             assert [row + [snapshot.paragraph_font_slot(row[0]["paragraph"])]
-                    for row in json.loads(snapshot.page_json(page))] == rows
+                    for row in actual] == rows
         caret = snapshot.caret_box(2, 2, downstream=True)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
         assert edited == native_output(target, "direct_font_pages", alternate, path, "--edit")

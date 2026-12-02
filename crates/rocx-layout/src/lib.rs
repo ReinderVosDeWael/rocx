@@ -105,6 +105,8 @@ use serde::Serialize;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Glyph {
     pub id: u32,
+    /// Session-local face containing this glyph ID.
+    pub font_slot: u8,
     pub x: i32,
     pub y: i32,
     pub advance: i32,
@@ -208,6 +210,7 @@ fn nearest_caret(line: &Line, x: i32) -> Option<&Caret> {
 struct Entry {
     text: Arc<str>,
     face_slot: u8,
+    face_spans: Vec<FaceSpan>,
     language: Option<LatinLanguage>,
     default_size: i32,
     sizes: Vec<SizeSpan>,
@@ -232,11 +235,12 @@ impl Entry {
         text: &str,
         default_size: i32,
         sizes: &[SizeSpan],
-        face_slot: u8,
+        faces: FacePlan<'_>,
         language: Option<LatinLanguage>,
     ) -> bool {
         self.text.as_ref() == text
-            && self.face_slot == face_slot
+            && self.face_slot == faces.default
+            && self.face_spans == faces.spans
             && self.language == language
             && self.default_size == default_size
             && self.sizes == sizes
@@ -299,6 +303,52 @@ pub(crate) struct SizeSpan {
     pub size: i32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct FaceSpan {
+    end: u32,
+    slot: u8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+struct FacePlan<'a> {
+    // Also the metrics authority for an empty row.
+    default: u8,
+    // Empty for a uniform paragraph; otherwise covers all source scalars.
+    spans: &'a [FaceSpan],
+}
+
+impl FacePlan<'_> {
+    fn coalesced(self, text: &str) -> Result<Vec<FaceSpan>, String> {
+        if self.spans.is_empty() {
+            return Ok(Vec::new());
+        }
+        let scalar_count = text.chars().count();
+        let mut result: Vec<FaceSpan> = Vec::new();
+        let mut previous = 0;
+        for &span in self.spans {
+            if span.end <= previous || span.end as usize > scalar_count {
+                return Err(format!(
+                    "invalid font face span end at scalar offset {}",
+                    span.end
+                ));
+            }
+            if let Some(last) = result.last_mut().filter(|last| last.slot == span.slot) {
+                last.end = span.end;
+            } else {
+                result.push(span);
+            }
+            previous = span.end;
+        }
+        if previous as usize != scalar_count {
+            return Err("font face spans do not cover all text scalars".into());
+        }
+        if result.len() == 1 && result[0].slot == self.default {
+            return Ok(Vec::new());
+        }
+        Ok(result)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ParagraphSize {
     pub default: i32,
@@ -355,7 +405,7 @@ struct DirectFonts {
 }
 
 /// Font faces and default size are immutable session inputs. Paragraph text,
-/// resolved sizes, face slot and explicit language identify cached shapes.
+/// resolved sizes, face plan and explicit language identify cached shapes.
 pub struct LayoutSession {
     owner: Arc<()>,
     font: Arc<[u8]>,
@@ -411,7 +461,7 @@ impl LayoutSession {
         }
     }
 
-    /// Immutable face bytes at index zero, in paragraph face-slot order.
+    /// Immutable face bytes at index zero, in glyph face-slot order.
     /// Returns `None` if `snapshot` was produced by a different session.
     /// The `Arc` allocation identifies each face for the lifetime of a cache.
     pub fn physical_font_resources(
@@ -540,7 +590,7 @@ impl LayoutSession {
         wrap_for: impl Fn(usize) -> Result<Wrap, String>,
         sizes: &[ParagraphSize],
         tab_stops: &[Vec<text::TabStop>],
-        face_slots: &[u8],
+        face_plans: &[FacePlan<'_>],
         input: impl Fn(usize) -> ParagraphInput<'a>,
     ) -> Result<(ParagraphGeometry, Reuse), String> {
         if !sizes.is_empty() && sizes.len() != paragraphs.len() {
@@ -578,14 +628,21 @@ impl LayoutSession {
                 sizes.get(index).map_or((self.size, &[][..], None), |size| {
                     (size.default, size.spans.as_slice(), size.language)
                 });
-            let face_slot = face_slots.get(index).copied().unwrap_or(0);
+            let faces = face_plans.get(index).copied().unwrap_or_default();
+            let coalesced = faces
+                .coalesced(text)
+                .map_err(|e| format!("paragraph {index}: {e}"))?;
+            let faces = FacePlan {
+                spans: &coalesced,
+                ..faces
+            };
             let key = self
                 .cache_hash
-                .hash_one((text, default_size, spans, face_slot, language));
+                .hash_one((text, default_size, spans, faces, language));
             if let Some(lines) = self
                 .entries
                 .get_mut(&key)
-                .filter(|e| e.matches(text, default_size, spans, face_slot, language))
+                .filter(|e| e.matches(text, default_size, spans, faces, language))
                 .and_then(|e| e.lines(wrap, tabs))
             {
                 reuse.shaped_hits += 1;
@@ -598,43 +655,44 @@ impl LayoutSession {
                 self.used -= entry.cost;
             }
             // A hash collision may evict an unrelated entry, never reuse it.
-            let mut entry = match cached
-                .filter(|e| e.matches(text, default_size, spans, face_slot, language))
-            {
-                Some(entry) => {
-                    reuse.shaped_hits += 1;
-                    entry
-                }
-                None => {
-                    let font = self.font_for_slot(face_slot).ok_or_else(|| {
-                        format!("paragraph {index}: unavailable font slot {face_slot}")
-                    })?;
-                    let shaped = text::shape_with_properties(
-                        text,
-                        font,
-                        default_size,
-                        spans,
-                        !tabs.is_empty(),
-                        language,
-                    )
-                    .map_err(|e| format!("paragraph {index}: {e}"))?;
-                    let cost = size_of::<Entry>()
-                        + text.len()
-                        + std::mem::size_of_val(spans)
-                        + shaped.heap_bytes();
-                    Entry {
-                        text: Arc::from(text),
-                        face_slot,
-                        language,
-                        default_size,
-                        sizes: spans.to_vec(),
-                        shaped,
-                        wraps: std::array::from_fn(|_| None),
-                        base_cost: cost,
-                        cost,
+            let mut entry =
+                match cached.filter(|e| e.matches(text, default_size, spans, faces, language)) {
+                    Some(entry) => {
+                        reuse.shaped_hits += 1;
+                        entry
                     }
-                }
-            };
+                    None => {
+                        let fonts = self
+                            .shape_fonts(faces)
+                            .map_err(|e| format!("paragraph {index}: {e}"))?;
+                        let shaped = text::shape_with_faces(
+                            text,
+                            fonts,
+                            default_size,
+                            spans,
+                            !tabs.is_empty(),
+                            language,
+                        )
+                        .map_err(|e| format!("paragraph {index}: {e}"))?;
+                        let cost = size_of::<Entry>()
+                            + text.len()
+                            + std::mem::size_of_val(spans)
+                            + coalesced.capacity() * size_of::<FaceSpan>()
+                            + shaped.heap_bytes();
+                        Entry {
+                            text: Arc::from(text),
+                            face_slot: faces.default,
+                            face_spans: coalesced,
+                            language,
+                            default_size,
+                            sizes: spans.to_vec(),
+                            shaped,
+                            wraps: std::array::from_fn(|_| None),
+                            base_cost: cost,
+                            cost,
+                        }
+                    }
+                };
             let wrapped = if wrap.justify {
                 text::wrap_justified(&entry.shaped, wrap.widths)
             } else if tabs.is_empty() {

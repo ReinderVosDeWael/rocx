@@ -238,8 +238,11 @@ The separate direct-font sectioned opening requires the two-face catalog. It
 uses the same document-default, paragraph-style and direct-run face cascade as
 the single-section direct-font opening. It supports ordinary body text and
 line breaks across single-column `NextPage` sections, including an empty
-section-boundary paragraph. Query each sheet's metrics and each paragraph's
-face slot; do not use glyph IDs without the slot's font. Unknown effective
+section-boundary paragraph. Query each sheet's metrics and use the face
+slot carried by each glyph for painting: Rust `Glyph::font_slot`, Python
+`font_slot` in geometry JSON, Wasm `glyphSlots` in packed pages and
+`font_slot` in cell JSON. The paragraph slot is a homogeneous-paragraph
+query, not an outline key. Unknown effective
 faces and missing glyphs are errors, not substitutions. Tables, lists, rich
 inlines, and odd/even section starts are not admitted by this profile.
 One-shot previews do not validate the edited document's layout until

@@ -151,16 +151,17 @@ For direct face selection, create a session with
 alternateName, alternateBytes, fontSize)` and call `openDirectFontPages(bytes)`.
 Each paragraph uses one of the supplied faces. `geometry.paragraphFontSlot`
 returns its slot (`0` for primary, `1` for alternate). Glyph IDs are face
-local: index outlines by `(slot, glyph ID)` and scale using that face's
-units per em. Existing page buffers are unchanged. This single-section
+local: use the packed `glyphSlots` array (one slot per glyph), index
+outlines by `(slot, glyph ID)`, and scale using that face's units per em.
+The existing packed record strides are unchanged. This single-section
 profile resolves validated document defaults, paragraph style ancestors,
 and direct run overrides. It does not do fallback, theme resolution, or
 mixed-face lines.
 
 With the same named session, `openDirectFontSectionPages(bytes)` resolves
 ordinary body paragraphs across single-column `NextPage` sections. It
-returns the sectioned handle below; use both `pageMetrics` and
-`paragraphFontSlot` for body text. Its read-only `pageStory` header and footer
+returns the sectioned handle below; use `pageMetrics` for the sheet extent
+and `glyphSlots` for body ink. Its read-only `pageStory` header and footer
 layers use only the primary face, including for empty paragraphs. They use
 the same first/even/default selector as `openSizedSectionPages`. The named
 profile still rejects tables, lists, rich inlines and odd/even section starts.

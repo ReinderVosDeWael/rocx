@@ -1,9 +1,9 @@
 # First real regular/bold layout slice (#45 / #50 / #54)
 
 Design and independent font evidence at exact #158 `044eee8596f24896052b5e58e02fefb7d6fda591`.
-No admission or runtime code changed. The proposal is for read-only cell text
-and stored text in an existing kind of inline control, not general character
-formatting or catalog admission.
+The proposal is for read-only cell text and stored text in an existing kind
+of inline control, not general character formatting or catalog admission.
+The [kernel precursor](#kernel-precursor) does not change DOCX admission.
 
 ## Authority and admission
 
@@ -246,3 +246,46 @@ Cambria Regular/Bold resources, mixed families and sizes, script routing,
 fallback, bidi, inherited weight toggles, richer controls, field caches
 and mutable rich-text drafts remain guarded. No Word/Writer fidelity or
 issue completion follows from these independent font measurements.
+
+## Kernel precursor
+
+Starting from the design commit `e95b1da`, the existing shaped layout
+path carries a slot with each glyph. Homogeneous calls and the internal
+mixed-run witness share shape, wrap and physical page caching. Mixing
+requires equal UPEM and vertical metrics; legacy homogeneous paragraphs
+still select their own face metrics. Internal spans are canonicalized and
+validated before entering the shape cache. No source weight resolver,
+public weight-pair constructor or new DOCX opener is introduced.
+
+The [pinned subset witness](../crates/rocx-layout/tests/fonts/README.md#dejavu-sans-bold-mixed-face-witness-45--54)
+keeps the full-font advances and extents but renumbers the glyphs:
+`A` collides at 34 and the bold `fi` is 326. The physical-layout tests
+cover exact/one-unit wrap and spill, caret stops and wrap affinity,
+kerning/ligatures on either side of a real or same-face seam, grapheme
+boundary and resource guards, and warm/cold geometry. The shared painter
+uses glyph slots on all layers. Its focused boundary test injects two
+slots in one row, verifies separately identified real outlines and
+transforms, and checks cache reuse across different face bytes and
+foreign-snapshot refusal. It is not a mixed-format DOCX rendering test.
+
+The focused native checks are `physical::tests::mixed_weight_oracle_keeps_one_pen_and_source_stops`,
+`physical::tests::font_seams_split_only_different_roles_and_canonical_runs_share_cache`,
+`physical::tests::face_spans_and_resources_fail_closed_before_geometry`,
+and `a_row_can_paint_colliding_glyph_ids_from_two_weight_slots` in
+`crates/rocx-render/tests/page_svg.rs`.
+
+The experimental bindings transport glyph slots in the existing
+geometry APIs; the Wasm record stride is unchanged. No demo fixture
+uses mixed spans yet. To admit a locked control next, add explicit
+family/weight resource authority and raw cache validation, keep the
+containing paragraph read-only, and qualify real preview bytes, captured
+geometry and decoded SVG across hosts using the proposed DOCX fixture
+pair. Mixed cells and all split-row interactions are out of this increment.
+
+Local qualification passed 267 native layout/renderer tests, strict native
+and Wasm Clippy, 83 Node 26.13.1 native/Wasm comparisons (including SVG
+for existing profiles), strict TypeScript, 59 demo protocol tests, and
+focused installed CPython 3.15.2 geometry, diagnostic and preview parity
+for the existing named-face and control profiles. The independent
+HarfBuzz/fontTools subset oracle reproduced the full-font widths, and
+regeneration reproduced the pinned bold and existing Noto fixture bytes.

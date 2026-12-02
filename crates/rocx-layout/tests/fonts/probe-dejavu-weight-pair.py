@@ -79,16 +79,18 @@ def probe(path, expected):
             bind(hb, f"hb_{kind}_destroy", None, ptr)(handle)
 
 
-def main(directory):
+def main(directory, subsets):
     assert bind(hb, "hb_version_string", c.c_char_p)() == b"10.2.0"
-    regular = probe(
-        directory / "DejaVuSans.ttf",
-        "ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280",
-    )
-    bold = probe(
-        directory / "DejaVuSans-Bold.ttf",
-        "5c1247acef7f2b8522a31742c76d6adcb5569bacc0be7ceaa4dc39dd252ce895",
-    )
+    if subsets:
+        regular = probe(directory / "DejaVuSans-subset.ttf",
+                        "ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4")
+        bold = probe(directory / "DejaVuSans-Bold-subset.ttf",
+                     "a8af352a6475348ef855f1b1bbb58c3aee4a12cf5137af6d238c5af4a1f1975a")
+    else:
+        regular = probe(directory / "DejaVuSans.ttf",
+                        "ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280")
+        bold = probe(directory / "DejaVuSans-Bold.ttf",
+                     "5c1247acef7f2b8522a31742c76d6adcb5569bacc0be7ceaa4dc39dd252ce895")
     runs = regular["See "], bold["Afi"], regular[" now"]
 
     def measure(glyphs):
@@ -103,6 +105,6 @@ def main(directory):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit(f"Usage: {sys.argv[0]} DEJAVU_FONT_DIRECTORY")
-    main(Path(sys.argv[1]))
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "--subsets"):
+        raise SystemExit(f"Usage: {sys.argv[0]} DEJAVU_FONT_DIRECTORY [--subsets]")
+    main(Path(sys.argv[1]), len(sys.argv) == 3)

@@ -403,8 +403,8 @@ impl Physical {
         self.0.rows.len()
     }
 
-    /// Face slot of a zero-based body paragraph. Legacy paragraphs use slot 0;
-    /// tables and out-of-range indices return None.
+    /// Face slot of a homogeneous body paragraph. Legacy text uses slot 0;
+    /// mixed paragraphs, tables and out-of-range indices return None.
     fn paragraph_font_slot(&self, paragraph: usize) -> Option<u8> {
         self.0.paragraph_font_slot(paragraph)
     }
@@ -418,7 +418,7 @@ impl Physical {
         self.0.is_parity_blank(index)
     }
 
-    /// Page rows paired with line geometry, including line and glyph sizes in 1/64 pt.
+    /// Page rows paired with line geometry, including sizes in 1/64 pt and glyph font slots.
     fn page_json(&self, index: usize) -> PyResult<String> {
         let rows = self
             .0

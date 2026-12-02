@@ -79,6 +79,7 @@ function unpack(page) {
   assert.ok(page.lines instanceof Uint32Array);
   assert.ok(page.glyphs instanceof Uint32Array);
   assert.ok(page.glyphSizes instanceof Int32Array);
+  assert.ok(page.glyphSlots instanceof Uint8Array);
   assert.ok(page.lineSizes instanceof Int32Array);
   assert.ok(page.carets instanceof Uint32Array);
   let expectedGlyph = 0;
@@ -95,7 +96,8 @@ function unpack(page) {
     for (let index = glyphStart; index < expectedGlyph; index++) {
       const [id, x, y, advance, cluster] = page.glyphs.subarray(index * 5, index * 5 + 5);
       glyphs.push({
-        id, x: x | 0, y: y | 0, advance: advance | 0, cluster, font_size: page.glyphSizes[index],
+        id, x: x | 0, y: y | 0, advance: advance | 0, cluster,
+        font_size: page.glyphSizes[index], font_slot: page.glyphSlots[index],
       });
     }
     const carets = [];
@@ -110,6 +112,7 @@ function unpack(page) {
   }
   assert.equal(page.glyphs.length, expectedGlyph * 5);
   assert.equal(page.glyphSizes.length, expectedGlyph);
+  assert.equal(page.glyphSlots.length, expectedGlyph);
   assert.equal(page.lineSizes.length, rows.length);
   assert.equal(page.carets.length, expectedCaret * 2);
   return rows;
@@ -1631,7 +1634,9 @@ for (const [file, expected, counters] of [
       const actual = geometry.pageListLabels(page);
       assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
         ...label,
-        glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
+        glyphs: glyphs.map(({ font_size, font_slot, ...glyph }) => ({
+          ...glyph, fontSize: font_size, fontSlot: font_slot,
+        })),
       })));
       for (const label of actual) {
         numbered.push([label.paragraph, label.text]);
@@ -1926,7 +1931,9 @@ test("two-level lists restart per parent and repaint without repaginating", asyn
           const actual = geometry.pageListLabels(page);
           assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
             ...label,
-            glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
+            glyphs: glyphs.map(({ font_size, font_slot, ...glyph }) => ({
+              ...glyph, fontSize: font_size, fontSlot: font_slot,
+            })),
           })));
           return actual.map(({ text }) => text);
         });
@@ -1968,7 +1975,9 @@ for (const [format, files, nativeRevisions, expected] of [
           const actual = geometry.pageListLabels(page);
           assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
             ...label,
-            glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
+            glyphs: glyphs.map(({ font_size, font_slot, ...glyph }) => ({
+              ...glyph, fontSize: font_size, fontSlot: font_slot,
+            })),
           })));
           for (const label of actual) {
             assert.equal(geometry.hitTest(page, label.x, label.baseline), undefined);
@@ -2471,10 +2480,11 @@ test("physical inputs are checked and transferred pages outlive their handles", 
       transferred = structuredClone(page, {
         transfer: [
           page.rows.buffer, page.lines.buffer, page.glyphs.buffer, page.carets.buffer,
-          page.glyphSizes.buffer, page.lineSizes.buffer,
+          page.glyphSizes.buffer, page.glyphSlots.buffer, page.lineSizes.buffer,
         ],
       });
       assert.equal(page.rows.byteLength, 0);
+      assert.equal(page.glyphSlots.byteLength, 0);
       assert.deepEqual(transferred, snapshot.page(0));
     } finally {
       snapshot.free();

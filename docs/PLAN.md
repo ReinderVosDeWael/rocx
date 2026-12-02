@@ -576,6 +576,12 @@ Qualify per-glyph face identity through wrapping, hits, SVG and
 cross-host previews before admitting the scoped read-only cell and
 single-line control cases. Keep split rows and the Cambria template
 guarded. This checkpoint changes no runtime admission.
+
+The [mixed-face kernel precursor](MIXED-FACE-DESIGN.md#kernel-precursor)
+uses glyph-local slots through the existing shape, wrap, cache and SVG
+paths. The real Book/Bold subset pair tests equal-metric mixed layout,
+single-pen rounding and cluster-safe stops. Keep the source and font
+authority work for the locked control separate; no DOCX guard is relaxed.
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
 are the next page-space reservation milestone. The independent fixture pair
 is schema- and relationship-validated; only the stored note text differs.

@@ -19,6 +19,8 @@ export interface ExperimentalLayoutPage {
   readonly glyphs: Uint32Array<ArrayBuffer>;
   /** One font size in 1/64 pt per glyph record, in `glyphs` order. */
   readonly glyphSizes: Int32Array<ArrayBuffer>;
+  /** One session-local font slot per glyph record, in `glyphs` order. */
+  readonly glyphSlots: Uint8Array<ArrayBuffer>;
   /** Largest contributing font size for each line, or its empty-line default. */
   readonly lineSizes: Int32Array<ArrayBuffer>;
   /** Rows of 2 words: paragraph-relative scalar offset, line-relative x. */
@@ -104,6 +106,7 @@ export interface ExperimentalLayoutListLabelGlyph {
   /** Local to label text, not an offset into the body paragraph. */
   readonly cluster: number;
   readonly fontSize: number;
+  readonly fontSlot: 0 | 1;
 }
 
 /** Generated decimal line-number ink, never a body hit or edit target. */
@@ -126,6 +129,7 @@ export interface ExperimentalLayoutLineNumberGlyph {
   /** Local to the generated label, not the source paragraph. */
   readonly cluster: number;
   readonly font_size: number;
+  readonly font_slot: 0 | 1;
 }
 
 /** Read-only body table geometry in page-local 1/64 pt, separate from body text. */
@@ -186,6 +190,7 @@ export interface ExperimentalLayoutTableCellGlyph {
   /** Scalar offset within the cell paragraph. */
   readonly cluster: number;
   readonly font_size: number;
+  readonly font_slot: 0 | 1;
 }
 
 /** Cell-paragraph scalar offset and line-relative x in 1/64 pt. */
