@@ -3,23 +3,26 @@ use std::{fs, io, io::Write};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
-    let usage = "usage: direct_font_pages PRIMARY ALTERNATE INPUT [--edit|--inherited-edit|--sectioned|--sectioned-edit]";
+    let usage = "usage: direct_font_pages PRIMARY ALTERNATE INPUT \
+        [--edit|--inherited-edit|--sectioned|--sectioned-edit|--writer-sectioned|--writer-sectioned-edit]";
     let primary = fs::read(args.next().ok_or(usage)?)?;
     let alternate = fs::read(args.next().ok_or(usage)?)?;
     let input = fs::read(args.next().ok_or(usage)?)?;
-    let (sectioned, edit) = match args.next() {
-        None => (false, None),
-        Some(mode) if mode == "--edit" => (false, Some(2)),
-        Some(mode) if mode == "--inherited-edit" => (false, Some(1)),
-        Some(mode) if mode == "--sectioned" => (true, None),
-        Some(mode) if mode == "--sectioned-edit" => (true, Some(2)),
+    let (sectioned, edit, primary_name) = match args.next() {
+        None => (false, None, "Layout Primary"),
+        Some(mode) if mode == "--edit" => (false, Some(2), "Layout Primary"),
+        Some(mode) if mode == "--inherited-edit" => (false, Some(1), "Layout Primary"),
+        Some(mode) if mode == "--sectioned" => (true, None, "Layout Primary"),
+        Some(mode) if mode == "--sectioned-edit" => (true, Some(2), "Layout Primary"),
+        Some(mode) if mode == "--writer-sectioned" => (true, None, "DejaVu Sans"),
+        Some(mode) if mode == "--writer-sectioned-edit" => (true, Some(2), "DejaVu Sans"),
         _ => return Err(usage.into()),
     };
     if args.next().is_some() {
         return Err(usage.into());
     }
     let mut session = LayoutSession::with_direct_fonts(
-        "Layout Primary".into(),
+        primary_name.into(),
         primary,
         "Layout Alternate".into(),
         alternate,

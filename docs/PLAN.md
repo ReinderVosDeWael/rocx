@@ -430,6 +430,18 @@ Sectioned ordinary body faces ([#45](http://forgejo.home/reinder/rocx/issues/45)
 compose that cascade with `NextPage` page geometry in an explicit two-face
 opening. Keep stories, tables, lists, other rich inlines, mixed faces within
 a paragraph, theme/script routing, and fallback outside this slice.
+The follow-up admits a Writer-derived probe which retains literal
+`w:eastAsia` and `w:cs` declarations in the inherited font cascade. These
+slots are unused only in the guarded printable ASCII profile. The
+Latin-only control checks geometry and reuse, and distinct CJK,
+Devanagari, RTL, and accented Latin probes check rejection on reopening.
+Both derivatives pass independent Python readback and Transitional/OPC
+validation. The layout and bridge suites, Clippy, and the Rust 1.88 layout
+test build passed locally, along with 61 native/Wasm parity cases and strict
+TypeScript declarations. Installed Python 3.15 matched native geometry,
+diagnostics, and complete preview bytes; only the main OPC payload changed.
+The untouched Writer exports, script routing, and broader #45 acceptance
+remain open.
 
 [Direct bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51)
 start with nonempty, disjoint pairs in one sectioned body paragraph.
@@ -449,6 +461,14 @@ front/back ordering. Five focused Rust tests passed on a clean target;
 four independent DOCX fixtures passed schema/OPC checks. Do not admit
 columns or claim that the full sections catalog is supported; those are
 separate admission gates.
+
+[Authored catalog qualification (#57)](http://forgejo.home/reinder/rocx/issues/57)
+starts with the [three-binding audit](CATALOG-LAYOUT-AUDIT.md): require
+complete package identity and pin each original artifact's first cold
+sectioned-layout outcome. At `f470652`, all 15 authored ZIPs match across
+the bindings; none opens in the sectioned profile. Keep admission separate
+from geometry, paint, source hits, warm/cold parity, exports, browser
+checks, and performance.
 
 ## Experimental physical-page renderer (Forgejo #61)
 

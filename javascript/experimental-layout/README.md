@@ -150,6 +150,10 @@ returns the sectioned handle below; use both `pageMetrics` and
 `paragraphFontSlot`. This narrower sectioned profile rejects stories,
 tables, lists, rich inlines and odd/even starts. Unknown effective faces and
 missing glyphs never fall back to the primary face.
+The sectioned opening alone allows explicit inherited East Asian and
+complex-script font names alongside the equal Latin pair for paragraphs
+with printable ASCII text and ordinary line breaks. It never selects or
+loads those other slots. Theme names, hints, and script routing stay guarded.
 
 For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
 returns a source-bound handle without a document-wide `spec`. Query

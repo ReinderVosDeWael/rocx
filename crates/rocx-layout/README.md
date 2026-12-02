@@ -40,6 +40,9 @@ diagnostic for each input. In inventory mode, a rejected artifact is a
 result, not a failed invocation. Add `--require-supported` before the
 font path to fail the command if any artifact was rejected. This checks
 admission only, not layout fidelity, cache behavior, or cross-host parity.
+The [authored catalog audit](../../docs/CATALOG-LAYOUT-AUDIT.md) compares
+all three bindings' catalog bytes and cold outcomes against a complete
+inventory; layout qualification remains a separate gate.
 
 ## Physical pages and edits
 
@@ -211,6 +214,15 @@ faces and missing glyphs are errors, not substitutions. Stories, tables,
 lists, rich inlines, and odd/even section starts are not admitted by this
 profile. One-shot previews do not validate the edited document's layout
 until reopened.
+
+Only the sectioned face opening accepts literal `w:eastAsia` and `w:cs`
+font names alongside the equal `w:ascii`/`w:hAnsi` pair in document defaults
+or selected paragraph-style ancestry. Affected paragraphs must contain only
+printable ASCII text and ordinary line breaks, so the other font slots are
+not used or looked up. Theme fonts, font hints, direct non-Latin slot
+declarations, and script routing remain unsupported. The
+[Writer-derived probe](tests/fixtures/application-corpus/writer-provenance.md#inherited-font-probe-45)
+isolates this case; it is not an admission result for the untouched export.
 
 Text headers and footers are separate paint layers for sectioned openings.
 Paragraphs wrap at the effective section's content width, and each line

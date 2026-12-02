@@ -1432,6 +1432,44 @@ test("application corpus fails with the native located layout diagnostic", async
   }
 });
 
+test("Writer inherited font slots keep ASCII geometry and reject other characters", async () => {
+  const secondFont = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url));
+  const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "DejaVu Sans", font, "Layout Alternate", secondFont, fixture.fontSize);
+  const input = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/application-corpus/writer-inherited-fonts${suffix}.docx`,
+    import.meta.url));
+  try {
+    for (const [i, suffix] of ["-latin-only", ""].entries()) {
+      const source = session.openDirectFontSectionPages(await input(suffix));
+      const geometry = source.geometry();
+      try {
+        const native = fixture.writerInheritedFonts;
+        checkPhysical(geometry, i ? native.snapshot : native.control, i + 1);
+        assert.equal(geometry.pageCount, 2);
+        if (!i) continue;
+        assert.equal(geometry.reuse.pageHits, 2);
+        assert.deepEqual([0, 1, 2].map((p) => geometry.paragraphFontSlot(p)), [0, 0, 0]);
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
+          { revision: 2, paragraph: 2, offset: 2 });
+        for (const [index, text] of ["中", "क", "א", "é"].entries()) {
+          const preview = source.previewInsert(caret.page, caret.x, caret.top, text);
+          assert.throws(() => session.openDirectFontSectionPages(preview),
+            (error) => error.message === native.diagnostics[index]);
+        }
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("measured inline ellipse remains unsupported with the native diagnostic", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
