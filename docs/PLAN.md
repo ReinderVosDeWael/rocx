@@ -380,6 +380,13 @@ edit preserves the whole table XML and all non-main payloads. The untouched
 `header-shared` and `header-local` catalogs now reject missing direct
 `w:tblCellMar`. Do not infer inherited margin, row-property, rich cell text,
 or other catalog support.
+On exact #146 base `f7c7b52`, the 74-case Node 26.13.1/Wasm suite compares
+both fixtures' table rows and four sheets of exact SVG against native, matches
+inert cell hits and the neighboring edit bytes, and rejects the conditional
+counterpart with the same diagnostic. The standalone Node/Wasm renderer
+checks, 59 demo tests, strict TypeScript, and Wasm Clippy also passed.
+The combined tree passed 133 core bridge tests and 247 layout/renderer tests,
+the focused installed Python replay, and repeat schema/OPC and raw XML checks.
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).

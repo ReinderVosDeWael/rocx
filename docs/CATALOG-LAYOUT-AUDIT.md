@@ -111,6 +111,11 @@ direct `w:cantSplit` to each derivative advances to
 diagnostic probes, not admissions or evidence that the added markup is
 equivalent. The isolated controls test the supported no-effect case.
 
+On the combined `f7c7b52` base, native Rust, the installed CPython 3.15.2
+wheel, and pinned Node 26.13.1/Wasm reproduced all 15 outcomes on the
+Rust-authored packages. This repeated cold admission, not independent
+catalog authoring across bindings.
+
 ## Reproduce
 
 Use the versions in `.python-version` and `.nvmrc`, stable Rust with
