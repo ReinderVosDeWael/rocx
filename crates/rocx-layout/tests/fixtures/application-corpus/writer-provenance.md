@@ -101,3 +101,32 @@ Both contain Writer's `w:docGrid` with `w:type="default"`, `w:linePitch="600"`,
 and `w:charSpace="32768"`. These are first observed rejections only, not an
 inventory of all unsupported markup; neither result qualifies native layout
 or editing for its source.
+
+## Inherited font probe (#45)
+
+`writer-inherited-fonts.docx` is a **derivative**, not an unmodified Writer
+export. It retains Writer's literal inherited font declarations in
+`docDefaults` and `Normal`, the body text, section settings, and package
+payloads outside the main and styles parts. The generator removes unrelated
+formatting from the two active inherited layers, rewrites explicit LTR
+`start` to `left`, and expresses the physical page break as `pageBreakBefore`
+on the next paragraph. Those adjustments isolate font admission from
+unrelated guards. The control, `writer-inherited-fonts-latin-only.docx`,
+removes only `eastAsia` and `cs` from those two active font declarations.
+Unused styles are unchanged.
+
+With the pinned DejaVu Sans bytes supplied under the authored name, both
+probes produce the same two sheets and scalar hits. The non-Latin slot
+names are absent from the font catalog. Previewing an ASCII insertion
+keeps the inherited style payload intact. Reopening with a CJK, Devanagari,
+RTL, or accented Latin insertion fails the font-slot profile before any
+geometry is returned. These rejections do not classify those texts as the
+same script; the profile deliberately does not route any of them.
+In this face opening, the untouched single-column export first rejects
+`w:jc="start"` and the untouched two-column export first rejects `columnCount`.
+
+Reproduce and verify both derivatives with `python-docx` and `lxml`:
+
+```sh
+python -B crates/rocx-layout/tests/fixtures/application-corpus/generate_writer_inherited_fonts.py --check
+```

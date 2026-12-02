@@ -369,6 +369,18 @@ Sectioned ordinary body faces ([#45](http://forgejo.home/reinder/rocx/issues/45)
 compose that cascade with `NextPage` page geometry in an explicit two-face
 opening. Keep stories, tables, lists, other rich inlines, mixed faces within
 a paragraph, theme/script routing, and fallback outside this slice.
+The follow-up admits a Writer-derived probe which retains literal
+`w:eastAsia` and `w:cs` declarations in the inherited font cascade. These
+slots are unused only in the guarded printable ASCII profile. The
+Latin-only control checks geometry and reuse, and distinct CJK,
+Devanagari, RTL, and accented Latin probes check rejection on reopening.
+Both derivatives pass independent Python readback and Transitional/OPC
+validation. The layout and bridge suites, Clippy, and the Rust 1.88 layout
+test build passed locally, along with 61 native/Wasm parity cases and strict
+TypeScript declarations. Installed Python 3.15 matched native geometry,
+diagnostics, and complete preview bytes; only the main OPC payload changed.
+The untouched Writer exports, script routing, and broader #45 acceptance
+remain open.
 
 [Direct bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51)
 start with nonempty, disjoint pairs in one sectioned body paragraph.

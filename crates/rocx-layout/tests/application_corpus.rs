@@ -1,10 +1,90 @@
-use rocx_layout::LayoutSession;
+use rocx_layout::{Affinity, LayoutSession, TextPoint};
 
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const WRITER_SINGLE: &[u8] =
     include_bytes!("fixtures/application-corpus/writer-single-column.docx");
 const WRITER_COLUMNS: &[u8] = include_bytes!("fixtures/application-corpus/writer-two-columns.docx");
 const GUARDED_CONTROL: &[u8] = include_bytes!("fixtures/physical-two-level-lists.docx");
+const WRITER_INHERITED: &[u8] =
+    include_bytes!("fixtures/application-corpus/writer-inherited-fonts.docx");
+const WRITER_LATIN_ONLY: &[u8] =
+    include_bytes!("fixtures/application-corpus/writer-inherited-fonts-latin-only.docx");
+const ALTERNATE: &[u8] = include_bytes!("fonts/NotoSans-subset.ttf");
+
+fn writer_font_session(primary: &str) -> LayoutSession {
+    LayoutSession::with_direct_fonts(
+        primary.into(),
+        FONT.to_vec(),
+        "Layout Alternate".into(),
+        ALTERNATE.to_vec(),
+        768,
+    )
+    .unwrap()
+}
+
+#[test]
+fn writer_literal_inherited_slots_reuse_latin_geometry_without_admitting_other_text() {
+    let mut session = writer_font_session("DejaVu Sans");
+    let baseline = session
+        .open_direct_font_section_pages(WRITER_LATIN_ONLY)
+        .unwrap();
+    let authored = session
+        .open_direct_font_section_pages(WRITER_INHERITED)
+        .unwrap();
+    let snapshot = authored.geometry();
+    let control = baseline.geometry();
+    assert_eq!(snapshot.rows.len(), 2);
+    assert_eq!(snapshot.rows, control.rows);
+    assert_eq!(snapshot.layout.paragraphs, control.layout.paragraphs);
+    assert_eq!(snapshot.layout.reuse.page_hits, 2);
+
+    let point = TextPoint {
+        paragraph: 2,
+        offset: 2,
+    };
+    let caret = snapshot.caret_box(point, Affinity::Downstream).unwrap();
+    assert_eq!(caret.page, 1);
+    assert_eq!(
+        snapshot.hit_test(caret.page, caret.x, caret.top),
+        Some((point.paragraph, point.offset))
+    );
+    assert_eq!(snapshot.paragraph_font_slot(2), Some(0));
+    for (input, scalar) in [("中", "4E2D"), ("क", "0915"), ("א", "05D0"), ("é", "00E9")] {
+        let preview = authored
+            .preview_insert(caret.page, caret.x, caret.top, input)
+            .unwrap();
+        assert_eq!(
+            session
+                .open_direct_font_section_pages(&preview)
+                .err()
+                .unwrap(),
+            format!(
+                "body block 2: unsupported text character U+{scalar}: inherited non-Latin font slots require printable ASCII"
+            )
+        );
+    }
+    let edited = authored
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let warm = session.open_direct_font_section_pages(&edited).unwrap();
+    let cold = writer_font_session("DejaVu Sans")
+        .open_direct_font_section_pages(&edited)
+        .unwrap();
+    assert_eq!(warm.geometry().layout.reuse.page_hits, 1);
+    assert_eq!(warm.geometry().rows, cold.geometry().rows);
+    assert_eq!(
+        warm.geometry().layout.paragraphs,
+        cold.geometry().layout.paragraphs
+    );
+
+    assert_eq!(
+        writer_font_session("Unmatched")
+            .open_direct_font_section_pages(WRITER_INHERITED)
+            .err()
+            .unwrap(),
+        "body block 0: unknown direct font \"DejaVu Sans\""
+    );
+}
 
 #[test]
 fn writer_documents_do_not_silently_publish_incomplete_geometry() {

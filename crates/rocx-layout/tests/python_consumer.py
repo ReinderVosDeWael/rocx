@@ -171,6 +171,7 @@ def check(args, target):
         check_single_level_lists(target)
         check_two_level_lists(session, target)
         check_application_corpus(session, target)
+        check_writer_inherited_fonts(target)
         check_direct_fonts(target)
         check_inherited_fonts(target)
         check_inherited_fonts(target, sectioned=True)
@@ -1400,6 +1401,49 @@ def check_inherited_fonts(target, sectioned=False):
 def check_application_corpus(session, target):
     for name in ("writer-single-column.docx", "writer-two-columns.docx"):
         check_sectioned_rejection(session, target, TESTS / "fixtures" / "application-corpus" / name)
+
+
+def check_writer_inherited_fonts(target):
+    from docx import Document
+
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        "DejaVu Sans", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+    root = TESTS / "fixtures" / "application-corpus"
+    path = root / "writer-inherited-fonts.docx"
+    source = path.read_bytes()
+    control = session.open_direct_font_section_pages(
+        (root / "writer-inherited-fonts-latin-only.docx").read_bytes()
+    ).geometry
+    opened = session.open_direct_font_section_pages(source)
+    snapshot = opened.geometry
+    native = json.loads(native_output(target, "direct_font_pages", alternate, path, "--writer-sectioned"))
+    assert snapshot.page_count == len(native) == 2 and snapshot.reuse[2] == 2
+    for page, rows in enumerate(native):
+        assert control.page_json(page) == snapshot.page_json(page)
+        assert [row + [snapshot.paragraph_font_slot(row[0]["paragraph"])]
+                for row in json.loads(snapshot.page_json(page))] == rows
+    caret = snapshot.caret_box(2, 2, downstream=True)
+    assert snapshot.hit_test(caret.page, caret.x, caret.top) == (2, 2)
+    for text in ("中", "क", "א", "é"):
+        preview = opened.preview_insert(caret.page, caret.x, caret.top, text)
+        try:
+            session.open_direct_font_section_pages(preview)
+        except ValueError as error:
+            assert str(error) == (
+                f"body block 2: unsupported text character U+{ord(text):04X}: "
+                "inherited non-Latin font slots require printable ASCII"
+            )
+        else:
+            raise AssertionError(f"font-slot guard admitted {text!r}")
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "direct_font_pages", alternate, path, "--writer-sectioned-edit")
+    assert Document(BytesIO(edited)).paragraphs[2].text == "Ed!itable orchard sentinel."
+    with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+        # The exporter can reorder ZIP entries; compare the OPC payloads.
+        assert sorted(before.namelist()) == sorted(after.namelist())
+        assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
 
 
 def check_sectioned_rejection(session, target, path):

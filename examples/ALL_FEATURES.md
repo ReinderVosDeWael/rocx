@@ -36,6 +36,10 @@ across two section sizes, exercising inherited faces, an empty row, and
 an edit in the later section. Open it with `open_direct_font_section_pages`
 (Rust and Python) or `openDirectFontSectionPages` (JavaScript); this
 experimental profile is for ordinary body paragraphs only.
+The same opening has a separate Writer-derived probe for literal inherited
+East Asian and complex-script font names that are unused by printable
+ASCII body text. It compares geometry and preview bytes without qualifying
+the untouched Writer export, non-ASCII routing, or fallback.
 The default-story fixture repeats shared header and footer text across
 sheets, wrapping the inherited header at each section's width. These
 margin layers are read-only and separate from body editing.
