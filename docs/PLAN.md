@@ -173,6 +173,18 @@ control, and matched revision 4's DOM ink and caret in 20 ms. It recorded
 zero presentation samples; physical-display and OS IME qualification
 remain open.
 
+## Browser viewport scheduling (Forgejo #66)
+
+The [#66](http://forgejo.home/reinder/rocx/issues/66) viewport slice schedules
+Wasm SVG ink for the visible page range plus neighbors, with at most eight
+mounted images and four worker/decode requests. Eviction preserves page
+dimensions and selection overlays. The scheduler drops stale replies and
+decodes across scroll, edit, and reopen; it does not virtualize the
+underlying layout or the reference painter. On the combined #120 base
+(`db8ccf6`), keep the native control tied to the caret even when the page's
+ink is evicted. Keep browser memory measurement and accessible text as
+separate, unevidenced gates.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates

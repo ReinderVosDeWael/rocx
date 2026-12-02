@@ -14,6 +14,17 @@ silently omitted. A Rust painter failure on the image path is reported rather
 than installing partial ink. The image and the interactive SVG overlay are
 separate: hit-testing, caret movement, and selection do not repaint the image.
 
+On the Wasm path, the demo reserves each page's footprint at its own aspect
+ratio. It requests pages in the window's vertical viewport first, then up to
+two neighboring pages on either side. The window holds at most eight ink
+images and four paint/decode requests at a time. Scrolling out of that range
+removes the image but keeps the page and its hit/selection overlay in place.
+Returning to an evicted page requests fresh ink. When more than eight pages
+fit on screen, only the first eight visible pages get ink. Pointer hits on
+an SVG page still wait for its image to decode. The reference painter remains
+eager. These are count limits for the SVG path, not limits on browser
+image-cache bytes, layout storage, or the number of overlay nodes.
+
 To try editing, choose **Open or reset DOCX sample**. Click into the first
 paragraph and type directly on the rendered page. Drag or use Shift with
 an arrow key to select text. Typing or plain-text paste replaces the selection;
@@ -173,7 +184,9 @@ The [page presentation helper](page-presentation.mjs) correlates a
 painting. The main thread suspends responses during open, edit, or cancel and
 only installs a decoded image if the reply still matches afterward. The
 Node tests exercise that gate, including late replies and decodes after edit
-or reopen, and verify that stale hit replies cannot replace overlays.
+or reopen, and verify that stale hit replies cannot replace overlays. A
+128-page scroll-jump test checks request backpressure, priority, stale decode
+suppression, eviction, and repaint without replacing page overlays.
 
 From a checkout with the demo prerequisites, Firefox, GeckoDriver and the
 test Python environment installed, run the whole check (including build,
@@ -210,6 +223,8 @@ reflow and zoom. Dispatched composition events are not evidence of OS IME
 behavior.
 It also checks the multi-section fixture's distinct visible SVG page bounds
 and uses a real pointer to hit and select text on the later section's page.
+The PNG fixture also checks that eviction and repaint preserve the dimensions
+and identity of the hit overlay.
 For the [header and footer fixture](../../../crates/rocx-layout/tests/fixtures/default-page-stories.md),
 it checks direct and inherited story repetition and clicks on both margins to
 verify they don't yield body hits.

@@ -1,4 +1,4 @@
-import { PagePresentation, viewportToPage } from "./page-presentation.mjs";
+import { PageViewport, viewportToPage, watchPageViewport } from "./page-presentation.mjs";
 import { editorKey } from "./editor-keys.mjs";
 
 const pages = document.querySelector("#pages");
@@ -54,7 +54,8 @@ let composing = false;
 let compositionCommit;
 const inputQueue = [];
 
-const presentation = new PagePresentation({
+const presentation = new PageViewport({
+  send: (request) => worker.postMessage(request),
   async prepare(markup) {
     // Use SVG image mode, not inline markup; never insert the painter's nodes.
     const image = document.createElement("img");
@@ -65,12 +66,21 @@ const presentation = new PagePresentation({
     await image.decode();
     return image;
   },
-  present(image, { page }) {
+  mount(image, { page }) {
     const view = views[page];
     view.frame.prepend(image);
     view.image = image;
+    return () => {
+      image.remove();
+      view.image = undefined;
+    };
   },
 });
+
+function refreshPageViewport() {
+  presentation.update((index) => views[index].frame.getBoundingClientRect(), window.innerHeight);
+}
+watchPageViewport(pages, refreshPageViewport);
 
 function svg(tag, attributes = {}) {
   const node = document.createElementNS(svgNS, tag);
@@ -278,6 +288,7 @@ function imagePage({ index, spec }, source) {
   frame.className = source ? "page-frame docx" : "page-frame";
   const root = svg("svg", {
     class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
+    width, height, // Keep the intrinsic aspect ratio before and after ink is mounted.
     role: "img", "aria-label": `Layout page ${index + 1}`, "data-page-renderer": "svg",
   });
   const highlight = svg("g");
@@ -428,10 +439,10 @@ function paintLayout(data) {
 }
 
 function resumePagePresentation() {
-  presentation.setSnapshot(current && { layoutId: current.id, revision: current.revision, pageCount: views.length });
-  for (const [index, view] of views.entries()) {
-    if (view.frame && !view.image) worker.postMessage(presentation.request(index));
-  }
+  presentation.setSnapshot(current && {
+    layoutId: current.id, revision: current.revision, pageCount: views[0]?.frame ? views.length : 0,
+  });
+  refreshPageViewport();
 }
 
 function showDiagnostic({ source, focus, message }) {
@@ -487,7 +498,7 @@ worker.addEventListener("message", ({ data }) => {
       sendNextInput();
     } else if (data.type === "page-svg") {
       presentation.accept(data).catch((error) => {
-        if (!pending && isCurrent(data)) fail(`SVG page ${data.page + 1}: ${error.message}`);
+        if (isCurrent(data)) fail(`SVG page ${data.page + 1}: ${error.message}`);
       });
     } else if (data.type === "point" && !pending && isCurrent(data) && data.id === pointId) {
       awaitingPoint = undefined;
