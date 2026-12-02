@@ -116,6 +116,25 @@ wheel, and pinned Node 26.13.1/Wasm reproduced all 15 outcomes on the
 Rust-authored packages. This repeated cold admission, not independent
 catalog authoring across bindings.
 
+## Inherited body spacing checkpoint (#44)
+
+Native Rust regenerated all 15 variants from the `3d412d9` base with the
+spacing increment. The five spacing-blocked files were byte-identical to the
+existing Rust catalog copies checked read-only. Their body paragraphs select
+`Normal`, which has no paragraph-property override: the document default
+supplies a 200-twip after-gap and an explicit `276/240` automatic line
+advance. In the physical header/footer parts, `Header` and `Footer` are based
+on `Normal` and specify tabs, an after-gap of zero, and `240/240` line spacing;
+unstyled story paragraphs select `Normal`. These are distinct story layout
+paths, not handled by the body increment.
+
+All five now reject at `styles: unsupported inherited run property w:rFonts`
+(theme slots in document run defaults). The other ten native diagnostics are
+unchanged: **0 admitted, 15 rejected**. This is not evidence that story
+formatting, theme fonts, or the remaining default run properties are supported.
+The separate repository branded-report template probe also advances to the
+same rejection and remains outside the guarded profile.
+
 ## Reproduce
 
 Use the versions in `.python-version` and `.nvmrc`, stable Rust with

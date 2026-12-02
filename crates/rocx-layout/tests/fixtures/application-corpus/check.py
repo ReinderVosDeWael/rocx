@@ -184,7 +184,7 @@ def main():
     assert digest(branded) == "f02ebc819a2c34aaf440472554e1ac324293d83a4e6b4c9bf266129e8c34a301"
     document = readback(branded, ("{{title}}", "Synthetic quarterly results"))
     assert document.sections[0].header.paragraphs[0].text == "NORTHSTAR  |  SERVICE INSIGHTS"
-    rejection(layout, branded, "styles: unsupported w:spacing in w:pPr")
+    rejection(layout, branded, "styles: unsupported inherited run property w:rFonts")
 
     control = TESTS / "fixtures/physical-two-level-lists.docx"
     assert digest(control) == "8ae0a98ef9e58278689d8a4af403b27358db5ced0621edad8fb6199b02f0ea61"

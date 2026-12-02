@@ -27,6 +27,7 @@ mod inline_page_breaks;
 mod numbering;
 mod page_borders;
 mod sectioned;
+mod spacing;
 mod stored_fields;
 mod stories;
 mod tables;
@@ -39,6 +40,7 @@ pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::{ResolvedBodyHyperlink, ResolvedHyperlinkTarget};
 pub use inline_images::{ImageFormat, ResolvedBodyImage};
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
+pub use spacing::{ResolvedLineSpacing, ResolvedParagraphSpacing};
 pub use stored_fields::{ResolvedStoredInline, StoredInlineKind};
 pub use stories::{
     ResolvedStoryParagraph, StoryAlignment, resolve_story_font_sizes, resolve_story_paragraphs,
@@ -498,7 +500,11 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
                 match (prop.get("w:lineRule"), values.get(&LineHeight)) {
                     (None, None) if prop.get("w:line").is_none() => (),
                     (Some("atLeast"), Some(crate::editor::LayoutValue::Integer(_))) => (),
-                    (Some("auto"), height) if matches!(profile, Profile::FontSizes) => {
+                    // For sectioned body flow the resolver additionally requires
+                    // an inherited line pair to override.
+                    (Some("auto"), height)
+                        if matches!(profile, Profile::FontSizes | Profile::SectionedTableFlow) =>
+                    {
                         if !matches!(height, Some(crate::editor::LayoutValue::Integer(n)) if *n >= 240)
                         {
                             return Err(
@@ -982,6 +988,64 @@ mod tests {
         )
     }
 
+    #[test]
+    fn inherited_spacing_validates_selected_ancestors_even_when_overridden() {
+        let body = "<w:body><w:p><w:pPr><w:pStyle w:val='Leaf'/>\
+                    <w:spacing w:before='0' w:line='400' w:lineRule='atLeast'/></w:pPr>\
+                    <w:r><w:t>Body</w:t></w:r></w:p><w:sectPr/></w:body>";
+        let styles = |base| {
+            format!(
+                "{}<w:style w:styleId='Base'><w:pPr>{base}</w:pPr></w:style>\
+                 <w:style w:styleId='Leaf'><w:basedOn w:val='Base'/><w:pPr>\
+                 <w:spacing w:after='0'/></w:pPr></w:style>\
+                 <w:style w:styleId='Unused'><w:pPr><w:contextualSpacing/></w:pPr></w:style>",
+                hyphenation_defaults("<w:spacing w:after='200' w:line='276' w:lineRule='auto'/>")
+            )
+        };
+        let doc = hyphenation_document(body, &styles("<w:spacing w:before='40'/>"), "");
+        assert_eq!(
+            resolve_sectioned_table_flow(&doc, 768)
+                .unwrap()
+                .paragraph_spacing,
+            [Some(ResolvedParagraphSpacing {
+                before_twips: Some(0),
+                after_twips: Some(0),
+                line: Some(ResolvedLineSpacing::Minimum(400)),
+            })]
+        );
+        // The other sectioned sizes-only profile must not discard the defaults.
+        assert!(resolve_sectioned_font_sizes(&doc, 768).is_err());
+
+        for (base, diagnostic) in [
+            ("<w:spacing w:line='276'/>", "explicit supported lineRule"),
+            (
+                "<w:spacing w:lineRule='auto'/>",
+                "explicit supported lineRule",
+            ),
+            ("<w:spacing w:line='239' w:lineRule='auto'/>", ">= 240"),
+            (
+                "<w:spacing w:line='276' w:lineRule='exact'/>",
+                "explicit supported lineRule",
+            ),
+            (
+                "<w:spacing w:line='276' w:lineRule='atLeast'/>",
+                "explicit supported lineRule",
+            ),
+            ("<w:spacing w:afterAutospacing='0'/>", "w:afterAutospacing"),
+            ("<w:spacing w:beforeLines='0'/>", "w:beforeLines"),
+            ("<w:spacing w:after='-1'/>", "w:after >= 0"),
+            ("<w:spacing/><w:spacing/>", "duplicate w:spacing"),
+            ("<w:contextualSpacing/>", "w:contextualSpacing"),
+        ] {
+            let doc = hyphenation_document(body, &styles(base), "");
+            let error = resolve_sectioned_table_flow(&doc, 768).unwrap_err();
+            let message = error.to_string();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(message.contains("paragraph style \"Base\""), "{message}");
+            assert!(message.contains(diagnostic), "{message}");
+        }
+    }
+
     fn sectioned_size_results(doc: &ImportedDocument) -> [Result<Vec<ResolvedParagraphSizes>>; 2] {
         [
             resolve_sectioned_font_sizes(doc, 640),
@@ -1445,7 +1509,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_auto_spacing_is_guarded_to_single_section_font_sizes() {
+    fn explicit_auto_spacing_is_guarded_by_profile() {
         let body = |spacing| {
             Node::parse(
                 format!(
@@ -1490,10 +1554,11 @@ mod tests {
             Profile::DirectFontFaces,
             Profile::SectionedFontSizes,
             Profile::SectionedDirectFontFaces,
-            Profile::SectionedTableFlow,
         ] {
             assert!(verify_document_profile(&valid, profile).is_err());
         }
+        // The raw sectioned body guard defers the decision to style resolution.
+        assert!(verify_document_profile(&valid, Profile::SectionedTableFlow).is_ok());
         for bad in [
             "w:line='300'",
             "w:lineRule='auto'",

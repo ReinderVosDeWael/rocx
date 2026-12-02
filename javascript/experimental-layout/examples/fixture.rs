@@ -220,6 +220,7 @@ fn main() {
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let auto_line_spacing = auto_line_spacing_fixture(font.clone(), font_size);
+    let inherited_spacing = inherited_spacing_fixture(font.clone(), font_size);
     let underlines = underline_fixture(font.clone(), font_size);
     let tabs = tab_fixture(
         font.clone(),
@@ -464,6 +465,7 @@ fn main() {
             "images": images,
             "lineSpacing": line_spacing,
             "autoLineSpacing": auto_line_spacing,
+            "inheritedSpacing": inherited_spacing,
             "underlines": underlines,
             "tabs": tabs,
             "alignedTabs": aligned_tabs,
@@ -803,6 +805,35 @@ fn auto_line_spacing_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!({
         "snapshots": snapshots, "export": export, "rejected": rejected,
     })
+}
+
+fn inherited_spacing_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let control = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inherited-spacing-control.docx"
+    );
+    let input = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inherited-spacing-inherited.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let before = session.open_sized_section_pages(control).unwrap();
+    let inherited = session.open_sized_section_pages(input).unwrap();
+    let caret = inherited
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 4,
+                offset: 6,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = inherited
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let edited = session.open_sized_section_pages(&export).unwrap();
+    let snapshots = [before.geometry(), inherited.geometry(), edited.geometry()]
+        .map(|geometry| physical_result(geometry));
+    json!({"snapshots": snapshots, "export": export})
 }
 
 fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {

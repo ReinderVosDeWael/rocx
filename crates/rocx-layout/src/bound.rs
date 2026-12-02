@@ -202,6 +202,9 @@ impl LayoutSession {
     /// without leaders, fallback stops, or soft wrapping.
     /// Direct `both` alignment on ordinary Latin body paragraphs expands
     /// interior spaces on soft wraps only, without changing scalar offsets.
+    /// The guarded inherited-spacing subset is separate: ordinary body text
+    /// and hard line breaks can consume before/after twips and explicit auto
+    /// line height from document defaults and the selected paragraph style.
     /// A separate guarded single-column profile exposes gutter line numbers
     /// via [`PhysicalSnapshot::page_line_numbers`] and excludes justification.
     /// Use [`PhysicalSnapshot::page_metrics`] to size each sheet independently.

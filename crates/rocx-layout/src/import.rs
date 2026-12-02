@@ -15,9 +15,10 @@ use rocx::editor::{
     ImportedRowChild, ImportedSection, ImportedTable, ImportedTableChild, LayoutField, LayoutValue,
     layout_bridge::{
         ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedHyperlinkTarget,
-        ResolvedParagraphSizes, ResolvedStoredInline, StoredInlineKind, resolve_direct_font_faces,
-        resolve_font_sizes, resolve_sectioned_direct_font_faces, resolve_sectioned_table_flow,
-        verify_direct_flow, verify_plain_flow,
+        ResolvedLineSpacing, ResolvedParagraphSizes, ResolvedParagraphSpacing,
+        ResolvedStoredInline, StoredInlineKind, resolve_direct_font_faces, resolve_font_sizes,
+        resolve_sectioned_direct_font_faces, resolve_sectioned_table_flow, verify_direct_flow,
+        verify_plain_flow,
     },
 };
 use rocx::{BreakType, Color, RunFormat, TableAlignment, Underline};
@@ -280,6 +281,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let mut direct_run_fonts = Vec::new();
     let (
         resolved,
+        paragraph_spacing,
         checked_links,
         checked_bookmarks,
         checked_fields,
@@ -340,6 +342,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
+                Vec::new(),
                 breaks,
                 false,
                 Vec::new(),
@@ -350,13 +353,28 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             let resolved =
                 resolve_sectioned_table_flow(doc, baseline).map_err(|e| e.to_string())?;
             if resolved.paragraphs.len() + resolved.tables.len() != body.len()
+                || resolved.paragraph_spacing.len() != resolved.paragraphs.len()
                 || resolved.hyperlinks.len() != resolved.paragraphs.len()
                 || resolved.stored_inlines.len() != resolved.paragraphs.len()
             {
                 return Err("sized source and body projection differ".into());
             }
+            if resolved.paragraph_spacing.iter().any(Option::is_some)
+                && (has_line_numbering
+                    || column_section.is_some()
+                    || page_sections
+                        .iter()
+                        .any(|section| section.start != SectionStart::Next)
+                    || !resolved.images.is_empty()
+                    || !resolved.tables.is_empty()
+                    || !resolved.footnotes.is_empty()
+                    || !resolved.trailing_page_breaks.is_empty())
+            {
+                return Err("unsupported inherited spacing interaction".into());
+            }
             (
                 resolved.paragraphs,
+                resolved.paragraph_spacing,
                 resolved.hyperlinks,
                 resolved.bookmarks,
                 resolved.stored_inlines,
@@ -370,6 +388,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             )
         }
         _ => (
+            Vec::new(),
             Vec::new(),
             Vec::new(),
             Vec::new(),
@@ -398,6 +417,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let mut control_paragraphs = Vec::new();
     let mut revision_paragraphs = Vec::new();
     let mut resolved = resolved.iter();
+    let mut paragraph_spacing = paragraph_spacing.into_iter();
     let mut paragraphs = Vec::with_capacity(body.len());
     let mut links = Vec::with_capacity(body.len());
     let mut colors = if layered {
@@ -451,6 +471,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             _ => return Err(format!("body block {index}: unsupported block")),
         };
         let metrics = resolved.next();
+        let spacing = paragraph_spacing.next().flatten();
         if profile.uses_resolved_sizes() && metrics.is_none() {
             return Err(contextualize(
                 "sized source and body projection differ".into(),
@@ -494,7 +515,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             styles.push(FlowStyle::default());
             continue;
         }
-        let mut style = paragraph_style(paragraph, profile).map_err(contextualize)?;
+        let mut style = paragraph_style(paragraph, profile, spacing).map_err(contextualize)?;
         let suppressed = matches!(
             paragraph.layout.get(&LayoutField::SuppressLineNumbers),
             Some(LayoutValue::Boolean(true))
@@ -1179,6 +1200,7 @@ fn page_spec_for_profile(
 fn paragraph_style(
     paragraph: &ImportedParagraph,
     profile: Profile<'_>,
+    spacing: Option<ResolvedParagraphSpacing>,
 ) -> Result<FlowStyle, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
@@ -1206,8 +1228,22 @@ fn paragraph_style(
         align,
         ..FlowStyle::default()
     };
+    if let Some(spacing) = spacing {
+        style.before = layout_measure(spacing.before_twips.unwrap_or(0), "paragraph spaceBefore")?;
+        style.after = layout_measure(spacing.after_twips.unwrap_or(0), "paragraph spaceAfter")?;
+        match spacing.line {
+            Some(ResolvedLineSpacing::Auto(height)) if height != 240 => {
+                style.line_multiplier = Some(height);
+            }
+            Some(ResolvedLineSpacing::Minimum(twips)) => {
+                style.line_minimum = layout_measure(twips, "paragraph minimum line height")?;
+            }
+            _ => {}
+        }
+    }
     for (&field, value) in &paragraph.layout {
         match (field, value) {
+            (SpaceBefore | SpaceAfter | LineHeight | LineRule, _) if spacing.is_some() => (),
             (Alignment, Token(token)) if paragraph.alignment_xml.as_deref() == Some(token) => (),
             (StyleId, Token(_)) if profile.uses_resolved_sizes() => {}
             (PageBreakBefore, Boolean(value)) if profile != Profile::Plain => {

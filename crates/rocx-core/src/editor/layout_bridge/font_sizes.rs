@@ -1,8 +1,8 @@
-//! Guarded size and opt-in Latin face cascade, not a Word style engine.
+//! Guarded size, opt-in Latin face, and limited spacing cascade.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Profile, ResolvedParagraphSizes, direct_faces};
+use super::{Profile, ResolvedParagraphSizes, ResolvedParagraphSpacing, direct_faces};
 use crate::{
     Diagnostic, Result, Rule,
     xml::{Content, Node},
@@ -10,7 +10,7 @@ use crate::{
 
 pub(super) struct SizeResolver<'a> {
     catalog: Catalog<'a>,
-    document_defaults: RunDefaults<'a>,
+    document_defaults: StyleDefaults<'a>,
     pub(super) suppresses_auto_hyphens: bool,
 }
 
@@ -30,22 +30,24 @@ impl<'a> SizeResolver<'a> {
     }
 
     pub(super) fn body(&mut self, body: &'a Node) -> Result<Vec<ResolvedParagraphSizes>> {
-        self.body_with_links(body, false)
-    }
-
-    pub(super) fn body_with_links(
-        &mut self,
-        body: &'a Node,
-        allow_links: bool,
-    ) -> Result<Vec<ResolvedParagraphSizes>> {
         body.elements()
             .enumerate()
             .filter(|(_, node)| node.name == "w:p")
-            .map(|(index, paragraph)| {
-                self.paragraph_with_links(paragraph, &format!("body block {index}"), allow_links)
-                    .map(|(sizes, _)| sizes)
-            })
+            .map(|(index, paragraph)| self.paragraph(paragraph, &format!("body block {index}")))
             .collect()
+    }
+
+    pub(super) fn sectioned_body_paragraph(
+        &mut self,
+        paragraph: &'a Node,
+        location: &str,
+    ) -> Result<(ResolvedParagraphSizes, Option<ResolvedParagraphSpacing>)> {
+        let (sizes, defaults) = self.paragraph_with_links(paragraph, location, true)?;
+        let spacing = defaults
+            .spacing
+            .for_body(paragraph)
+            .map_err(|message| unsupported(location, message))?;
+        Ok((sizes, spacing))
     }
 
     pub(super) fn default_table_style(&self) -> Result<Option<&'a Node>> {
@@ -153,7 +155,13 @@ impl<'a> SizeResolver<'a> {
         paragraph: &'a Node,
         location: &str,
     ) -> Result<(ResolvedParagraphSizes, InheritedFace<'a>)> {
-        self.paragraph_with_links(paragraph, location, false)
+        let (sizes, defaults) = self.paragraph_with_links(paragraph, location, false)?;
+        if defaults.spacing != ResolvedParagraphSpacing::default() {
+            return Err(
+                unsupported(location, "inherited spacing is only supported in body flow").into(),
+            );
+        }
+        Ok((sizes, defaults.face))
     }
 
     fn paragraph_with_links(
@@ -161,7 +169,7 @@ impl<'a> SizeResolver<'a> {
         paragraph: &'a Node,
         location: &str,
         allow_links: bool,
-    ) -> Result<(ResolvedParagraphSizes, InheritedFace<'a>)> {
+    ) -> Result<(ResolvedParagraphSizes, StyleDefaults<'a>)> {
         let explicit =
             paragraph_style(paragraph).map_err(|message| unsupported(location, message))?;
         let style = match explicit {
@@ -200,7 +208,7 @@ impl<'a> SizeResolver<'a> {
                 default_size: defaults.size,
                 run_sizes,
             },
-            defaults.face,
+            defaults,
         ))
     }
 }
@@ -213,15 +221,22 @@ fn unsupported(location: &str, message: impl Into<String>) -> Diagnostic {
 }
 
 #[derive(Clone, Copy)]
-struct RunDefaults<'a> {
+struct StyleDefaults<'a> {
     size: i32,
     face: InheritedFace<'a>,
+    spacing: ResolvedParagraphSpacing,
 }
 
 #[derive(Default)]
 struct RunOverrides<'a> {
     size: Option<i32>,
     face: InheritedFace<'a>,
+}
+
+#[derive(Default)]
+struct StyleOverrides<'a> {
+    run: RunOverrides<'a>,
+    spacing: ResolvedParagraphSpacing,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -238,16 +253,18 @@ enum InheritedFaces {
     WithInactiveSlots,
 }
 
-impl<'a> RunOverrides<'a> {
-    fn apply(self, base: RunDefaults<'a>) -> RunDefaults<'a> {
-        RunDefaults {
-            size: self.size.unwrap_or(base.size),
+impl<'a> StyleOverrides<'a> {
+    fn apply(self, base: StyleDefaults<'a>) -> StyleDefaults<'a> {
+        StyleDefaults {
+            size: self.run.size.unwrap_or(base.size),
             face: InheritedFace {
-                latin: self.face.latin.or(base.face.latin),
+                latin: self.run.face.latin.or(base.face.latin),
                 // Overriding the Latin pair does not clear an ancestor's
                 // declarations for the other slots.
-                has_inactive_slots: self.face.has_inactive_slots || base.face.has_inactive_slots,
+                has_inactive_slots: self.run.face.has_inactive_slots
+                    || base.face.has_inactive_slots,
             },
+            spacing: self.spacing.over(base.spacing),
         }
     }
 }
@@ -259,8 +276,9 @@ struct Catalog<'a> {
     default_candidates: Vec<&'a Node>,
     default_table_candidates: Vec<&'a Node>,
     default_id: Option<Option<&'a str>>,
-    resolved: BTreeMap<&'a str, RunDefaults<'a>>,
+    resolved: BTreeMap<&'a str, StyleDefaults<'a>>,
     inherited_faces: InheritedFaces,
+    allow_spacing: bool,
 }
 
 impl<'a> Catalog<'a> {
@@ -268,7 +286,7 @@ impl<'a> Catalog<'a> {
         root: Option<&'a Node>,
         baseline: i32,
         profile: Profile,
-    ) -> Check<(Self, RunDefaults<'a>, bool)> {
+    ) -> Check<(Self, StyleDefaults<'a>, bool)> {
         let inherited_faces = match profile {
             Profile::DirectFontFaces => InheritedFaces::LatinOnly,
             Profile::SectionedDirectFontFaces => InheritedFaces::WithInactiveSlots,
@@ -276,11 +294,13 @@ impl<'a> Catalog<'a> {
         };
         let mut catalog = Self {
             inherited_faces,
+            allow_spacing: matches!(profile, Profile::SectionedTableFlow),
             ..Self::default()
         };
-        let baseline = RunDefaults {
+        let baseline = StyleDefaults {
             size: baseline,
             face: InheritedFace::default(),
+            spacing: ResolvedParagraphSpacing::default(),
         };
         let Some(root) = root else {
             return Ok((catalog, baseline, false));
@@ -314,13 +334,18 @@ impl<'a> Catalog<'a> {
                 _ => return Err(format!("unsupported {} in w:styles", child.name)),
             }
         }
-        let (run, suppresses_auto_hyphens) = defaults
+        let (overrides, suppresses_auto_hyphens) = defaults
             .map(|node| {
-                document_default_properties(node, inherited_faces, profile.allows_sections())
+                document_default_properties(
+                    node,
+                    inherited_faces,
+                    profile.allows_sections(),
+                    catalog.allow_spacing,
+                )
             })
             .transpose()?
             .unwrap_or_default();
-        Ok((catalog, run.apply(baseline), suppresses_auto_hyphens))
+        Ok((catalog, overrides.apply(baseline), suppresses_auto_hyphens))
     }
 
     fn default_paragraph(&mut self) -> Check<Option<&'a str>> {
@@ -340,7 +365,7 @@ impl<'a> Catalog<'a> {
         Ok(id)
     }
 
-    fn resolve(&mut self, id: &'a str, document: RunDefaults<'a>) -> Check<RunDefaults<'a>> {
+    fn resolve(&mut self, id: &'a str, document: StyleDefaults<'a>) -> Check<StyleDefaults<'a>> {
         // Walk towards the base iteratively (no input-dependent call stack).
         // Even a base whose size or face is overridden must have supported markup.
         let mut pending = Vec::new();
@@ -360,7 +385,7 @@ impl<'a> Catalog<'a> {
                 Some(None) => return Err(format!("duplicate active style ID {id:?}")),
                 None => return Err(format!("missing paragraph style {id:?}")),
             };
-            let (base, own) = paragraph_style_data(style, self.inherited_faces)
+            let (base, own) = paragraph_style_data(style, self.inherited_faces, self.allow_spacing)
                 .map_err(|message| format!("paragraph style {id:?}: {message}"))?;
             pending.push((id, own));
             current = base;
@@ -392,7 +417,8 @@ fn style_default(style: &Node) -> Check<bool> {
 fn paragraph_style_data(
     style: &Node,
     inherited_faces: InheritedFaces,
-) -> Check<(Option<&str>, RunOverrides<'_>)> {
+    allow_spacing: bool,
+) -> Check<(Option<&str>, StyleOverrides<'_>)> {
     if !paragraph_kind(style) {
         return Err("expected a paragraph style".into());
     }
@@ -407,7 +433,7 @@ fn paragraph_style_data(
     for child in style.elements() {
         match child.name.as_str() {
             "w:basedOn" | "w:rPr" => (),
-            "w:pPr" => shape(child, &[], false)?,
+            "w:pPr" => (),
             // UI metadata, revision-session ID, and link/next declarations do
             // not apply any formatting to an already selected paragraph.
             "w:name" | "w:aliases" | "w:next" | "w:link" | "w:autoRedefine" | "w:hidden"
@@ -418,15 +444,16 @@ fn paragraph_style_data(
             _ => return Err(format!("unsupported {} in w:style", child.name)),
         }
     }
-    one(style, "w:pPr")?;
-    Ok((base, run))
+    let (spacing, _) = inherited_paragraph_properties(one(style, "w:pPr")?, allow_spacing, false)?;
+    Ok((base, StyleOverrides { run, spacing }))
 }
 
 fn document_default_properties(
     defaults: &Node,
     inherited_faces: InheritedFaces,
     allow_hyphenation_suppression: bool,
-) -> Check<(RunOverrides<'_>, bool)> {
+    allow_spacing: bool,
+) -> Check<(StyleOverrides<'_>, bool)> {
     shape(defaults, &[], true)?;
     let run = one(defaults, "w:rPrDefault")?;
     let paragraph = one(defaults, "w:pPrDefault")?;
@@ -443,31 +470,47 @@ fn document_default_properties(
             }
         }
     }
-    let mut suppresses_auto_hyphens = false;
-    if let Some(props) = paragraph.map(|p| one(p, "w:pPr")).transpose()?.flatten() {
-        shape(props, &[], allow_hyphenation_suppression)?;
-        for prop in props.elements() {
-            if prop.name != "w:suppressAutoHyphens" {
-                return Err(format!("unsupported {} in w:pPr", prop.name));
-            }
-            if suppresses_auto_hyphens {
-                return Err("duplicate w:suppressAutoHyphens in w:pPr".into());
-            }
-            shape(prop, &["w:val"], false)?;
-            if !prop.children.is_empty() {
-                return Err("unsupported content in w:suppressAutoHyphens".into());
-            }
-            if !matches!(prop.get("w:val"), Some("1" | "true" | "on")) {
-                return Err("w:suppressAutoHyphens requires an explicit true w:val".into());
-            }
-            suppresses_auto_hyphens = true;
-        }
-    }
+    let (spacing, suppresses_auto_hyphens) = inherited_paragraph_properties(
+        paragraph.map(|p| one(p, "w:pPr")).transpose()?.flatten(),
+        allow_spacing,
+        allow_hyphenation_suppression,
+    )?;
     let run = inherited_run_properties(
         run.map(|r| one(r, "w:rPr")).transpose()?.flatten(),
         inherited_faces,
     )?;
-    Ok((run, suppresses_auto_hyphens))
+    Ok((StyleOverrides { run, spacing }, suppresses_auto_hyphens))
+}
+
+fn inherited_paragraph_properties(
+    props: Option<&Node>,
+    allow_spacing: bool,
+    allow_hyphenation_suppression: bool,
+) -> Check<(ResolvedParagraphSpacing, bool)> {
+    let Some(props) = props else {
+        return Ok((ResolvedParagraphSpacing::default(), false));
+    };
+    shape(props, &[], allow_spacing || allow_hyphenation_suppression)?;
+    super::unique_properties(props)?;
+    let mut spacing = ResolvedParagraphSpacing::default();
+    let mut suppresses_auto_hyphens = false;
+    for prop in props.elements() {
+        match prop.name.as_str() {
+            "w:spacing" if allow_spacing => spacing = ResolvedParagraphSpacing::read(prop, false)?,
+            "w:suppressAutoHyphens" if allow_hyphenation_suppression => {
+                shape(prop, &["w:val"], false)?;
+                if !prop.children.is_empty() {
+                    return Err("unsupported content in w:suppressAutoHyphens".into());
+                }
+                if !matches!(prop.get("w:val"), Some("1" | "true" | "on")) {
+                    return Err("w:suppressAutoHyphens requires an explicit true w:val".into());
+                }
+                suppresses_auto_hyphens = true;
+            }
+            _ => return Err(format!("unsupported {} in w:pPr", prop.name)),
+        }
+    }
+    Ok((spacing, suppresses_auto_hyphens))
 }
 
 fn inherited_run_properties(

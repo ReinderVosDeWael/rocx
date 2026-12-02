@@ -164,6 +164,7 @@ def check(args, target):
         check_sectioned_rejection(session, target, TESTS / "fixtures/physical-inline-ellipse.docx")
         check_minimum_line_spacing(session, target)
         check_auto_line_spacing(target)
+        check_inherited_spacing(target)
         check_direct_underlines(session, target)
         check_direct_left_tabs(session, target)
         check_aligned_tabs(target)
@@ -1195,6 +1196,37 @@ def check_auto_line_spacing(target):
         assert set(before.namelist()) == set(after.namelist())
         assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
     check_sectioned_rejection(session, target, path)
+
+
+def check_inherited_spacing(target):
+    from docx import Document
+
+    def pages(snapshot):
+        return [json.loads(snapshot.page_json(i)) for i in range(snapshot.page_count)]
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    for suffix in ("control", "inherited"):
+        path = TESTS / "fixtures" / f"physical-inherited-spacing-{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert pages(snapshot) == [page["rows"] for page in native]
+    assert snapshot.reuse[1:] == (7, 0)
+    for para, offset in ((0, 2), (3, 9), (4, 6)):
+        caret = snapshot.caret_box(para, offset, downstream=True)
+        assert snapshot.hit_test(caret.page, caret.x, caret.top) == (para, offset)
+    caret = snapshot.caret_box(4, 6, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--inherited-spacing-edit")
+    warm = session.open_sized_section_pages(edited).geometry
+    cold = LayoutSession(FONT.read_bytes(), 768).open_sized_section_pages(edited).geometry
+    assert pages(warm) == pages(cold)
+    assert warm.reuse[2] >= 2
+    assert Document(BytesIO(edited)).paragraphs[4].text == "Nearby! edit"
+    with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+        assert set(before.namelist()) == set(after.namelist())
+        assert [n for n in before.namelist() if before.read(n) != after.read(n)] == ["word/document.xml"]
 
 
 def check_direct_underlines(session, target):
