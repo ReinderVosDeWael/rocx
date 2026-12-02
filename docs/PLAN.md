@@ -203,6 +203,16 @@ standalone Firefox consumer matched 52 SVGs and 40 diagnostics across 20
 fixtures and decoded all 52 sheets. Independent fixture readback verified
 the original and alternate packages differ only in the relationship target.
 
+On the #138 integration base (`1c3573e9`), the standalone native and Firefox
+consumer also checks default and colored margin stories: inherited part
+selection, row placement, and authored RGB in the decoded margins. The
+decimal-list witness now requires inert label pixels next to a valid body
+stop and no repeated label on a wrapped row. The existing table, note,
+image, and parity-blank witnesses are unchanged. From one clean target,
+Firefox 161 matched 59 native SVGs and 44 diagnostics across 22 fixtures,
+decoded all 59 sheets, and all 22 native renderer tests passed. This is
+layer evidence, not a viewer-fidelity or integrated-demo gate.
+
 ## Browser draft text input (Forgejo #63)
 
 On the #112 baseline `3068715`, focus a native text control at the
