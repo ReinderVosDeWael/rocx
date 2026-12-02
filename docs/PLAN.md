@@ -568,6 +568,14 @@ edit preserves the original control bytes in both fixtures and the
 template. Do not admit formatted caches until there is explicit bold face
 authority and qualified mixed-face shaping, metrics, paint, scalar stops,
 and read-only preview behavior.
+
+The [shared mixed-face design](MIXED-FACE-DESIGN.md) on exact #158
+`044eee8` pins independent DejaVu Sans Book/Bold resources with matching
+scale and vertical metrics, but different advances, ligatures and ink.
+Qualify per-glyph face identity through wrapping, hits, SVG and
+cross-host previews before admitting the scoped read-only cell and
+single-line control cases. Keep split rows and the Cambria template
+guarded. This checkpoint changes no runtime admission.
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
 are the next page-space reservation milestone. The independent fixture pair
 is schema- and relationship-validated; only the stored note text differs.
