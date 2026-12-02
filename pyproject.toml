@@ -34,6 +34,8 @@ test = [
 
 [tool.maturin]
 manifest-path = "crates/rocx-core/Cargo.toml"
+# Without a manifest cdylib, auto-detection would select the Rust CLI target.
+bindings = "pyo3"
 python-source = "python"
 module-name = "rocx._native"
 features = ["python-bindings", "pyo3/extension-module"]

@@ -3,7 +3,7 @@ const directions = new Map([
   ["ArrowDown", "down"], ["Home", "lineStart"], ["End", "lineEnd"],
 ]);
 
-// This first keyboard path is not an IME or clipboard input path.
+// The key path owns navigation and erasure; browser input events supply text.
 export function editorKey(event) {
   if (event.defaultPrevented || event.isComposing || event.metaKey ||
       ((event.ctrlKey || event.altKey) && !event.getModifierState?.("AltGraph"))) return;
@@ -11,9 +11,6 @@ export function editorKey(event) {
   if (direction) return { type: "navigate", direction, extend: event.shiftKey };
   if (event.key === "Backspace" || event.key === "Delete") {
     return { type: "edit", text: "", erase: event.key === "Backspace" ? "left" : "right" };
-  }
-  if (typeof event.key === "string" && [...event.key].length === 1 && !/[\p{Cc}\p{Cs}]/u.test(event.key)) {
-    return { type: "edit", text: event.key };
   }
 }
 

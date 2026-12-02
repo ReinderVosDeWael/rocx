@@ -31,6 +31,7 @@ const options = {
     "browser.download.dir": scratch,
     "browser.download.useDownloadDir": true,
     "browser.download.always_ask_before_handling_new_types": false,
+    "dom.events.testing.asyncClipboard": true,
   },
 };
 if (process.env.FIREFOX_BIN) options.binary = process.env.FIREFOX_BIN;
@@ -51,13 +52,19 @@ async function waitFor(check, label, ...args) {
   assert.fail(`Timed out: ${label} (${status})`);
 }
 
-const waitForInk = () => waitFor(() => {
-  const overlays = [...document.querySelectorAll('svg[data-page-renderer="svg"]')];
+const waitForInk = (page) => waitFor((page) => {
+  const overlays = [...document.querySelectorAll('svg[data-page-renderer="svg"]')]
+    .filter((overlay) => page === null || Number(overlay.dataset.page) === page);
   return overlays.length > 0 && overlays.every((overlay) => {
     const image = overlay.previousElementSibling;
     return image?.matches("img.page-ink") && image.complete && image.naturalWidth > 0;
   });
-}, "decoded Rust SVG page images");
+}, "decoded Rust SVG page images", page ?? null);
+
+async function showInkPage(page) {
+  await evaluate((page) => document.querySelector(`svg[data-page="${page}"]`).scrollIntoView({ block: "center" }), page);
+  await waitForInk(page);
+}
 
 function pagePoint(page, x, y) {
   const svg = document.querySelector(`svg[data-page="${page}"]`);
@@ -403,7 +410,15 @@ try {
   await waitForInk();
   await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
   await choose(await evaluate(pagePoint, 0, 38, 12));
-  assert.equal(await evaluate(() => document.activeElement.id), "pages");
+  const focusedAtCaret = () => {
+    const input = document.querySelector("#native-input");
+    const caret = document.querySelector(".caret");
+    if (document.activeElement !== input || !caret) return false;
+    const a = input.getBoundingClientRect(), b = caret.getBoundingClientRect();
+    return Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 &&
+      Math.abs(a.height - b.height) < 1;
+  };
+  assert.ok(await evaluate(focusedAtCaret));
   await keyboard(...[..." small wordsXY"].flatMap(tap));
   await waitFor(() => document.querySelector("#status").textContent.endsWith("scalar offset 18"),
     "a burst of direct typing reaches the rendered caret");
@@ -425,10 +440,110 @@ try {
     document.querySelector("#status").textContent.endsWith("scalar offset 16") &&
     document.querySelector(".caret") && !document.querySelector(".selection"), "typed replacement and both erase keys");
   await waitForInk();
+  assert.ok(await evaluate(focusedAtCaret), "reflow keeps browser focus at the new caret");
   assert.equal(await evaluate(() => document.querySelector("img.page-ink").src), panelInsertInk);
   await saveDownload("keyboard");
   assert.deepEqual(await readFile(join(scratch, "keyboard.docx")), await readFile(join(scratch, "insert.docx")));
   console.log("Firefox direct typing: queued edits, Shift selection, both erase keys, and exact DOCX export");
+
+  await click("#open");
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original"),
+    "original revision for paste");
+  await waitForInk();
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  await choose(await evaluate(pagePoint, 0, 38, 12));
+  await evaluate(() => { document.querySelector("#pages").style.zoom = "2"; });
+  await waitFor(focusedAtCaret, "native input follows the scaled caret");
+  await evaluate(() => { document.querySelector("#pages").style.zoom = ""; });
+  await waitFor(focusedAtCaret, "native input returns to the unscaled caret");
+  const clipboard = await session("/execute/async", "POST", {
+    args: [" small words"],
+    script: `
+      const [text, done] = arguments;
+      const input = document.activeElement;
+      window.trustedPaste = false;
+      input.addEventListener("paste", (event) => { window.trustedPaste = event.isTrusted; }, { once: true });
+      navigator.clipboard.writeText(text).then(() => done(null), (error) => done(String(error)));
+    `,
+  });
+  assert.equal(clipboard, null);
+  await keyboard(keyDown("\uE009"), ...tap("v"), keyUp("\uE009"));
+  await waitFor(() => window.trustedPaste &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 16"), "trusted Firefox clipboard paste");
+  await saveDownload("paste");
+  assert.deepEqual(await readFile(join(scratch, "paste.docx")), await readFile(join(scratch, "insert.docx")));
+
+  await choose(await evaluate(pagePoint, 0, 26, 12), await evaluate(pagePoint, 0, 18, 12));
+  await evaluate(() => {
+    const input = document.activeElement;
+    input.dispatchEvent(new CompositionEvent("compositionstart"));
+    input.value = "o";
+    input.dispatchEvent(new InputEvent("input", {
+      inputType: "insertCompositionText", isComposing: true, data: "o",
+    }));
+  });
+  assert.ok(await evaluate(() => document.querySelector("#status").textContent.includes("draft 1") &&
+    !!document.querySelector(".selection")));
+  await evaluate(() => {
+    const input = document.activeElement;
+    input.dispatchEvent(new CompositionEvent("compositionend", { data: "o\u0301" }));
+    input.dispatchEvent(new InputEvent("beforeinput", {
+      cancelable: true, inputType: "insertText", data: "o\u0301",
+    }));
+  });
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 2") &&
+    !!document.querySelector(".caret") && !document.querySelector(".selection"), "synthetic composition commit");
+  await saveDownload("composition");
+  assert.deepEqual(await readFile(join(scratch, "composition.docx")), await readFile(join(scratch, "replace.docx")));
+  console.log("Firefox trusted clipboard paste and synthetic composition events: exact DOCX exports");
+
+  await click("#open");
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original"),
+    "original revision for viewport input");
+  await showInkPage(0);
+  await choose(await evaluate(pagePoint, 0, 38, 12));
+  await applyText(" small words".repeat(24));
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 1") &&
+    document.querySelectorAll("#pages svg.page").length >= 6, "expanded editable draft");
+  await showInkPage(0);
+  const firstDraftPoint = await evaluate(pagePoint, 0, 20, 12);
+  await mouse(move(firstDraftPoint), down, up);
+  await waitFor(focusedAtCaret, "native input on the first page of the expanded draft");
+  await keyboard(...tap("\uE011")); // Home: first scalar of the rendered row.
+  await waitFor(() => !document.querySelector("#apply").disabled &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 0"),
+    "first scalar before scrolling");
+  await evaluate(() => {
+    const overlay = document.querySelector('svg[data-page="0"]');
+    const ink = overlay.previousElementSibling;
+    window.beforeEviction = {
+      overlay, ink, source: ink.currentSrc, caret: overlay.querySelector(".caret"),
+      input: document.activeElement,
+      revision: document.querySelector("#pages").dataset.revision,
+    };
+    [...document.querySelectorAll("#pages svg.page")].at(-1).scrollIntoView({ block: "center" });
+  });
+  await waitFor(() => !window.beforeEviction.ink.isConnected, "eviction of the focused first page's ink");
+  assert.ok(await evaluate(focusedAtCaret), "off-window ink eviction did not move or blur native input");
+  await showInkPage(0);
+  assert.ok(await evaluate(() => {
+    const { overlay, ink, source, caret, input, revision } = window.beforeEviction;
+    delete window.beforeEviction;
+    return overlay === document.querySelector('svg[data-page="0"]') &&
+      caret === overlay.querySelector(".caret") && document.activeElement === input &&
+      overlay.previousElementSibling !== ink && overlay.previousElementSibling.currentSrc === source &&
+      revision === document.querySelector("#pages").dataset.revision;
+  }), "fresh ink retained the existing caret, page overlay, and revision");
+  assert.ok(await evaluate(focusedAtCaret), "repaint kept native input focused at the same caret");
+  await keyboard(...tap("X"));
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 2") &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 1"),
+  "trusted typing without refocusing after eviction and repaint");
+  await waitFor(focusedAtCaret, "native input follows the post-eviction edit");
+  await click("#cancel");
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original"),
+    "discard expanded viewport draft");
+  console.log("Firefox native input: focus, caret, and trusted typing survive ink eviction and repaint");
 
   const trace = await session("/execute/async", "POST", {
     args: [traceDraftCalls.toString()],
@@ -1170,6 +1285,37 @@ try {
   assert.equal(await evaluate(presentedMedia), pngInk);
   console.log("Firefox SVG inline PNG: original bytes, decoded edges, and no text hit");
 
+  const lastPngBounds = () => {
+    const last = document.querySelector('svg[data-page="2"]');
+    const { top, width, height } = last.getBoundingClientRect();
+    const relativeTop = top - document.querySelector('svg[data-page="0"]').getBoundingClientRect().top;
+    // Subtraction after scrolling can introduce subpixel float roundoff.
+    return [relativeTop, width, height].map((value) => Math.round(value * 1000) / 1000);
+  };
+  const fullPageBounds = await evaluate(lastPngBounds);
+  await evaluate(() => {
+    window.retainedOverlay = document.querySelector('svg[data-page="2"]');
+    window.evictedInk = window.retainedOverlay.previousElementSibling;
+    // Put the scrollport before all three sheets so only the first two are
+    // prefetched. Do not change the page stack's own sizing or markup.
+    document.querySelector("main").style.paddingTop = `${innerHeight + 100}px`;
+    window.scrollTo(0, 0);
+  });
+  await waitFor(() => !window.retainedOverlay.previousElementSibling, "off-window SVG ink eviction");
+  assert.deepEqual(await evaluate(lastPngBounds), fullPageBounds, "eviction did not move or resize the sheet");
+  await evaluate(() => {
+    document.querySelector("main").style.paddingTop = "";
+    window.retainedOverlay.scrollIntoView({ block: "center" });
+  });
+  await waitForInk();
+  assert.ok(await evaluate(() => {
+    const last = document.querySelector('svg[data-page="2"]');
+    return last === window.retainedOverlay && last.previousElementSibling !== window.evictedInk;
+  }), "scrolling back decodes fresh ink without replacing the overlay");
+  assert.deepEqual(await evaluate(lastPngBounds), fullPageBounds);
+  await evaluate(() => { delete window.retainedOverlay; delete window.evictedInk; });
+  console.log("Firefox viewport: eviction and fresh ink leave the sheet's overlay and bounds unchanged");
+
   const jpegFixture = "physical-inline-jpeg.docx";
   const jpegSource = new URL(`../../../crates/rocx-layout/tests/fixtures/${jpegFixture}`, import.meta.url);
   const jpegResponse = await fetch(new URL(jpegFixture, url));
@@ -1196,6 +1342,7 @@ try {
   await click("#storyvariants");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-variant-page-stories.docx · read-only"),
     "opened first/even story DOCX");
+  await showInkPage(1);
   await waitForInk();
   const variants = await readStoryInk();
   assert.deepEqual(variants.map(groupKinds), [["header"], ["header"], ["header", "footer"], ["header"]]);
@@ -1206,6 +1353,9 @@ try {
   await click("#oddsection");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-odd-page-section.docx · read-only"),
     "opened odd-start section DOCX");
+  // Center the middle sheet so the two-page prefetch on either side covers
+  // this five-sheet fixture before comparing all of its painted pages.
+  await showInkPage(2);
   await waitForInk();
   const paritySheets = await readStoryInk();
   assert.deepEqual(paritySheets.map((s) => s.hasInk), [true, true, true, false, true]);
@@ -1469,38 +1619,36 @@ try {
   await click("#bordered");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-page-borders.docx · read-only"),
     "page-border sample");
-  await waitForInk();
-  const { edges, pixels, firstInk } = await evaluate(async () => {
-    const images = [...document.querySelectorAll("#pages img.page-ink")];
-    const pages = await Promise.all(images.map(async (image) =>
-      new DOMParser().parseFromString(await (await fetch(image.src)).text(), "image/svg+xml").documentElement));
-    const positions = pages.map((page) => {
+  const borderSamples = new Map([[0, [[288, 520], [288, 640], [512, 432]]],
+    [5, [[1184, 1140], [1184, 1312], [1400, 1072]]]]);
+  assert.equal(await evaluate(() => document.querySelectorAll("#pages svg.page").length), 6);
+  const sheets = [];
+  for (let index = 0; index < 6; index++) {
+    await showInkPage(index);
+    sheets.push(await evaluate(async (index, points) => {
+      const image = document.querySelector(`svg[data-page="${index}"]`).previousElementSibling;
+      const page = new DOMParser()
+        .parseFromString(await (await fetch(image.src)).text(), "image/svg+xml").documentElement;
       const children = [...page.children];
       const ink = children.findIndex((child) => child.localName === "g");
-      return children.flatMap((child, i) => {
+      const edges = children.flatMap((child, i) => {
         if (child.localName !== "line" && !(child.localName === "rect" && child.hasAttribute("x"))) return [];
         return [[i < ink ? "back" : "front", child.localName]];
       });
-    });
-    const sample = (page, points) => {
-      const image = images[page];
-      const [, , width, height] = pages[page].getAttribute("viewBox").split(" ").map(Number);
+      if (!points.length) return { edges, pixels: [] };
+      const [, , width, height] = page.getAttribute("viewBox").split(" ").map(Number);
       const canvas = document.createElement("canvas");
       canvas.width = image.naturalWidth * 8;
       canvas.height = image.naturalHeight * 8;
       const context = canvas.getContext("2d");
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      return points.map(([x, y]) => [...context.getImageData(
+      const pixels = points.map(([x, y]) => [...context.getImageData(
         Math.floor(x * canvas.width / width), Math.floor(y * canvas.height / height), 1, 1,
       ).data].slice(0, 3));
-    };
-    return {
-      edges: positions,
-      pixels: [sample(0, [[288, 520], [288, 640], [512, 432]]), sample(5, [[1184, 1140], [1184, 1312], [1400, 1072]])],
-      firstInk: images[0].src,
-    };
-  });
-  assert.deepEqual(edges, [
+      return { edges, pixels };
+    }, index, borderSamples.get(index) ?? []));
+  }
+  assert.deepEqual(sheets.map(({ edges }) => edges), [
     [["back", "line"], ["back", "line"], ["back", "rect"], ["back", "rect"]],
     [], [], [], [], [["front", "line"], ["front", "rect"]],
   ]);
@@ -1508,19 +1656,24 @@ try {
     [96, 96, 96], [255, 255, 255], [32, 48, 96],
     [0, 68, 136], [255, 255, 255], [136, 68, 34],
   ];
-  const actualPixels = pixels.flat();
+  const actualPixels = sheets.flatMap(({ pixels }) => pixels);
   assert.equal(actualPixels.length, expectedPixels.length);
   for (const [index, expected] of expectedPixels.entries()) {
     const actual = actualPixels[index];
     assert.ok(actual.every((channel, i) => Math.abs(channel - expected[i]) <= 20),
       `decoded border pixel ${actual} should match ${expected}`);
   }
-  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  await showInkPage(0);
+  await evaluate(() => { window.borderInk = document.querySelector('svg[data-page="0"]').previousElementSibling; });
   const borderPoint = await evaluate(pagePoint, 0, 288 / 64, 520 / 64);
   await mouse(move(borderPoint), down, up);
   await waitFor(() => document.querySelector("#status").textContent.endsWith("no text hit") &&
     !document.querySelector(".caret, .selection"), "border ink does not admit a text hit");
-  assert.equal(await evaluate(() => document.querySelector("#pages img.page-ink").src), firstInk);
+  assert.ok(await evaluate(() => {
+    const stable = document.querySelector('svg[data-page="0"]').previousElementSibling === window.borderInk;
+    delete window.borderInk;
+    return stable;
+  }));
   console.log("Firefox SVG page borders: section-local front/back ink, decoded dashes and gap, no text hit");
   const [romans, nested, letters] = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));

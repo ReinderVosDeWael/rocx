@@ -1,7 +1,9 @@
-import { PagePresentation, viewportToPage } from "./page-presentation.mjs";
+import { PageViewport, viewportToPage, watchPageViewport } from "./page-presentation.mjs";
 import { editorKey } from "./editor-keys.mjs";
 
 const pages = document.querySelector("#pages");
+const editingSurface = document.querySelector("#editing-surface");
+const nativeInput = document.querySelector("#native-input");
 const change = document.querySelector("#change");
 const open = document.querySelector("#open");
 const styled = document.querySelector("#styled");
@@ -47,9 +49,13 @@ let pointId = 0;
 let picked;
 let pointer;
 let awaitingPoint;
-const keys = [];
+let caretLine;
+let composing = false;
+let compositionCommit;
+const inputQueue = [];
 
-const presentation = new PagePresentation({
+const presentation = new PageViewport({
+  send: (request) => worker.postMessage(request),
   async prepare(markup) {
     // Use SVG image mode, not inline markup; never insert the painter's nodes.
     const image = document.createElement("img");
@@ -60,12 +66,21 @@ const presentation = new PagePresentation({
     await image.decode();
     return image;
   },
-  present(image, { page }) {
+  mount(image, { page }) {
     const view = views[page];
     view.frame.prepend(image);
     view.image = image;
+    return () => {
+      image.remove();
+      view.image = undefined;
+    };
   },
 });
+
+function refreshPageViewport() {
+  presentation.update((index) => views[index].frame.getBoundingClientRect(), window.innerHeight);
+}
+watchPageViewport(pages, refreshPageViewport);
 
 function svg(tag, attributes = {}) {
   const node = document.createElementNS(svgNS, tag);
@@ -273,6 +288,7 @@ function imagePage({ index, spec }, source) {
   frame.className = source ? "page-frame docx" : "page-frame";
   const root = svg("svg", {
     class: source ? "page docx" : "page", "data-page": index, viewBox: `0 0 ${width} ${height}`,
+    width, height, // Keep the intrinsic aspect ratio before and after ink is mounted.
     role: "img", "aria-label": `Layout page ${index + 1}`, "data-page-renderer": "svg",
   });
   const highlight = svg("g");
@@ -294,11 +310,25 @@ function syncEditor() {
     for (const button of layoutButtons) button.disabled = !!pending && pending.type !== "layout";
   }
   editor.hidden = !current?.editable;
-  pages.tabIndex = editor.hidden ? -1 : 0;
-  apply.disabled = editor.hidden || !!pending || pointer !== undefined || !picked;
+  nativeInput.disabled = editor.hidden;
+  nativeInput.tabIndex = picked ? 0 : -1;
+  apply.disabled = editor.hidden || !!pending || pointer !== undefined || !picked || composing;
   cancel.disabled = editor.hidden || !!pending || pointer !== undefined;
   download.disabled = editor.hidden || !!pending || !!pendingDownload;
 }
+
+function positionInput() {
+  const rect = caretLine?.getBoundingClientRect();
+  const surface = editingSurface.getBoundingClientRect();
+  if (rect && surface.width && surface.height) {
+    nativeInput.style.left = `${100 * (rect.left - surface.left) / surface.width}%`;
+    nativeInput.style.top = `${100 * (rect.top - surface.top) / surface.height}%`;
+    nativeInput.style.height = `${100 * rect.height / surface.height}%`;
+  } else {
+    nativeInput.style.left = nativeInput.style.top = nativeInput.style.height = "";
+  }
+}
+new ResizeObserver(positionInput).observe(editingSurface);
 
 function showGeometry({ caret, focus, selection }) {
   for (const { cursor, highlight } of views) {
@@ -310,11 +340,14 @@ function showGeometry({ caret, focus, selection }) {
       class: "selection", x: left, y: top, width: right - left, height: bottom - top,
     }));
   }
+  caretLine = undefined;
   if (caret) {
-    views[caret.page].cursor.append(svg("line", {
+    caretLine = svg("line", {
       class: "caret", x1: caret.x, x2: caret.x, y1: caret.top, y2: caret.bottom,
-    }));
+    });
+    views[caret.page].cursor.append(caretLine);
   }
+  positionInput();
   picked = focus;
   status.textContent = focus
     ? `${sourceStatus()} · paragraph ${focus.paragraph + 1} · scalar offset ${focus.offset}`
@@ -343,7 +376,9 @@ function requestLayout({
   }
   pointer = undefined;
   awaitingPoint = undefined;
-  keys.length = 0;
+  inputQueue.length = 0;
+  resetNativeInput();
+  nativeInput.blur();
   pending = { type: "layout", id: ++requestId };
   presentation.setSnapshot();
   diagnostic.textContent = "";
@@ -359,7 +394,8 @@ function fail(message) {
   status.textContent = `Layout demo error: ${message}`;
   for (const button of layoutButtons) button.disabled = true;
   current = undefined;
-  keys.length = 0;
+  inputQueue.length = 0;
+  resetNativeInput();
   presentation.setSnapshot();
   unpaintedLayout = pendingDownload = undefined;
   syncEditor();
@@ -393,16 +429,20 @@ function paintLayout(data) {
   unpaintedLayout = pending = picked = undefined;
   replace.value = "";
   if (data.geometry) showGeometry(data.geometry);
-  else syncEditor();
+  else {
+    caretLine = undefined;
+    positionInput();
+    syncEditor();
+  }
   resumePagePresentation();
-  sendNextKey();
+  sendNextInput();
 }
 
 function resumePagePresentation() {
-  presentation.setSnapshot(current && { layoutId: current.id, revision: current.revision, pageCount: views.length });
-  for (const [index, view] of views.entries()) {
-    if (view.frame && !view.image) worker.postMessage(presentation.request(index));
-  }
+  presentation.setSnapshot(current && {
+    layoutId: current.id, revision: current.revision, pageCount: views[0]?.frame ? views.length : 0,
+  });
+  refreshPageViewport();
 }
 
 function showDiagnostic({ source, focus, message }) {
@@ -450,20 +490,20 @@ worker.addEventListener("message", ({ data }) => {
       diagnostic.textContent = "No text changed.";
       syncEditor();
       resumePagePresentation();
-      sendNextKey();
+      sendNextInput();
     } else if (data.type === "navigation" && pending?.type === "navigate" &&
                data.id === pending.id && isCurrent(data)) {
       pending = undefined;
       showGeometry(data);
-      sendNextKey();
+      sendNextInput();
     } else if (data.type === "page-svg") {
       presentation.accept(data).catch((error) => {
-        if (!pending && isCurrent(data)) fail(`SVG page ${data.page + 1}: ${error.message}`);
+        if (isCurrent(data)) fail(`SVG page ${data.page + 1}: ${error.message}`);
       });
     } else if (data.type === "point" && !pending && isCurrent(data) && data.id === pointId) {
       awaitingPoint = undefined;
       showGeometry(data);
-      sendNextKey();
+      sendNextInput();
     } else if (data.type === "download" && matchesDownload(data)) {
       pendingDownload = undefined;
       syncEditor();
@@ -480,13 +520,16 @@ worker.addEventListener("message", ({ data }) => {
                  (!pending && isCurrent(data) && data.request === "point" && data.id === pointId)) {
         const restore = data.request === "layout" && unpaintedLayout;
         const wasPending = !!pending;
-        keys.length = 0;
+        // A rejected edit/navigation leaves the worker caret and revision
+        // intact. The next queued command can still use them.
+        if (data.request === "point" || data.request === "layout") inputQueue.length = 0;
         awaitingPoint = undefined;
         if (restore) paintLayout(unpaintedLayout);
         showDiagnostic(data);
         pending = undefined;
         syncEditor();
         if (wasPending && !restore) resumePagePresentation();
+        sendNextInput();
       }
     }
   } catch (error) {
@@ -533,27 +576,91 @@ function sendCommand(command) {
   });
 }
 
-function sendNextKey() {
+function sendNextInput() {
   if (awaitingPoint !== undefined || pending || pointer !== undefined) return;
   if (!current?.editable || !picked) {
-    keys.length = 0;
-  } else if (keys.length) {
-    sendCommand(keys.shift());
+    inputQueue.length = 0;
+  } else if (inputQueue.length) {
+    sendCommand(inputQueue.shift());
   }
 }
 
-pages.addEventListener("keydown", (event) => {
-  if (!current?.editable || pointer !== undefined ||
-      (pending && pending.type !== "edit" && pending.type !== "navigate")) return;
-  if (!picked && awaitingPoint === undefined) return;
+function acceptsInput() {
+  return document.activeElement === nativeInput && current?.editable && pointer === undefined &&
+    (!pending || pending.type === "edit" || pending.type === "navigate") &&
+    (picked || awaitingPoint !== undefined);
+}
+
+function enqueueInput(command) {
+  inputQueue.push(command);
+  sendNextInput();
+}
+
+function resetNativeInput() {
+  composing = false;
+  compositionCommit = undefined;
+  nativeInput.value = "";
+}
+
+nativeInput.addEventListener("blur", () => {
+  resetNativeInput();
+  syncEditor();
+});
+nativeInput.addEventListener("keydown", (event) => {
+  compositionCommit = undefined;
+  if (!acceptsInput() || composing) return;
   const command = editorKey(event);
   if (!command) return;
   event.preventDefault();
-  keys.push(command);
-  sendNextKey();
+  enqueueInput(command);
+});
+nativeInput.addEventListener("paste", (event) => {
+  event.preventDefault();
+  compositionCommit = undefined;
+  const text = event.clipboardData?.getData("text/plain");
+  if (text && !composing && acceptsInput()) enqueueInput({ type: "edit", text });
+});
+nativeInput.addEventListener("compositionstart", () => {
+  compositionCommit = undefined;
+  composing = !!acceptsInput();
+  syncEditor();
+});
+nativeInput.addEventListener("compositionend", ({ data }) => {
+  const commit = composing && acceptsInput() && data;
+  resetNativeInput();
+  syncEditor();
+  if (!commit) return;
+  // Some event sequences expose the same commit again as insertText.
+  // Keep a one-shot fence for the immediate follow-up, not later typing.
+  const fence = compositionCommit = { data };
+  setTimeout(() => {
+    if (compositionCommit === fence) compositionCommit = undefined;
+  }, 0);
+  enqueueInput({ type: "edit", text: data });
+});
+
+function insertBrowserText(event) {
+  const duplicate = compositionCommit && compositionCommit.data === event.data;
+  compositionCommit = undefined;
+  if (!duplicate && !event.isComposing && event.data && acceptsInput()) {
+    enqueueInput({ type: "edit", text: event.data });
+  }
+}
+
+nativeInput.addEventListener("beforeinput", (event) => {
+  if (composing || event.isComposing || event.inputType === "insertCompositionText") return;
+  if (!event.cancelable) return; // Read the subsequent input event instead.
+  event.preventDefault();
+  if (event.inputType === "insertText") insertBrowserText(event);
+});
+nativeInput.addEventListener("input", (event) => {
+  if (composing || event.isComposing) return;
+  nativeInput.value = "";
+  if (event.inputType === "insertText") insertBrowserText(event);
 });
 apply.addEventListener("click", () => sendCommand({ type: "edit", text: replace.value }));
 cancel.addEventListener("click", () => {
+  resetNativeInput();
   pending = { type: "cancel", id: ++requestId };
   presentation.setSnapshot();
   diagnostic.textContent = "";
@@ -599,7 +706,14 @@ function sendPoint(event, begin) {
 
 pages.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || pointer !== undefined || !sendPoint(event, true)) return;
-  if (current.editable) pages.focus({ preventScroll: true });
+  event.preventDefault();
+  if (current.editable) {
+    if (composing) {
+      resetNativeInput();
+      nativeInput.blur();
+    }
+    nativeInput.focus({ preventScroll: true });
+  }
   pages.setPointerCapture(event.pointerId);
   pointer = event.pointerId;
   syncEditor();
@@ -612,10 +726,12 @@ pages.addEventListener("pointerup", (event) => {
   sendPoint(event, false);
   pointer = undefined;
   syncEditor();
+  sendNextInput();
 });
 pages.addEventListener("lostpointercapture", (event) => {
   if (event.pointerId === pointer) {
     pointer = undefined;
     syncEditor();
+    sendNextInput();
   }
 });

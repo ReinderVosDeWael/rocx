@@ -93,9 +93,14 @@ pub(super) fn complex<'a>(
         })
         .collect::<Result<String, _>>()?;
     if !matches!(code.get("xml:space"), None | Some("preserve" | "default"))
-        || !matches!(instruction.trim(), "DATE" | "TIME")
+        || !matches!(
+            instruction.trim(),
+            "DATE" | "TIME" | "AUTHOR" | "TITLE" | "SUBJECT"
+        )
     {
-        return Err("complex field requires a bare DATE or TIME instruction".into());
+        return Err(
+            "complex field requires a bare DATE, TIME, AUTHOR, TITLE or SUBJECT instruction".into(),
+        );
     }
     marker(remaining.next().ok_or_else(missing)?, "separate")?;
     let mut text = String::new();
@@ -266,5 +271,119 @@ mod tests {
                 "{markup}"
             );
         }
+    }
+
+    #[test]
+    fn complex_metadata_field_is_a_cache_not_a_metadata_query_or_setter() {
+        let span = |instruction: &str, dirty: &str, cache: &str| {
+            Node::parse(
+                format!(
+                    "<w:p xmlns:w='{}'>\
+                     <w:r><w:fldChar w:fldCharType='begin' w:dirty='{dirty}'/></w:r>\
+                     <w:r><w:instrText> {instruction} </w:instrText></w:r>\
+                     <w:r><w:fldChar w:fldCharType='separate'/></w:r>\
+                     {cache}<w:r><w:fldChar w:fldCharType='end'/></w:r></w:p>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let qualify = |p: &Node| complex(p.elements().next().unwrap(), p.elements().skip(1));
+        const CACHE: &str = "<w:r><w:t>Snapshot</w:t></w:r>";
+        for instruction in ["AUTHOR", "TITLE", "SUBJECT"] {
+            assert_eq!(
+                qualify(&span(instruction, "0", CACHE)),
+                Ok((5, "Snapshot".into()))
+            );
+        }
+        for instruction in [
+            "AUTHOR NewAuthor",
+            "TITLE \\* MERGEFORMAT",
+            "SUBJECT Extra",
+            "DOCPROPERTY Title",
+            "PAGE",
+            "NUMPAGES",
+        ] {
+            assert!(
+                qualify(&span(instruction, "0", CACHE))
+                    .unwrap_err()
+                    .contains("requires a bare")
+            );
+        }
+        assert_eq!(
+            qualify(&span("AUTHOR", "1", CACHE)).unwrap_err(),
+            "complex field requires a clean stored result"
+        );
+        let nested_cache = format!(
+            "<w:r><w:fldChar w:fldCharType='begin'/></w:r>\
+             <w:r><w:instrText>TITLE</w:instrText></w:r>\
+             <w:r><w:fldChar w:fldCharType='separate'/></w:r>\
+             {CACHE}<w:r><w:fldChar w:fldCharType='end'/></w:r>"
+        );
+        assert_eq!(
+            qualify(&span("AUTHOR", "0", &nested_cache)).unwrap_err(),
+            "complex field requires an empty end marker"
+        );
+        let rich = span(
+            "AUTHOR",
+            "0",
+            "<w:r><w:rPr><w:b/></w:rPr><w:t>x</w:t></w:r>",
+        );
+        assert_eq!(
+            qualify(&rich).unwrap_err(),
+            "expected ordinary unformatted stored text"
+        );
+    }
+
+    #[test]
+    fn authored_locked_complex_metadata_field_uses_the_declared_cache() {
+        use crate::editor::ImportedDocument;
+        use crate::ooxml::WordParts;
+        use crate::{
+            Document, Field, FieldForm, FieldInstruction, FieldProperties, Paragraph, Section,
+            TextRun,
+        };
+        use futures_executor::block_on;
+
+        let render = |form| {
+            let field = Field::new(
+                FieldInstruction::raw(" TITLE ").unwrap(),
+                vec![TextRun::new("[saved title cache]").into()],
+            )
+            .with_properties(FieldProperties {
+                form,
+                dirty: Some(false),
+                locked: Some(true),
+            });
+            let paragraph =
+                Paragraph::from_children(vec![TextRun::new("See ").into(), field.into()]);
+            let docx = block_on(
+                Document::new(vec![Section::new(vec![paragraph.into()]).into()]).resolve(),
+            )
+            .unwrap()
+            .to_docx()
+            .unwrap();
+            let doc = ImportedDocument::open(&docx).unwrap();
+            doc.package.word(&doc.main).unwrap()
+        };
+        let compiled = render(FieldForm::Complex);
+        let body =
+            super::super::verify_document_profile(&compiled, Profile::SectionedTableFlow).unwrap();
+        let stored = collect(body);
+        assert_eq!(stored.len(), 1);
+        let [field] = stored[0].as_slice() else {
+            panic!("expected one stored field");
+        };
+        assert_eq!(field.inline_index, 1);
+        assert_eq!(field.kind, StoredInlineKind::ComplexField { run_count: 5 });
+        assert_eq!(field.text, "[saved title cache]");
+        assert!(
+            super::super::verify_document_profile(
+                &render(FieldForm::Simple),
+                Profile::SectionedTableFlow
+            )
+            .is_err()
+        );
     }
 }

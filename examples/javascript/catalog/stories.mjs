@@ -107,6 +107,11 @@ export async function storyBlocks(image) {
     }
   }
   blocks.push(para([
+    text("Clean complex TITLE field (stored text only): "),
+    field({ kind: "raw", text: " TITLE " }, [text("[saved title cache]")],
+      { form: "complex", dirty: false, locked: true }),
+  ]));
+  blocks.push(para([
     text("Nested cached field (outer complex locked=true): "),
     field({ kind: "raw", text: " IF 1 = 1 " }, [field({ kind: "page" }, [text("[nested PAGE cache]")])],
       { form: "complex", dirty: false, locked: true }),

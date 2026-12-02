@@ -1,4 +1,10 @@
-# LibreOffice Writer corpus pair (#158)
+# Application corpus: Writer exports and repository controls
+
+[Forgejo #13](http://forgejo.home/reinder/rocx/issues/13) continues the
+[original Writer corpus work](https://github.com/ReinderVosDeWael/rocx/pull/160).
+This directory has no Microsoft Word-authored reference document.
+
+## Writer provenance
 
 `writer-single-column.docx` and `writer-two-columns.docx` are unmodified Writer
 exports of the matching flat ODF sources. The repository authored the sources
@@ -21,43 +27,31 @@ No third-party documents or embedded fonts are included.
 | `writer-single-column.docx` | `31b3685b27e1df49161741be2c36225d2e7ba6e0f94c9c133509818f9264f523` |
 | `writer-two-columns.docx` | `750625eed975047ab481e816ca07866f9daf98c92fe70de0d3f375dbbefacc8f` |
 
-## Export replay
+## Reproduce the checks
 
-From this directory, use the same Writer version. Export to scratch so the
-original fixture bytes are not overwritten.
+From the repository root, use the pinned Writer build above, `python-docx`
+1.2.0, and the pinned Transitional schemas used by
+[`validate_ooxml.py`](../../../../../tools/validate_ooxml.py). The script
+uses a fresh scratch profile for each export and writes edited copies to
+scratch, never over the originals.
 
 ```sh
-set -eu
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/rocx-writer.XXXXXX")
-trap 'rm -r -- "$scratch"' EXIT
-for name in writer-single-column writer-two-columns; do
-  LC_ALL=C.UTF-8 TZ=UTC libreoffice \
-    "-env:UserInstallation=file://$scratch/profile-$name" --headless \
-    --convert-to 'docx:Office Open XML Text' --outdir "$scratch" "$PWD/$name.fodt"
-done
-/repositories/rocx/.venv/bin/python -B - "$scratch" <<'PY'
-from pathlib import Path
-import sys
-from zipfile import ZipFile
-
-for name in ("writer-single-column.docx", "writer-two-columns.docx"):
-    with ZipFile(name) as original, ZipFile(Path(sys.argv[1]) / name) as replay:
-        assert sorted(original.namelist()) == sorted(replay.namelist())
-        assert all(original.read(p) == replay.read(p) for p in original.namelist())
-        print(f"{name}: {len(original.namelist())} identical part payloads")
-PY
+export CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+cargo build --locked -p rocx-layout --example next_page_sections
+cargo build --locked -p rocx --bin rocx
+cargo test --locked -p rocx-layout --test application_corpus
+python -uB crates/rocx-layout/tests/fixtures/application-corpus/check.py \
+  --schema-dir "$ROCX_SCHEMA_DIR"
 ```
 
 Both replays matched all 10 package payloads byte-for-byte. Complete ZIP
 bytes and ZIP entry timestamps differed; fixture hashes identify the retained
 exports, not a byte-for-byte replay contract.
 
-## Independent readback and native probe
+## Independent readback and ordinary editor evidence
 
-`python-docx` 1.2.0 read one section and these three body paragraphs in each
-original. Replacing the third paragraph's sole plain run, saving in memory,
-and reopening read back the replacement without changing the other two
-paragraphs. The in-memory rewrite is not a fixture.
+`python-docx` 1.2.0 read one section and these three body paragraphs in both
+originals and both replays:
 
 1. `The orchard gate opens at dawn.`
 2. `The next sheet starts here.`
@@ -66,38 +60,77 @@ paragraphs. The in-memory rewrite is not a fixture.
 Direct ZIP/XML inspection found exactly one `w:br w:type="page"` in each
 original, as the last run of paragraph 1 (not `w:pageBreakBefore` on paragraph
 2). The single-column section omits `w:cols` (one column by default); the
-two-column section has `w:num="2"`, `w:equalWidth="true"`, and `w:space="340"`.
+two-column section has `w:num="2"`, `w:equalWidth="true"`, `w:space="340"`,
+and `w:sep="false"`.
 Removing that element in memory makes canonical `word/document.xml` identical
 between the files; all other part payloads already match.
 
-From the repository root, the pinned Transitional schema/OPC validator passed
-both originals, each with six schema-covered parts:
+The ordinary `rocx` editor CLI saved a copy with the third paragraph changed
+to `Edited orchard sentinel.` in each original. Independent `python-docx`
+readback found precisely that change. Only `word/document.xml` changed; after
+restoring that text in memory, its canonical XML tree matches the original.
+The pinned Transitional schema and OPC validator passed for both originals
+and both edited copies (six schema-covered parts each). These outputs are
+not corpus inputs or layout preview exports.
 
-```sh
-/repositories/rocx/.venv/bin/python -B tools/validate_ooxml.py \
-  --schema-dir /tmp/rocx-validation-schemas \
-  crates/rocx-layout/tests/fixtures/application-corpus/writer-single-column.docx \
-  crates/rocx-layout/tests/fixtures/application-corpus/writer-two-columns.docx
-```
-
-Native geometry probe, from repository root:
-
-```sh
-for name in writer-single-column writer-two-columns; do
-  printf '%s: ' "$name"
-  /repositories/rocx/target/debug/examples/next_page_sections \
-    crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf \
-    "crates/rocx-layout/tests/fixtures/application-corpus/$name.docx"
-  printf 'exit=%s\n' "$?"
-done
-```
-
-| Original | First native result |
+| Ordinary-editor output (checked, not retained) | Observed SHA-256 |
 | --- | --- |
-| `writer-single-column.docx` | Exit 1: `Error: "section 0: unsupported gridCharSpace"` |
-| `writer-two-columns.docx` | Exit 1: `Error: "section 0: unsupported columnCount"` |
+| Single-column save copy | `01ef10928e025ceb15195ef49554b116facb48662b8066b2f47bdef82014cff8` |
+| Two-column save copy | `a8de88c5bc3275ad4848eaaff45d21ad9919dbc88c840bca27c4c4ce7eb0a135` |
 
-Both contain Writer's `w:docGrid` with `w:type="default"`, `w:linePitch="600"`,
-and `w:charSpace="32768"`. These are first observed rejections only, not an
-inventory of all unsupported markup; neither result qualifies native layout
-or editing for its source.
+## Inherited font probe (#45)
+
+`writer-inherited-fonts.docx` is a **derivative**, not an unmodified Writer
+export. It retains Writer's literal inherited font declarations in
+`docDefaults` and `Normal`, the body text, section settings, and package
+payloads outside the main and styles parts. The generator removes unrelated
+formatting from the two active inherited layers, rewrites explicit LTR
+`start` to `left`, and expresses the physical page break as `pageBreakBefore`
+on the next paragraph. Those adjustments isolate font admission from
+unrelated guards. The control, `writer-inherited-fonts-latin-only.docx`,
+removes only `eastAsia` and `cs` from those two active font declarations.
+Unused styles are unchanged.
+
+With the pinned DejaVu Sans bytes supplied under the authored name, both
+probes produce the same two sheets and scalar hits. The non-Latin slot
+names are absent from the font catalog. Previewing an ASCII insertion
+keeps the inherited style payload intact. Reopening with a CJK, Devanagari,
+RTL, or accented Latin insertion fails the font-slot profile before any
+geometry is returned. These rejections do not classify those texts as the
+same script; the profile deliberately does not route any of them.
+In this face opening, the untouched single-column export first rejects
+`w:jc="start"` and the untouched two-column export first rejects `columnCount`.
+
+Reproduce and verify both derivatives with `python-docx` and `lxml`:
+
+```sh
+python -B crates/rocx-layout/tests/fixtures/application-corpus/generate_writer_inherited_fonts.py --check
+```
+
+## Admission, not pagination fidelity
+
+First observed native result for `open_sized_section_pages` with the pinned
+DejaVu Sans fixture font, on the `f470652` baseline. A rejection produces no
+geometry and is not an inventory of all incompatible properties.
+
+| Input | Producer evidence | First result |
+| --- | --- | --- |
+| Writer single-column original, replay, and edit | Pinned Writer replay above | `styles: unsupported inherited run property w:rFonts` |
+| Writer two-column original, replay, and edit | Pinned Writer replay above | `styles: unsupported inherited run property w:rFonts` |
+| [Bundled default](../../../../rocx-core/assets/README.md) | python-docx 1.2.0 and repository `w:zoom` correction | `section 0: empty section range is unsupported` |
+| [Branded report template](../../../../../docs/website/branded_report_template.docx) | [Repository generator](../../../../../examples/branded_report_template.py) and python-docx 1.2.0 lock at `b4591c4` | `styles: unsupported w:spacing in w:pPr` |
+| [Two-level list control](../two-level-lists.md) | Independent python-docx fixture generator; not Writer or Word | Supported synthetic snapshot: two sheets and seven labels |
+
+The original Writer baseline rejected `gridCharSpace` (single column) and
+`columnCount` (two columns). Those are historical observations, not the
+current first diagnostics. Focused installed Python 3.15.2 and Node/Wasm
+tests matched the retained Writer originals' diagnostics with native Rust
+and verified label placement and full preview bytes for the supported
+synthetic list control. The control is not evidence of layout fidelity in
+an authoring app. The repository templates' application metadata does not
+prove Word authorship.
+
+Still missing: an admitted application-authored snapshot and a Microsoft Word
+runner with positively identified Word-authored input and captured reference
+layout. Writer replay, admission, host parity, and ordinary editor preservation
+cannot substitute for those checks.

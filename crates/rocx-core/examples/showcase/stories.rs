@@ -364,6 +364,22 @@ pub fn blocks(out: &mut BlockChildren) -> Result<()> {
     }
     out.push(
         Paragraph::from_children(vec![
+            TextRun::new("Clean complex TITLE field (stored text only): ").into(),
+            Field::new(
+                FieldInstruction::raw(" TITLE ")?,
+                vec![TextRun::new("[saved title cache]").into()],
+            )
+            .with_properties(FieldProperties {
+                form: FieldForm::Complex,
+                dirty: Some(false),
+                locked: Some(true),
+            })
+            .into(),
+        ])
+        .into(),
+    );
+    out.push(
+        Paragraph::from_children(vec![
             TextRun::new("Nested cached field (outer complex locked=true): ").into(),
             Field::new(
                 FieldInstruction::raw(" IF 1 = 1 ")?,
