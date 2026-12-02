@@ -52,6 +52,8 @@ The explicit left-tab fixtures compare selectable, glyphless advances
 and shape reuse after moving one declared stop.
 The simple-field fixtures render stored text without evaluating the
 instruction and keep the field paragraph read-only.
+The tracked-text fixtures display inserted but not deleted text,
+without accepting or rejecting the package revisions.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

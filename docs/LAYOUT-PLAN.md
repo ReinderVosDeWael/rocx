@@ -356,6 +356,16 @@ ordinary scalar text without evaluating the instruction. Mark their
 paragraphs read-only and keep instruction-only changes out of layout
 keys. Reject nested, complex, dirty, and out-of-profile fields.
 
+For [#143](https://github.com/ReinderVosDeWael/rocx/issues/143), show
+plain direct insertions and omit direct deletions in the final-text
+view. Scalar coordinates count only displayed text. Mark paragraphs
+with revisions read-only and leave all revision markup in the package.
+
+For [#145](https://github.com/ReinderVosDeWael/rocx/issues/145), start
+with unbound direct inline plain-text controls. Render stored text and
+refuse preview edits in their paragraphs. Do not resolve custom XML
+bindings or placeholders; leave control metadata out of layout keys.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break
