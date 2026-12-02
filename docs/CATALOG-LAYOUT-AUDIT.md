@@ -402,6 +402,47 @@ opening still first rejects `styles: unsupported inherited run property
 w:rFonts`. None of the archives published geometry or paint, and the
 five SHA-256 values above are unchanged.
 
+## Named inherited script-size checkpoint (#45)
+
+On exact #152 `d7e0572c`, the sectioned named-face opener retains a valid
+inherited `w:szCs` from document defaults or selected paragraph-style
+ancestry, but only when each affected paragraph contains printable ASCII.
+Ordinary line breaks and empty rows do not select a script; neither a
+direct Latin size nor a Latin face override cancels the inherited guard.
+The same check runs for every referenced header and footer part, including
+variants that the current section settings never paint. Direct sizes for
+complex scripts, language-driven behavior, theme fonts, hints and forced
+script formatting are not modeled.
+
+The [independent python-docx fixtures](../crates/rocx-layout/tests/fixtures/generate_named_script_size.py)
+add a distinct 45 pt complex-script size to either document defaults or
+the selected style cascade, changing only `word/styles.xml`. The two
+positives match the control's Latin body and story glyphs, empty row
+metrics, page geometry, body scalar hits, and exact SVG ink. The four
+sheets cover all six first/even/default header and footer slots, one
+inherited header and an aliased footer in the second section. A Hebrew
+body run and a Hebrew run in a dormant first footer reject, as does direct
+`w:cs` in an otherwise ASCII header. An ASCII preview changes only
+`word/document.xml`; a non-ASCII edit can be exported as an ordinary
+transaction but the resulting file is not eligible for this layout.
+
+LibreOffice Writer 25.8.7.3's PDF extraction produced identical page and
+word boxes for the printable-ASCII trio. A scratch control kept the
+Hebrew glyph and removed only `w:szCs` from styles: the extracted glyph
+box was 12 pt tall without the declaration and 54 pt with it. This is a
+property-use witness, not a claim of Word fidelity or matching rocx and
+Writer pagination.
+
+The five unchanged archives reproduce the SHA-256 values listed above.
+Native Rust, installed Python and Node/Wasm now report
+`styles: unsupported inherited run property w:lang` for all five in the
+named opener. The whitelist still checks unsupported children before
+checking the attributes of `w:rFonts`, so this does not qualify theme
+fonts or Cambria metrics. The sized opening still rejects inherited
+`w:rFonts`. No catalog publishes geometry or paint. To repeat all three
+hosts with the unchanged downloads, pass `--wasm-glue /path/to/rocx.js`
+to `tools/probe_catalog_fonts.py` in the environment below.
+
 ## Reproduce
 
 Use the versions in `.python-version` and `.nvmrc`, stable Rust with

@@ -29,7 +29,8 @@ FONTS = {
     W + "cstheme": "minorBidi",
 }
 SIZED_ERROR = "styles: unsupported inherited run property w:rFonts"
-NAMED_ERROR = "styles: unsupported inherited run property w:szCs"
+NAMED_ERROR = "styles: unsupported inherited run property w:lang"
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def inspect(path):
@@ -129,8 +130,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("catalog_dir", type=Path, help="existing all_features-rust.*.docx outputs")
     parser.add_argument("--example-dir", type=Path, default=Path("target/debug/examples"))
+    parser.add_argument("--wasm-glue", type=Path, help="also verify installed Python and Wasm admission")
     args = parser.parse_args()
-    fonts = Path(__file__).resolve().parents[1] / "crates/rocx-layout/tests/fonts"
+    fonts = ROOT / "crates/rocx-layout/tests/fonts"
     primary = fonts / "DejaVuSans-subset.ttf"
     alternate = fonts / "NotoSans-subset.ttf"
     artifacts = [args.catalog_dir / f"all_features-rust.{name}.docx" for name in VARIANTS]
@@ -149,7 +151,39 @@ def main():
         assert result["status"] == "rejected" and result["diagnostic"] == SIZED_ERROR
         assert named == NAMED_ERROR
         report[name] = {**details, "sized": result["diagnostic"], "named": named}
+    if args.wasm_glue:
+        check_consumers(args.wasm_glue, primary, alternate, artifacts)
+        report = {"hosts": ["native Rust", "installed Python", "Node/Wasm"], "variants": report}
     print(json.dumps(report, indent=2))
+
+
+def check_consumers(glue, primary, alternate, artifacts):
+    from rocx_layout import LayoutSession
+
+    for extra, expected in (([], SIZED_ERROR), (["--named", alternate], NAMED_ERROR)):
+        wasm = json.loads(subprocess.check_output([
+            "node", ROOT / "javascript/experimental-layout/catalog-admission.mjs",
+            glue, primary, *extra, *artifacts,
+        ]))
+        assert wasm == [
+            {"artifact": str(path), "status": "rejected", "diagnostic": expected} for path in artifacts
+        ]
+        for path in artifacts:
+            if extra:
+                session = LayoutSession.with_direct_fonts(
+                    "DejaVu Sans", primary.read_bytes(),
+                    "Layout Alternate", alternate.read_bytes(), 768,
+                )
+                open_doc = session.open_direct_font_section_pages
+            else:
+                session = LayoutSession(primary.read_bytes(), 768)
+                open_doc = session.open_sized_section_pages
+            try:
+                open_doc(path.read_bytes())
+            except ValueError as error:
+                assert str(error) == expected, (path, error)
+            else:
+                raise AssertionError(f"{path} unexpectedly admitted")
 
 
 if __name__ == "__main__":

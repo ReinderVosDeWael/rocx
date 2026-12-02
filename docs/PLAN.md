@@ -748,6 +748,20 @@ Independent fixture readback and
 Transitional schema and OPC validation passed for all four inputs and the
 exact cross-host preview.
 
+On exact #152 `d7e0572c`, the [#45 inherited script-size checkpoint](CATALOG-LAYOUT-AUDIT.md#named-inherited-script-size-checkpoint-45)
+admits well-formed inherited `w:szCs` only in the sectioned named-face
+opening and only for affected printable-ASCII paragraphs. Document defaults
+and selected paragraph-style ancestry are checked in the body and every
+referenced margin story, including dormant variants. Only `w:sz` contributes
+to geometry. Keep actual script sizes, direct `w:szCs`, script forcing,
+`w:lang` and theme fonts guarded. The five untouched catalogs advance to
+`styles: unsupported inherited run property w:lang` in the named opener;
+the sized opener still rejects inherited `w:rFonts`. No catalog opens.
+Local verification passed 138 bridge-enabled tests, 258 layout and renderer
+tests, 11 focused Rust 1.88 tests, Clippy, installed CPython 3.15.2 parity
+and 79 Node 26.13.1/Wasm cases. All six fixtures and both ASCII previews
+passed independent Transitional schema and OPC validation.
+
 Forgejo [#13](http://forgejo.home/reinder/rocx/issues/13), on the exact
 `dca9f42` integration base: the untouched single-column export first rejects
 inherited `w:rFonts` in the sized section opener and logical `start` alignment

@@ -31,6 +31,106 @@ fn catalog() -> LayoutSession {
 }
 
 #[test]
+fn inherited_complex_size_leaves_body_and_margin_geometry_and_hits_unchanged() {
+    let mut engine = catalog();
+    let control = engine
+        .open_direct_font_section_pages(include_bytes!(
+            "fixtures/physical-named-script-size-control.docx"
+        ))
+        .unwrap();
+    let a = control.geometry();
+    for input in [
+        include_bytes!("fixtures/physical-named-script-size-defaults.docx").as_slice(),
+        include_bytes!("fixtures/physical-named-script-size-style.docx").as_slice(),
+    ] {
+        let opened = engine.open_direct_font_section_pages(input).unwrap();
+        let b = opened.geometry();
+        assert_eq!(a.rows, b.rows);
+        assert_eq!(a.layout.paragraphs, b.layout.paragraphs);
+        assert_eq!(b.layout.reuse.page_hits, 4);
+        assert_eq!(b.paragraph_font_slot(0), Some(1));
+        for paragraph in 0..9 {
+            // Paragraph 1 is empty; its sole stop still has Latin metrics.
+            for offset in 0..=if paragraph == 1 { 0 } else { 5 } {
+                let point = TextPoint { paragraph, offset };
+                let caret = b.caret_box(point, Affinity::Downstream).unwrap();
+                assert_eq!(Some(caret), a.caret_box(point, Affinity::Downstream));
+                assert_eq!(
+                    b.hit_test(caret.page, caret.x, caret.top),
+                    Some((paragraph, offset))
+                );
+            }
+        }
+        for (page, header, footer) in [(0, 2, 2), (1, 3, 3), (2, 1, 1), (3, 2, 3)] {
+            for (kind, role, part) in [
+                (StoryKind::Header, "header", header),
+                (StoryKind::Footer, "footer", footer),
+            ] {
+                let story = b.page_story(page, kind).unwrap();
+                let expected = a.page_story(page, kind).unwrap();
+                assert_eq!(story.part_name.as_ref(), format!("word/{role}{part}.xml"));
+                assert_eq!(story.inherited, page == 3 && kind == StoryKind::Header);
+                assert_eq!(story.rows, expected.rows);
+                assert_eq!(story.layout.paragraphs, expected.layout.paragraphs);
+                assert_eq!(story.glyph_colors, expected.glyph_colors);
+                for row in story.rows.iter() {
+                    assert_eq!(b.hit_test(page, row.x, row.top), None);
+                }
+            }
+        }
+        let header = b.page_story(2, StoryKind::Header).unwrap();
+        assert_eq!(header.rows.last().unwrap().paragraph, 1);
+        assert!(header.layout.paragraphs[1][0].glyphs.is_empty());
+
+        let caret = b
+            .caret_box(
+                TextPoint {
+                    paragraph: 8,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        let non_ascii_edit = opened
+            .preview_insert(caret.page, caret.x, caret.top, "א")
+            .unwrap();
+        assert_eq!(
+            catalog()
+                .open_direct_font_section_pages(&non_ascii_edit)
+                .err()
+                .unwrap(),
+            "body block 8: unsupported text character U+05D0: inherited w:szCs requires printable ASCII"
+        );
+    }
+}
+
+#[test]
+fn named_complex_size_rejects_non_ascii_and_forced_script_runs() {
+    for (input, expected) in [
+        (
+            include_bytes!("fixtures/physical-named-script-size-non-ascii-body.docx").as_slice(),
+            "body block 0: unsupported text character U+05D0: inherited w:szCs requires printable ASCII",
+        ),
+        (
+            include_bytes!("fixtures/physical-named-script-size-non-ascii-dormant.docx").as_slice(),
+            "section 0 footer word/footer2.xml: word/footer2.xml block 0: unsupported text character U+05D0: inherited w:szCs requires printable ASCII",
+        ),
+        (
+            include_bytes!("fixtures/physical-named-script-size-forced.docx").as_slice(),
+            "section 0 header word/header3.xml: word/header3.xml block 0: run 0: unsupported w:cs",
+        ),
+    ] {
+        assert_eq!(
+            catalog()
+                .open_direct_font_section_pages(input)
+                .err()
+                .unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn named_body_spacing_scales_the_selected_faces_and_leaves_story_bands_unchanged() {
     let mut engine = catalog();
     let control = engine

@@ -154,14 +154,14 @@ impl<'a> SizeResolver<'a> {
         &mut self,
         paragraph: &'a Node,
         location: &str,
-    ) -> Result<(ResolvedParagraphSizes, InheritedFace<'a>)> {
+    ) -> Result<(ResolvedParagraphSizes, InheritedFont<'a>)> {
         let (sizes, defaults) = self.paragraph_with_links(paragraph, location, false)?;
         if defaults.spacing != ResolvedParagraphSpacing::default() {
             return Err(
                 unsupported(location, "inherited spacing is only supported in body flow").into(),
             );
         }
-        Ok((sizes, defaults.face))
+        Ok((sizes, defaults.font))
     }
 
     pub(super) fn sectioned_named_body_paragraph(
@@ -170,7 +170,7 @@ impl<'a> SizeResolver<'a> {
         location: &str,
     ) -> Result<(
         ResolvedParagraphSizes,
-        InheritedFace<'a>,
+        InheritedFont<'a>,
         Option<ResolvedParagraphSpacing>,
     )> {
         let (sizes, defaults) = self.paragraph_with_links(paragraph, location, false)?;
@@ -178,7 +178,7 @@ impl<'a> SizeResolver<'a> {
             .spacing
             .for_body(paragraph, true)
             .map_err(|message| unsupported(location, message))?;
-        Ok((sizes, defaults.face, spacing))
+        Ok((sizes, defaults.font, spacing))
     }
 
     fn paragraph_with_links(
@@ -240,14 +240,14 @@ fn unsupported(location: &str, message: impl Into<String>) -> Diagnostic {
 #[derive(Clone, Copy)]
 struct StyleDefaults<'a> {
     size: i32,
-    face: InheritedFace<'a>,
+    font: InheritedFont<'a>,
     spacing: ResolvedParagraphSpacing,
 }
 
 #[derive(Default)]
 struct RunOverrides<'a> {
     size: Option<i32>,
-    face: InheritedFace<'a>,
+    font: InheritedFont<'a>,
 }
 
 #[derive(Default)]
@@ -257,9 +257,10 @@ struct StyleOverrides<'a> {
 }
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct InheritedFace<'a> {
+pub(super) struct InheritedFont<'a> {
     pub(super) latin: Option<&'a str>,
     pub(super) has_inactive_slots: bool,
+    pub(super) has_complex_size: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -274,12 +275,14 @@ impl<'a> StyleOverrides<'a> {
     fn apply(self, base: StyleDefaults<'a>) -> StyleDefaults<'a> {
         StyleDefaults {
             size: self.run.size.unwrap_or(base.size),
-            face: InheritedFace {
-                latin: self.run.face.latin.or(base.face.latin),
+            font: InheritedFont {
+                latin: self.run.font.latin.or(base.font.latin),
                 // Overriding the Latin pair does not clear an ancestor's
                 // declarations for the other slots.
-                has_inactive_slots: self.run.face.has_inactive_slots
-                    || base.face.has_inactive_slots,
+                has_inactive_slots: self.run.font.has_inactive_slots
+                    || base.font.has_inactive_slots,
+                // A Latin size override cannot clear a complex-script size.
+                has_complex_size: self.run.font.has_complex_size || base.font.has_complex_size,
             },
             spacing: self.spacing.over(base.spacing),
         }
@@ -319,7 +322,7 @@ impl<'a> Catalog<'a> {
         };
         let baseline = StyleDefaults {
             size: baseline,
-            face: InheritedFace::default(),
+            font: InheritedFont::default(),
             spacing: ResolvedParagraphSpacing::default(),
         };
         let Some(root) = root else {
@@ -542,44 +545,55 @@ fn inherited_run_properties(
     };
     shape(props, &[], true)?;
     // No inherited geometry beyond w:sz and the opt-in exact Latin face.
+    // The sectioned named-face caller separately proves w:szCs is unused in
+    // each effective paragraph (body and all referenced margin stories).
     for child in props.elements() {
         match child.name.as_str() {
             "w:sz" => (),
+            "w:szCs" if matches!(inherited_faces, InheritedFaces::WithInactiveSlots) => (),
             "w:rFonts" if !matches!(inherited_faces, InheritedFaces::Disallowed) => (),
             _ => return Err(format!("unsupported inherited run property {}", child.name)),
         }
     }
     let size = run_size(props)?;
-    let face = match (one(props, "w:rFonts")?, inherited_faces) {
-        (Some(fonts), InheritedFaces::LatinOnly) => InheritedFace {
+    let mut font = match (one(props, "w:rFonts")?, inherited_faces) {
+        (Some(fonts), InheritedFaces::LatinOnly) => InheritedFont {
             latin: Some(direct_faces::declaration(fonts)?),
-            has_inactive_slots: false,
+            ..InheritedFont::default()
         },
         (Some(fonts), InheritedFaces::WithInactiveSlots) => {
             let (latin, has_inactive_slots) = direct_faces::inherited_with_inactive_slots(fonts)?;
-            InheritedFace {
+            InheritedFont {
                 latin: Some(latin),
                 has_inactive_slots,
+                ..InheritedFont::default()
             }
         }
-        _ => InheritedFace::default(),
+        _ => InheritedFont::default(),
     };
-    Ok(RunOverrides { size, face })
+    font.has_complex_size = one(props, "w:szCs")?
+        .map(half_point_size)
+        .transpose()?
+        .is_some();
+    Ok(RunOverrides { size, font })
 }
 
 fn run_size(props: &Node) -> Check<Option<i32>> {
-    one(props, "w:sz")?
-        .map(|size| {
-            shape(size, &["w:val"], false)?;
-            size.get("w:val")
-                .and_then(|value| value.parse::<i32>().ok())
-                .filter(|&value| value > 0)
-                .and_then(|value| value.checked_mul(32))
-                .ok_or_else(|| {
-                    "w:sz requires a positive half-point integer representable in 1/64 point".into()
-                })
+    one(props, "w:sz")?.map(half_point_size).transpose()
+}
+
+fn half_point_size(size: &Node) -> Check<i32> {
+    shape(size, &["w:val"], false)?;
+    size.get("w:val")
+        .and_then(|value| value.parse::<i32>().ok())
+        .filter(|&value| value > 0)
+        .and_then(|value| value.checked_mul(32))
+        .ok_or_else(|| {
+            format!(
+                "{} requires a positive half-point integer representable in 1/64 point",
+                size.name
+            )
         })
-        .transpose()
 }
 
 fn paragraph_style(paragraph: &Node) -> Check<Option<&str>> {

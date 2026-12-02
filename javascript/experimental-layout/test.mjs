@@ -2121,6 +2121,53 @@ test("named inherited spacing matches native geometry, story paint and preview b
   }
 });
 
+test("unused inherited complex sizes match native geometry, hits, ink and export", async () => {
+  const readVariant = suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-named-script-size-${suffix}.docx`, import.meta.url));
+  const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", font, "Layout Alternate", await readFile(new URL(
+      "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url)), fixture.fontSize);
+  try {
+    const control = fixture.namedScriptSizes[0];
+    for (const [index, suffix] of ["control", "defaults", "style"].entries()) {
+      session.clearCaches();
+      const source = session.openDirectFontSectionPages(await readVariant(suffix));
+      const geometry = source.geometry();
+      try {
+        checkPhysical(geometry, control.snapshot, index + 1);
+        for (const [page, expected] of control.pages.entries()) {
+          assert.equal(session.paintPageSvg(geometry, page), expected.svg);
+          for (const kind of ["header", "footer"]) {
+            const story = geometry.pageStory(page, kind);
+            assert.equal(story.partName, expected[kind].part_name);
+            for (const { x, top } of expected[kind].rows) {
+              assert.equal(geometry.hitTest(page, x, top), undefined);
+            }
+          }
+        }
+        const caret = geometry.caretBox({ paragraph: 8, offset: 2 }, "downstream");
+        assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
+          { revision: index + 1, paragraph: 8, offset: 2 });
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")],
+          fixture.namedScriptSizes[index].export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    for (const [suffix, message] of [
+      ["non-ascii-body", "body block 0: unsupported text character U+05D0: inherited w:szCs requires printable ASCII"],
+      ["non-ascii-dormant", "section 0 footer word/footer2.xml: word/footer2.xml block 0: unsupported text character U+05D0: inherited w:szCs requires printable ASCII"],
+      ["forced", "section 0 header word/header3.xml: word/header3.xml block 0: run 0: unsupported w:cs"],
+    ]) {
+      const bytes = await readVariant(suffix);
+      assert.throws(() => session.openDirectFontSectionPages(bytes), { message });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("a margin-story color boundary cannot cut a shaped cluster", async () => {
   const input = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-story-color-cluster-cut.docx", import.meta.url));

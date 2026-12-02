@@ -393,6 +393,21 @@ fn main() {
         ),
         4,
     );
+    let named_script_sizes = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-script-size-control.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-script-size-defaults.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-script-size-style.docx"
+        )
+        .as_slice(),
+    ]
+    .map(|input| named_story_fixture(font.clone(), font_size, input, 8));
     let inline_break = trailing_page_break_fixture(font.clone(), font_size);
     let justification = justification_fixture(font.clone(), font_size);
     let borders = {
@@ -523,6 +538,7 @@ fn main() {
             "namedStories": named_stories,
             "namedSpacing": named_spacing,
             "namedSpacingControl": named_spacing_control,
+            "namedScriptSizes": named_script_sizes,
             "inlineBreak": inline_break,
             "justification": justification,
             "keepNext": keep_next,
