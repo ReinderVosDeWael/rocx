@@ -8,9 +8,10 @@ same session.
 The fixed text, working-text, styled, and multi-section fixtures display
 SVG images painted by Wasm in the worker, including direct run colors and
 solid underlines, guarded page borders, and validated inline PNG/JPEG/static GIF.
-The other rich fixtures
-explicitly use the JavaScript reference painter so their layers are not
-silently omitted. A Rust painter failure on the image path is reported rather
+The fixed-grid, horizontal span, repeated-header, vertical merge, and split-row
+table fixtures also use this path. Fixtures with unmatched layers, such as link
+rectangles or alternate font faces, explicitly use the JavaScript reference
+painter. A Rust painter failure on the image path is reported rather
 than installing partial ink. The image and the interactive SVG overlay are
 separate: hit-testing, caret movement, and selection do not repaint the image.
 
@@ -233,11 +234,13 @@ it compares the served bytes and exact labels, selects the numbered body text,
 and verifies that clicks on the label ink, tab gap and left margin produce no
 body hit.
 For the [fixed-grid table fixture](../../../crates/rocx-layout/tests/fixtures/fixed-grid-table.md),
-it compares the served bytes, checks wrapped cell outlines on a table-only
-sheet, and verifies that clicks in table cells do not yield body hits.
-For the split table row fixture, it checks the shared source identity and
-nonoverlapping bands on two sheets, with no duplicate glyphs or body hits on
-continuation ink.
+it compares the served bytes, checks wrapped cell ink on a table-only sheet,
+and verifies that eviction and repaint retain the mixed sheet's ink and hit
+overlay. A real drag still selects body text after the table; clicks on cell
+ink do not yield body hits. The smoke samples pixels from the installed page
+images for horizontal spans, repeated headers, vertical merges and split rows
+as well. It checks split fragments for shared source identity, nonoverlapping
+bands, no duplicate glyphs and no body hit on continuation ink.
 For the [direct run colors fixture](../../../crates/rocx-layout/tests/fixtures/direct-run-colors.md),
 it compares the served bytes, checks colored glyphs against the row-local
 spans and observes the decoded image pixels. Dragging over colored text
