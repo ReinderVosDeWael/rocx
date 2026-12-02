@@ -28,7 +28,9 @@ Firefox checks decoded body marker and note ink, verifies note order,
 and confirms that clicks on either generated layer create no body caret.
 The shared painter draws fixed-grid table cells after list labels and before
 images, without adding body text stops. The standalone Firefox consumer
-qualifies table SVG; the demo still uses its reference painter for tables.
+qualifies table SVG across six scenes. The demo uses it for the five table
+fixtures it opens, and its Firefox smoke checks decoded cell ink, viewport
+eviction and repaint, and body-only pointer hits.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |

@@ -181,8 +181,13 @@ On the `f9071204` integration base, standalone Firefox 161 matched 49 SVGs
 and 39 renderer diagnostics across 19 fixtures, with 48 decoded raster
 checks. The six table scenes also matched native cell and fragment geometry,
 with no table text in body hits, carets or selections. The combined Node
-run passed 61 layout parity cases and 49 demo tests. The table demo remains
-on its reference painter pending integrated presentation qualification.
+run passed 61 layout parity cases and 49 demo tests. On the `bc098b1`
+integration base, the demo opts the five fully supported table sources into
+the shared SVG path and retains the reference painter for mismatched layers.
+The Firefox smoke reads the installed images and checks decoded cell pixels,
+viewport eviction and repaint, body-only selection and inert table hits.
+The full Firefox 161 smoke passed from a clean Cargo target, and all 54 demo
+Node tests passed.
 
 ## Browser draft text input (Forgejo #63)
 
