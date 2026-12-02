@@ -14,13 +14,17 @@ silently omitted. A Rust painter failure on the image path is reported rather
 than installing partial ink. The image and the interactive SVG overlay are
 separate: hit-testing, caret movement, and selection do not repaint the image.
 
-To try editing, choose **Open or reset DOCX sample**. Click the first paragraph,
-enter a string, and choose **Apply edit** to insert. Drag within that paragraph
-to replace; leave the field empty to delete a nonempty selection. **Discard
+To try editing, choose **Open or reset DOCX sample**. Click into the first
+paragraph and type directly on the rendered page. Drag or use Shift with
+an arrow key to select text. Typing replaces the selection; Backspace and
+Delete remove it, or erase one grapheme at a collapsed caret. Arrow keys
+and Home/End move the caret. You can also use the separate text field and
+**Apply edit**. **Discard
 draft edits** restores the original text in the current opening. **Download
 current DOCX** exports the draft for the revision visible at click time.
-Reopening the sample starts again from the original fixture. There is no
-arbitrary upload, keyboard editing on the page, or text copying.
+Reopening starts from the original fixture. Only the designated paragraph
+in each editable sample can change. IME, clipboard operations, undo,
+paragraph splits and merges, and arbitrary uploads aren't supported yet.
 
 Choose **Open styled DOCX sample** to see inherited 10.5 pt and direct
 19.5 pt runs on the same pages. Paragraph 3 is the draft target; mixed-size
@@ -227,6 +231,54 @@ that stale requests do not mutate or export, edits call `apply` rather than
 the package APIs, and consecutive downloads capture distinct revisions.
 It logs `apply` and `exportDocx` timings separately; the tiny fixture and
 browser clock granularity make these observations, not performance limits.
+
+## Keyboard-to-visible evidence (#64)
+
+While the demo server and GeckoDriver are running, run this separate
+headless diagnostic:
+
+```sh
+node javascript/experimental-layout/demo/keyboard-ink-proxy.mjs http://127.0.0.1:8000/
+```
+
+It inserts `X` after the working-text fixture's emoji with a trusted Firefox
+WebDriver keydown. Starting from the event timestamp, it observes the first
+animation callback where the edited revision, decoded page image source, and
+caret coordinates together match a settled control edit made through **Apply
+edit**. The control verifies that both layers differ from the original.
+This is a **browser proxy**: the callback can run before paint, the image
+source is not a displayed pixel, and headless Firefox has no physical
+presentation. The JSON report labels the timing `keydownToMatchingDomMs`;
+the revision accountant must report zero presentation samples.
+
+For an actual display run, collect a continuous, lossless frame stream from
+an accessible display path along with trusted edit inputs and the revisions
+they applied. Keep the fixture, viewport, zoom, scale, and capture geometry
+fixed within each run. Capture settled reference frames for the original
+state and every applied revision, including intermediate revisions that may
+be coalesced during the timed run. Derive separate fingerprints from the
+ink and caret pixels (for example, separate the blue caret stroke from
+neutral ink in a fixed crop of this fixture). Fingerprint each layer
+independently from pixels in the **same frame**, never from the DOM revision,
+decoded image, or a later screenshot. Save the raw recording, reference
+frames and crop settings, clock calibration/uncertainty, input log, and any
+capture drop information alongside the report. Before using results for
+acceptance, check that clock uncertainty and capture cadence are sufficient
+for the chosen latency limit.
+
+The offline [capture adapter](ink-capture.mjs) takes a JSON-compatible
+record with `inputs: [{ session, revision, at }]`,
+`references: [{ session, revision, ink, caret }]`, and
+`frames: [{ session, at, ink, caret }]`. Use an opening-specific `session`
+and one calibrated monotonic millisecond clock for `at`. This adapter
+assumes the trial only changes the opening through the listed applied edits.
+Unknown pixels or signatures shared by more than one revision remain
+unclassified; conflicting layer revisions are counted as mismatches, not
+matching frames. The report separates observed exact revisions, coalesced
+inputs, missing input, and unclassified/stale/mismatched frames. The adapter
+does not acquire frames, digest images, validate capture provenance, or
+select a latency budget. Its Node cases use synthetic signatures and
+cannot substitute for a real display run.
 
 ## Geometry flow
 

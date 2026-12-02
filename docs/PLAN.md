@@ -136,6 +136,19 @@ actions at 100% and 200% page zoom matched both soft-wrap stops and
 cross-page selection without replacing the decoded image. The smoke also
 preserved the rich reference fixtures and working-text download checks.
 
+[Keyboard-to-visible qualification (#64)](http://forgejo.home/reinder/rocx/issues/64):
+keep browser proxies separate from presentation evidence. On the #112
+head, the separate Firefox 161 headless witness matched decoded page ink
+and caret geometry at revision 4 after a trusted isolated `X` keydown
+(one animation callback, 12 ms on the browser clock, zero presentation
+samples). Full Firefox smoke also passed from a clean scratch target.
+The [display evidence procedure](../javascript/experimental-layout/demo/README.md#keyboard-to-visible-evidence-64)
+and offline adapter reuse revision accounting but do not certify actual
+presentation. This host has no accessible desktop session or calibrated
+display capture. Record real same-frame ink and caret samples and latency
+on the target display before claiming #64 acceptance; timing for bursts
+and larger editing workloads is still unmeasured.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
@@ -204,6 +217,19 @@ pair checks physical placement, body-only hits, and a one-unit clipping
 boundary; a separate one-unit pagination test checks warm/cold equality.
 The native layout suite and independent Transitional schema and OPC
 validation of both fixtures passed locally.
+The next #50 slice admits direct left, center, and right alignment of
+rectangular fixed-grid tables with whole, content-sized rows. Alignment
+translates the row, cell, and text origins within the owning section's body
+width without changing cell wrapping, pagination, or body hits. Alignment
+with spans, repeated headers, split rows, and explicit row heights remains
+guarded. This is a geometry slice; it does not change renderer support.
+The independent fixture set verifies odd-unit centering, asymmetric page
+margins, alignment-only cache invalidation, and rejection of an otherwise
+eligible row with an explicit height. The four packages pass Transitional
+schema and OPC validation. Native tests cover cold/warm equality and the
+61-case Node/Wasm suite and the installed CPython 3.15 consumer match
+native placement, diagnostics, and preview bytes. Independent Python
+readback confirms the preview retains table markup and all non-main parts.
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
@@ -315,7 +341,18 @@ rejected `w:pgNumType/@w:fmt` (page-number format, not paper size); don't
 treat that as a pagination result. Capture the exact first rejection per
 fixture before changing a guard, then advance accepted cases one property
 at a time.
-The unmodified Writer baseline now isolates `gridCharSpace` for the
+
+The [Forgejo #13 corpus record](../crates/rocx-layout/tests/fixtures/application-corpus/writer-provenance.md)
+replays both unchanged Writer exports, verifies ordinary-editor copies with
+independent `python-docx` readback and schema/OPC validation, and identifies both
+repository templates as python-docx artifacts. On `f470652` the first
+sectioned-layout rejection for both Writer exports is inherited `w:rFonts`;
+focused installed Python and Wasm checks agree with Rust. The synthetic
+two-level list control passes cross-host preview byte parity. This is not
+an application-authored layout acceptance result. An admitted Writer sample
+and a verified Microsoft Word runner and sample remain missing.
+
+Earlier admission work isolated `gridCharSpace` for the
 single-column document and `columnCount` for the two-column counterpart.
 Neither publishes geometry at this baseline. The exact diagnostics agree
 in native Rust, installed Python, and Wasm (41 parity tests passed locally).
@@ -413,6 +450,16 @@ the native mixed-size SVG byte for byte; all 44 existing layout parity
 cases, strict TypeScript, native/Wasm Clippy, and the Rust 1.88 renderer
 check passed. Independent librsvg rasters confirmed black ink on white
 paper in the mixed-size and later-section SVGs. Hosted runs are pending.
+
+[#67](http://forgejo.home/reinder/rocx/issues/67) adds a standalone
+[Firefox consumer check](RENDERER-LAYERS.md#cross-target-consumer-check-67)
+for the existing painter. Compare native/Wasm SVG, page metrics, body rows
+and renderer diagnostics, and verify decoded ink against the independent
+DOCX fixtures. Local Firefox 161 qualification covered 13 fixtures, 34
+matching SVGs, 33 raster checks and 27 matching diagnostics. The separate
+60-case native/Node Wasm layout and edit/export suite and strict TypeScript
+check passed. Rerun on the integrated #65/#66 candidate and qualify its
+table and presentation coverage before closing #67.
 
 [Guarded complex-field caches (Forgejo #52)](http://forgejo.home/reinder/rocx/issues/52)
 extend the sectioned profile to display stored plain text for direct clean

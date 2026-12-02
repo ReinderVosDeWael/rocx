@@ -369,6 +369,17 @@ the one-layout-unit pagination and clipping boundaries independently,
 compare warm and cold snapshots, and use the same fixtures to compare
 geometry, diagnostics and a following-paragraph preview across hosts.
 
+For the next [#50](http://forgejo.home/reinder/rocx/issues/50) slice, admit
+direct physical `w:tblPr/w:jc` left, center, and right only for rectangular
+fixed grids with whole, content-sized rows. Offset the grid within the
+owning section's body width by zero, half the spare width rounded down
+in layout units, or all the spare width. Offset every cell and text origin
+equally. Alignment must not change wrapping, row height, page fit, or body
+navigation; pages that contain a shifted row must not reuse stale table
+placement. Directional or inherited alignment, indentation, floating
+positioning, and alignment combined with spans, repeated headers, split
+rows, or explicit heights remain outside this slice.
+
 For [#125](https://github.com/ReinderVosDeWael/rocx/issues/125), project
 direct body run RGB colors without putting them in shaping or page keys.
 Rebuild the paint mapping from current source spans. Reject supported

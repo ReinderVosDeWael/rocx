@@ -31,7 +31,7 @@ def stage(dest):
         cli = str(local_cli) if local_cli.is_file() else None
     if not cli or subprocess.check_output([cli, "--version"], text=True).strip() != "wasm-bindgen 0.2.130":
         raise SystemExit("Install the matching CLI: cargo install wasm-bindgen-cli --version 0.2.130 --locked")
-    for name in ("index.html", "style.css", "main.mjs", "layout-worker.mjs", "page-presentation.mjs"):
+    for name in ("index.html", "style.css", "main.mjs", "layout-worker.mjs", "page-presentation.mjs", "editor-keys.mjs"):
         shutil.copyfile(EXPERIMENT / "demo" / name, dest / name)
     for prefix, filename, digest, license_name in (
         ("font", "DejaVuSans-subset.ttf", FONT_SHA, "LICENSE.txt"),
