@@ -1,17 +1,17 @@
 {
-  ".docx": {"status": "rejected", "diagnostic": "section 1: unsupported lineStart"},
-  ".template.docx": {"status": "rejected", "diagnostic": "body block 2: inline 1: unsupported inline control property w:lock"},
-  ".edited.docx": {"status": "rejected", "diagnostic": "section 1: unsupported lineStart"},
+  ".docx": {"status": "rejected", "diagnostic": "section 2: unsupported gridMode"},
+  ".template.docx": {"status": "rejected", "diagnostic": "body block 2: inline 1: expected ordinary unformatted stored text"},
+  ".edited.docx": {"status": "rejected", "diagnostic": "section 2: unsupported gridMode"},
   ".header-source.docx": {"status": "rejected", "diagnostic": "styles: unsupported w:spacing in w:pPr"},
   ".header-shared.docx": {"status": "rejected", "diagnostic": "body block 1: unsupported w:tblLook attribute w:firstColumn"},
   ".header-local.docx": {"status": "rejected", "diagnostic": "body block 1: unsupported w:tblLook attribute w:firstColumn"},
   ".header-first-shared.docx": {"status": "rejected", "diagnostic": "styles: unsupported w:spacing in w:pPr"},
   ".header-first-local.docx": {"status": "rejected", "diagnostic": "styles: unsupported w:spacing in w:pPr"},
-  ".run-text.docx": {"status": "rejected", "diagnostic": "section 1: unsupported lineStart"},
+  ".run-text.docx": {"status": "rejected", "diagnostic": "section 2: unsupported gridMode"},
   ".footer-even.docx": {"status": "rejected", "diagnostic": "styles: unsupported w:spacing in w:pPr"},
-  ".entry-text.docx": {"status": "rejected", "diagnostic": "section 1: unsupported lineStart"},
-  ".entry-edits.docx": {"status": "rejected", "diagnostic": "section 1: unsupported lineStart"},
+  ".entry-text.docx": {"status": "rejected", "diagnostic": "section 2: unsupported gridMode"},
+  ".entry-edits.docx": {"status": "rejected", "diagnostic": "section 2: unsupported gridMode"},
   ".story-blocks.docx": {"status": "rejected", "diagnostic": "styles: unsupported w:spacing in w:pPr"},
-  ".objects.docx": {"status": "rejected", "diagnostic": "section 1: unsupported lineStart"},
-  ".controls.docx": {"status": "rejected", "diagnostic": "section 1: unsupported lineStart"}
+  ".objects.docx": {"status": "rejected", "diagnostic": "section 2: unsupported gridMode"},
+  ".controls.docx": {"status": "rejected", "diagnostic": "section 2: unsupported gridMode"}
 }

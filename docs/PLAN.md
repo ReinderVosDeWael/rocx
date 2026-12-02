@@ -717,6 +717,15 @@ the bindings; none opens in the sectioned profile. Keep admission separate
 from geometry, paint, source hits, warm/cold parity, exports, browser
 checks, and performance.
 
+On the [cumulative `ecb2cf8` tree](CATALOG-LAYOUT-AUDIT.md#cumulative-checkpoint-ecb2cf8),
+all 15 regenerated packages match byte for byte across Rust, installed
+CPython 3.15.2 and packed npm on Node 26.13.1. All three layout hosts agree:
+0 admitted, 15 rejected. The first blockers are the active `lines` document
+grid (7), inherited document paragraph spacing (5), direct table look (2),
+and the template control's bold stored run (1). The updated inventory audit
+passes; the strict all-supported gate still fails. All 73 separate
+native/Node Wasm fixture cases pass, but do not qualify catalog layout.
+
 ## Experimental physical-page renderer (Forgejo #61)
 
 The [first renderer slice](../crates/rocx-render/README.md) consumes an

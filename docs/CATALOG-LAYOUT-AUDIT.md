@@ -29,7 +29,7 @@ Expected rejections are successful **inventory** results; pass
 status. That flag is only an admission gate, never a layout qualification
 gate. Review baseline changes explicitly when a guard changes.
 
-## Baseline
+## Earlier baseline (#117)
 
 On `f470652`, all 15 ZIPs matched across Rust, the installed CPython 3.15.2
 wheel, and the installed npm package on Node 26.13.1. All three layout
@@ -43,13 +43,44 @@ opens in the sectioned profile:
 | `body block 1: unsupported w:tblLook attribute w:firstColumn` | 2 |
 | `body block 2: inline 1: unsupported inline control property w:lock` | 1 |
 
-Use the JSON baseline for the per-variant messages. Do not infer support
-for later content from the point where an artifact first rejects.
+See the [landed #117 baseline](http://forgejo.home/reinder/rocx/src/commit/f9071204532677586624553a20393c1827a496f1/crates/rocx-layout/tests/catalog-admission.json)
+for its per-variant messages. Do not infer support for later content from
+the point where an artifact first rejects.
 
 The six audit tests and the end-to-end checks for strict rejection and
 missing inventory passed. Separately, 60 existing native/Wasm fixture parity
 cases and the installed Python fixture consumer with native comparison
 passed. They do not qualify any of the 15 catalog artifacts.
+
+## Cumulative checkpoint (`ecb2cf8`)
+
+Stable Rust 1.97.1, a freshly installed CPython 3.15.2 wheel, and a freshly
+packed and installed npm tarball on Node 26.13.1 independently generated all
+15 byte-identical DOCX variants. The built-in catalog readback checks
+passed. The files are unmodified outputs of the combined catalog, which
+now includes the clean complex `TITLE` example.
+
+Native Rust, the installed layout wheel and experimental Wasm in Node
+agreed on every cold admission result: **0 admitted, 15 rejected**.
+The unchanged audit caught drift against #117's baseline, returned 0
+against the updated baseline, and returned 1 with `--require-supported`.
+All six audit tests passed.
+
+| First diagnostic | Catalog variants | Verified markup at the guard |
+| --- | --- | --- |
+| `section 2: unsupported gridMode` | final, edited, run-text, entry-text, entry-edits, objects, controls | `w:docGrid` with `w:type="lines"`, `w:linePitch="360"`, `w:charSpace="-4096"` ([#47](http://forgejo.home/reinder/rocx/issues/47)) |
+| `styles: unsupported w:spacing in w:pPr` | header-source, header-first-shared, header-first-local, footer-even, story-blocks | Document paragraph defaults with `w:after="200"`, `w:line="276"`, `w:lineRule="auto"` ([#44](http://forgejo.home/reinder/rocx/issues/44)) |
+| `body block 1: unsupported w:tblLook attribute w:firstColumn` | header-shared, header-local | Direct table look with `w:firstColumn="1"` and `w:val="04A0"`, plus the other look flags ([#50](http://forgejo.home/reinder/rocx/issues/50)) |
+| `body block 2: inline 1: expected ordinary unformatted stored text` | template | The `template-control` plain-text control has `w:lock w:val="sdtLocked"` and a stored run with `w:b w:val="1"` ([#54](http://forgejo.home/reinder/rocx/issues/54)) |
+
+The seven main catalog variants now get past the former `lineStart`
+rejection, but this does not qualify composed line-number paint. The
+template gets past validating the recognized lock property but its stored
+run is still outside the unformatted subset. The other seven first
+rejections are unchanged.
+
+Separately, all 73 native/Node Wasm fixture parity cases passed. They do not
+qualify layout for the catalog's combinations.
 
 ## Reproduce
 
@@ -68,7 +99,7 @@ scratch area; it is not the separate packed release provenance check.
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  export CARGO_TARGET_DIR="$scratch/target" CARGO_BUILD_JOBS=2
+  export CARGO_TARGET_DIR="$scratch/target" CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
   export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_RELEASE_DEBUG=0
   export PYTHONDONTWRITEBYTECODE=1
   test "$(node --version)" = "v$(cat .nvmrc)"
@@ -84,6 +115,9 @@ scratch area; it is not the separate packed release provenance check.
   # Stage package inputs from this checkout without its ignored build output.
   git ls-files -z LICENSE README.md crates/rocx-core examples/javascript javascript \
     | tar --null -T - -cf - | tar -xf - -C "$scratch/tree"
+  # npm prepack selects javascript/target explicitly; keep it in the same scratch.
+  mkdir -p "$CARGO_TARGET_DIR"
+  ln -s "$CARGO_TARGET_DIR" "$scratch/tree/javascript/target"
   (cd "$scratch/tree/javascript" && npm pack --pack-destination "$scratch/npm")
   cp -R examples/javascript/{author.mjs,catalog-node.mjs,catalog.mjs,catalog} "$scratch/node/"
   (
