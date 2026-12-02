@@ -77,6 +77,22 @@ reuse the checkout's Cargo target for routine checks and clean up isolated
 packed JavaScript runs by default. Hosted artifact jobs explicitly retain
 output without changing the clean Wasm build and replay requirements.
 
+[Shared Cargo target (#1)](http://forgejo.home/reinder/rocx/issues/1):
+use an `rlib`-only core target for ordinary builds so Cargo hashes its
+dependency filename. Keep the same PyO3 module and let maturin request a
+`cdylib` only when building the extension. Set `bindings = "pyo3"` explicitly
+so maturin does not auto-select the Rust CLI. The
+[two-toolchain witness](../tests/README.md#shared-cargo-target-regression)
+uses the root and nested workspaces in one clean target. On `f470652`,
+stable 1.97.1 `plain` → 1.88.0 nested `fixture` → stable `notes` fails with
+E0514 against `debug/deps/librocx.rlib` from rustc 1.88.0. The corrected
+sequence and the reverse toolchain switch pass with hashed artifacts and
+byte-identical layout fixture JSON and plain DOCX. Independent
+installed-consumer and package replay checks still require isolated targets.
+Rust 1.88 crate verification and the packaged quickstart passed. Maturin
+1.16 built a `cp315-abi3` Linux wheel that passed the installed quickstart
+on CPython 3.15.2.
+
 Repository closeout: remove finished worktrees and verified stale topic
 branches as part of completing each task. Follow the cleanup and preservation
 rules in [AGENTS.md](../AGENTS.md).
@@ -110,9 +126,11 @@ Keep visual navigation and multi-width cache reuse in the cross-host gates.
 Local qualification: 53 layout tests, ten native/Wasm consumer tests,
 TypeScript declarations and installed Python geometry/package parity. The
 Firefox smoke test also compared downloaded DOCX payloads independently.
-The Python extension is a separate crate; its installed-consumer oracle uses
-one cleaned scratch target to isolate a legacy root rlib collision when
-switching compilers ([#96](https://github.com/ReinderVosDeWael/rocx/issues/96)).
+The layout Python extension is a separate crate; its installed-consumer
+oracle uses one cleaned scratch target so installed and checkout artifacts
+remain independent. The historical root rlib collision is tracked in
+[Forgejo #1](http://forgejo.home/reinder/rocx/issues/1), originally
+[GitHub #96](https://github.com/ReinderVosDeWael/rocx/issues/96).
 [PR #97](https://github.com/ReinderVosDeWael/rocx/pull/97) landed on `main`
 after hosted qualification, and #95 is closed. The layout interfaces remain
 experimental and unpublished.
