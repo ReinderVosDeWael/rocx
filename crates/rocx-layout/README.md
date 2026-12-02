@@ -344,10 +344,13 @@ indent. A direct single-level `bullet` accepts only the literal `•` (U+2022)
 in the pinned face, with an explicit positive start (unused for bullets),
 left alignment, and a tab suffix. The bullet may use an authored `left`
 tab instead of `num` at the same text indent. Picture bullets, font-dependent
-symbols, style-linked lists, overrides, explicit restarts, other suffixes,
+symbols, style-linked lists, replacement levels, explicit restarts, other suffixes,
 and conflicting paragraph indents are outside this profile. Generated
 labels are paint-only, do not hit a text caret, and do not change the
 source paragraph's scalar offsets.
+Single-level decimal instances can override the level-0 start with one
+positive `w:startOverride`. It does not change shared abstract numbering
+or the start of any other instance. Other start overrides stay guarded.
 
 Sectioned openings accept inline fixed-grid tables with matching explicit
 table, grid and cell widths, table-wide cell margins, and direct `cantSplit`

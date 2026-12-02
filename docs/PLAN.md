@@ -610,6 +610,12 @@ native paint and preview bytes; independent readback confirmed that only
 `word/document.xml` changed. Keep start overrides and restart rules
 separate from effective style, deeper levels, picture bullets, and other
 symbols; #49 is not complete.
+
+The next #49 slice accepts one positive level-0 concrete start override on
+an otherwise admitted single-level decimal instance. It changes only that
+instance's labels and reuses body geometry. Replacement levels, overrides
+on other formats or multilevel lists, and explicit restart rules stay
+guarded.
 [Application-authored corpus (#158)](https://github.com/ReinderVosDeWael/rocx/issues/158)
 has a verified Writer admission baseline
 ([PR #160](https://github.com/ReinderVosDeWael/rocx/pull/160)).

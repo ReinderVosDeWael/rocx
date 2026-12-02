@@ -1579,16 +1579,19 @@ test("table-only pages match native cell paint without body text stops", async (
   }
 });
 
-test("list labels match native paint and preserve body edit coordinates", async () => {
+for (const [file, expected, counters] of [
+  ["decimal-lists", fixture.lists, ["1.", "2.", "1.", "3.", "2."]],
+  ["decimal-start-override", fixture.decimalStartOverride, ["7.", "8.", "1.", "9.", "2."]],
+]) test(`${file} labels match native paint and preserve body edit coordinates`, async () => {
   const docx = await readFile(new URL(
-    "../../crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx", import.meta.url));
+    `../../crates/rocx-layout/tests/fixtures/physical-${file}.docx`, import.meta.url));
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const source = session.openSizedSectionPages(docx);
   const geometry = source.geometry();
   try {
-    checkPhysical(geometry, fixture.lists.snapshot, 1);
+    checkPhysical(geometry, expected.snapshot, 1);
     const numbered = [];
-    for (const [page, labels] of fixture.lists.labels.entries()) {
+    for (const [page, labels] of expected.labels.entries()) {
       const actual = geometry.pageListLabels(page);
       assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
         ...label,
@@ -1602,10 +1605,10 @@ test("list labels match native paint and preserve body edit coordinates", async 
           { paragraph: label.paragraph, offset: 0 });
       }
     }
-    assert.deepEqual(numbered, [[1, "1."], [3, "2."], [4, "1."], [5, "3."], [6, "2."]]);
+    assert.deepEqual(numbered, [1, 3, 4, 5, 6].map((paragraph, i) => [paragraph, counters[i]]));
     assert.equal(geometry.pageListLabels(geometry.pageCount), undefined);
     const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
-    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], fixture.lists.export);
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], expected.export);
   } finally {
     geometry.free();
     source.free();

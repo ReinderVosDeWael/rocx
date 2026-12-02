@@ -128,6 +128,12 @@ fn main() {
         include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-odd-page-section.docx"),
     );
     let lists = decimal_list_fixture(font.clone(), font_size);
+    let decimal_start_override = list_fixture(
+        &mut LayoutSession::new(font.clone(), font_size).unwrap(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-decimal-start-override.docx"
+        ),
+    );
     let tables = table_fixture(
         font.clone(),
         font_size,
@@ -501,6 +507,7 @@ fn main() {
             "oddSection": odd_section,
             "borders": borders,
             "lists": lists,
+            "decimalStartOverride": decimal_start_override,
             "tables": tables,
             "tableSpan": table_span,
             "tableHeaders": table_headers,

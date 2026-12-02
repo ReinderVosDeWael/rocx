@@ -57,3 +57,12 @@ so `Alpha Delta Alpha Delta` must wrap. The text has spaces and no stored
 breaks. All other fixture paragraphs are short enough for one line.
 These are layout expectations, not observations used to generate or
 verify the source package.
+
+## Start-only concrete override
+
+`physical-decimal-start-override.docx` adds only one level-0
+`w:startOverride` of 7 to instance 1. Instance 2 still starts at the
+shared abstract's 1. In source order the labels are `7.`, `8.`, `1.`,
+`9.`, `2.`. The same generator checks the package difference and
+independent `python-docx` body text. The layout tests compare warm and
+cold geometry, hit behavior, and exact preview bytes across hosts.

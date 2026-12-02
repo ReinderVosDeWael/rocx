@@ -8,6 +8,7 @@ use rocx::{
 use rocx_layout::{Affinity, LayoutSession, ListLabel, PhysicalSnapshot, TextPoint};
 
 const INPUT: &[u8] = include_bytes!("fixtures/physical-decimal-lists.docx");
+const OVERRIDE: &[u8] = include_bytes!("fixtures/physical-decimal-start-override.docx");
 const BULLETS: &[u8] = include_bytes!("fixtures/physical-bullet-lists.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 
@@ -285,14 +286,21 @@ fn renumbering_repaints_labels_even_when_all_body_pages_are_reused() {
         target: first_item.anchor.clone(),
         value: Some(NumberingReference { id: 2, level: 0 }),
     });
-    let unsupported = revision(NumberingEdit::InstanceStart {
+    let override_edit = revision(NumberingEdit::InstanceStart {
         num_id: 1,
         level: 0,
         start: Some(9),
     });
     let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
     let before = session.open_sized_section_pages(INPUT).unwrap();
-    assert!(session.open_sized_section_pages(&unsupported).is_err());
+    let edited = session.open_sized_section_pages(&override_edit).unwrap();
+    assert_eq!(
+        labels(edited.geometry())
+            .iter()
+            .map(|label| label.text.as_str())
+            .collect::<Vec<_>>(),
+        ["9.", "10.", "1.", "11.", "2."],
+    );
     let warm = session.open_sized_section_pages(&moved).unwrap();
     let cold = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0)
         .unwrap()
@@ -310,6 +318,54 @@ fn renumbering_repaints_labels_even_when_all_body_pages_are_reused() {
             .map(|label| label.text.as_str())
             .collect::<Vec<_>>(),
         ["1.", "1.", "2.", "2.", "3."],
+    );
+}
+
+#[test]
+fn instance_start_override_repaints_only_its_own_decimal_sequence() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let before = session.open_sized_section_pages(INPUT).unwrap();
+    let after = session.open_sized_section_pages(OVERRIDE).unwrap();
+    let cold = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0)
+        .unwrap()
+        .open_sized_section_pages(OVERRIDE)
+        .unwrap();
+    let snapshot = after.geometry();
+    assert_eq!(snapshot.layout.reuse.page_hits, snapshot.rows.len());
+    assert_eq!(snapshot.rows, cold.geometry().rows);
+    assert_eq!(labels(snapshot), labels(cold.geometry()));
+    assert_eq!(
+        labels(snapshot)
+            .into_iter()
+            .map(|label| (label.paragraph, label.text.as_str()))
+            .collect::<Vec<_>>(),
+        [(1, "7."), (3, "8."), (4, "1."), (5, "9."), (6, "2.")],
+    );
+    for (old, new) in before.geometry().rows.iter().zip(&snapshot.rows) {
+        assert!(Arc::ptr_eq(old, new));
+    }
+    let position = TextPoint {
+        paragraph: 3,
+        offset: 5,
+    };
+    let caret = snapshot.caret_box(position, Affinity::Downstream).unwrap();
+    assert_eq!(
+        snapshot.hit_test(caret.page, caret.x, caret.top),
+        Some((3, 5))
+    );
+    let edited = after
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let reopened = session.open_sized_section_pages(&edited).unwrap();
+    assert_eq!(
+        labels(reopened.geometry())
+            .iter()
+            .map(|label| &label.text)
+            .collect::<Vec<_>>(),
+        labels(snapshot)
+            .iter()
+            .map(|label| &label.text)
+            .collect::<Vec<_>>()
     );
 }
 

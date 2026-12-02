@@ -625,8 +625,10 @@ single-level `bullet` slice reuses that gutter with the catalogs' literal
 `•` (U+2022) and a matching explicit `num` or `left` tab. Its positive
 start is validated, but it does not allocate or increment a counter.
 Require glyph coverage and fit in the pinned face. Keep other characters,
-picture bullets, font overrides, start overrides, explicit restarts, style
-links, and broader multilevel numbering separate.
+picture bullets, font overrides, explicit restarts, style links, and
+broader multilevel numbering separate. Allow one positive level-0
+`w:startOverride` without a replacement level on a single-level decimal
+instance. Other instances sharing the abstract retain their own starts.
 
 ### Standalone inline ellipse (#56)
 

@@ -241,6 +241,8 @@ body hit testing and edits do not target them.
 with page-local origins and label-relative glyphs. Existing sheets with
 no labels return `[]`; a missing sheet returns `undefined`. These labels
 are separate from body hit testing, selections, and text previews.
+A single-level decimal instance can start at its positive level-0
+override without changing labels from other instances or body placement.
 
 `geometry.pageTableRows(index)` reads fixed-grid table row geometry.
 Each cell contains page-local row coordinates and its own line geometry;

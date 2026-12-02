@@ -148,6 +148,7 @@ def check(args, target):
         )
         check_odd_page_section(session, target)
         check_decimal_lists(session, target)
+        check_decimal_lists(session, target, override=True)
         check_fixed_grid_tables(session, target)
         check_horizontal_table_span(session, target)
         check_repeated_table_headers(session, target)
@@ -644,10 +645,11 @@ def check_rejected_story_alignment(session, target):
         raise AssertionError("expected justified footer to be rejected")
 
 
-def check_decimal_lists(session, target):
+def check_decimal_lists(session, target, *, override=False):
     from docx import Document
 
-    path = TESTS / "fixtures" / "physical-decimal-lists.docx"
+    name = "physical-decimal-start-override.docx" if override else "physical-decimal-lists.docx"
+    path = TESTS / "fixtures" / name
     source = path.read_bytes()
     opened = session.open_sized_section_pages(source)
     snapshot = opened.geometry
@@ -663,7 +665,10 @@ def check_decimal_lists(session, target):
             caret = snapshot.caret_box(paragraph, 0, downstream=True)
             assert snapshot.hit_test(page, label["x"], caret.top) is None
             assert snapshot.hit_test(page, caret.x, caret.top) == (paragraph, 0)
-    assert numbered == [(1, "1."), (3, "2."), (4, "1."), (5, "3."), (6, "2.")]
+    expected = ["7.", "8.", "1.", "9.", "2."] if override else ["1.", "2.", "1.", "3.", "2."]
+    assert numbered == list(zip((1, 3, 4, 5, 6), expected, strict=True))
+    if override:
+        assert snapshot.reuse[2] == snapshot.page_count
     assert snapshot.page_list_labels_json(snapshot.page_count) is None
     caret = snapshot.caret_box(3, 5, downstream=True)
     edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
