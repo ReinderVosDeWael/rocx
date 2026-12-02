@@ -301,6 +301,23 @@ physical part supplies formatting, while each effective section supplies
 the width. Story selection, body pagination and body hit testing are
 unchanged. Inherited alignment, justification and richer story content
 remain outside this slice.
+The next #48 increment adds explicit RGB on ordinary story runs, with
+story-local glyph paint in Rust, Python and Wasm. Reuse body placement on a
+color-only change; repaint the selected first/even/default or inherited
+part at the effective width after repagination. Both the shared SVG renderer
+and the demo reference painter use the same spans. Automatic, theme and
+inherited colors, boundaries inside shaped clusters, and other rich story
+formatting remain rejected. The two independently authored fixtures pass
+python-docx readback and Transitional schema/OPC validation; the exported
+body preview also validates. Local qualification passed 209 layout/renderer
+tests, 62 native/Wasm parity cases (including exact story SVG), 44 demo Node
+tests, strict TypeScript, native/Wasm Clippy and the installed Python 3.15
+consumer. The Python and Wasm body preview bytes match Rust; independent
+readback confirms all non-main parts are unchanged.
+Integrate the increment on the exact #126 candidate `aabb7c5`, retaining
+the #119 browser input protocol and #122 standalone Firefox verification.
+Keep justification guards separate: justified body runs still reject
+direct RGB, and painted margin stories still reject justification.
 [Odd/even section starts (#129)](https://github.com/ReinderVosDeWael/rocx/issues/129)
 add a blank sheet only when a later section requests it
 ([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132), landed).

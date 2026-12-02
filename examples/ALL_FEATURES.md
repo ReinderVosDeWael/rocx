@@ -4,7 +4,7 @@ The experimental [layout consumer samples](../crates/rocx-layout/README.md)
 use the standalone, unpublished layout crate. Their output is page geometry;
 the bound editing samples also compare inserted, replaced or deleted text
 and package bytes. The unpublished [renderer example](../crates/rocx-render/README.md)
-draws one body-only page from glyph outlines and baselines. The checkout-only
+draws a physical page from glyph outlines and supported paint layers. The checkout-only
 Wasm adapter exposes the same SVG painter; it is not a packaged editor
 feature or part of the installed Python API. The layout consumers still share
 physical rows, scalar hits, wrap affinities and selection rectangles.
@@ -57,6 +57,11 @@ the same shared footer at each section's width. Rust `page_story`, Python
 `page_story_json`, and JavaScript `pageStory` report the adjusted row origins.
 The first/even story fixture exercises title-page precedence and leaves
 missing inherited variants blank instead of falling back to defaults.
+The colored-story fixture adds direct RGB to the same first/even/default
+slots and inherited parts. Inspect story-local `glyph_colors` in Rust's
+`page_story` or Python's `page_story_json`, and `glyphColors` in JavaScript's
+`pageStory`. The checkout-only consumers compare story geometry and exact
+body preview bytes; native and Wasm also compare the painted SVG.
 The odd-section fixture adds a physical blank page without edit positions
 and keeps the later section's source coordinates unchanged.
 The decimal-list fixture paints independent counters for two interleaved

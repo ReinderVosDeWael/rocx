@@ -309,6 +309,12 @@ Direct left, center and right paragraph alignment is resolved from the
 physical story part but placed per line at each effective section's width.
 The story remains read-only; do not infer inherited alignment or accept
 justification, and keep the existing band bounds and variant selection.
+The [direct RGB story increment (#48)](http://forgejo.home/reinder/rocx/issues/48)
+accepts only explicit six-digit RGB on ordinary story runs. Map scalar spans
+to glyph spans independently at each effective section width, reject boundaries
+inside a shaped cluster, and keep paint out of body geometry and hit testing.
+Automatic, theme and inherited colors, other run effects, and richer story
+content remain guarded.
 
 [#109](https://github.com/ReinderVosDeWael/rocx/issues/109) supports one
 direct decimal level (`%1.`) per concrete numbering instance, with an

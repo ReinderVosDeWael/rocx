@@ -421,7 +421,8 @@ impl Physical {
         serde_json::to_string(&rows).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    /// Serialize page-local geometry for the "header" or "footer", or return None if absent.
+    /// Serialize the selected "header" or "footer", or return None if absent.
+    /// `glyph_colors` indexes this story's rows and glyphs, not the body's.
     fn page_story_json(&self, index: usize, kind: &str) -> PyResult<Option<String>> {
         let kind = match kind {
             "header" => StoryKind::Header,

@@ -60,6 +60,7 @@ enum Profile {
     SectionedDirectFontFaces,
     SectionedTableFlow,
     StoryFontSizes,
+    StoryPaint,
     CellFontSizes,
 }
 
@@ -78,6 +79,7 @@ impl Profile {
                 | Self::SectionedDirectFontFaces
                 | Self::SectionedTableFlow
                 | Self::StoryFontSizes
+                | Self::StoryPaint
                 | Self::CellFontSizes
         )
     }
@@ -99,6 +101,10 @@ impl Profile {
 
     fn allows_story_variants(self) -> bool {
         matches!(self, Self::SectionedTableFlow)
+    }
+
+    fn is_story(self) -> bool {
+        matches!(self, Self::StoryFontSizes | Self::StoryPaint)
     }
 }
 
@@ -450,17 +456,13 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
     let values = layout::inspect(Some(props), false);
     let mut properties = props.elements().peekable();
     while let Some(prop) = properties.next() {
-        if matches!(profile, Profile::StoryFontSizes | Profile::CellFontSizes) {
-            let kind = if matches!(profile, Profile::StoryFontSizes) {
-                "story"
-            } else {
-                "cell"
-            };
+        if profile.is_story() || matches!(profile, Profile::CellFontSizes) {
+            let kind = if profile.is_story() { "story" } else { "cell" };
             attrs(prop, &["w:val"])?;
             content(prop, Children::Empty)?;
             match prop.name.as_str() {
                 "w:pStyle" => (),
-                "w:jc" if matches!(profile, Profile::StoryFontSizes) => {
+                "w:jc" if profile.is_story() => {
                     stories::alignment(prop)?;
                 }
                 "w:jc" if prop.get("w:val") == Some("left") => (),
@@ -651,7 +653,11 @@ fn run_markup(node: &Node, profile: Profile, justified: bool) -> Check {
                                 direct_faces::declaration(prop)?;
                             }
                             "w:color"
-                                if !justified && matches!(profile, Profile::SectionedTableFlow) =>
+                                if !justified
+                                    && matches!(
+                                        profile,
+                                        Profile::SectionedTableFlow | Profile::StoryPaint
+                                    ) =>
                             {
                                 direct_rgb(prop)?;
                             }
@@ -675,7 +681,7 @@ fn run_markup(node: &Node, profile: Profile, justified: bool) -> Check {
             "w:t" => {
                 attrs(child, &["xml:space"])?;
                 content(child, Children::Text)?;
-                if (justified || matches!(profile, Profile::StoryFontSizes))
+                if (justified || profile.is_story())
                     && child.children.iter().any(
                         |item| matches!(item, Content::Text(s) if s.chars().any(char::is_control)),
                     )
@@ -711,7 +717,7 @@ fn run_markup(node: &Node, profile: Profile, justified: bool) -> Check {
                         );
                     }
                     match profile {
-                        Profile::StoryFontSizes => {
+                        Profile::StoryFontSizes | Profile::StoryPaint => {
                             return Err("only ordinary story line breaks are supported".into());
                         }
                         Profile::SectionedDirectFontFaces => {
@@ -1128,6 +1134,7 @@ mod tests {
             Profile::SectionedDirectFontFaces,
             Profile::SectionedFontSizes,
             Profile::StoryFontSizes,
+            Profile::StoryPaint,
             Profile::CellFontSizes,
         ] {
             assert!(paragraph(&valid, profile).is_err());
@@ -1538,7 +1545,7 @@ mod tests {
     }
 
     #[test]
-    fn direct_rgb_is_allowed_only_in_sectioned_body_runs() {
+    fn direct_rgb_is_allowed_only_in_painted_body_and_story_runs() {
         let parse_paragraph = |props: &str| {
             Node::parse(
                 format!(
@@ -1551,6 +1558,7 @@ mod tests {
         };
         let valid = parse_paragraph("<w:color w:val='fF00aB'/>");
         paragraph(&valid, Profile::SectionedTableFlow).unwrap();
+        paragraph(&valid, Profile::StoryPaint).unwrap();
         let (format, _, opaque) = super::super::run_format::inspect(valid.child("w:r").unwrap());
         assert_eq!(format.color, Some(crate::Color::Rgb([255, 0, 171])));
         assert!(!opaque);
@@ -1577,9 +1585,18 @@ mod tests {
             "<w:color w:val='112233'><w:sz/></w:color>",
             "<w:color w:val='112233'/><w:color w:val='112233'/>",
         ] {
-            let error =
-                paragraph(&parse_paragraph(invalid), Profile::SectionedTableFlow).unwrap_err();
-            assert!(error.contains("w:color"), "{invalid}: {error}");
+            for profile in [Profile::SectionedTableFlow, Profile::StoryPaint] {
+                let error = paragraph(&parse_paragraph(invalid), profile).unwrap_err();
+                assert!(error.contains("w:color"), "{invalid}: {error}");
+            }
+        }
+        for unsupported in [
+            "<w:u w:val='single'/>",
+            "<w:b/>",
+            "<w:rStyle w:val='Emphasis'/>",
+        ] {
+            let input = parse_paragraph(&format!("<w:color w:val='112233'/>{unsupported}"));
+            assert!(paragraph(&input, Profile::StoryPaint).is_err());
         }
     }
 

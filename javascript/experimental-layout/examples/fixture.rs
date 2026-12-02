@@ -108,6 +108,20 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-variant-page-stories.docx"
         ),
     );
+    let colored_stories = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-colored-page-stories.docx"
+        ),
+    );
+    let rejected_story_color = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-story-color-cluster-cut.docx"
+        ))
+        .err()
+        .expect("color boundary cutting a shaped cluster must be rejected");
     let odd_section = story_fixture(
         font.clone(),
         font_size,
@@ -424,6 +438,8 @@ fn main() {
             "stories": stories,
             "alignedStories": aligned_stories,
             "rejectedStoryAlignment": rejected_story_alignment,
+            "coloredStories": colored_stories,
+            "rejectedStoryColor": rejected_story_color,
             "variants": variants,
             "oddSection": odd_section,
             "borders": borders,
@@ -1193,11 +1209,13 @@ fn story_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let source = session.open_sized_section_pages(input).unwrap();
     let geometry = source.geometry();
+    let mut painter = rocx_render::PagePainter::default();
     let pages: Vec<_> = (0..geometry.rows.len())
         .map(|page| {
             json!({
                 "header": geometry.page_story(page, StoryKind::Header),
                 "footer": geometry.page_story(page, StoryKind::Footer),
+                "svg": painter.paint_page_svg(&session, geometry, page).unwrap(),
             })
         })
         .collect();

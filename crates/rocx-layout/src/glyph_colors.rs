@@ -12,7 +12,7 @@ pub(crate) struct ColorSpan {
     pub(crate) rgb: [u8; 3],
 }
 
-/// A direct color applied to a half-open range of glyphs in a page-local body row.
+/// A direct color applied to a half-open range of glyphs in a page or story row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct GlyphColorSpan {
     pub row: usize,
@@ -24,6 +24,7 @@ pub struct GlyphColorSpan {
 pub(crate) fn validate(
     paragraphs: &[Arc<Vec<Line>>],
     colors: &[Vec<ColorSpan>],
+    block: &str,
 ) -> Result<(), String> {
     if colors.is_empty() {
         return Ok(());
@@ -38,15 +39,13 @@ pub(crate) fn validate(
                 || span.end <= span.start
                 || lines.last().is_none_or(|line| line.end < span.end)
             {
-                return Err(format!(
-                    "body block {paragraph}: invalid direct color range"
-                ));
+                return Err(format!("{block} {paragraph}: invalid direct color range"));
             }
             end = span.end;
             for offset in [span.start, span.end] {
                 if cuts_cluster(lines, offset) {
                     return Err(format!(
-                        "body block {paragraph}: direct color at scalar {offset} cuts a shaped cluster"
+                        "{block} {paragraph}: direct color at scalar {offset} cuts a shaped cluster"
                     ));
                 }
             }
@@ -76,44 +75,48 @@ pub(crate) fn paint(
     }
     pages
         .iter()
-        .map(|rows| {
-            let mut result: Vec<GlyphColorSpan> = Vec::new();
-            for (row_index, row) in rows.iter().enumerate() {
-                let spans = &colors[row.paragraph];
-                if spans.is_empty() {
-                    continue;
-                }
-                let line = &paragraphs[row.paragraph][row.line];
-                let index = spans.partition_point(|span| span.end <= line.start);
-                let mut spans = spans[index..].iter().peekable();
-                for (glyph_index, glyph) in line.glyphs.iter().enumerate() {
-                    while spans.peek().is_some_and(|span| span.end <= glyph.cluster) {
-                        spans.next();
-                    }
-                    let Some(span) = spans.peek() else { break };
-                    if glyph.cluster < span.start {
-                        continue;
-                    }
-                    match result.last_mut() {
-                        Some(last)
-                            if last.row == row_index
-                                && last.end == glyph_index
-                                && last.rgb == span.rgb =>
-                        {
-                            last.end += 1;
-                        }
-                        _ => result.push(GlyphColorSpan {
-                            row: row_index,
-                            start: glyph_index,
-                            end: glyph_index + 1,
-                            rgb: span.rgb,
-                        }),
-                    }
-                }
-            }
-            result
-        })
+        .map(|rows| paint_rows(rows, paragraphs, colors))
         .collect()
+}
+
+pub(crate) fn paint_rows(
+    rows: &[Row],
+    paragraphs: &[Arc<Vec<Line>>],
+    colors: &[Vec<ColorSpan>],
+) -> Vec<GlyphColorSpan> {
+    let mut result: Vec<GlyphColorSpan> = Vec::new();
+    for (row_index, row) in rows.iter().enumerate() {
+        let spans = &colors[row.paragraph];
+        if spans.is_empty() {
+            continue;
+        }
+        let line = &paragraphs[row.paragraph][row.line];
+        let index = spans.partition_point(|span| span.end <= line.start);
+        let mut spans = spans[index..].iter().peekable();
+        for (glyph_index, glyph) in line.glyphs.iter().enumerate() {
+            while spans.peek().is_some_and(|span| span.end <= glyph.cluster) {
+                spans.next();
+            }
+            let Some(span) = spans.peek() else { break };
+            if glyph.cluster < span.start {
+                continue;
+            }
+            match result.last_mut() {
+                Some(last)
+                    if last.row == row_index && last.end == glyph_index && last.rgb == span.rgb =>
+                {
+                    last.end += 1;
+                }
+                _ => result.push(GlyphColorSpan {
+                    row: row_index,
+                    start: glyph_index,
+                    end: glyph_index + 1,
+                    rgb: span.rgb,
+                }),
+            }
+        }
+    }
+    result
 }
 
 impl PhysicalSnapshot {

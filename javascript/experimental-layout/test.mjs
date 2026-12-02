@@ -1735,37 +1735,58 @@ test("odd section start adds a real blank sheet without authoring positions", as
   }
 });
 
-test("title and even story slots select the native paint on each physical sheet", async () => {
-  const docx = await readFile(new URL(
-    "../../crates/rocx-layout/tests/fixtures/physical-variant-page-stories.docx", import.meta.url));
-  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
-  const source = session.openSizedSectionPages(docx);
-  const geometry = source.geometry();
-  try {
-    const native = fixture.variants;
-    checkPhysical(geometry, native.snapshot, 1);
-    assert.equal(geometry.pageCount, 4);
-    for (const [index, page] of native.pages.entries()) {
-      for (const kind of ["header", "footer"]) {
-        const expected = page[kind];
-        const story = geometry.pageStory(index, kind);
-        if (expected === null) {
-          assert.equal(story, undefined);
-          continue;
+for (const [name, native] of [["variant", fixture.variants], ["colored", fixture.coloredStories]]) {
+  test(`${name} story slots match native geometry, paint and preview bytes`, async () => {
+    const docx = await readFile(new URL(
+      `../../crates/rocx-layout/tests/fixtures/physical-${name}-page-stories.docx`, import.meta.url));
+    const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+    const source = session.openSizedSectionPages(docx);
+    const geometry = source.geometry();
+    try {
+      checkPhysical(geometry, native.snapshot, 1);
+      assert.equal(geometry.pageCount, 4);
+      for (const [index, page] of native.pages.entries()) {
+        const svg = session.paintPageSvg(geometry, index);
+        assert.equal(svg, page.svg);
+        assert.equal(/<use [^>]+ fill="#[0-9a-f]{6}"/.test(svg), name === "colored");
+        assert.deepEqual(geometry.pageGlyphColors(index), []);
+        for (const kind of ["header", "footer"]) {
+          const expected = page[kind];
+          const story = geometry.pageStory(index, kind);
+          if (expected === null) {
+            assert.equal(story, undefined);
+            continue;
+          }
+          assert.equal(story.partName, expected.part_name);
+          assert.equal(story.inherited, expected.inherited);
+          assert.deepEqual(story.glyphColors, expected.glyph_colors);
+          assert.deepEqual(unpack(story.geometry), expected.rows.map(({ paragraph, line }) => ({
+            paragraph, line, geometry: expected.layout.paragraphs[paragraph][line],
+          })));
+          const [, , x, top] = story.geometry.rows;
+          assert.equal(geometry.hitTest(index, x, top), undefined);
         }
-        assert.equal(story.partName, expected.part_name);
-        assert.equal(story.inherited, expected.inherited);
-        assert.deepEqual(unpack(story.geometry), expected.rows.map(({ paragraph, line }) => ({
-          paragraph, line, geometry: expected.layout.paragraphs[paragraph][line],
-        })));
       }
+      assert.equal(geometry.pageStory(0, "header").partName, geometry.pageStory(3, "header").partName);
+      const caret = geometry.caretBox({ paragraph: 7, offset: 0 }, "downstream");
+      assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+    } finally {
+      geometry.free();
+      source.free();
+      session.free();
     }
-    assert.equal(geometry.pageStory(0, "header").partName, geometry.pageStory(3, "header").partName);
-    const caret = geometry.caretBox({ paragraph: 7, offset: 0 }, "downstream");
-    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+  });
+}
+
+test("a margin-story color boundary cannot cut a shaped cluster", async () => {
+  const input = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-story-color-cluster-cut.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    assert.match(fixture.rejectedStoryColor, /story block 0: direct color at scalar 2 cuts a shaped cluster/);
+    assert.throws(() => session.openSizedSectionPages(input),
+      (error) => error.message === fixture.rejectedStoryColor);
   } finally {
-    geometry.free();
-    source.free();
     session.free();
   }
 });

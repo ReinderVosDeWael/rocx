@@ -68,7 +68,7 @@ export interface ExperimentalLayoutGlyphColorSpan {
 
 export type ExperimentalLayoutStoryKind = "header" | "footer";
 
-/** Read-only geometry for the effective default header or footer on a sheet. */
+/** Read-only geometry and paint for the selected header or footer on a sheet. */
 export interface ExperimentalLayoutPageStory {
   /** Physical DOCX part name. */
   readonly partName: string;
@@ -79,6 +79,8 @@ export interface ExperimentalLayoutPageStory {
    * paragraph and line indices are local to this story, not the body.
    */
   readonly geometry: ExperimentalPhysicalLayoutPage;
+  /** Direct RGB overrides, indexed by this story's rows and glyphs, not the body's. */
+  readonly glyphColors: readonly ExperimentalLayoutGlyphColorSpan[];
 }
 
 /** Read-only label geometry, separate from body rows, caret offsets and stories. */

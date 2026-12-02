@@ -253,6 +253,13 @@ alignment and justification are not supported. Story text must fit between
 the explicit header/footer distance and the body margin, and its glyph ink
 must stay within the band. Stories cannot reflow the body or be targeted by
 body hits or body editing.
+Direct six-digit RGB on story runs produces a story-local glyph paint layer:
+`page_story(...).glyph_colors` in Rust, `glyph_colors` in Python's
+`page_story_json(...)`, and `pageStory(...).glyphColors` in JavaScript.
+Uncolored runs use black; automatic, theme and style-derived colors and
+color boundaries that cut a shaped cluster are rejected. A linked story
+retains the direct colors of its physical part. SVG and the demo's reference
+painter apply these overrides separately from body ink.
 Active first-page and even-page variants are
 selected by title-page precedence and physical sheet number; a missing
 effective variant stays blank. Objects, fields, and other unsupported

@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::{
     FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, PageSpec, ParagraphSize, PhysicalSnapshot,
     Row, SectionPages,
+    glyph_colors::{self, ColorSpan, GlyphColorSpan},
 };
 
 pub use rocx::editor::SectionStoryKind as StoryKind;
@@ -25,6 +26,8 @@ pub struct StoryGeometry {
     pub inherited: bool,
     pub layout: LayoutSnapshot,
     pub rows: Arc<Vec<Row>>,
+    /// Color overrides indexed by these story-local rows, not by body rows.
+    pub glyph_colors: Arc<[GlyphColorSpan]>,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -83,6 +86,7 @@ struct StoryContent {
     text: Vec<String>,
     styles: Vec<FlowStyle>,
     sizes: Vec<ParagraphSize>,
+    colors: Vec<Vec<ColorSpan>>,
 }
 
 impl LayoutSession {
@@ -164,11 +168,16 @@ impl LayoutSession {
                         kind == StoryKind::Footer,
                     )
                     .map_err(location)?;
+                glyph_colors::validate(&layout.paragraphs, &content.colors, "story block")
+                    .map_err(location)?;
+                let glyph_colors =
+                    glyph_colors::paint_rows(&rows, &layout.paragraphs, &content.colors).into();
                 let geometry = StoryGeometry {
                     part_name: Arc::from(part),
                     inherited: story.inherited,
                     layout,
                     rows,
+                    glyph_colors,
                 };
                 placements.push((kind, band, geometry.clone()));
                 geometry
@@ -220,6 +229,7 @@ fn project_story(
     let mut text = Vec::new();
     let mut styles = Vec::new();
     let mut sizes = Vec::new();
+    let mut colors = Vec::new();
     let mut byte_count = 0;
     let mut run_count = 0;
     for (index, (block, paragraph)) in story.blocks.iter().zip(&resolved).enumerate() {
@@ -233,8 +243,10 @@ fn project_story(
         if run_count > 512 {
             return Err("too many story runs".into());
         }
-        let (projected, size) = crate::import::project_runs(inlines, Some(&paragraph.sizes))
-            .map_err(|error| format!("story block {index}: {error}"))?;
+        let mut run_colors = Vec::new();
+        let (projected, size) =
+            crate::import::project_runs(inlines, Some(&paragraph.sizes), Some(&mut run_colors))
+                .map_err(|error| format!("story block {index}: {error}"))?;
         byte_count += projected.len();
         if byte_count > 16 * 1024 {
             return Err("story text exceeds 16 KiB".into());
@@ -249,10 +261,12 @@ fn project_story(
             ..FlowStyle::default()
         });
         sizes.push(size.ok_or("missing resolved story size")?);
+        colors.push(run_colors);
     }
     Ok(StoryContent {
         text,
         styles,
         sizes,
+        colors,
     })
 }
