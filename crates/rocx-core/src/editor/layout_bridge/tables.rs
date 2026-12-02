@@ -94,6 +94,7 @@ pub fn resolve_sectioned_table_flow(
         Profile::SectionedTableFlow,
         !tables.is_empty(),
         !trailing_page_breaks.is_empty(),
+        body.elements().any(sectioned::has_decimal_tab),
     )?;
     stories::verify_references(doc, body)?;
     let styles = doc.style_part()?;

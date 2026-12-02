@@ -808,6 +808,72 @@ test("explicit center and right tabs match native geometry, scalar hits and expo
   }
 });
 
+test("guarded decimal tabs match native geometry, hits, preview bytes, and diagnostics", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const freshSession = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const read = (suffix) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-tab-decimal-witness${suffix}.docx`, import.meta.url));
+  const point = (offset) => ({ paragraph: 0, offset });
+  try {
+    for (const [index, suffix] of ["", "-decimal"].entries()) {
+      const data = await read(suffix);
+      const source = session.openSizedSectionPages(data);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.decimalTabs[index];
+        checkPhysical(geometry, native.snapshot, index + 1);
+        for (const [i, start] of [1, 8].entries()) {
+          const ranges = geometry.selectionRects(point(start), point(start + 1));
+          assert.deepEqual(ranges, native.ranges[i]);
+          const [{ left, right, top }] = ranges;
+          assert.deepEqual(geometry.hitTest(0, left + 1, top), { revision: index + 1, ...point(start) });
+          assert.deepEqual(geometry.hitTest(0, right - 1, top), { revision: index + 1, ...point(start + 1) });
+        }
+        if (index === 1) {
+          assert.deepEqual(geometry.reuse, { shapedHits: 2, lineHits: 1, pageHits: 0 });
+          for (const start of [4, 10]) {
+            const caret = geometry.caretBox(point(start), "downstream");
+            assert.equal(caret.x, 3200);
+            assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top), { revision: 2, ...point(start) });
+          }
+          const fresh = freshSession.openSizedSectionPages(data);
+          const cold = fresh.geometry();
+          try {
+            assert.deepEqual(cold.page(0).rows, geometry.page(0).rows);
+            assert.deepEqual(unpack(cold.page(0)), unpack(geometry.page(0)));
+          } finally {
+            cold.free();
+            fresh.free();
+          }
+          const tab = geometry.caretBox(point(2), "downstream");
+          assert.throws(() => source.previewInsert(tab.page, tab.x, tab.top, "!"),
+            /range requires a plain direct body paragraph/);
+        }
+        const after = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(after.page, after.x, after.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    for (const [i, suffix] of ["-comma", "-invalid-field"].entries()) {
+      const bad = await read(suffix);
+      assert.throws(() => session.openSizedSectionPages(bad), { message: fixture.decimalTabErrors[i] });
+    }
+    const retry = session.openSizedSectionPages(await read("-decimal"));
+    const geometry = retry.geometry();
+    try {
+      assert.deepEqual(geometry.reuse, { shapedHits: 2, lineHits: 2, pageHits: 1 });
+    } finally {
+      geometry.free();
+      retry.free();
+    }
+  } finally {
+    freshSession.free();
+    session.free();
+  }
+});
+
 test("direct underlines match native paint and do not invalidate layout", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

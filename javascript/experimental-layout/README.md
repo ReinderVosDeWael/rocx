@@ -131,6 +131,13 @@ geometry handles separately when done; old geometry remains readable.
 and direct Latin-size profile. The session still supplies one pinned face.
 The sized draft keeps the original single run's effective size across edits.
 
+`openSizedSectionPages` supports the guarded direct tab profile, including a
+single decimal stop with `w:decimalSymbol` explicitly set to `.` and one
+ASCII digits-period-digits field per tabbed hard row. The tab is selectable
+without being a glyph; tabbed paragraphs are not preview-editable. See the
+[shared Rust/Python/Wasm profile](../../crates/rocx-layout/README.md) for
+the rejection rules.
+
 For direct face selection, create a session with
 `ExperimentalLayoutSession.withDirectFonts(primaryName, primaryBytes,
 alternateName, alternateBytes, fontSize)` and call `openDirectFontPages(bytes)`.

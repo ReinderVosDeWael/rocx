@@ -346,8 +346,19 @@ the start, midpoint, or end of the following field's shaped advance
 through the next tab or hard row end, including spaces. An empty
 field ends at its stop. A center or right stop that cannot leave a
 positive selectable gap is rejected rather than skipped. Tabbed rows
-that need soft wrapping or fallback stops are rejected; decimal, bar,
-clear, start/end, inherited stops and leaders remain unsupported.
+that need soft wrapping or fallback stops are rejected. Bar, clear,
+start/end, inherited stops and leaders remain unsupported.
+
+A direct decimal stop is supported when it is the only declared stop and
+the relationship-selected settings explicitly set `w:decimalSymbol` to
+`.`. Each tabbed hard row must have one tab followed by a field containing
+only ASCII digits, a period, and ASCII digits. The caret before the period
+lands on the stop; the period must have its own shaping cluster. The same
+positive-gap and no-wrap rules apply. Other separators, signs, grouping,
+missing fractions, mixed or repeated stops, and rich inlines in the
+paragraph are rejected rather than approximated. Tabs and hard breaks must
+be explicit run elements, not control characters inside `w:t`.
+
 Tabbed paragraphs are selectable, not preview-editable.
 The three sectioned openers are `open_sized_section_pages` (Rust and
 Python) and `openSizedSectionPages` (JavaScript).

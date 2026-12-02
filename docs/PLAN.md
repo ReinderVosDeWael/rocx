@@ -245,8 +245,15 @@ fixture pair exercises scalar hits, shape reuse, and wrap/page invalidation
 across Rust, Python and Wasm. All 161 native layout tests, 45 native/Wasm
 parity cases, TypeScript declarations, and the installed Python 3.15
 consumer passed locally. Python verified byte-identical previews, retained
-tab markup and unchanged non-main payloads. Unsupported tab modes remain
-guarded.
+tab markup and unchanged non-main payloads. The independent decimal-tab
+increment uses a single direct stop and an explicit period in the selected
+settings part. A Writer control confirms that the periods, not field ends,
+share the stop coordinate. The guarded profile rejects other separators,
+other numeric syntax, mixed stops, repeated tabs on one hard row and rich
+inline combinations. Local checks cover the full 192-test native layout
+suite, 17 sectioned bridge tests, 61 Wasm parity cases, installed Python
+geometry and preview byte parity, and schema/OPC validation of all four
+independent packages. Keep broader tabs and inline-break coverage open.
 [Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
 display stored text without evaluation or preview edits in the field paragraph
 ([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).

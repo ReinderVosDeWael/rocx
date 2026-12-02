@@ -145,7 +145,7 @@ fn resolve_profile_sizes(
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
     if profile.allows_sections() {
-        sectioned::verify_settings(doc, profile, false, false)?;
+        sectioned::verify_settings(doc, profile, false, false, false)?;
         stories::verify_references(doc, body)?;
     }
     let styles = doc.style_part()?;
@@ -381,6 +381,9 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
             numbering::direct_reference(node)?;
         }
         paragraph_properties(props, profile)?;
+        if sectioned::has_decimal_tab(node) {
+            sectioned::decimal_tab_runs(node.elements().skip(1))?;
+        }
     }
     let mut children = children.enumerate();
     while let Some((index, child)) = children.next() {
@@ -500,18 +503,24 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
                     attrs(raw, &["w:pos", "w:val", "w:leader"])?;
                     content(raw, Children::Empty)?;
                     if raw.name != "w:tab"
-                        || !matches!(tab.alignment.as_str(), "left" | "center" | "right")
+                        || !matches!(
+                            tab.alignment.as_str(),
+                            "left" | "center" | "right" | "decimal"
+                        )
                         || raw.get("w:pos").and_then(|value| value.parse::<i32>().ok())
                             != Some(tab.position)
                         || tab.position <= last
                         || !matches!(tab.leader.as_deref(), None | Some("none"))
                     {
                         return Err(
-                            "expected increasing positive left, center, or right tab stops without leaders"
+                            "expected increasing positive left, center, right, or decimal tab stops without leaders"
                                 .into(),
                         );
                     }
                     last = tab.position;
+                }
+                if typed.len() != 1 && typed.iter().any(|tab| tab.alignment == "decimal") {
+                    return Err("a decimal tab stop must be the only direct stop".into());
                 }
                 continue;
             }

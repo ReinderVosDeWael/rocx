@@ -159,6 +159,7 @@ def check(args, target):
         check_direct_underlines(session, target)
         check_direct_left_tabs(session, target)
         check_aligned_tabs(target)
+        check_decimal_tabs(target)
         check_stored_simple_fields(session, target)
         check_stored_complex_fields(session, target)
         check_final_text_revisions(session, target)
@@ -1024,6 +1025,67 @@ def check_aligned_tabs(target):
     error = expect_value_error(session.open_sized_section_pages, overlap.read_bytes())
     assert str(error) == json.loads(native_output(target, "next_page_sections", overlap, "--diagnostic"))
     assert "no positive selectable advance at scalar 1" in str(error)
+    assert session.open_sized_section_pages(data).geometry.reuse == (2, 2, 1)
+
+
+def check_decimal_tabs(target):
+    from docx import Document
+    from docx.enum.text import WD_TAB_ALIGNMENT
+    from docx.oxml.ns import qn
+    from lxml import etree
+
+    font = FONT.read_bytes()
+    session = LayoutSession(font, 768)
+
+    def fixture(suffix):
+        return TESTS / "fixtures" / f"physical-tab-decimal-witness{suffix}.docx"
+
+    for suffix, alignment in (("", WD_TAB_ALIGNMENT.RIGHT), ("-decimal", WD_TAB_ALIGNMENT.DECIMAL)):
+        path = fixture(suffix)
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == 1
+        assert json.loads(snapshot.page_json(0)) == native[0]["rows"]
+        for start in (1, 8):
+            rect, = snapshot.selection_rects((0, start), (0, start + 1))
+            assert snapshot.hit_test(0, rect.left + 1, rect.top) == (0, start)
+            assert snapshot.hit_test(0, rect.right - 1, rect.top) == (0, start + 1)
+        if suffix:
+            assert snapshot.reuse == (2, 1, 0)
+            cold = LayoutSession(font, 768).open_sized_section_pages(data).geometry
+            assert cold.page_json(0) == snapshot.page_json(0)
+            for offset in (4, 10):
+                caret = snapshot.caret_box(0, offset, downstream=True)
+                assert caret.x == 3200
+                assert snapshot.hit_test(caret.page, caret.x, caret.top) == (0, offset)
+            tab = snapshot.caret_box(0, 2, downstream=True)
+            error = expect_value_error(opened.preview_insert, tab.page, tab.x, tab.top, "!")
+            assert "range requires a plain direct body paragraph" in str(error)
+
+        after = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(after.page, after.x, after.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--tab-edit")
+        before, after = Document(BytesIO(data)), Document(BytesIO(edited))
+        assert [p.text for p in after.paragraphs] == ["A\t12.3\nB\t4.56", "Af!ter"]
+        assert after.paragraphs[0].paragraph_format.tab_stops[0].alignment == alignment
+        assert after.settings.element.find(qn("w:decimalSymbol")).get(qn("w:val")) == "."
+        assert (
+            etree.tostring(before.paragraphs[0]._p, method="c14n", exclusive=True)
+            == etree.tostring(after.paragraphs[0]._p, method="c14n", exclusive=True)
+        )
+        with ZipFile(BytesIO(data)) as old, ZipFile(BytesIO(edited)) as new:
+            assert old.namelist() == new.namelist()
+            assert {part for part in old.namelist() if old.read(part) != new.read(part)} == {"word/document.xml"}
+    for suffix, message in (
+        ("-comma", 'decimal tabs require explicit w:decimalSymbol w:val="."'),
+        ("-invalid-field", "decimal tab at scalar 1 requires a field of ASCII digits"),
+    ):
+        path = fixture(suffix)
+        error = expect_value_error(session.open_sized_section_pages, path.read_bytes())
+        assert message in error
+        assert error == json.loads(native_output(target, "next_page_sections", path, "--diagnostic"))
     assert session.open_sized_section_pages(data).geometry.reuse == (2, 2, 1)
 
 

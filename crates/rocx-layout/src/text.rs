@@ -62,6 +62,7 @@ struct PositionedCaret {
 struct Tab {
     caret: PositionedCaret,
     size: i32,
+    decimal_separator: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +70,7 @@ pub(crate) enum TabAlignment {
     Left,
     Center,
     Right,
+    Decimal,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,6 +279,7 @@ fn shape_hard_line(
             line.tabs.push(Tab {
                 caret: tab.clone(),
                 size: run[0].size,
+                decimal_separator: None,
             });
             line.carets.push(tab);
             previous = None;
@@ -295,7 +298,23 @@ fn shape_hard_line(
         offset: end,
         x: pen,
     });
+    // Record the field's scalar syntax independently of the selected tab
+    // mode. Changing a stop must not change shaping or its cache key.
+    for (tab, field) in line.tabs.iter_mut().zip(text.split('\t').skip(1)) {
+        tab.decimal_separator = decimal_separator(tab.caret.offset, field);
+    }
     Ok((line, end))
+}
+
+fn decimal_separator(tab: u32, field: &str) -> Option<u32> {
+    let (integer, fraction) = field.split_once('.')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(integer) || !digits(fraction) {
+        return None;
+    }
+    // ASCII digits: the byte length is also the scalar count.
+    tab.checked_add(1)?
+        .checked_add(u32::try_from(integer.len()).ok()?)
 }
 
 fn shape_run<'a>(
@@ -467,49 +486,60 @@ fn materialize_tabbed(
     width: i32,
     stops: &[TabStop],
 ) -> Result<Line, String> {
+    if line.tabs.len() != 1
+        && stops
+            .iter()
+            .any(|stop| stop.alignment == TabAlignment::Decimal)
+    {
+        return Err("decimal tabs require one tab per tabbed hard row".into());
+    }
     let mut expanded = line.clone();
     let em = i128::from(scale.em);
     let mut shift = 0;
     let mut glyphs = expanded.glyphs.iter_mut().peekable();
     let mut carets = expanded.carets.iter_mut().peekable();
     for (index, tab) in line.tabs.iter().enumerate() {
-        let tab = &tab.caret;
-        while glyphs
-            .peek()
-            .is_some_and(|glyph| glyph.cluster < tab.offset)
-        {
+        let offset = tab.caret.offset;
+        while glyphs.peek().is_some_and(|glyph| glyph.cluster < offset) {
             glyphs.next().unwrap().pen += shift;
         }
-        while carets
-            .peek()
-            .is_some_and(|caret| caret.offset <= tab.offset)
-        {
+        while carets.peek().is_some_and(|caret| caret.offset <= offset) {
             carets.next().unwrap().x += shift;
         }
-        let x = tab.x + shift;
+        let x = tab.caret.x + shift;
         let stop = stops
             .get(stops.partition_point(|stop| i128::from(stop.position) * em <= x))
             .filter(|stop| stop.position <= width)
-            .ok_or_else(|| format!("no explicit tab stop at scalar {}", tab.offset))?;
+            .ok_or_else(|| format!("no explicit tab stop at scalar {offset}"))?;
         // The unexpanded caret at the next tab (or row end) is the field's
         // advance, including spaces and any run-size seams, but no tab gaps.
         let field_end = line
             .tabs
             .get(index + 1)
             .map_or_else(|| line.carets.last().unwrap().x, |next| next.caret.x);
-        let field_width = field_end - tab.x;
+        let field_width = field_end - tab.caret.x;
         let inset = match stop.alignment {
             TabAlignment::Left => 0,
             TabAlignment::Center => field_width / 2,
             TabAlignment::Right => field_width,
+            TabAlignment::Decimal => {
+                let separator = tab.decimal_separator.ok_or_else(|| {
+                    format!("decimal tab at scalar {offset} requires a field of ASCII digits, a period, and ASCII digits")
+                })?;
+                decimal_inset(line, separator)? - tab.caret.x
+            }
         };
         let field_start = i128::from(stop.position) * em - inset;
         if stop.alignment != TabAlignment::Left
             && scale.to_layout(field_start) <= scale.to_layout(x)
         {
+            let mode = if stop.alignment == TabAlignment::Decimal {
+                "decimal"
+            } else {
+                "center or right"
+            };
             return Err(format!(
-                "center or right tab has no positive selectable advance at scalar {}",
-                tab.offset
+                "{mode} tab has no positive selectable advance at scalar {offset}"
             ));
         }
         shift += field_start - x;
@@ -536,6 +566,27 @@ fn materialize_tabbed(
         placed.font_size.max(tab_size)
     };
     Ok(placed)
+}
+
+fn decimal_inset(line: &HardLine, separator: u32) -> Result<i128, String> {
+    // Do not align to an interpolated caret inside a ligature: the period
+    // must have its own shaping cluster.
+    let cluster_exists = |offset| {
+        line.glyphs
+            .binary_search_by_key(&offset, |glyph| glyph.cluster)
+            .is_ok()
+    };
+    if cluster_exists(separator)
+        && cluster_exists(separator + 1)
+        && let Ok(index) = line
+            .carets
+            .binary_search_by_key(&separator, |caret| caret.offset)
+    {
+        return Ok(line.carets[index].x);
+    }
+    Err(format!(
+        "decimal separator at scalar {separator} must have a distinct glyph cluster"
+    ))
 }
 
 fn coordinate(value: i128) -> Result<i32, String> {
@@ -649,6 +700,42 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error, "tabbed hard row would require soft wrapping");
+    }
+
+    #[test]
+    fn decimal_tabs_reject_unqualified_fields_gaps_and_wrapping() {
+        let layout = |text: &str, position, width| {
+            wrap_with_tabs(
+                &shape_sized_with_tabs(text, FONT, SIZE, &[], true).unwrap(),
+                Widths {
+                    first: width,
+                    rest: width,
+                },
+                &[TabStop {
+                    position,
+                    alignment: TabAlignment::Decimal,
+                }],
+            )
+        };
+        for field in ["", "1.", ".1", "1,2", "-1.2", "1.2.3", "1.2 ", "1.2x"] {
+            assert!(
+                layout(&format!("A\t{field}"), 2560, 3840)
+                    .unwrap_err()
+                    .contains("requires a field of ASCII digits")
+            );
+        }
+        assert_eq!(
+            layout("A\t1.2\t3.4", 2560, 3840).unwrap_err(),
+            "decimal tabs require one tab per tabbed hard row"
+        );
+        assert_eq!(
+            layout("A\t12.3", 600, 3840).unwrap_err(),
+            "decimal tab has no positive selectable advance at scalar 1"
+        );
+        assert_eq!(
+            layout("A\t12.3456", 2560, 3840).unwrap_err(),
+            "tabbed hard row would require soft wrapping"
+        );
     }
 
     #[test]

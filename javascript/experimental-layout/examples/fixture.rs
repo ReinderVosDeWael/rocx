@@ -202,6 +202,31 @@ fn main() {
         ],
         &[1, 3, 8, 10],
     );
+    let decimal_tabs = tab_fixture(
+        font.clone(),
+        font_size,
+        [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-tab-decimal-witness.docx"
+            ),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-tab-decimal-witness-decimal.docx"
+            ),
+        ],
+        &[1, 8],
+    );
+    let decimal_tab_errors = {
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-tab-decimal-witness-comma.docx"
+            ).as_slice(),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-tab-decimal-witness-invalid-field.docx"
+            ).as_slice(),
+        ]
+        .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap())
+    };
     let fields = field_fixture(font.clone(), font_size);
     let complex_fields = read_only_inline_fixture(
         font.clone(),
@@ -370,6 +395,8 @@ fn main() {
             "underlines": underlines,
             "tabs": tabs,
             "alignedTabs": aligned_tabs,
+            "decimalTabs": decimal_tabs,
+            "decimalTabErrors": decimal_tab_errors,
             "fields": fields,
             "complexFields": complex_fields,
             "finalText": final_text,

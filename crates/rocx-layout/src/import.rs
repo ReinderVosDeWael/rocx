@@ -482,6 +482,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                             "left" => TabAlignment::Left,
                             "center" => TabAlignment::Center,
                             "right" => TabAlignment::Right,
+                            "decimal" => TabAlignment::Decimal,
                             _ => return Err("unsupported explicit tab alignment".into()),
                         };
                         Ok(TabStop {
