@@ -421,7 +421,8 @@ impl Physical {
         serde_json::to_string(&rows).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    /// Serialize page-local geometry for the "header" or "footer", or return None if absent.
+    /// Serialize the selected "header" or "footer", or return None if absent.
+    /// `glyph_colors` indexes this story's rows and glyphs, not the body's.
     fn page_story_json(&self, index: usize, kind: &str) -> PyResult<Option<String>> {
         let kind = match kind {
             "header" => StoryKind::Header,
@@ -441,6 +442,15 @@ impl Physical {
     fn page_list_labels_json(&self, index: usize) -> PyResult<Option<String>> {
         self.0
             .page_list_labels(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Return separate gutter label paint, or None for a missing sheet.
+    fn page_line_numbers_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_line_numbers(index)
             .map(serde_json::to_string)
             .transpose()
             .map_err(|e| PyValueError::new_err(e.to_string()))

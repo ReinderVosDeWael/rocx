@@ -93,12 +93,7 @@ fn unsupported_tabs_and_overlapping_fields_reject_without_losing_cached_pages() 
     let BodyBlock::Paragraph(paragraph) = &input.body()[0] else {
         unreachable!()
     };
-    for (alignment, leader) in [
-        ("decimal", None),
-        ("clear", None),
-        ("bar", None),
-        ("right", Some("dot")),
-    ] {
+    for (alignment, leader) in [("clear", None), ("bar", None), ("right", Some("dot"))] {
         let edited = input
             .preview_layout(&[LayoutEdit::Paragraph(
                 paragraph.anchor.clone(),

@@ -6,8 +6,9 @@ use std::sync::{
 use js_sys::{Array, Int32Array, JsString, Reflect, Uint8Array, Uint32Array};
 use rocx::editor::ImportedDocument;
 use rocx_layout::{
-    Affinity, CaretMove, LayoutSession, LayoutSnapshot, ListLabel, OpenedPages, PageSpec,
-    PhysicalSnapshot, Row, SectionedPages, StoryKind, TextPoint, VisualPosition, WorkingPages,
+    Affinity, CaretMove, GlyphColorSpan, LayoutSession, LayoutSnapshot, ListLabel, OpenedPages,
+    PageSpec, PhysicalSnapshot, Row, SectionedPages, StoryKind, TextPoint, VisualPosition,
+    WorkingPages,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -452,6 +453,7 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&PageStory {
             part_name: &story.part_name,
             inherited: story.inherited,
+            glyph_colors: &story.glyph_colors,
             geometry: encode_page(
                 &story.layout,
                 page,
@@ -474,6 +476,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
         };
         let labels: Vec<_> = labels.iter().map(PageListLabel::from).collect();
         to_js(&labels)
+    }
+
+    /// Copy gutter line numbers: [] if unpainted, undefined if missing.
+    #[wasm_bindgen(js_name = pageLineNumbers, unchecked_return_type = "readonly ExperimentalLayoutLineNumberLabel[] | undefined")]
+    pub fn page_line_numbers(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        match self.snapshot.page_line_numbers(index) {
+            Some(labels) => to_js(&labels),
+            None => Ok(JsValue::UNDEFINED),
+        }
     }
 
     /// Copy table row fragments for a zero-based sheet: [] if empty, undefined if missing.
@@ -1113,6 +1128,7 @@ struct PackedPage {
 struct PageStory<'a> {
     part_name: &'a str,
     inherited: bool,
+    glyph_colors: &'a [GlyphColorSpan],
     geometry: PackedPage,
 }
 

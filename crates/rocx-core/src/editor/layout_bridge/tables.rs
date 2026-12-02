@@ -5,7 +5,8 @@ use super::{
     paragraph, sectioned, size_resolver, stories, unique_properties, verify_document_markup,
 };
 use crate::{
-    Diagnostic, Result, Rule, editor::resource_fields::unsigned_decimal, ooxml::WordParts,
+    Diagnostic, Result, Rule, TableAlignment, editor::resource_fields::unsigned_decimal,
+    ooxml::WordParts,
 };
 
 /// Explicit table-wide cell insets in source twips.
@@ -22,6 +23,8 @@ pub struct TableMarginsTwips {
 pub struct FixedGridTable {
     pub body_index: usize,
     pub columns_twips: Vec<u32>,
+    /// Direct physical table alignment; absent retains the left-edge default.
+    pub alignment: Option<TableAlignment>,
     pub margins: TableMarginsTwips,
     pub row_count: usize,
     pub header_rows: usize,
@@ -58,6 +61,8 @@ pub struct ResolvedSectionedFlow {
     pub footnotes: Vec<super::ResolvedFootnote>,
     /// Direct, paintable borders in section order, including an implicit final section.
     pub page_borders: Vec<Option<crate::PageBorders>>,
+    /// Body indices of empty paragraphs whose only property closes a section.
+    pub section_markers: Vec<usize>,
     /// Guarded standalone page-break runs in body order: original body block
     /// and final raw inline index (excluding pPr). Their run sizes are retained.
     pub trailing_page_breaks: Vec<(usize, usize)>,
@@ -89,11 +94,29 @@ pub fn resolve_sectioned_table_flow(
     let bookmarks = bookmarks::collect(body)?;
     let trailing_page_breaks = inline_page_breaks::collect(body)?;
     let page_borders = super::page_borders::resolve(body)?;
+    let section_markers = body
+        .elements()
+        .enumerate()
+        .filter_map(|(index, block)| {
+            (block.name == "w:p"
+                && block
+                    .elements()
+                    .map(|node| node.name.as_str())
+                    .eq(["w:pPr"])
+                && block
+                    .child("w:pPr")?
+                    .elements()
+                    .map(|node| node.name.as_str())
+                    .eq(["w:sectPr"]))
+            .then_some(index)
+        })
+        .collect();
     let even_page_stories = sectioned::verify_settings(
         doc,
         Profile::SectionedTableFlow,
         !tables.is_empty(),
         !trailing_page_breaks.is_empty(),
+        body.elements().any(sectioned::has_decimal_tab),
     )?;
     stories::verify_references(doc, body)?;
     let styles = doc.style_part()?;
@@ -126,6 +149,7 @@ pub fn resolve_sectioned_table_flow(
         images,
         footnotes,
         page_borders,
+        section_markers,
         trailing_page_breaks,
         even_page_stories,
     })
@@ -242,10 +266,20 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
         .ok_or("expected w:tblGrid")?;
     attrs(props, &[])?;
     content(props, Children::Elements)?;
-    let Some([width, layout, margins]) = exact_elements(props) else {
-        return Err("expected only table width, fixed layout, and explicit cell margins".into());
-    };
+    let mut properties = props.elements().peekable();
+    let expected =
+        "expected only table width, optional alignment, fixed layout, and explicit cell margins";
+    let width = properties.next().ok_or(expected)?;
     let width = twips(width, "w:tblW")?;
+    let alignment = properties
+        .next_if(|property| property.name == "w:jc")
+        .map(table_alignment)
+        .transpose()?;
+    let layout = properties.next().ok_or(expected)?;
+    let margins = properties.next().ok_or(expected)?;
+    if properties.next().is_some() {
+        return Err(expected.into());
+    }
     attrs(layout, &["w:type"])?;
     content(layout, Children::Empty)?;
     if layout.name != "w:tblLayout" || layout.get("w:type") != Some("fixed") {
@@ -295,6 +329,20 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
             splittable,
         } = table_row(row, &columns_twips)
             .map_err(|error| format!("table row {index}: {error}"))?;
+        if alignment.is_some()
+            && (header
+                || minimum != 0
+                || exact.is_some()
+                || splittable
+                || cells.len() != columns_twips.len()
+                || cells
+                    .iter()
+                    .any(|cell| !matches!(cell.merge, VerticalMerge::Ordinary)))
+        {
+            return Err(format!(
+                "table row {index}: explicit table alignment requires whole rectangular rows without headers or explicit heights"
+            ));
+        }
         if header {
             if header_rows != index {
                 return Err("expected table headers in one leading run".into());
@@ -392,6 +440,7 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
         geometry: FixedGridTable {
             body_index,
             columns_twips,
+            alignment,
             margins,
             row_count: paragraphs.len(),
             header_rows,
@@ -402,6 +451,17 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
         paragraphs,
         row_spans,
     })
+}
+
+fn table_alignment(node: &Node) -> Check<TableAlignment> {
+    attrs(node, &["w:val"])?;
+    content(node, Children::Empty)?;
+    match node.get("w:val") {
+        Some("left") => Ok(TableAlignment::Left),
+        Some("center") => Ok(TableAlignment::Center),
+        Some("right") => Ok(TableAlignment::Right),
+        _ => Err("expected direct w:jc table alignment left, center, or right".into()),
+    }
 }
 
 fn verify_inert_table_style(style: &Node) -> Check<()> {
@@ -703,6 +763,83 @@ mod tests {
         include_bytes!("../../../../rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
 
     #[test]
+    fn table_alignment_requires_one_direct_physical_value_and_ordinary_rows() {
+        let aligned = |input, properties: Vec<Node>| {
+            let doc = ImportedDocument::open(input).unwrap();
+            let root = doc.package.word(&doc.main).unwrap();
+            let mut raw = root
+                .child("w:body")
+                .unwrap()
+                .child("w:tbl")
+                .unwrap()
+                .clone();
+            raw.child_mut("w:tblPr")
+                .unwrap()
+                .children
+                .splice(1..1, properties.into_iter().map(Content::Element));
+            raw
+        };
+        let alignment = |value| Node::new("w:jc").attr("w:val", value);
+        for (value, expected) in [
+            ("left", TableAlignment::Left),
+            ("center", TableAlignment::Center),
+            ("right", TableAlignment::Right),
+        ] {
+            let raw = aligned(INPUT, vec![alignment(value)]);
+            assert_eq!(table(&raw, 1).unwrap().geometry.alignment, Some(expected));
+        }
+        for props in [
+            vec![Node::new("w:jc")],
+            vec![alignment("start")],
+            vec![alignment("end")],
+            vec![alignment("center"), alignment("right")],
+            vec![alignment("center").with(Node::new("w:r"))],
+            vec![alignment("center").attr("w:extra", "1")],
+            vec![
+                alignment("center"),
+                Node::new("w:tblInd").attr("w:w", 0).attr("w:type", "dxa"),
+            ],
+            vec![Node::new("w:bidiVisual"), alignment("right")],
+            vec![Node::new("w:tblpPr"), alignment("right")],
+        ] {
+            assert!(table(&aligned(INPUT, props), 1).is_err());
+        }
+        for input in [
+            include_bytes!(
+                "../../../../rocx-layout/tests/fixtures/physical-horizontal-table-span.docx"
+            )
+            .as_slice(),
+            include_bytes!(
+                "../../../../rocx-layout/tests/fixtures/physical-vertical-table-merge.docx"
+            )
+            .as_slice(),
+            include_bytes!(
+                "../../../../rocx-layout/tests/fixtures/physical-repeated-table-headers.docx"
+            )
+            .as_slice(),
+            include_bytes!(
+                "../../../../rocx-layout/tests/fixtures/physical-table-row-fragments.docx"
+            )
+            .as_slice(),
+            include_bytes!(
+                "../../../../rocx-layout/tests/fixtures/physical-exact-table-row-height.docx"
+            )
+            .as_slice(),
+            include_bytes!(
+                "../../../../rocx-layout/tests/fixtures/physical-minimum-table-row-height.docx"
+            )
+            .as_slice(),
+        ] {
+            let raw = aligned(input, vec![alignment("right")]);
+            assert!(
+                table(&raw, 1)
+                    .unwrap_err()
+                    .contains("explicit table alignment requires")
+            );
+        }
+    }
+
+    #[test]
     fn fixed_grid_uses_original_body_index_and_keeps_existing_openings_strict() {
         let doc = ImportedDocument::open(INPUT).unwrap();
         assert_eq!(
@@ -710,6 +847,7 @@ mod tests {
             [FixedGridTable {
                 body_index: 1,
                 columns_twips: vec![800, 800],
+                alignment: None,
                 margins: TableMarginsTwips {
                     top: 40,
                     right: 40,
@@ -804,6 +942,10 @@ mod tests {
                 Node::new("w:tblPr")
                     .with(Node::new("w:tblInd").attr("w:w", 20).attr("w:type", "dxa")),
                 "w:tblInd",
+            ),
+            (
+                Node::new("w:tblPr").with(Node::new("w:jc").attr("w:val", "right")),
+                "w:jc",
             ),
         ] {
             let mut doc = ImportedDocument::open(INPUT).unwrap();

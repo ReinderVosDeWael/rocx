@@ -1,8 +1,34 @@
+use rocx::{
+    Alignment,
+    editor::{BodyBlock, ImportedDocument, ParagraphAlignmentEdit},
+};
 use rocx_layout::{Affinity, ColumnSeparator, LayoutSession, TextPoint};
 
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const COLUMNS: &[u8] = include_bytes!("fixtures/physical-equal-columns.docx");
 const SEPARATOR: &[u8] = include_bytes!("fixtures/physical-equal-columns-separator.docx");
+
+#[test]
+fn justification_keeps_the_separate_two_column_guard() {
+    let doc = ImportedDocument::open(COLUMNS).unwrap();
+    let BodyBlock::Paragraph(paragraph) = &doc.body()[0] else {
+        panic!("expected a body paragraph");
+    };
+    let edited = doc
+        .preview(&[ParagraphAlignmentEdit {
+            target: paragraph.anchor.clone(),
+            alignment: Alignment::Justify,
+        }])
+        .unwrap()
+        .to_docx()
+        .unwrap();
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    assert_eq!(
+        session.open_sized_section_pages(&edited).err().unwrap(),
+        "body block 0: justification with two-column flow is unsupported"
+    );
+    assert!(session.open_sized_section_pages(COLUMNS).is_ok());
+}
 
 #[test]
 fn guarded_columns_keep_source_order_carets_and_editable_geometry() {

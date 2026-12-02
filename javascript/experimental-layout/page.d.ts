@@ -68,7 +68,7 @@ export interface ExperimentalLayoutGlyphColorSpan {
 
 export type ExperimentalLayoutStoryKind = "header" | "footer";
 
-/** Read-only geometry for the effective default header or footer on a sheet. */
+/** Read-only geometry and paint for the selected header or footer on a sheet. */
 export interface ExperimentalLayoutPageStory {
   /** Physical DOCX part name. */
   readonly partName: string;
@@ -79,6 +79,8 @@ export interface ExperimentalLayoutPageStory {
    * paragraph and line indices are local to this story, not the body.
    */
   readonly geometry: ExperimentalPhysicalLayoutPage;
+  /** Direct RGB overrides, indexed by this story's rows and glyphs, not the body's. */
+  readonly glyphColors: readonly ExperimentalLayoutGlyphColorSpan[];
 }
 
 /** Read-only label geometry, separate from body rows, caret offsets and stories. */
@@ -102,6 +104,28 @@ export interface ExperimentalLayoutListLabelGlyph {
   /** Local to label text, not an offset into the body paragraph. */
   readonly cluster: number;
   readonly fontSize: number;
+}
+
+/** Generated decimal line-number ink, never a body hit or edit target. */
+export interface ExperimentalLayoutLineNumberLabel {
+  readonly paragraph: number;
+  readonly number: number;
+  readonly text: string;
+  /** Origin, advance and baseline in page-local 1/64 pt. */
+  readonly x: number;
+  readonly advance: number;
+  readonly baseline: number;
+  readonly glyphs: readonly ExperimentalLayoutLineNumberGlyph[];
+}
+
+export interface ExperimentalLayoutLineNumberGlyph {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly advance: number;
+  /** Local to the generated label, not the source paragraph. */
+  readonly cluster: number;
+  readonly font_size: number;
 }
 
 /** Read-only body table geometry in page-local 1/64 pt, separate from body text. */
@@ -249,7 +273,7 @@ export interface ExperimentalLayoutImagePlacement {
   readonly body_index: number;
   /** Internal package part name; pass it to imageBytes, not fetch. */
   readonly part_name: string;
-  readonly mime_type: "image/png" | "image/jpeg";
+  readonly mime_type: "image/png" | "image/jpeg" | "image/gif";
   readonly x: number;
   readonly top: number;
   readonly width: number;

@@ -26,6 +26,9 @@ The shared painter emits raised footnote markers and laid-out note rows.
 The demo uses shared SVG for the single and stacked note fixtures.
 Firefox checks decoded body marker and note ink, verifies note order,
 and confirms that clicks on either generated layer create no body caret.
+The shared painter draws fixed-grid table cells after list labels and before
+images, without adding body text stops. The standalone Firefox consumer
+qualifies table SVG; the demo still uses its reference painter for tables.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |
@@ -36,7 +39,10 @@ and confirms that clicks on either generated layer create no body caret.
 | `physical-decimal-lists.docx` | Page with two list instances | Verify labels in the gutter, without adding source text stops. |
 | `physical-repeated-table-headers.docx` | Continuation with a repeated leading row | The header paints again without becoming a different source row. |
 | `physical-fixed-grid-table.docx` | Table-only page | Cell text is visible; body caret remains absent. |
+| `physical-horizontal-table-span.docx` | Page with a cell spanning both columns | A single line paints across the original column seam. |
 | `physical-vertical-table-merge.docx` | Page with restart and continuation cells | Do not paint the merged-cell text twice. |
+| `physical-table-row-fragments.docx` | Both sheets of a split row | Placed lines paint on each sheet; the exhausted cell stays white. |
+| `physical-renderer-table-layers.docx` | Sheet with the table and original PNG | Restart text and PNG paint together; an all-continuation row adds no ink or height. |
 | `physical-direct-footnote.docx` | Page with a note band and body marker | Verify both the raised marker and the note story ink. |
 | `physical-inline-png.docx` | Image-only page | Use the package pixels and the declared placement and extent. |
 | `physical-inline-jpeg.docx` | JPEG-only page | Preserve the original encoded bytes, declared extent, and decoded edge pixels. |
@@ -48,3 +54,43 @@ ink positions, layer order, or the expected absence of ink. Successful
 parity alone cannot catch a layer omitted by both targets. Keep links and
 selection overlays out of the SVG; test interaction against the layout
 snapshot.
+
+## Cross-target consumer check (#67)
+
+The native entry point is
+[`PagePainter::paint_page_svg`](../crates/rocx-render/README.md), with a
+`paint_page` example that writes an SVG to stdout. The browser entry point is
+[`ExperimentalLayoutSession.paintPageSvg`](../javascript/experimental-layout/README.md),
+declared in the generated `pkg/rocx.d.ts`; its physical page types are
+[documented in the adapter](../javascript/experimental-layout/page.d.ts).
+
+Run the standalone HTTP consumer from the checkout with the Wasm Rust target,
+the matching `wasm-bindgen` CLI, Python 3, Firefox, and `geckodriver`:
+
+```sh
+CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_RELEASE_DEBUG=0 \
+  python3 -B tools/check_renderer_consumer.py
+```
+
+Set `FIREFOX_BIN` if WebDriver cannot find the intended Firefox. The command
+builds the native oracle and Wasm in a clean, automatically removed target by
+default. Set `CARGO_TARGET_DIR` only when reusing a scratch target owned by this
+qualification run, not another worktree's build output.
+
+The consumer uses real Wasm imports and Firefox SVG decoding without the demo
+or its fallback painter. It compares SVG bytes, page count, section metrics,
+body row placement, table fragment and cell geometry, and parity flags. It
+checks body-only hits, carets and selection in the table fixtures, and exact
+renderer errors for a missing page, a foreign snapshot and links, followed
+by a successful retry. Canvas probes check fixture colors, underlines, margin
+stories, border visibility, stretched PNG/JPEG, a column rule, list gutters,
+stacked/spilled note ink, opaque white parity sheets, and cell-line ink in
+the fixed-grid table scenes. The probes check regions rather than pinning
+browser antialiasing across versions.
+
+Run the adapter's [native/Node Wasm layout and edit/export check](../javascript/experimental-layout/README.md)
+separately: its `test.mjs` compares complete DOCX preview and working-export
+bytes, not renderer output. Keep Firefox demo integration and interaction
+qualification separate as well. This check covers table paint without the
+demo route. Integrated presentation on the #65/#66 candidate remains a
+separate gate, as does selecting a production native raster adapter.

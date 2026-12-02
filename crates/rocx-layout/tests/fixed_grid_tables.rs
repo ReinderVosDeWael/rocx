@@ -7,7 +7,92 @@ const VERTICAL: &[u8] = include_bytes!("fixtures/physical-vertical-table-merge.d
 const MINIMUM: &[u8] = include_bytes!("fixtures/physical-minimum-table-row-height.docx");
 const EXACT: &[u8] = include_bytes!("fixtures/physical-exact-table-row-height.docx");
 const CLIPPING: &[u8] = include_bytes!("fixtures/physical-exact-table-row-height-clip.docx");
+const ALIGN_LEFT: &[u8] = include_bytes!("fixtures/physical-fixed-grid-align-left.docx");
+const ALIGN_CENTER: &[u8] = include_bytes!("fixtures/physical-fixed-grid-align-center.docx");
+const ALIGN_RIGHT: &[u8] = include_bytes!("fixtures/physical-fixed-grid-align-right.docx");
+const ALIGN_HEIGHT: &[u8] = include_bytes!("fixtures/physical-fixed-grid-align-height.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
+
+#[test]
+fn direct_table_alignment_translates_only_table_paint_on_all_sheets() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let left = session.open_sized_section_pages(ALIGN_LEFT).unwrap();
+    let left = left.geometry();
+    assert_eq!(
+        left.rows.iter().map(|r| r.len()).collect::<Vec<_>>(),
+        [1, 0, 1]
+    );
+    assert!(left.page_table_rows(0).unwrap().is_empty());
+    for (bytes, dx) in [(ALIGN_CENTER, 321), (ALIGN_RIGHT, 643)] {
+        let shifted = session.open_sized_section_pages(bytes).unwrap();
+        let cold = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0)
+            .unwrap()
+            .open_sized_section_pages(bytes)
+            .unwrap();
+        let snapshot = shifted.geometry();
+        assert_eq!(snapshot.layout.reuse.page_hits, 1);
+        assert_eq!(snapshot.layout.reuse.line_hits, 2);
+        assert_eq!(snapshot.rows, left.rows);
+        assert_eq!(snapshot.rows, cold.geometry().rows);
+        for page in 0..3 {
+            assert_eq!(
+                snapshot.page_table_rows(page),
+                cold.geometry().page_table_rows(page)
+            );
+            let mut expected = left.page_table_rows(page).unwrap().to_vec();
+            for row in &mut expected {
+                assert_eq!(row.x, 640);
+                row.x += dx;
+                for (column, cell) in row.cells.iter_mut().enumerate() {
+                    assert_eq!((cell.x, cell.width), (640 + 2560 * column as i32, 2560));
+                    cell.x += dx;
+                    for line in &mut cell.rows {
+                        assert_eq!(line.x, cell.x - dx + 128);
+                        line.x += dx;
+                        assert_eq!(snapshot.hit_test(page, line.x, line.top), None);
+                    }
+                }
+            }
+            assert_eq!(snapshot.page_table_rows(page).unwrap(), expected);
+        }
+        let caret = snapshot
+            .caret_box(
+                TextPoint {
+                    paragraph: 2,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        assert_eq!(
+            snapshot.hit_test(caret.page, caret.x, caret.top),
+            Some((2, 2))
+        );
+        let edited = shifted
+            .preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap();
+        assert_eq!(
+            edited,
+            cold.preview_insert(caret.page, caret.x, caret.top, "!")
+                .unwrap()
+        );
+        assert_eq!(
+            session
+                .open_sized_section_pages(ALIGN_HEIGHT)
+                .err()
+                .unwrap(),
+            "body block 1: table row 1: explicit table alignment requires whole rectangular rows without headers or explicit heights"
+        );
+        let warm = session.open_sized_section_pages(bytes).unwrap();
+        assert_eq!(warm.geometry().layout.reuse.page_hits, 3);
+        for page in 0..3 {
+            assert_eq!(
+                warm.geometry().page_table_rows(page),
+                snapshot.page_table_rows(page)
+            );
+        }
+    }
+}
 
 #[test]
 fn direct_minimum_height_moves_later_text_without_changing_earlier_pages() {

@@ -2,16 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { editorKey, eraseEndpoint } from "./editor-keys.mjs";
 
-test("direct keyboard accepts text, grapheme erases, and selection navigation", () => {
-  assert.deepEqual(editorKey({ key: "é" }), { type: "edit", text: "é" });
-  assert.deepEqual(editorKey({ key: "𐐷" }), { type: "edit", text: "𐐷" });
+test("keyboard handles grapheme erases and navigation but leaves text to browser input", () => {
   assert.deepEqual(editorKey({ key: "Delete" }), { type: "edit", text: "", erase: "right" });
   assert.deepEqual(editorKey({ key: "ArrowLeft", shiftKey: true }),
     { type: "navigate", direction: "left", extend: true });
   for (const event of [
-    { key: "Dead" }, { key: "Enter" }, { key: "Tab" }, { key: "\ud800" },
-    { key: "a", ctrlKey: true }, { key: "a", isComposing: true },
-    { key: "a", defaultPrevented: true },
+    { key: "Dead" }, { key: "Enter" }, { key: "Tab" }, { key: "é" }, { key: "𐐷" },
+    { key: "ArrowLeft", ctrlKey: true }, { key: "Backspace", isComposing: true },
+    { key: "Delete", defaultPrevented: true },
   ]) assert.equal(editorKey(event), undefined);
 });
 

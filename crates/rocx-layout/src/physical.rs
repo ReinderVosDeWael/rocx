@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::{
     FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, ParagraphInput, ParagraphSize,
-    PlacedLine, SectionStart, Widths,
+    PlacedLine, SectionStart, Widths, Wrap,
 };
 use crate::{
     glyph_colors::{self, GlyphColorSpan},
@@ -56,6 +56,8 @@ pub struct PhysicalSnapshot {
     page_metrics: Vec<PageMetrics>,
     #[serde(skip)]
     pub(crate) page_numbering: Vec<crate::page_numbers::NumberingBand>,
+    #[serde(skip)]
+    pub(crate) line_numbers: Vec<Vec<crate::LineNumberLabel>>,
     #[serde(skip)]
     pub(crate) column_sheets: Vec<Option<ColumnSheet>>,
     #[serde(skip)]
@@ -1044,7 +1046,12 @@ impl LayoutSession {
         } else {
             self.paragraph_geometry_filtered(
                 paragraphs,
-                width_for,
+                |index| {
+                    Ok(Wrap {
+                        widths: width_for(index)?,
+                        justify: styles.get(index).align == FlowAlign::Justify,
+                    })
+                },
                 sizes.unwrap_or_default(),
                 tab_stops,
                 face_slots,
@@ -1063,7 +1070,7 @@ impl LayoutSession {
                 },
             )?
         };
-        glyph_colors::validate(&geometry, paint.colors)?;
+        glyph_colors::validate(&geometry, paint.colors, "body block")?;
         hyperlinks::validate(&geometry, paint.links)?;
         let underline_metrics = underlines::validate(&self.font, &geometry, paint.underlines)?;
         let mut prepared_notes = Vec::with_capacity(footnotes.len());
@@ -1237,6 +1244,7 @@ impl LayoutSession {
             footnotes,
             page_metrics,
             page_numbering: Vec::new(),
+            line_numbers: Vec::new(),
             column_sheets: column_sheets.unwrap_or_default(),
             paragraph_font_slots,
             stories: Vec::new(),
@@ -1820,7 +1828,7 @@ fn compose_page(
         let line_box = page.line_box(style, line == 0);
         let spare = (line_box.width() - width).max(0);
         let offset = match style.align {
-            FlowAlign::Left => 0,
+            FlowAlign::Left | FlowAlign::Justify => 0,
             FlowAlign::Center => spare / 2,
             FlowAlign::Right => spare,
         };
@@ -2219,7 +2227,7 @@ mod tests {
             inline_index: 1,
             source_id: format!("{}", body_index + 1),
             part_name: "word/footnotes.xml".into(),
-            text: " Note".into(),
+            paragraphs: input(&[" Note"]),
             number,
             format: rocx::NoteNumberFormat::Decimal,
         };
@@ -2253,6 +2261,19 @@ mod tests {
         assert!(spill.page_footnote(0).is_none());
         assert!(spill.page_footnote(1).is_some());
 
+        let mut paragraphs = note(1, 1);
+        paragraphs.paragraphs.push("More".into());
+        let paragraphs = [paragraphs];
+        let exact = layout(&mut session, 4 * ROW_HEIGHT + 128, &paragraphs);
+        assert_eq!(exact.rows.len(), 1);
+        let rows = &exact.page_footnote(0).unwrap().story.rows;
+        assert_eq!(exact.rows[0][1].bottom + 128, rows[0].top);
+        assert_eq!(rows[0].bottom, rows[1].top);
+        let spill = layout(&mut session, 4 * ROW_HEIGHT + 127, &paragraphs);
+        assert_eq!(spill.rows.len(), 2);
+        assert!(spill.page_footnote(0).is_none());
+        assert_eq!(spill.page_footnote(1).unwrap().story.rows.len(), 2);
+
         let multiple = [note(0, 1), note(1, 2)];
         let exact = layout(&mut session, 4 * ROW_HEIGHT + 256, &multiple);
         let [first, second] = exact.page_footnotes(0).unwrap() else {
@@ -2280,13 +2301,14 @@ mod tests {
             inline_index: 1,
             source_id: "1".into(),
             part_name: "word/footnotes.xml".into(),
-            text: " Note".into(),
+            paragraphs: input(&[" Note"]),
             number: 1,
             format: rocx::NoteNumberFormat::Decimal,
         }];
         let tables = [TableInput {
             body_index: 1,
             width: 3000,
+            align: FlowAlign::Left,
             header_rows: 0,
             row_minimum: vec![0],
             row_exact: vec![None],

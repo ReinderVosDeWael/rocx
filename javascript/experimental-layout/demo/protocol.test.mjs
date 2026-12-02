@@ -5,21 +5,36 @@ import { setImmediate as flush } from "node:timers/promises";
 
 function element() {
   const listeners = new Map();
+  const insert = (parent, node, prepend = false) => {
+    node.parent = parent;
+    if (prepend) parent.children.unshift(node);
+    else parent.children.push(node);
+  };
   return {
     dataset: {},
     attributes: {},
     children: [],
+    style: {},
     addEventListener(type, listener) { listeners.set(type, listener); },
-    emit(type, event) { listeners.get(type)?.(event); },
+    emit(type, event) { listeners.get(type)?.(event && { preventDefault() {}, ...event }); },
     click() { if (!this.disabled) this.emit("click"); },
-    append(...nodes) { this.children.push(...nodes); },
-    prepend(...nodes) { this.children.unshift(...nodes); },
-    remove() {},
-    replaceChildren(...nodes) { this.children = nodes; },
+    append(...nodes) { for (const node of nodes) insert(this, node); },
+    prepend(node) { insert(this, node, true); },
+    remove() {
+      if (this.parent) {
+        this.parent.children = this.parent.children.filter((node) => node !== this);
+        this.parent = undefined;
+      }
+    },
+    replaceChildren(...nodes) {
+      for (const node of this.children) node.parent = undefined;
+      this.children = [];
+      this.append(...nodes);
+    },
     setAttribute(name, value) { this.attributes[name] = String(value); },
     hasPointerCapture() { return false; },
     setPointerCapture() {},
-    focus() {},
+    getBoundingClientRect() { return { left: 5, top: 10, width: 100, height: 200 }; },
   };
 }
 
@@ -29,7 +44,7 @@ async function setup(t, {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "columns", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
     "tablefragments", "colored", "linked", "pictured", "jpeg", "underlined", "footnoted", "bordered", "storyvariants", "oddsection", "directfonts",
-    "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
+    "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic", "native-input", "editing-surface",
   ].map((id) => [id, element()]));
   const root = {
     dataset: { page: "0" },
@@ -42,6 +57,7 @@ async function setup(t, {
   const requests = [];
   const downloads = [];
   const decodes = [];
+  const window = { ...element(), innerHeight: 320, scrollY: 0 };
   const worker = element();
   worker.postMessage = (message) => requests.push(message);
   worker.terminate = () => onTerminate(controls.status.textContent);
@@ -58,6 +74,10 @@ async function setup(t, {
       }),
       createElement: (tag) => ({
         ...element(), tag,
+        getBoundingClientRect() {
+          const index = frames().indexOf(this);
+          return { top: index * 216 - window.scrollY, bottom: index * 216 + 200 - window.scrollY };
+        },
         click() { downloads.push(this.href); },
         decode() {
           const deferred = Promise.withResolvers();
@@ -66,8 +86,17 @@ async function setup(t, {
         },
       }),
     },
+    window,
+    requestAnimationFrame: (fn) => queueMicrotask(fn),
+    ResizeObserver: class { observe() {} },
     Worker: class { constructor() { return worker; } },
+    ResizeObserver: class { observe() {} },
     DOMPoint: class { matrixTransform() { return { x: 643, y: 640 }; } },
+  };
+  controls["native-input"].focus = () => { fakeGlobals.document.activeElement = controls["native-input"]; };
+  controls["native-input"].blur = () => {
+    fakeGlobals.document.activeElement = undefined;
+    controls["native-input"].emit("blur");
   };
   for (const [key, value] of Object.entries(fakeGlobals)) globalThis[key] = value;
   t.after(() => {
@@ -89,21 +118,21 @@ async function setup(t, {
     glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [], linkRects: [], underlines: [],
     images: [], spec: { width: 3203, height: 4608 },
   };
-  const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
+  const layout = (request, docx, requestId, geometry, page = emptyPage, painter = renderer) => reply({
     type: "layout", id: request.id, revision: request.revision ?? request.id, requestId, geometry,
     pages: Array.from({ length: pageCount }, (_, index) => ({ ...emptyPage, ...page, index })),
-    editable: !!docx, renderer,
+    editable: !!docx, renderer: painter,
     source: docx ? "working-text.docx" : undefined, edition: requestId ? 1 : 0,
   });
   reply({ type: "ready", atlas: { unitsPerEm: 2048, paths: ["M0 0L1 1Z"] } });
-  layout(requests.at(-1));
+  layout(requests.at(-1), false, undefined, undefined, emptyPage, "reference");
   controls.open.click();
   const opened = requests.at(-1);
   assert.equal(opened.docx, true);
   layout(opened, true);
 
   const pick = () => {
-    const pointer = { button: 0, pointerId: 1, clientX: 15, clientY: 105 };
+    const pointer = { button: 0, pointerId: 1, clientX: 15, clientY: 105, preventDefault() {} };
     controls.pages.emit("pointerdown", pointer);
     controls.pages.emit("pointerup", pointer);
     const point = requests.at(-1);
@@ -111,20 +140,29 @@ async function setup(t, {
     reply({ ...point, focus: { paragraph: 0, offset: 0 } });
     assert.equal(controls.apply.disabled, false);
   };
-  return { controls, downloads, requests, blobs, reply, layout, pick, opened, emptyPage, root, frames, decodes };
+  return { controls, downloads, requests, blobs, reply, layout, pick, opened, emptyPage, root, frames, decodes, window };
 }
 
 const pageSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100"/></svg>';
 
-test("direct typing waits for its pointer hit and drains on the latest draft revision", async (t) => {
+const pointerAt = { button: 0, pointerId: 1, clientX: 15, clientY: 105, preventDefault() {} };
+const beforeText = (input, data) => input.emit("beforeinput", {
+  inputType: "insertText", data, cancelable: true, preventDefault() {},
+});
+
+test("typing and paste share the hit/revision queue and continue after rejection", async (t) => {
   const { controls, requests, reply, layout, opened } = await setup(t);
-  const pointer = { button: 0, pointerId: 1, clientX: 15, clientY: 105 };
-  controls.pages.emit("pointerdown", pointer);
-  controls.pages.emit("pointerup", pointer);
+  const input = controls["native-input"];
+  controls.pages.emit("pointerdown", pointerAt);
+  controls.pages.emit("pointerup", pointerAt);
   const point = requests.at(-1);
-  const type = (key) => controls.pages.emit("keydown", { key, preventDefault() {} });
-  type("a");
-  type("b");
+  beforeText(input, "a");
+  let pastePrevented = false;
+  input.emit("paste", {
+    clipboardData: { getData: (type) => type === "text/plain" ? "é😀" : "<p>wrong</p>" },
+    preventDefault() { pastePrevented = true; },
+  });
+  assert.equal(pastePrevented, true);
   assert.equal(requests.at(-1), point);
   reply({ ...point, focus: { paragraph: 0, offset: 2 } });
   const first = requests.at(-1);
@@ -133,11 +171,72 @@ test("direct typing waits for its pointer hit and drains on the latest draft rev
     focus: { paragraph: 0, offset: 3 },
   });
   const second = requests.at(-1);
-  assert.deepEqual([second.type, second.text, second.revision], ["edit", "b", opened.id + 1]);
-  type("c");
+  assert.deepEqual([second.type, second.text, second.revision], ["edit", "é😀", opened.id + 1]);
+  beforeText(input, "c");
   reply({ ...second, type: "error", request: "edit", message: "reflow rejected" });
-  assert.equal(requests.at(-1), second, "rejecting an edit discards queued keys");
+  const third = requests.at(-1);
+  assert.deepEqual([third.type, third.text, third.revision], ["edit", "c", opened.id + 1]);
+  reply({ ...third, type: "error", request: "edit", message: "reflow rejected" });
   assert.match(controls.diagnostic.textContent, /reflow rejected/);
+});
+
+test("composition commits once after an in-flight edit and drops preedit on cancel or blur", async (t) => {
+  const { controls, requests, reply, layout, pick, opened } = await setup(t);
+  const input = controls["native-input"];
+  pick();
+  beforeText(input, "a");
+  const first = requests.at(-1);
+  input.emit("compositionstart");
+  input.value = "preedit";
+  input.emit("beforeinput", { inputType: "insertCompositionText", data: "preedit", isComposing: true });
+  input.emit("input", { inputType: "insertCompositionText", data: "preedit", isComposing: true });
+  input.emit("keydown", { key: "ArrowLeft" });
+  assert.equal(input.value, "preedit");
+  assert.equal(requests.at(-1), first);
+  input.emit("compositionend", { data: "o\u0301😀" });
+  beforeText(input, "o\u0301😀"); // Alternate browser ordering: duplicate committed text.
+  input.emit("input", { inputType: "insertFromComposition", data: "o\u0301😀" });
+  assert.equal(input.value, "");
+  assert.equal(requests.at(-1), first);
+  layout({ ...opened, revision: opened.id + 1 }, true, first.id, { focus: { paragraph: 0, offset: 1 } });
+  const commit = requests.at(-1);
+  assert.deepEqual([commit.type, commit.text, commit.revision], ["edit", "o\u0301😀", opened.id + 1]);
+  reply({ ...commit, type: "unchanged" });
+  assert.equal(requests.at(-1), commit, "no duplicate composition command");
+  input.emit("compositionstart");
+  input.emit("compositionend", { data: "" });
+  input.emit("compositionstart");
+  input.blur();
+  input.emit("compositionend", { data: "stale" });
+  assert.equal(requests.at(-1), commit, "cancel and blur leave the draft alone");
+  pick();
+  input.emit("input", { inputType: "insertText", data: "😀" });
+  assert.equal(requests.at(-1).text, "😀", "noncancelable browser input fallback");
+});
+
+test("reopening fences stale browser input and a new keystroke can repeat a commit", async (t) => {
+  const { controls, requests, reply, layout, pick } = await setup(t);
+  const input = controls["native-input"];
+  pick();
+  input.emit("compositionstart");
+  input.emit("compositionend", { data: "e" });
+  const commit = requests.at(-1);
+  input.emit("keydown", { key: "e" });
+  beforeText(input, "e");
+  reply({ ...commit, type: "unchanged" });
+  const typed = requests.at(-1);
+  assert.notEqual(typed, commit);
+  assert.equal(typed.text, "e");
+  reply({ ...typed, type: "unchanged" });
+  input.emit("compositionstart");
+  controls.open.click();
+  const reopened = requests.at(-1);
+  layout(reopened, true);
+  pick();
+  const picked = requests.at(-1);
+  input.emit("compositionend", { data: "stale" });
+  input.emit("input", { inputType: "insertFromComposition", data: "stale" });
+  assert.equal(requests.at(-1), picked);
 });
 
 test("SVG demo discards late ink and points across edit and reopen", async (t) => {
@@ -226,6 +325,70 @@ test("a current SVG painter error is visible and does not install fallback ink",
     ["Layout demo error: SVG page 1: UnsupportedLayer: unsupported Header on page 0"]);
   assert.deepEqual(decodes, []);
   assert.deepEqual(frames()[0].children.map(({ tag }) => tag), ["svg"]);
+});
+
+test("a scroll jump bounds the ink pipeline and evicts images without moving hit overlays", async (t) => {
+  const { requests, reply, frames, decodes, window } = await setup(t, { renderer: "svg", pageCount: 128 });
+  const renders = () => requests.filter(({ type }) => type === "render-page");
+  const respond = (request) => reply({ ...request, type: "page-svg", svg: pageSvg });
+  const imageAt = (page) => frames()[page].children.find(({ tag }) => tag === "img");
+  const scrollTo = async (page) => {
+    window.scrollY = page * 216;
+    window.emit("scroll");
+    await flush();
+  };
+
+  const initial = renders();
+  assert.deepEqual(initial.map(({ page }) => page), [0, 1, 2, 3]);
+  const overlay = frames()[0].children[0];
+  respond(initial[0]);
+  const abandoned = decodes[0];
+  for (const page of [16, 40, 24]) {
+    await scrollTo(page);
+    assert.deepEqual(renders(), initial, "abandoned worker replies and decodes still occupy their slots");
+  }
+  for (const request of initial.slice(1)) respond(request);
+  await flush();
+  assert.equal(decodes.length, 1, "off-window SVG replies never started decoding");
+  assert.deepEqual(renders().slice(4).map(({ page }) => page), [24, 25, 26]);
+  abandoned.resolve();
+  await flush();
+  assert.equal(imageAt(0), undefined, "abandoned decode did not publish");
+  assert.deepEqual(renders().slice(4).map(({ page }) => page), [24, 25, 26, 23]);
+
+  const paint = async (request) => {
+    const before = decodes.length;
+    respond(request);
+    if (decodes.length > before) decodes.at(-1).resolve();
+    await flush();
+  };
+  for (let i = 4; i < renders().length; i++) await paint(renders()[i]);
+  assert.deepEqual(renders().slice(4).map(({ page }) => page), [24, 25, 26, 23, 27, 22]);
+  const settled = renders().length;
+  const retained = imageAt(25);
+  assert.ok(retained);
+  assert.equal(frames().filter(({ children }) => children.some(({ tag }) => tag === "img")).length, 6);
+  await scrollTo(25);
+  assert.equal(imageAt(25), retained);
+  assert.equal(imageAt(22), undefined);
+
+  // When a tall viewport contains >8 visible pages, the same ceiling applies.
+  window.innerHeight = 5000;
+  window.emit("resize");
+  await flush();
+  for (let i = settled; i < renders().length; i++) await paint(renders()[i]);
+  assert.deepEqual(frames().flatMap((_, page) => imageAt(page) ? [page] : []), [25, 26, 27, 28, 29, 30, 31, 32]);
+
+  await scrollTo(0);
+  assert.equal(imageAt(25), undefined);
+  assert.equal(frames().length, 128);
+  assert.equal(frames()[0].children[0], overlay, "the original hit overlay remains in place");
+  const revisited = renders().findLast(({ page }) => page === 0);
+  assert.notEqual(revisited.id, initial[0].id);
+  respond(initial[0]);
+  assert.equal(imageAt(0), undefined);
+  await paint(revisited);
+  assert.ok(imageAt(0));
 });
 
 test("the same outline is painted at each glyph's resolved size", async (t) => {
@@ -566,7 +729,10 @@ test("margin stories share outlines with body ink without sharing selection laye
     editable: false,
     pages: [{
       ...emptyPage, ...ink(1600, 768),
-      header: { partName: "word/header1.xml", inherited: false, geometry: ink(800, 512) },
+      header: {
+        partName: "word/header1.xml", inherited: false, geometry: ink(800, 512),
+        glyphColors: [{ row: 0, start: 0, end: 1, rgb: [192, 32, 48] }],
+      },
       footer: { partName: "word/footer1.xml", inherited: false, geometry: ink(4000, 1024) },
     }],
     geometry: {
@@ -579,7 +745,7 @@ test("margin stories share outlines with body ink without sharing selection laye
   assert.equal(defs.children[0].attributes.id, "page-0-glyph-0");
   assert.deepEqual([body, header, footer].map((layer) => layer.children.map(({ attributes }) => attributes)), [
     [{ href: "#page-0-glyph-0", transform: "translate(100 1600) scale(0.375 -0.375)" }],
-    [{ href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)" }],
+    [{ href: "#page-0-glyph-0", transform: "translate(100 800) scale(0.25 -0.25)", fill: "rgb(192,32,48)" }],
     [{ href: "#page-0-glyph-0", transform: "translate(100 4000) scale(0.5 -0.5)" }],
   ]);
   assert.deepEqual([header, footer].map(({ attributes }) => attributes["data-story"]), ["header", "footer"]);

@@ -18,6 +18,22 @@ directory, point `LIBRARY_PATH` and `LD_LIBRARY_PATH` at the installed libpython
 for Cargo embedding tests. Wheel builds use maturin's extension-module linkage.
 This is environment configuration, not a library dependency.
 
+## Shared Cargo target regression
+
+With Rust 1.88 and stable installed, run
+`bash tools/ci/check_shared_cargo_target.sh`. It alternates the root and
+experimental JavaScript workspaces and both toolchains in one clean target,
+checks that Cargo does not link an unhashed `deps/librocx.rlib`, and compares
+the native fixture JSON and DOCX bytes. It does not use or clean `target/`.
+
+The core Rust library must not declare `cdylib` alongside `rlib`: Cargo
+omits the filename hash for a path library that declares `cdylib`, so a
+different workspace build can overwrite the `rlib` that a warm build
+expects. Maturin requests `cdylib` for the Python extension only. To build a
+raw extension for debugging, use
+`cargo rustc -p rocx --locked --lib --crate-type cdylib --features python-bindings,pyo3/extension-module`;
+use maturin for installable packages.
+
 ## Verification index
 
 - **Contracts and compilation:** Rust domain, resolution, deferred-value,

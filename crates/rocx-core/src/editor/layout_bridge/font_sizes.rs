@@ -152,7 +152,7 @@ impl<'a> SizeResolver<'a> {
         &mut self,
         paragraph: &'a Node,
         location: &str,
-    ) -> Result<(ResolvedParagraphSizes, Option<&'a str>)> {
+    ) -> Result<(ResolvedParagraphSizes, InheritedFace<'a>)> {
         self.paragraph_with_links(paragraph, location, false)
     }
 
@@ -161,7 +161,7 @@ impl<'a> SizeResolver<'a> {
         paragraph: &'a Node,
         location: &str,
         allow_links: bool,
-    ) -> Result<(ResolvedParagraphSizes, Option<&'a str>)> {
+    ) -> Result<(ResolvedParagraphSizes, InheritedFace<'a>)> {
         let explicit =
             paragraph_style(paragraph).map_err(|message| unsupported(location, message))?;
         let style = match explicit {
@@ -215,20 +215,39 @@ fn unsupported(location: &str, message: impl Into<String>) -> Diagnostic {
 #[derive(Clone, Copy)]
 struct RunDefaults<'a> {
     size: i32,
-    face: Option<&'a str>,
+    face: InheritedFace<'a>,
 }
 
 #[derive(Default)]
 struct RunOverrides<'a> {
     size: Option<i32>,
-    face: Option<&'a str>,
+    face: InheritedFace<'a>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct InheritedFace<'a> {
+    pub(super) latin: Option<&'a str>,
+    pub(super) has_inactive_slots: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+enum InheritedFaces {
+    #[default]
+    Disallowed,
+    LatinOnly,
+    WithInactiveSlots,
 }
 
 impl<'a> RunOverrides<'a> {
     fn apply(self, base: RunDefaults<'a>) -> RunDefaults<'a> {
         RunDefaults {
             size: self.size.unwrap_or(base.size),
-            face: self.face.or(base.face),
+            face: InheritedFace {
+                latin: self.face.latin.or(base.face.latin),
+                // Overriding the Latin pair does not clear an ancestor's
+                // declarations for the other slots.
+                has_inactive_slots: self.face.has_inactive_slots || base.face.has_inactive_slots,
+            },
         }
     }
 }
@@ -241,7 +260,7 @@ struct Catalog<'a> {
     default_table_candidates: Vec<&'a Node>,
     default_id: Option<Option<&'a str>>,
     resolved: BTreeMap<&'a str, RunDefaults<'a>>,
-    allow_faces: bool,
+    inherited_faces: InheritedFaces,
 }
 
 impl<'a> Catalog<'a> {
@@ -250,14 +269,18 @@ impl<'a> Catalog<'a> {
         baseline: i32,
         profile: Profile,
     ) -> Check<(Self, RunDefaults<'a>, bool)> {
-        let allow_faces = profile.allows_faces();
+        let inherited_faces = match profile {
+            Profile::DirectFontFaces => InheritedFaces::LatinOnly,
+            Profile::SectionedDirectFontFaces => InheritedFaces::WithInactiveSlots,
+            _ => InheritedFaces::Disallowed,
+        };
         let mut catalog = Self {
-            allow_faces,
+            inherited_faces,
             ..Self::default()
         };
         let baseline = RunDefaults {
             size: baseline,
-            face: None,
+            face: InheritedFace::default(),
         };
         let Some(root) = root else {
             return Ok((catalog, baseline, false));
@@ -292,7 +315,9 @@ impl<'a> Catalog<'a> {
             }
         }
         let (run, suppresses_auto_hyphens) = defaults
-            .map(|node| document_default_properties(node, allow_faces, profile.allows_sections()))
+            .map(|node| {
+                document_default_properties(node, inherited_faces, profile.allows_sections())
+            })
             .transpose()?
             .unwrap_or_default();
         Ok((catalog, run.apply(baseline), suppresses_auto_hyphens))
@@ -335,7 +360,7 @@ impl<'a> Catalog<'a> {
                 Some(None) => return Err(format!("duplicate active style ID {id:?}")),
                 None => return Err(format!("missing paragraph style {id:?}")),
             };
-            let (base, own) = paragraph_style_data(style, self.allow_faces)
+            let (base, own) = paragraph_style_data(style, self.inherited_faces)
                 .map_err(|message| format!("paragraph style {id:?}: {message}"))?;
             pending.push((id, own));
             current = base;
@@ -366,7 +391,7 @@ fn style_default(style: &Node) -> Check<bool> {
 
 fn paragraph_style_data(
     style: &Node,
-    allow_faces: bool,
+    inherited_faces: InheritedFaces,
 ) -> Check<(Option<&str>, RunOverrides<'_>)> {
     if !paragraph_kind(style) {
         return Err("expected a paragraph style".into());
@@ -378,7 +403,7 @@ fn paragraph_style_data(
     )?;
     style_default(style)?;
     let base = one(style, "w:basedOn")?.map(reference).transpose()?;
-    let run = inherited_run_properties(one(style, "w:rPr")?, allow_faces)?;
+    let run = inherited_run_properties(one(style, "w:rPr")?, inherited_faces)?;
     for child in style.elements() {
         match child.name.as_str() {
             "w:basedOn" | "w:rPr" => (),
@@ -399,7 +424,7 @@ fn paragraph_style_data(
 
 fn document_default_properties(
     defaults: &Node,
-    allow_faces: bool,
+    inherited_faces: InheritedFaces,
     allow_hyphenation_suppression: bool,
 ) -> Check<(RunOverrides<'_>, bool)> {
     shape(defaults, &[], true)?;
@@ -440,12 +465,15 @@ fn document_default_properties(
     }
     let run = inherited_run_properties(
         run.map(|r| one(r, "w:rPr")).transpose()?.flatten(),
-        allow_faces,
+        inherited_faces,
     )?;
     Ok((run, suppresses_auto_hyphens))
 }
 
-fn inherited_run_properties(props: Option<&Node>, allow_faces: bool) -> Check<RunOverrides<'_>> {
+fn inherited_run_properties(
+    props: Option<&Node>,
+    inherited_faces: InheritedFaces,
+) -> Check<RunOverrides<'_>> {
     let Some(props) = props else {
         return Ok(RunOverrides::default());
     };
@@ -454,17 +482,24 @@ fn inherited_run_properties(props: Option<&Node>, allow_faces: bool) -> Check<Ru
     for child in props.elements() {
         match child.name.as_str() {
             "w:sz" => (),
-            "w:rFonts" if allow_faces => (),
+            "w:rFonts" if !matches!(inherited_faces, InheritedFaces::Disallowed) => (),
             _ => return Err(format!("unsupported inherited run property {}", child.name)),
         }
     }
     let size = run_size(props)?;
-    let face = if allow_faces {
-        one(props, "w:rFonts")?
-            .map(direct_faces::declaration)
-            .transpose()?
-    } else {
-        None
+    let face = match (one(props, "w:rFonts")?, inherited_faces) {
+        (Some(fonts), InheritedFaces::LatinOnly) => InheritedFace {
+            latin: Some(direct_faces::declaration(fonts)?),
+            has_inactive_slots: false,
+        },
+        (Some(fonts), InheritedFaces::WithInactiveSlots) => {
+            let (latin, has_inactive_slots) = direct_faces::inherited_with_inactive_slots(fonts)?;
+            InheritedFace {
+                latin: Some(latin),
+                has_inactive_slots,
+            }
+        }
+        _ => InheritedFace::default(),
     };
     Ok(RunOverrides { size, face })
 }

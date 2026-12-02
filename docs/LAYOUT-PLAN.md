@@ -251,12 +251,27 @@ starts through this profile. Keep the sized sectioned and single-section
 direct-face openings unchanged. Test a style-only face change across
 different section dimensions, unchanged-section reuse, and later-section
 preview bytes using pinned faces in Rust, Python, and Wasm.
+The follow-up accepts literal inherited `w:eastAsia` and `w:cs` names along
+with an equal explicit Latin pair, only for affected paragraphs containing
+printable ASCII and ordinary line breaks. No catalog entry is needed for
+those unused slots. Reject non-ASCII text in such paragraphs until routing
+is implemented; keep themes, font hints, direct non-Latin slot declarations,
+and forced script modes guarded. Reuse the existing sectioned face opening
+and compare the Writer-derived probe to its Latin-only control.
 
 For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
 break-only run after ordinary text sets the existing physical break
 boundary before the next eligible paragraph in the same section. Do not
 add a glyph, row, scalar, or caret stop. Keep the source paragraph
 read-only and preserve the break markup on an edit to its successor.
+
+For [Forgejo #41](http://forgejo.home/reinder/rocx/issues/41), admit direct
+`both` alignment only on ordinary Latin sectioned body paragraphs. Choose
+natural-width line breaks before distributing integer slack across interior
+U+0020 gaps. Keep final and hard-ended rows natural and preserve scalar
+stops and page placement. Key the materialized wrap by mode, not the shape.
+Keep inherited justification, nonbody text, gutter line numbering and rich
+inline combinations out.
 
 For #99, start with an explicit size-aware profile so the legacy uniform
 projection keeps its caller-supplied-size behavior. Resolve physical style
@@ -294,6 +309,12 @@ Direct left, center and right paragraph alignment is resolved from the
 physical story part but placed per line at each effective section's width.
 The story remains read-only; do not infer inherited alignment or accept
 justification, and keep the existing band bounds and variant selection.
+The [direct RGB story increment (#48)](http://forgejo.home/reinder/rocx/issues/48)
+accepts only explicit six-digit RGB on ordinary story runs. Map scalar spans
+to glyph spans independently at each effective section width, reject boundaries
+inside a shaped cluster, and keep paint out of body geometry and hit testing.
+Automatic, theme and inherited colors, other run effects, and richer story
+content remain guarded.
 
 [#109](https://github.com/ReinderVosDeWael/rocx/issues/109) supports one
 direct decimal level (`%1.`) per concrete numbering instance, with an
@@ -369,6 +390,17 @@ the one-layout-unit pagination and clipping boundaries independently,
 compare warm and cold snapshots, and use the same fixtures to compare
 geometry, diagnostics and a following-paragraph preview across hosts.
 
+For the next [#50](http://forgejo.home/reinder/rocx/issues/50) slice, admit
+direct physical `w:tblPr/w:jc` left, center, and right only for rectangular
+fixed grids with whole, content-sized rows. Offset the grid within the
+owning section's body width by zero, half the spare width rounded down
+in layout units, or all the spare width. Offset every cell and text origin
+equally. Alignment must not change wrapping, row height, page fit, or body
+navigation; pages that contain a shifted row must not reuse stale table
+placement. Directional or inherited alignment, indentation, floating
+positioning, and alignment combined with spans, repeated headers, split
+rows, or explicit heights remain outside this slice.
+
 For [#125](https://github.com/ReinderVosDeWael/rocx/issues/125), project
 direct body run RGB colors without putting them in shaping or page keys.
 Rebuild the paint mapping from current source spans. Reject supported
@@ -436,7 +468,12 @@ image relationship, matching package MIME and a bounded, decodable JPEG.
 Validate each distinct media part once per opening and retain the original
 payload for MIME-specific paint. The declared extent, not pixel dimensions,
 drives placement. Keep format and media bytes out of placement keys.
-This slice does not qualify floating positions or other image formats.
+The next #55 slice also admits GIF87a/GIF89a with a single opaque,
+non-interlaced frame exactly covering the logical screen, a global palette,
+and no extensions. Validate the palette indices, LZW end code, exact pixel
+count, and trailer before exposing the untouched asset. Keep frame offsets,
+local palettes, transparency, animation, other formats, crop, transforms,
+and floating positions outside the profile.
 
 For [#135](https://github.com/ReinderVosDeWael/rocx/issues/135), support an
 explicit `atLeast` paragraph line height. Reserve the greater of the
@@ -478,6 +515,12 @@ instruction run, a separator, a nonempty unformatted text cache, and an
 end marker. Reject dirty, nested, unbalanced, cross-paragraph, or non-text
 fields. Instruction and marker runs add no scalar offsets. A preview edit
 to an ordinary neighboring paragraph preserves the field markup.
+
+A separate #52 increment admits bare `AUTHOR`, `TITLE`, and `SUBJECT`
+instructions in that same complex form. Display the saved cache even when
+the package's current core property differs. Keep simple metadata fields,
+arguments and switches, `PAGE`/`NUMPAGES`, and nested, dirty, or rich caches
+outside this increment.
 
 For [#143](https://github.com/ReinderVosDeWael/rocx/issues/143), show
 plain direct insertions and omit direct deletions in the final-text
@@ -522,6 +565,13 @@ keys include its text and available width as usual; body wrap keys are
 unchanged. The page cache still depends on reservation heights, not the
 formatted label. Per-section/page restarts, alternate placement, custom
 marks, special entries, continuations and endnote flow are separate work.
+The next guarded increment allows up to eight nonempty unformatted direct
+paragraphs in one ordinary footnote. Only the first paragraph has the leading
+note mark; later paragraphs start unmarked in the same band. The entire band
+reserves space and moves with its body reference; an oversized note is
+rejected rather than split or partially painted. Paragraph formatting and
+rich inline content remain unsupported. Story paragraph indexes are local to
+the note; they add no body scalar offsets.
 
 For [#150](https://github.com/ReinderVosDeWael/rocx/issues/150), direct
 single-level `upperRoman` and `lowerRoman` reuse the decimal fixed
@@ -558,6 +608,14 @@ navigation skips the slot and an edit to adjacent text preserves the drawing.
 Qualify exact fit and one-unit spill, unchanged placement on recolor,
 and native, installed Python, Wasm and browser paint parity before opening
 such documents successfully.
+
+The [Writer-authored witness](../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.md)
+measures visible ink from the unmodified DOCX in Writer. That fixture
+instead uses a WPS choice and VML fallback under `mc:AlternateContent`,
+where the native opener currently fails closed. Its declared and shape
+transform heights differ after rounding. Qualify branch selection and
+extent handling separately; the locked-canvas measurement does not
+justify admitting this form.
 
 ## Delivery order and exit tests
 
