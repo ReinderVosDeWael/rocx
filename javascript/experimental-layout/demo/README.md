@@ -16,15 +16,26 @@ separate: hit-testing, caret movement, and selection do not repaint the image.
 
 To try editing, choose **Open or reset DOCX sample**. Click into the first
 paragraph and type directly on the rendered page. Drag or use Shift with
-an arrow key to select text. Typing replaces the selection; Backspace and
-Delete remove it, or erase one grapheme at a collapsed caret. Arrow keys
+an arrow key to select text. Typing or plain-text paste replaces the selection;
+Backspace and Delete remove it, or erase one grapheme at a collapsed caret. Arrow keys
 and Home/End move the caret. You can also use the separate text field and
 **Apply edit**. **Discard
 draft edits** restores the original text in the current opening. **Download
 current DOCX** exports the draft for the revision visible at click time.
 Reopening starts from the original fixture. Only the designated paragraph
-in each editable sample can change. IME, clipboard operations, undo,
-paragraph splits and merges, and arbitrary uploads aren't supported yet.
+in each editable sample can change. Paste ignores HTML and sends the plain text
+unchanged; the draft rejects unsupported text, including paragraph breaks.
+Copy/cut from document selection, undo, paragraph splits and merges, and
+arbitrary uploads aren't supported.
+
+The browser focuses a native text control positioned at the rendered caret.
+The worker still owns the selection, edits, and export revision. Browser
+composition updates are not painted on the page or written to the draft;
+only a nonempty composition commit is queued. Blurring the control, choosing
+a new point, or discarding/reopening the draft abandons unfinished composition.
+Paste during an active composition is ignored. The composition event path is
+experimental: actual OS IME candidate placement, commit, and cancellation
+have not been qualified.
 
 Choose **Open styled DOCX sample** to see inherited 10.5 pt and direct
 19.5 pt runs on the same pages. Paragraph 3 is the draft target; mixed-size
@@ -100,7 +111,7 @@ printf '%s  %s\n' ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11
   "$font" | sha256sum -c -
 printf '%s  %s\n' 0afd785d3eb73a66dcd69e9c9fa64426705d07b4812d6945aa60731812c5c208 \
   "$alternate_font" | sha256sum -c -
-cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs,page-presentation.mjs} "$scratch/"
+cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs,page-presentation.mjs,editor-keys.mjs} "$scratch/"
 cp "$font" "$scratch/font.ttf"
 cp "$alternate_font" "$scratch/alternate-font.ttf"
 cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
@@ -192,6 +203,11 @@ independently checks text with `python-docx`, exact source and rollback
 bytes, unchanged XML outside the edited paragraph, and unchanged non-main ZIP
 payloads. Firefox downloads to a run-owned directory in `$HOME` so Firefox
 Snap can see it; the smoke removes it on completion or failure.
+It also compares direct browser typing, trusted clipboard paste and a
+synthetic composition commit byte-for-byte with the matching Apply edits.
+The smoke checks input focus and bounds at the rendered caret, including after
+reflow and zoom. Dispatched composition events are not evidence of OS IME
+behavior.
 It also checks the multi-section fixture's distinct visible SVG page bounds
 and uses a real pointer to hit and select text on the later section's page.
 For the [header and footer fixture](../../../crates/rocx-layout/tests/fixtures/default-page-stories.md),
@@ -231,6 +247,12 @@ that stale requests do not mutate or export, edits call `apply` rather than
 the package APIs, and consecutive downloads capture distinct revisions.
 It logs `apply` and `exportDocx` timings separately; the tiny fixture and
 browser clock granularity make these observations, not performance limits.
+
+For a manual IME check, use a desktop input method that can commit text
+supported by the fixture's pinned font and layout profile. Select text in the
+editable paragraph, start composition, and check candidate position at the
+rendered caret before committing. Verify one replacement in the download;
+repeat with cancellation and verify an unchanged download.
 
 ## Geometry flow
 

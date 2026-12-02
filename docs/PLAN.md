@@ -136,6 +136,23 @@ actions at 100% and 200% page zoom matched both soft-wrap stops and
 cross-page selection without replacing the decoded image. The smoke also
 preserved the rich reference fixtures and working-text download checks.
 
+## Browser draft text input (Forgejo #63)
+
+On the #112 baseline `3068715`, focus a native text control at the
+rendered caret without moving source text, selection, or export authority
+out of the worker. Submit browser typing, plain-text paste, and nonempty
+composition commits through the same revision-checked queue. Unsupported
+input leaves the draft intact and does not discard later queued commands.
+Preedit stays out of the draft and is not painted. Keep OS-driven IME
+candidate placement, commit/cancel, and platform coverage open; browser
+tests that dispatch composition events are not OS IME evidence.
+
+Local qualification: 46 Node demo tests and the full Firefox 161 smoke
+from a clean Cargo target passed. Firefox checked native input focus at
+the caret after zoom and reflow, and compared trusted typing, trusted
+clipboard paste, and a synthetic composition commit with the matching
+Apply edits byte for byte.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
