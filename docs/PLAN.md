@@ -467,6 +467,13 @@ On the exact #131 base `d66c6c0`, the focused bridge and layout tests
 passed and the native parity example retained both the metadata-field
 and multiline-control witnesses.
 Rich/block and row/cell controls and further revision types remain open.
+The [formatted-cache witness](FORMATTED-CONTROL-CACHE-RECORD.md) on
+`3d412d9` keeps the actual template's direct bold stored run rejected.
+The locked regular/bold pair isolates the guard, and a neighboring core
+edit preserves the original control bytes in both fixtures and the
+template. Do not admit formatted caches until there is explicit bold face
+authority and qualified mixed-face shaping, metrics, paint, scalar stops,
+and read-only preview behavior.
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
 are the next page-space reservation milestone. The independent fixture pair
 is schema- and relationship-validated; only the stored note text differs.
