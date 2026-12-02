@@ -626,6 +626,17 @@ passed Transitional schema and OPC validation. The successor preview matched
 across hosts byte for byte, changed only the main part, and preserved the
 original XML tree after restoring just the edited text in memory.
 
+On `c509564`, the [inherited kerning probe](../crates/rocx-layout/tests/fixtures/application-corpus/writer-provenance.md#inherited-kerning-investigation-forgejo-13)
+found that Rustybuzz's current default equals `kern=1`, not `kern=0`, on both
+pinned test faces at sizes on either side of a 12 pt threshold. Independent
+Writer PDF extraction distinguished a zero control from positive
+thresholds but did not distinguish 12 pt equality from 12.5 or 100 pt on
+the same 12 pt run. Keep the `w:kern` rejection: neither observation proves
+threshold-aware shaping for every accepted run and catalog face. A future
+slice must qualify effective inherited thresholds and authored effective
+sizes, not treat `w:kern` as metadata. No untouched Writer admission or
+Word fidelity is claimed.
+
 [Guarded Latin justification (#41)](http://forgejo.home/reinder/rocx/issues/41)
 expands interior U+0020 gaps on soft-wrapped ordinary body rows in the
 sized sectioned opener. It keeps the natural breaks, page placements,

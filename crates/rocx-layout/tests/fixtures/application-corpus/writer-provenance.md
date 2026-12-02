@@ -149,6 +149,82 @@ break pair; the untouched file is still rejected at
 `styles: unsupported inherited run property w:kern`. The two-column original
 still rejects `section 0: unsupported columnCount` in that opener.
 
+### Inherited kerning investigation (Forgejo #13)
+
+The unchanged single-column original has `w:kern w:val="2"` in both
+`docDefaults/rPrDefault/rPr` and the selected `Normal` style, alongside
+`w:sz w:val="24"`. The values are half-points. The
+[OOXML rule](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.kern?view=openxml-3.0.1)
+turns kerning on at or above the inherited threshold when the setting is
+specified; under that rule a 12 pt run activates `2` and `24` but not `25`
+or `200`. This differs from selecting a Boolean value whenever `w:kern`
+appears.
+
+The native witness in `crates/rocx-layout/src/text.rs` shapes `AVAVAVAVAVAV`
+as left-to-right Latin with Rustybuzz 0.20.1. The default feature list
+(`&[]`) matches explicit `kern=1` in glyphs, clusters and positions for the
+two pinned fixture faces. Explicit `kern=0` gives greater advances. The
+production layout path used the enabled width at every tested size; the
+12 pt threshold in this experiment is hypothetical, not imported:
+
+| Font | Effective size (half-points) | Default / `kern=1` width | `kern=0` width |
+| --- | ---: | ---: | ---: |
+| DejaVu Sans subset | 23 | 5524 | 6042 |
+| DejaVu Sans subset | 24 | 5764 | 6305 |
+| DejaVu Sans subset | 25 | 6004 | 6567 |
+| Noto Sans derivative | 23 | 5148 | 5471 |
+| Noto Sans derivative | 24 | 5371 | 5709 |
+| Noto Sans derivative | 25 | 5595 | 5947 |
+
+Native widths are in 1/64 pt. The production shaper groups by size and does
+not receive a kerning threshold, feature range or activation state.
+
+The independent [Writer PDF probe](probe_writer_kerning.py) substitutes the
+same string into a copy of the FODT source, then exports it with pinned
+Writer, without ZIP/XML postprocessing. This is a fresh export of the probe
+source, **not** the untouched repository export. Four labeled scratch
+**derivatives** change just the two inherited kerning values in the styles
+payload. All use the same inherited 12 pt DejaVu Sans. Writer and Poppler 25.03.0
+reported these PDF word boxes:
+
+| Input | Half-point value | `xMin` (pt) | `xMax` (pt) |
+| --- | ---: | ---: | ---: |
+| Fresh Writer export | 2 | 70.950 | 161.034 |
+| Derivative | 24 | 70.950 | 161.034 |
+| Derivative | 25 | 70.950 | 161.034 |
+| Derivative | 200 | 70.950 | 161.034 |
+| Derivative | 0 | 70.950 | 169.362 |
+
+The two positive values above the run size did not change the extracted
+geometry, while the zero control did. The pinned Writer source explains the
+distinction: [import](https://github.com/LibreOffice/core/blob/libreoffice-25.8.7.3/sw/source/writerfilter/dmapper/DomainMapper.cxx#L2446-L2448)
+sets `CharAutoKerning` from `nIntValue != 0`, and
+[export](https://github.com/LibreOffice/core/blob/libreoffice-25.8.7.3/sw/source/filter/ww8/docxattributeoutput.cxx#L8273-L8279)
+writes that Boolean multiplied by two. This is not proof of OOXML threshold
+behavior or Microsoft Word fidelity, and PDF word boxes are not a
+cross-engine advance comparison.
+
+No admission guard changed. The next blocker remains
+`styles: unsupported inherited run property w:kern`. An active-only future
+slice needs to prove that the **authored effective** size of every accepted
+run meets its effective inherited threshold and that the accepted fonts'
+shaping path applies kerning in that scope. Do not infer the authored size
+from a caller's fallback. Supporting runs below the threshold also needs
+validated feature selection at shaping boundaries and cache identity that
+includes the effective state. The two-font witness alone is not a
+guarantee for arbitrary catalog faces.
+
+Reproduce from the repository root with `python-docx` 1.2.0, the pinned
+Writer build, the original DejaVu Sans font documented in
+[`fonts/README.md`](../../fonts/README.md), and Poppler `pdftotext`:
+
+```sh
+CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
+  cargo test --locked -p rocx-layout --lib \
+  default_latin_shaping_applies_kerning_on_both_sides_of_a_half_point_threshold -- --nocapture
+python -B crates/rocx-layout/tests/fixtures/application-corpus/probe_writer_kerning.py
+```
+
 Focused installed Python 3.15.2 and Node/Wasm tests compare the retained
 Writer originals' diagnostics with native Rust. Separate tests verify label
 placement and full preview bytes for the supported synthetic list control.

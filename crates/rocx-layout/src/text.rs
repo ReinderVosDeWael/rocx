@@ -893,6 +893,78 @@ mod tests {
     }
 
     #[test]
+    fn default_latin_shaping_applies_kerning_on_both_sides_of_a_half_point_threshold() {
+        const PAIRS: &str = "AVAVAVAVAVAV";
+        let enabled: rustybuzz::Feature = "kern=1".parse().unwrap();
+        let disabled: rustybuzz::Feature = "kern=0".parse().unwrap();
+        for (name, font) in [
+            ("DejaVu", FONT),
+            (
+                "Noto",
+                include_bytes!("../tests/fonts/NotoSans-subset.ttf").as_slice(),
+            ),
+        ] {
+            let face = Face::from_slice(font, 0).unwrap();
+            let positions = |features: &[rustybuzz::Feature]| {
+                let mut buffer = UnicodeBuffer::new();
+                for (index, ch) in PAIRS.chars().enumerate() {
+                    buffer.add(ch, index.try_into().unwrap());
+                }
+                buffer.set_direction(Direction::LeftToRight);
+                buffer.set_script(rustybuzz::script::LATIN);
+                rustybuzz::shape(&face, features, buffer)
+            };
+            let default = positions(&[]);
+            let on = positions(&[enabled]);
+            let off = positions(&[disabled]);
+            let signature = |buffer: &rustybuzz::GlyphBuffer| {
+                buffer
+                    .glyph_infos()
+                    .iter()
+                    .zip(buffer.glyph_positions())
+                    .map(|(g, p)| {
+                        (
+                            g.glyph_id,
+                            g.cluster,
+                            p.x_advance,
+                            p.y_advance,
+                            p.x_offset,
+                            p.y_offset,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(signature(&default), signature(&on));
+            let advance = |buffer: &rustybuzz::GlyphBuffer| {
+                buffer
+                    .glyph_positions()
+                    .iter()
+                    .map(|g| g.x_advance)
+                    .sum::<i32>()
+            };
+            let units_on = advance(&on);
+            let units_off = advance(&off);
+            assert!(units_on < units_off, "{name}");
+            // Compare effective sizes just below, exactly at, and just above a
+            // hypothetical w:kern=24 (12 pt). The current path never disables
+            // the OpenType feature, even below that threshold.
+            let em = face.units_per_em();
+            for half_points in [23, 24, 25] {
+                let size = half_points * 32;
+                let scale = |units| (units * size + em / 2) / em;
+                let shaped = shape_sized(PAIRS, font, size, &[]).unwrap();
+                let width = wrap(&shaped, i32::MAX).unwrap()[0].width;
+                assert_eq!(width, scale(units_on), "{name}, {half_points}");
+                assert!(width < scale(units_off), "{name}, {half_points}");
+                println!(
+                    "{name} {half_points} half-points: default/on {width}, off {}",
+                    scale(units_off)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn mixed_sizes_round_at_line_origin_not_at_each_span() {
         let sizes = [SIZE, SIZE + 1];
         let spans = [
