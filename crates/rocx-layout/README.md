@@ -384,8 +384,19 @@ the start, midpoint, or end of the following field's shaped advance
 through the next tab or hard row end, including spaces. An empty
 field ends at its stop. A center or right stop that cannot leave a
 positive selectable gap is rejected rather than skipped. Tabbed rows
-that need soft wrapping or fallback stops are rejected; decimal, bar,
-clear, start/end, inherited stops and leaders remain unsupported.
+that need soft wrapping or fallback stops are rejected. Bar, clear,
+start/end, inherited stops and leaders remain unsupported.
+
+A direct decimal stop is supported when it is the only declared stop and
+the relationship-selected settings explicitly set `w:decimalSymbol` to
+`.`. Each tabbed hard row must have one tab followed by a field containing
+only ASCII digits, a period, and ASCII digits. The caret before the period
+lands on the stop; the period must have its own shaping cluster. The same
+positive-gap and no-wrap rules apply. Other separators, signs, grouping,
+missing fractions, mixed or repeated stops, and rich inlines in the
+paragraph are rejected rather than approximated. Tabs and hard breaks must
+be explicit run elements, not control characters inside `w:t`.
+
 Tabbed paragraphs are selectable, not preview-editable.
 The three sectioned openers are `open_sized_section_pages` (Rust and
 Python) and `openSizedSectionPages` (JavaScript).
@@ -395,14 +406,24 @@ left alignment only when the same body paragraph explicitly disables
 `w:bidi`. This also applies to eligible standalone trailing page-break pairs.
 Active bidirectional text and inherited logical alignment remain unsupported.
 
+Direct `w:jc` with `w:val="both"` is available in these same openers for
+ordinary Latin body text with supported sizes and line breaks. Interior
+U+0020 spaces expand on soft-wrapped rows without changing row breaks,
+pagination, or scalar offsets. Hard-ended and final rows keep their natural
+widths. Inherited justification, margin stories, cells, two-column flow,
+lists, gutter line numbering, tabs, and rich inlines are outside this
+justification slice.
+
 The same sectioned openers can display unformatted stored result text
-in a direct, clean simple or complex `DATE` or `TIME` field. A complex
-field must fit in one body paragraph and use standalone begin, instruction,
-separator, and end runs, with a nonempty plain-text cache. Nested, dirty,
-and malformed fields and instructions with switches are outside the profile.
-The layout engine never evaluates the instruction. Only the stored text
-contributes to scalar offsets; the entire field paragraph is selectable but
-not editable through layout previews.
+in a direct, clean simple or complex `DATE` or `TIME` field. They also admit
+bare `AUTHOR`, `TITLE`, and `SUBJECT` instructions in the complex form only.
+A complex field must fit in one body paragraph and use standalone begin,
+instruction, separator, and end runs, with a nonempty plain-text cache.
+Nested, dirty, rich, and malformed fields, instructions with arguments or
+switches, and dynamic page fields such as `PAGE` remain outside this profile.
+The layout engine never evaluates the instruction or reads metadata to
+replace the cache. Only the stored text contributes to scalar offsets; the
+entire field paragraph is selectable but not editable through layout previews.
 
 For eligible direct text-only tracked revisions the sectioned openers
 show the final text: inserted text is visible, deleted text is not.

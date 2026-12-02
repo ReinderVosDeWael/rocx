@@ -59,7 +59,7 @@ fn resolve_body_faces(
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
     if profile.allows_sections() {
-        sectioned::verify_settings(doc, profile, false, false)?;
+        sectioned::verify_settings(doc, profile, false, false, false)?;
     }
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);

@@ -265,6 +265,14 @@ boundary before the next eligible paragraph in the same section. Do not
 add a glyph, row, scalar, or caret stop. Keep the source paragraph
 read-only and preserve the break markup on an edit to its successor.
 
+For [Forgejo #41](http://forgejo.home/reinder/rocx/issues/41), admit direct
+`both` alignment only on ordinary Latin sectioned body paragraphs. Choose
+natural-width line breaks before distributing integer slack across interior
+U+0020 gaps. Keep final and hard-ended rows natural and preserve scalar
+stops and page placement. Key the materialized wrap by mode, not the shape.
+Keep inherited justification, nonbody text, gutter line numbering and rich
+inline combinations out.
+
 For #99, start with an explicit size-aware profile so the legacy uniform
 projection keeps its caller-supplied-size behavior. Resolve physical style
 parts on the `rocx` side; feed scalar ranges and sizes into shaping rather
@@ -497,6 +505,12 @@ end marker. Reject dirty, nested, unbalanced, cross-paragraph, or non-text
 fields. Instruction and marker runs add no scalar offsets. A preview edit
 to an ordinary neighboring paragraph preserves the field markup.
 
+A separate #52 increment admits bare `AUTHOR`, `TITLE`, and `SUBJECT`
+instructions in that same complex form. Display the saved cache even when
+the package's current core property differs. Keep simple metadata fields,
+arguments and switches, `PAGE`/`NUMPAGES`, and nested, dirty, or rich caches
+outside this increment.
+
 For [#143](https://github.com/ReinderVosDeWael/rocx/issues/143), show
 plain direct insertions and omit direct deletions in the final-text
 view. Scalar coordinates count only displayed text. Mark paragraphs
@@ -572,6 +586,14 @@ navigation skips the slot and an edit to adjacent text preserves the drawing.
 Qualify exact fit and one-unit spill, unchanged placement on recolor,
 and native, installed Python, Wasm and browser paint parity before opening
 such documents successfully.
+
+The [Writer-authored witness](../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.md)
+measures visible ink from the unmodified DOCX in Writer. That fixture
+instead uses a WPS choice and VML fallback under `mc:AlternateContent`,
+where the native opener currently fails closed. Its declared and shape
+transform heights differ after rounding. Qualify branch selection and
+extent handling separately; the locked-canvas measurement does not
+justify admitting this form.
 
 ## Delivery order and exit tests
 

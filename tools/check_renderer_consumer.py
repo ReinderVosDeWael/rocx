@@ -25,6 +25,8 @@ SCENES = (
     "variant-page-stories", "odd-page-section", "page-borders",
     "inline-png", "inline-jpeg", "equal-columns-separator", "decimal-lists",
     "multiple-footnotes", "multiple-footnotes-spill", "direct-hyperlink",
+    "fixed-grid-table", "horizontal-table-span", "vertical-table-merge",
+    "repeated-table-headers", "table-row-fragments", "renderer-table-layers",
 )
 
 

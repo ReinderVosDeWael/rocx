@@ -1,3 +1,7 @@
+use rocx::{
+    Alignment,
+    editor::{BodyBlock, ImportedDocument, ParagraphAlignmentEdit},
+};
 use rocx_layout::{Affinity, LayoutSession, TextPoint};
 
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
@@ -156,5 +160,40 @@ fn edited_numbering_recomposes_identically_warm_and_cold_and_rejects_unsupported
         let edit = opened.preview_replace(start, end, text).unwrap();
         let error = session.open_sized_section_pages(&edit).err().unwrap();
         assert!(error.contains(message), "{error}");
+    }
+}
+
+#[test]
+fn justification_rejects_numbered_flow_even_on_a_suppressed_row() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let before = session.open_sized_section_pages(CONTINUOUS).unwrap();
+    let source = ImportedDocument::open(CONTINUOUS).unwrap();
+    // Both rows already fit on one line. Index 1 suppresses its line label.
+    for index in [0, 1] {
+        let BodyBlock::Paragraph(paragraph) = &source.body()[index] else {
+            panic!("expected a body paragraph");
+        };
+        let edited = source
+            .preview(&[ParagraphAlignmentEdit {
+                target: paragraph.anchor.clone(),
+                alignment: Alignment::Justify,
+            }])
+            .unwrap()
+            .to_docx()
+            .unwrap();
+        assert_eq!(
+            session.open_sized_section_pages(&edited).err().unwrap(),
+            format!("body block {index}: justification with line numbering is unsupported")
+        );
+    }
+    let after = session.open_sized_section_pages(CONTINUOUS).unwrap();
+    let (before, after) = (before.geometry(), after.geometry());
+    assert_eq!(before.rows, after.rows);
+    assert_eq!(after.layout.reuse.page_hits, before.rows.len());
+    for page in 0..before.rows.len() {
+        assert_eq!(
+            before.page_line_numbers(page),
+            after.page_line_numbers(page)
+        );
     }
 }

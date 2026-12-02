@@ -259,6 +259,11 @@ impl LayoutSession {
                 FlowAlign::Left => 0,
                 FlowAlign::Center => spare / 2,
                 FlowAlign::Right => spare,
+                FlowAlign::Justify => {
+                    return Err(format!(
+                        "body block {block}: table justification is unsupported"
+                    ));
+                }
             };
             let [top, right, bottom, left] = input.margins;
             if input.margins.iter().any(|&margin| margin < 0) {

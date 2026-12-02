@@ -28,9 +28,8 @@ def main():
     parser.add_argument("grid_json", nargs="?", type=Path, help="Compare a pre-generated fixed-grid result")
     args = parser.parse_args()
     if args.native:
-        # Independent installed-consumer qualification. Different rustc
-        # versions can otherwise reuse the root cdylib's unhashed rocx.rlib
-        # across nested workspace builds (#96). One scratch for all oracles.
+        # Independent installed-consumer qualification: don't reuse checkout
+        # artifacts for the native oracle. One scratch for all examples.
         preferred = Path("/tmp/opencode")
         with tempfile.TemporaryDirectory(prefix="rocx-layout-oracles.", dir=preferred if preferred.is_dir() else None) as target:
             check(args, target)
@@ -161,8 +160,10 @@ def check(args, target):
         check_direct_underlines(session, target)
         check_direct_left_tabs(session, target)
         check_aligned_tabs(target)
+        check_decimal_tabs(target)
         check_stored_simple_fields(session, target)
         check_stored_complex_fields(session, target)
+        check_stored_metadata_fields(target)
         check_final_text_revisions(session, target)
         check_inline_controls(session, target)
         check_direct_footnotes(session, target)
@@ -177,6 +178,7 @@ def check(args, target):
         check_direct_fonts(target)
         check_inherited_fonts(target)
         check_inherited_fonts(target, sectioned=True)
+        check_justification(target)
         check_trailing_inline_break(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
@@ -1154,6 +1156,67 @@ def check_aligned_tabs(target):
     assert session.open_sized_section_pages(data).geometry.reuse == (2, 2, 1)
 
 
+def check_decimal_tabs(target):
+    from docx import Document
+    from docx.enum.text import WD_TAB_ALIGNMENT
+    from docx.oxml.ns import qn
+    from lxml import etree
+
+    font = FONT.read_bytes()
+    session = LayoutSession(font, 768)
+
+    def fixture(suffix):
+        return TESTS / "fixtures" / f"physical-tab-decimal-witness{suffix}.docx"
+
+    for suffix, alignment in (("", WD_TAB_ALIGNMENT.RIGHT), ("-decimal", WD_TAB_ALIGNMENT.DECIMAL)):
+        path = fixture(suffix)
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == 1
+        assert json.loads(snapshot.page_json(0)) == native[0]["rows"]
+        for start in (1, 8):
+            rect, = snapshot.selection_rects((0, start), (0, start + 1))
+            assert snapshot.hit_test(0, rect.left + 1, rect.top) == (0, start)
+            assert snapshot.hit_test(0, rect.right - 1, rect.top) == (0, start + 1)
+        if suffix:
+            assert snapshot.reuse == (2, 1, 0)
+            cold = LayoutSession(font, 768).open_sized_section_pages(data).geometry
+            assert cold.page_json(0) == snapshot.page_json(0)
+            for offset in (4, 10):
+                caret = snapshot.caret_box(0, offset, downstream=True)
+                assert caret.x == 3200
+                assert snapshot.hit_test(caret.page, caret.x, caret.top) == (0, offset)
+            tab = snapshot.caret_box(0, 2, downstream=True)
+            error = expect_value_error(opened.preview_insert, tab.page, tab.x, tab.top, "!")
+            assert "range requires a plain direct body paragraph" in str(error)
+
+        after = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(after.page, after.x, after.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--tab-edit")
+        before, after = Document(BytesIO(data)), Document(BytesIO(edited))
+        assert [p.text for p in after.paragraphs] == ["A\t12.3\nB\t4.56", "Af!ter"]
+        assert after.paragraphs[0].paragraph_format.tab_stops[0].alignment == alignment
+        assert after.settings.element.find(qn("w:decimalSymbol")).get(qn("w:val")) == "."
+        assert (
+            etree.tostring(before.paragraphs[0]._p, method="c14n", exclusive=True)
+            == etree.tostring(after.paragraphs[0]._p, method="c14n", exclusive=True)
+        )
+        with ZipFile(BytesIO(data)) as old, ZipFile(BytesIO(edited)) as new:
+            assert old.namelist() == new.namelist()
+            assert {part for part in old.namelist() if old.read(part) != new.read(part)} == {"word/document.xml"}
+    for suffix, message in (
+        ("-comma", 'decimal tabs require explicit w:decimalSymbol w:val="."'),
+        ("-invalid-field", "decimal tab at scalar 1 requires a field of ASCII digits"),
+    ):
+        path = fixture(suffix)
+        error = expect_value_error(session.open_sized_section_pages, path.read_bytes())
+        assert message in error
+        assert error == json.loads(native_output(target, "next_page_sections", path, "--diagnostic"))
+    assert session.open_sized_section_pages(data).geometry.reuse == (2, 2, 1)
+
+
 def check_stored_simple_fields(session, target):
     from docx import Document
     from docx.oxml.ns import qn
@@ -1225,6 +1288,54 @@ def check_stored_complex_fields(session, target):
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_stored_metadata_fields(target):
+    from docx import Document
+    from lxml import etree
+
+    session = LayoutSession(FONT.read_bytes(), 12 * 64)
+    fixtures = TESTS / "fixtures"
+    page = fixtures / "physical-stored-metadata-field-page.docx"
+    try:
+        session.open_sized_section_pages(page.read_bytes())
+    except ValueError as error:
+        assert "complex field requires a bare DATE, TIME, AUTHOR, TITLE or SUBJECT" in str(error)
+        assert str(error) == json.loads(native_output(target, "next_page_sections", page, "--diagnostic"))
+    else:
+        raise AssertionError("PAGE published layout")
+    for index, suffix in enumerate(("", "-alt")):
+        path = fixtures / f"physical-stored-metadata-field{suffix}.docx"
+        data = path.read_bytes()
+        source = session.open_sized_section_pages(data)
+        geometry = source.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == geometry.page_count == 2
+        assert [json.loads(geometry.page_json(i)) for i in range(geometry.page_count)] == [
+            page["rows"] for page in native
+        ]
+        if index:
+            assert geometry.reuse[2] == 2
+        assert len(geometry.selection_rects((0, 4), (0, 15))) == 2
+        caret = geometry.caret_box(0, 4, downstream=True)
+        assert geometry.hit_test(caret.page, caret.x, caret.top) == (0, 4)
+        read_only = "complex field paragraphs are read-only"
+        assert read_only in expect_value_error(source.preview_insert, caret.page, caret.x, caret.top, "!")
+        assert read_only in expect_value_error(source.preview_replace, (0, 0), (0, 3), "New")
+        neighbor = geometry.caret_box(1, 2, downstream=True)
+        edited = source.preview_insert(neighbor.page, neighbor.x, neighbor.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--field-edit")
+        original = Document(BytesIO(data)).paragraphs[0]
+        field, after = Document(BytesIO(edited)).paragraphs
+        assert (field.text, after.text) == ("See Alpha Delta now", "Af!ter")
+        assert etree.tostring(original._p, method="c14n", exclusive=True) == etree.tostring(
+            field._p, method="c14n", exclusive=True
+        )
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after_zip:
+            assert before.namelist() == after_zip.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after_zip.read(part)} == {
+                "word/document.xml"
+            }
 
 
 def check_final_text_revisions(session, target):
@@ -1363,6 +1474,53 @@ def check_single_level_lists(target):
                 assert {
                     name for name in before.namelist() if before.read(name) != after.read(name)
                 } == {"word/document.xml"}
+
+
+def check_justification(target):
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from xml.etree import ElementTree as ET
+    from fixtures.generate_keep_next import W
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    prior_rows = None
+    for suffix, width, alignment in (
+        ("-left", 4629, WD_ALIGN_PARAGRAPH.LEFT),
+        ("", 5440, WD_ALIGN_PARAGRAPH.JUSTIFY),
+        ("-left", 4629, WD_ALIGN_PARAGRAPH.LEFT),
+    ):
+        path = TESTS / "fixtures" / f"physical-justification{suffix}.docx"
+        source = path.read_bytes()
+        if not suffix:
+            assert 'w:jc="both" requires sectioned body text' in expect_value_error(session.open_sized_pages, source)
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        rows = [json.loads(snapshot.page_json(page)) for page in range(snapshot.page_count)]
+        assert rows == [page["rows"] for page in native]
+        assert rows[0][0][1]["width"] == width
+        if prior_rows is not None:
+            assert snapshot.reuse[:2] == ((2, 2) if suffix else (2, 1))
+            assert rows[3:] == prior_rows[3:]
+        prior_rows = rows
+        start = snapshot.caret_box(0, 3, downstream=True)
+        end = snapshot.caret_box(0, 4, downstream=True)
+        assert snapshot.hit_test(0, start.x + 1, start.top) == (0, 3)
+        assert snapshot.hit_test(0, end.x - 1, start.top) == (0, 4)
+        rect, = snapshot.selection_rects((0, 3), (0, 4))
+        assert (rect.left, rect.right) == (start.x, end.x)
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--justify-edit")
+        authored = Document(BytesIO(edited))
+        assert authored.paragraphs[0].alignment == alignment
+        assert authored.paragraphs[1].text == "Af!ter"
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            main = "word/document.xml"
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {main}
+            left, right = (ET.fromstring(package.read(main)).find(f"{W}body")[0] for package in (before, after))
+            assert ET.tostring(left) == ET.tostring(right)
 
 
 def check_trailing_inline_break(session, target):

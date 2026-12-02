@@ -34,9 +34,10 @@ Serve `rocx.js`, `rocx_bg.wasm` and the supplied font over HTTP. The generated
 `session.paintPageSvg(snapshot, pageIndex)` consumes an existing physical
 snapshot created by that session and returns a self-contained SVG. It throws
 an `Error` with a renderer category in `name` (e.g. `PageOutOfRange`,
-`ForeignSnapshot`, `UnsupportedLayer`). Direct RGB body glyph colors and
-solid underlines are included. See the [body-ink profile and native
-example](../../crates/rocx-render/README.md) for the scope.
+`ForeignSnapshot`, `UnsupportedLayer`). Direct RGB body glyph colors,
+solid underlines and page-local fixed-grid table cell ink are included.
+See the [paint profile and native example](../../crates/rocx-render/README.md)
+for the scope.
 Run the [standalone Firefox consumer check](../../docs/RENDERER-LAYERS.md#cross-target-consumer-check-67)
 for native/Wasm geometry, renderer diagnostics, and decoded ink parity.
 
@@ -133,6 +134,13 @@ geometry handles separately when done; old geometry remains readable.
 and direct Latin-size profile. The session still supplies one pinned face.
 The sized draft keeps the original single run's effective size across edits.
 
+`openSizedSectionPages` supports the guarded direct tab profile, including a
+single decimal stop with `w:decimalSymbol` explicitly set to `.` and one
+ASCII digits-period-digits field per tabbed hard row. The tab is selectable
+without being a glyph; tabbed paragraphs are not preview-editable. See the
+[shared Rust/Python/Wasm profile](../../crates/rocx-layout/README.md) for
+the rejection rules.
+
 For direct face selection, create a session with
 `ExperimentalLayoutSession.withDirectFonts(primaryName, primaryBytes,
 alternateName, alternateBytes, fontSize)` and call `openDirectFontPages(bytes)`.
@@ -192,6 +200,10 @@ See the [shared layout contract](../../crates/rocx-layout/README.md).
 
 Direct `start` alignment with an explicit false `w:bidi` in the same body
 paragraph maps to physical left alignment, including in guarded break pairs.
+
+Direct justified Latin body text uses the same page buffers and hit APIs.
+Paint the reported glyph origins: eligible interior spaces are already
+expanded on soft wraps. Hard-ended and final lines retain their natural widths.
 
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.

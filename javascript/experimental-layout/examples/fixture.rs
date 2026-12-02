@@ -228,6 +228,31 @@ fn main() {
         ],
         &[1, 3, 8, 10],
     );
+    let decimal_tabs = tab_fixture(
+        font.clone(),
+        font_size,
+        [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-tab-decimal-witness.docx"
+            ),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-tab-decimal-witness-decimal.docx"
+            ),
+        ],
+        &[1, 8],
+    );
+    let decimal_tab_errors = {
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-tab-decimal-witness-comma.docx"
+            ).as_slice(),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-tab-decimal-witness-invalid-field.docx"
+            ).as_slice(),
+        ]
+        .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap())
+    };
     let fields = field_fixture(font.clone(), font_size);
     let complex_fields = read_only_inline_fixture(
         font.clone(),
@@ -242,6 +267,25 @@ fn main() {
         ],
     );
     let final_text = final_text_fixture(font.clone(), font_size);
+    let metadata_fields = read_only_inline_fixture(
+        font.clone(),
+        font_size,
+        [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-stored-metadata-field.docx"
+            ),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-stored-metadata-field-alt.docx"
+            ),
+        ],
+    );
+    let metadata_page_error = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-stored-metadata-field-page.docx"
+        ))
+        .err()
+        .expect("PAGE must not publish geometry");
     let (controls, dropdowns) = control_fixtures(font.clone(), font_size);
     let notes = footnote_fixture(font.clone(), font_size);
     let stacked_notes = stacked_notes_fixture(font.clone(), font_size);
@@ -305,6 +349,7 @@ fn main() {
     let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
     let sectioned_fonts = sectioned_font_fixture(font.clone(), font_size);
     let inline_break = trailing_page_break_fixture(font.clone(), font_size);
+    let justification = justification_fixture(font.clone(), font_size);
     let borders = {
         let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
         let opened = session
@@ -399,8 +444,12 @@ fn main() {
             "underlines": underlines,
             "tabs": tabs,
             "alignedTabs": aligned_tabs,
+            "decimalTabs": decimal_tabs,
+            "decimalTabErrors": decimal_tab_errors,
             "fields": fields,
             "complexFields": complex_fields,
+            "metadataFields": metadata_fields,
+            "metadataPageError": metadata_page_error,
             "finalText": final_text,
             "controls": controls,
             "dropdowns": dropdowns,
@@ -417,6 +466,7 @@ fn main() {
             "inheritedFonts": inherited_fonts,
             "sectionedFonts": sectioned_fonts,
             "inlineBreak": inline_break,
+            "justification": justification,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -1048,15 +1098,26 @@ fn trailing_page_break_fixture(font: Vec<u8>, font_size: i32) -> Value {
     const START: &[u8] = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-trailing-page-break-start.docx"
     );
-    plain_section_revisions(font, font_size, [FLAT, SPLIT, FLAT, START])
+    plain_section_revisions(font, font_size, [FLAT, SPLIT, FLAT, START], false)
+}
+
+fn justification_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    const LEFT: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-justification-left.docx"
+    );
+    const BOTH: &[u8] =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-justification.docx");
+    plain_section_revisions(font, font_size, [LEFT, BOTH, LEFT], true)
 }
 
 fn plain_section_revisions<const N: usize>(
     font: Vec<u8>,
     font_size: i32,
     inputs: [&[u8]; N],
+    paint: bool,
 ) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
+    let mut painter = rocx_render::PagePainter::default();
     let revisions = inputs.map(|docx| {
         let opened = session.open_sized_section_pages(docx).unwrap();
         let geometry = opened.geometry();
@@ -1072,7 +1133,11 @@ fn plain_section_revisions<const N: usize>(
         let export = opened
             .preview_insert(caret.page, caret.x, caret.top, "!")
             .unwrap();
-        json!({ "snapshot": physical_result(geometry), "export": export })
+        let mut result = json!({ "snapshot": physical_result(geometry), "export": export });
+        if paint {
+            result["svg"] = json!(painter.paint_page_svg(&session, geometry, 0).unwrap());
+        }
+        result
     });
     json!(revisions.as_slice())
 }
