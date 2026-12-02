@@ -1819,12 +1819,27 @@ def check_inherited_fonts(target, sectioned=False):
 
 
 def check_application_corpus(session, target):
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    named = LayoutSession.with_direct_fonts(
+        "DejaVu Sans", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
     for name in ("writer-single-column.docx", "writer-two-columns.docx"):
-        check_sectioned_rejection(session, target, TESTS / "fixtures" / "application-corpus" / name)
+        path = TESTS / "fixtures" / "application-corpus" / name
+        check_sectioned_rejection(session, target, path)
+        expected = json.loads(native_output(
+            target, "direct_font_pages", alternate, path, "--writer-sectioned-diagnostic",
+        ))
+        try:
+            named.open_direct_font_section_pages(path.read_bytes())
+        except ValueError as error:
+            assert str(error) == expected
+        else:
+            raise AssertionError(f"{name} unexpectedly returned a named-face layout snapshot")
 
 
 def check_writer_inherited_fonts(target):
     from docx import Document
+    from xml.etree import ElementTree as ET
 
     alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
     session = LayoutSession.with_direct_fonts(
@@ -1864,6 +1879,29 @@ def check_writer_inherited_fonts(target):
         # The exporter can reorder ZIP entries; compare the OPC payloads.
         assert sorted(before.namelist()) == sorted(after.namelist())
         assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+    path = root / "writer-inherited-fonts-logical-start.docx"
+    source = path.read_bytes()
+    logical = session.open_direct_font_section_pages(source)
+    assert logical.geometry.page_count == 2 and logical.geometry.reuse[2] == 2
+    native = json.loads(native_output(target, "direct_font_pages", alternate, path, "--writer-sectioned"))
+    for page, rows in enumerate(native):
+        assert logical.geometry.page_json(page) == snapshot.page_json(page)
+        assert [row + [logical.geometry.paragraph_font_slot(row[0]["paragraph"])]
+                for row in json.loads(logical.geometry.page_json(page))] == rows
+    caret = logical.geometry.caret_box(2, 2, downstream=True)
+    assert logical.geometry.hit_test(caret.page, caret.x, caret.top) == (2, 2)
+    edited = logical.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "direct_font_pages", alternate, path, "--writer-sectioned-edit")
+    assert Document(BytesIO(edited)).paragraphs[2].text == "Ed!itable orchard sentinel."
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    val = f"{{{ns['w']}}}val"
+    with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+        assert sorted(before.namelist()) == sorted(after.namelist())
+        assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+        main = ET.fromstring(after.read("word/document.xml"))
+        assert [jc.get(val) for jc in main.findall("./w:body/w:p/w:pPr/w:jc", ns)] == ["start"] * 3
+        assert [bidi.get(val) for bidi in main.findall("./w:body/w:p/w:pPr/w:bidi", ns)] == ["0"] * 3
 
 
 def check_sectioned_rejection(session, target, path):

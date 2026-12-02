@@ -1,4 +1,4 @@
-"""Derive an isolated font-slot probe and Latin-only control from Writer's export."""
+"""Derive font-slot and alignment probes and a Latin-only control from Writer's export."""
 
 import argparse
 from io import BytesIO
@@ -16,7 +16,7 @@ def w(name):
     return f"{{{W}}}{name}"
 
 
-def derivative(*, keep_slots):
+def derivative(*, keep_slots, keep_logical_start=False):
     out = BytesIO()
     with (
         ZipFile(FIXTURES / "writer-single-column.docx") as original,
@@ -35,9 +35,10 @@ def derivative(*, keep_slots):
                 props = second.find(w("pPr"))
                 assert props[0].tag == w("pStyle")
                 props.insert(1, etree.Element(w("pageBreakBefore")))
-                for alignment in body.iter(w("jc")):
-                    assert alignment.get(w("val")) == "start"
-                    alignment.set(w("val"), "left")
+                if not keep_logical_start:
+                    for alignment in body.iter(w("jc")):
+                        assert alignment.get(w("val")) == "start"
+                        alignment.set(w("val"), "left")
             elif entry.filename == "word/styles.xml":
                 root = etree.fromstring(data)
                 defaults = root.find(f"{w('docDefaults')}/{w('rPrDefault')}/{w('rPr')}")
@@ -74,9 +75,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    for suffix in ("", "-latin-only"):
+    for suffix in ("", "-latin-only", "-logical-start"):
         path = FIXTURES / f"writer-inherited-fonts{suffix}.docx"
-        data = derivative(keep_slots=not suffix)
+        data = derivative(
+            keep_slots=suffix != "-latin-only",
+            keep_logical_start=suffix == "-logical-start",
+        )
         if args.check:
             assert path.read_bytes() == data, f"{path.name} is out of date"
         else:

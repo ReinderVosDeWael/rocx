@@ -11,6 +11,8 @@ const WRITER_INHERITED: &[u8] =
     include_bytes!("fixtures/application-corpus/writer-inherited-fonts.docx");
 const WRITER_LATIN_ONLY: &[u8] =
     include_bytes!("fixtures/application-corpus/writer-inherited-fonts-latin-only.docx");
+const WRITER_LOGICAL_START: &[u8] =
+    include_bytes!("fixtures/application-corpus/writer-inherited-fonts-logical-start.docx");
 const ALTERNATE: &[u8] = include_bytes!("fonts/NotoSans-subset.ttf");
 
 fn writer_font_session(primary: &str) -> LayoutSession {
@@ -22,6 +24,67 @@ fn writer_font_session(primary: &str) -> LayoutSession {
         768,
     )
     .unwrap()
+}
+
+#[test]
+fn named_faces_still_reject_untouched_writer_page_break_and_columns() {
+    let mut session = writer_font_session("DejaVu Sans");
+    for (input, expected) in [
+        (
+            WRITER_SINGLE,
+            "body block 0: run 1: unsupported inline break; expected an ordinary line break",
+        ),
+        (WRITER_COLUMNS, "section 0: unsupported columnCount"),
+    ] {
+        assert_eq!(
+            session.open_direct_font_section_pages(input).err().unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn named_faces_place_explicit_ltr_logical_start_like_physical_left() {
+    let mut session = writer_font_session("DejaVu Sans");
+    let left = session
+        .open_direct_font_section_pages(WRITER_INHERITED)
+        .unwrap();
+    let start = session
+        .open_direct_font_section_pages(WRITER_LOGICAL_START)
+        .unwrap();
+    let left = left.geometry();
+    let geometry = start.geometry();
+    assert_eq!(geometry.rows.len(), 2);
+    assert_eq!(geometry.rows, left.rows);
+    assert_eq!(geometry.layout.paragraphs, left.layout.paragraphs);
+    assert_eq!(geometry.layout.reuse.page_hits, 2);
+    for page in 0..2 {
+        assert_eq!(geometry.page_metrics(page), left.page_metrics(page));
+    }
+    let point = TextPoint {
+        paragraph: 2,
+        offset: 2,
+    };
+    let caret = geometry.caret_box(point, Affinity::Downstream).unwrap();
+    assert_eq!(caret.page, 1);
+    assert_eq!(geometry.paragraph_font_slot(point.paragraph), Some(0));
+    assert_eq!(
+        geometry.hit_test(caret.page, caret.x, caret.top),
+        Some((point.paragraph, point.offset)),
+    );
+    let edited = start
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let warm = session.open_direct_font_section_pages(&edited).unwrap();
+    let cold = writer_font_session("DejaVu Sans")
+        .open_direct_font_section_pages(&edited)
+        .unwrap();
+    assert_eq!(warm.geometry().layout.reuse.page_hits, 1);
+    assert_eq!(warm.geometry().rows, cold.geometry().rows);
+    assert_eq!(
+        warm.geometry().layout.paragraphs,
+        cold.geometry().layout.paragraphs
+    );
 }
 
 #[test]

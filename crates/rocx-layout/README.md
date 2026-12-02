@@ -238,6 +238,12 @@ lists, rich inlines, and odd/even section starts are not admitted by this
 profile. One-shot previews do not validate the edited document's layout
 until reopened.
 
+`open_direct_font_section_pages` (Rust/Python) / `openDirectFontSectionPages`
+(JavaScript) treats direct `w:jc="start"` as physical left only when the same
+paragraph explicitly disables `w:bidi`. Missing, active or malformed direction
+does not establish left-to-right flow. Logical `end` and inline page breaks
+remain outside this opening.
+
 Only the sectioned face opening accepts literal `w:eastAsia` and `w:cs`
 font names alongside the equal `w:ascii`/`w:hAnsi` pair in document defaults
 or selected paragraph-style ancestry. Affected paragraphs must contain only
@@ -282,7 +288,7 @@ with that face's units per em. Font declarations remain in the DOCX after
 eligible source-bound preview edits. This opening does not support working
 drafts, margin stories, or tables.
 
-In sectioned openings, a final standalone inline page-break run after
+In the sized sectioned opening, a final standalone inline page-break run after
 ordinary text can move the next ordinary paragraph to a fresh sheet.
 The break has no glyph or scalar stop; the source paragraph remains
 selectable but read-only. The next paragraph keeps its original body index
@@ -430,15 +436,15 @@ paragraph are rejected rather than approximated. Tabs and hard breaks must
 be explicit run elements, not control characters inside `w:t`.
 
 Tabbed paragraphs are selectable, not preview-editable.
-The three sectioned openers are `open_sized_section_pages` (Rust and
-Python) and `openSizedSectionPages` (JavaScript).
+The sized sectioned opener is `open_sized_section_pages` (Rust and
+Python) or `openSizedSectionPages` (JavaScript).
 
-These sectioned openers treat direct `w:jc` with `w:val="start"` as physical
+This opener treats direct `w:jc` with `w:val="start"` as physical
 left alignment only when the same body paragraph explicitly disables
 `w:bidi`. This also applies to eligible standalone trailing page-break pairs.
 Active bidirectional text and inherited logical alignment remain unsupported.
 
-Direct `w:jc` with `w:val="both"` is available in these same openers for
+Direct `w:jc` with `w:val="both"` is available in this same opener for
 ordinary Latin body text with supported sizes and line breaks. Interior
 U+0020 spaces expand on soft-wrapped rows without changing row breaks,
 pagination, or scalar offsets. Hard-ended and final rows keep their natural
@@ -446,7 +452,7 @@ widths. Inherited justification, margin stories, cells, two-column flow,
 lists, gutter line numbering, tabs, and rich inlines are outside this
 justification slice.
 
-The same sectioned openers can display unformatted stored result text
+The same sized sectioned opener can display unformatted stored result text
 in a direct, clean simple or complex `DATE` or `TIME` field. They also admit
 bare `AUTHOR`, `TITLE`, and `SUBJECT` instructions in the complex form only.
 A complex field must fit in one body paragraph and use standalone begin,

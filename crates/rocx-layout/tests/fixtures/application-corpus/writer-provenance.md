@@ -98,10 +98,17 @@ keeps the inherited style payload intact. Reopening with a CJK, Devanagari,
 RTL, or accented Latin insertion fails the font-slot profile before any
 geometry is returned. These rejections do not classify those texts as the
 same script; the profile deliberately does not route any of them.
-In this face opening, the untouched single-column export first rejects
-`w:jc="start"` and the untouched two-column export first rejects `columnCount`.
 
-Reproduce and verify both derivatives with `python-docx` and `lxml`:
+`writer-inherited-fonts-logical-start.docx` is a third **derivative**. It is
+the same probe as `writer-inherited-fonts.docx` except it keeps Writer's
+direct `w:jc="start"` (and, as in the control, direct `w:bidi="0"`).
+Its SHA-256 is
+`acd0250aff66b9aed26e41ee8eb79e16083421475629868fa9e936cf83a6dc10`.
+The two spellings produce the same sheets, rows, glyphs, and scalar hits.
+A preview edit on the second sheet preserves the logical alignment and its
+LTR switch.
+
+Reproduce and verify the derivatives with `python-docx` and `lxml`:
 
 ```sh
 python -B crates/rocx-layout/tests/fixtures/application-corpus/generate_writer_inherited_fonts.py --check
@@ -109,9 +116,10 @@ python -B crates/rocx-layout/tests/fixtures/application-corpus/generate_writer_i
 
 ## Admission, not pagination fidelity
 
-First observed native result for `open_sized_section_pages` with the pinned
-DejaVu Sans fixture font, on the `f470652` baseline. A rejection produces no
-geometry and is not an inventory of all incompatible properties.
+First native result for `open_sized_section_pages` with the pinned DejaVu Sans
+fixture font. These results were first observed on `f470652` and are still
+covered by the application corpus test. A rejection produces no geometry
+and is not an inventory of all incompatible properties.
 
 | Input | Producer evidence | First result |
 | --- | --- | --- |
@@ -123,12 +131,18 @@ geometry and is not an inventory of all incompatible properties.
 
 The original Writer baseline rejected `gridCharSpace` (single column) and
 `columnCount` (two columns). Those are historical observations, not the
-current first diagnostics. Focused installed Python 3.15.2 and Node/Wasm
-tests matched the retained Writer originals' diagnostics with native Rust
-and verified label placement and full preview bytes for the supported
-synthetic list control. The control is not evidence of layout fidelity in
-an authoring app. The repository templates' application metadata does not
-prove Word authorship.
+current first diagnostics for the sized opener. With the separately opted-in
+named-face section opener, on `dca9f42` the untouched single-column original
+first rejected `w:jc="start"`. The explicit LTR guard now passes that property
+and the same untouched bytes reject at `body block 0: run 1: unsupported inline
+break; expected an ordinary line break`. The two-column original still
+rejects `section 0: unsupported columnCount` in that opener.
+
+Focused installed Python 3.15.2 and Node/Wasm tests compare the retained
+Writer originals' diagnostics with native Rust. Separate tests verify label
+placement and full preview bytes for the supported synthetic list control.
+The control is not evidence of layout fidelity in an authoring app. The
+repository templates' application metadata does not prove Word authorship.
 
 Still missing: an admitted application-authored snapshot and a Microsoft Word
 runner with positively identified Word-authored input and captured reference
