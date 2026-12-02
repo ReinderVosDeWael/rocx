@@ -235,6 +235,7 @@ impl ExperimentalLayoutSession {
     /// Guarded inherited spacing applies only to the body.
     /// Read-only header/footer variants must resolve to the primary face.
     /// The guarded inherited language tuple applies English shaping to printable ASCII.
+    /// The inherited minor-Latin theme tuple requires exact supplied face metadata.
     #[wasm_bindgen(js_name = openDirectFontSectionPages)]
     pub fn open_direct_font_section_pages(
         &mut self,

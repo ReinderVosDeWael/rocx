@@ -496,6 +496,54 @@ in all five; the sized opener still rejects
 geometry or paint. This advances the diagnostic only, not theme routing,
 Cambria admission or metrics, or support for the original rich stories.
 
+## Named inherited minor-Latin theme checkpoint (#45)
+
+On exact #158 `044eee8`, the named sectioned opener accepts the inherited
+`minorHAnsi`/`minorHAnsi`/`minorEastAsia`/`minorBidi` font tuple in the
+relationship-selected Word style cascade, for printable ASCII only.
+The main part must select one internal DrawingML theme of the expected
+content type; a conventional but orphaned part is not authority. Read
+the literal `a:themeElements/a:fontScheme/a:minorFont/a:latin/@typeface`
+only. Empty base non-Latin slots and the absent or witnessed `en-US`/
+`ja-JP` `w:themeFontLang` do not route ASCII to a supplemental font.
+Reject direct theme requests, hints, incomplete or other tuples,
+inherited literal/theme conflicts, theme overrides, embedded fonts and
+unsupported markup. All referenced margin stories, including dormant
+variants, retain their primary-face restriction.
+
+A catalog alias is not enough: the literal name must equal a slot label
+and the supplied index-zero static, regular face must have matching
+Unicode family metadata. Conflicting Unicode typographic or WWS family
+records and Windows Symbol cmap remapping reject. This verifies the caller's
+bytes against the package claim, not the provenance of an arbitrary font file. There is no
+embedded, system or inferred font fallback.
+
+The [independent generator](../crates/rocx-layout/tests/fixtures/generate_named_theme.py)
+uses `python-docx` and the existing synthetic `EnglishWitness.ttf`. The
+nonconventional selected part contains that exact family; a conventional
+orphan supplies Cambria and the selected major font is also a decoy.
+The literal-face control and both inherited declarations agree on body
+and header shape, wraps, empty row and hard-break metrics, caret hits and
+cache reuse. A body-only control can use the same exact bytes as slot
+one without shifting geometry; a themed story cannot. Missing theme,
+unsupported typeface, a non-ASCII dormant footer and mislabeled bytes
+do not return geometry. Previews retain the original theme and style
+payloads and revalidate on reopen.
+
+Run `cargo test --locked -p rocx-layout --test inherited_theme` for the
+native witness. The installed Python and Node/Wasm consumers compare
+geometry, diagnostics and complete preview bytes; Wasm also compares SVG
+ink. The eight fixture inputs and the default-theme preview pass the
+independent Transitional schema and OPC checks.
+
+All five untouched archives still reject before geometry or paint.
+With their original SHA-256 values, the named opener now reaches `body
+block 0: unknown theme font "Cambria"`; relabeling the supplied DejaVu
+bytes as Cambria reaches `body block 0: supplied font bytes do not verify
+theme family "Cambria"`. The sized opener is unchanged. This is evidence
+of theme lookup and refusal, not qualification of real Cambria or the
+original rich story content.
+
 ## Reproduce
 
 Use the versions in `.python-version` and `.nvmrc`, stable Rust with

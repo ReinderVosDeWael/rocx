@@ -402,6 +402,63 @@ struct DirectFonts {
     primary_name: String,
     alternate_name: String,
     alternate_font: Arc<[u8]>,
+    theme_verified: [bool; 2],
+}
+
+fn matches_theme_family(bytes: &[u8], expected: &str) -> bool {
+    use rustybuzz::ttf_parser::{Face, PlatformId, Weight, Width, name_id};
+
+    let Ok(face) = Face::parse(bytes, 0) else {
+        return false;
+    };
+    if expected.len() > 128
+        || face.tables().os2.is_none()
+        || !face.is_regular()
+        || face.is_bold()
+        || face.is_italic()
+        || face.weight() != Weight::Normal
+        || face.width() != Width::Normal
+        || face.is_variable()
+    {
+        return false;
+    }
+    let Some(cmap) = face.tables().cmap else {
+        return false;
+    };
+    // Rustybuzz prefers a Windows Symbol cmap if one exists. Its ASCII
+    // code-point remapping is not a verified Latin theme-font route.
+    if cmap
+        .subtables
+        .into_iter()
+        .any(|table| table.platform_id == PlatformId::Windows && table.encoding_id == 0)
+        || !cmap.subtables.into_iter().any(|table| table.is_unicode())
+    {
+        return false;
+    }
+    let mut family = false;
+    for record in face.names() {
+        let unicode = record.platform_id == PlatformId::Unicode
+            || (record.platform_id == PlatformId::Windows && matches!(record.encoding_id, 1 | 10));
+        if matches!(
+            record.name_id,
+            name_id::FAMILY | name_id::TYPOGRAPHIC_FAMILY | name_id::WWS_FAMILY
+        ) && unicode
+        {
+            // Compare without allocating or accepting aliases, case folding,
+            // malformed UTF-16, or a conflicting typographic family.
+            if !record.name.len().is_multiple_of(2)
+                || !record
+                    .name
+                    .chunks_exact(2)
+                    .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]))
+                    .eq(expected.encode_utf16())
+            {
+                return false;
+            }
+            family |= record.name_id == name_id::FAMILY;
+        }
+    }
+    family
 }
 
 /// Font faces and default size are immutable session inputs. Paragraph text,
@@ -441,6 +498,10 @@ impl LayoutSession {
             return Err("expected a valid alternate font face at index 0".into());
         }
         session.direct_fonts = Some(DirectFonts {
+            theme_verified: [
+                matches_theme_family(&session.font, &primary_name),
+                matches_theme_family(&alternate_font, &alternate_name),
+            ],
             primary_name,
             alternate_name,
             alternate_font: alternate_font.into(),
@@ -451,6 +512,12 @@ impl LayoutSession {
     pub(crate) fn direct_font_names(&self) -> Option<(&str, &str)> {
         let direct = self.direct_fonts.as_ref()?;
         Some((&direct.primary_name, &direct.alternate_name))
+    }
+
+    pub(crate) fn theme_verified_slots(&self) -> [bool; 2] {
+        self.direct_fonts
+            .as_ref()
+            .map_or([false; 2], |direct| direct.theme_verified)
     }
 
     fn font_for_slot(&self, slot: u8) -> Option<&[u8]> {

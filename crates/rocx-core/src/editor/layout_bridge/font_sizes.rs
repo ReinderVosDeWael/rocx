@@ -262,6 +262,7 @@ struct StyleOverrides<'a> {
 #[derive(Clone, Copy, Default)]
 pub(super) struct InheritedFont<'a> {
     pub(super) latin: Option<&'a str>,
+    pub(super) minor_theme_latin: bool,
     pub(super) has_inactive_slots: bool,
     pub(super) has_complex_size: bool,
     language: Option<LatinLanguage>,
@@ -281,6 +282,9 @@ impl<'a> StyleOverrides<'a> {
             size: self.run.size.unwrap_or(base.size),
             font: InheritedFont {
                 latin: self.run.font.latin.or(base.font.latin),
+                // Keep both kinds of declaration visible so the caller can
+                // reject a mixed theme/literal cascade, not guess precedence.
+                minor_theme_latin: self.run.font.minor_theme_latin || base.font.minor_theme_latin,
                 // Overriding the Latin pair does not clear an ancestor's
                 // declarations for the other slots.
                 has_inactive_slots: self.run.font.has_inactive_slots
@@ -567,6 +571,15 @@ fn inherited_run_properties(
             latin: Some(direct_faces::declaration(fonts)?),
             ..InheritedFont::default()
         },
+        (Some(fonts), InheritedFaces::WithInactiveSlots)
+            if super::theme::uses_font_slots(fonts) =>
+        {
+            super::theme::verify_font_slots(fonts)?;
+            InheritedFont {
+                minor_theme_latin: true,
+                ..InheritedFont::default()
+            }
+        }
         (Some(fonts), InheritedFaces::WithInactiveSlots) => {
             let (latin, has_inactive_slots) = direct_faces::inherited_with_inactive_slots(fonts)?;
             InheritedFont {

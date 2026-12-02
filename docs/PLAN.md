@@ -807,6 +807,16 @@ validation.
 The integration base is revised #157 `e682f717`: keep its uniform implicit
 row splitting and grouped parity report alongside the language witness.
 
+On exact #158 `044eee8`, the [#45 inherited minor-Latin theme checkpoint](CATALOG-LAYOUT-AUDIT.md#named-inherited-minor-latin-theme-checkpoint-45)
+adds the single catalog theme tuple to the named sectioned ASCII profile.
+Use only the main part's relationship-selected literal minor Latin
+family and require matching font bytes at the named slot. The synthetic
+exact-face control qualifies body and primary-face stories; it is not
+Cambria or original-catalog admission. Missing or ambiguous authority,
+unsupported theme declarations, script forcing and literal/theme
+precedence conflicts reject. Keep verified licensed Cambria bytes and
+metrics, script routing, and richer original stories outside this slice.
+
 Forgejo [#13](http://forgejo.home/reinder/rocx/issues/13), on the exact
 `dca9f42` integration base: the untouched single-column export first rejects
 inherited `w:rFonts` in the sized section opener and logical `start` alignment

@@ -32,6 +32,7 @@ enum Profile<'a> {
         baseline: i32,
         primary: &'a str,
         alternate: &'a str,
+        theme_verified: [bool; 2],
         sectioned: bool,
     },
     Sectioned(i32),
@@ -133,6 +134,7 @@ pub(crate) fn section_direct_font_flow(
     baseline: i32,
     primary_name: &str,
     alternate_name: &str,
+    theme_verified: [bool; 2],
     sectioned: bool,
 ) -> Result<Projection, String> {
     project_section(
@@ -141,6 +143,7 @@ pub(crate) fn section_direct_font_flow(
             baseline,
             primary: primary_name,
             alternate: alternate_name,
+            theme_verified,
             sectioned,
         },
     )
@@ -300,6 +303,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             let resolved = if let Profile::DirectFaces {
                 primary,
                 alternate,
+                theme_verified,
                 sectioned,
                 ..
             } = profile
@@ -317,15 +321,23 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     .into_iter()
                     .enumerate()
                     .map(|(index, resolved)| {
-                        face_slots.push(match resolved.face.as_deref() {
+                        let slot = match resolved.face.as_deref() {
                             None => 0,
                             Some(name) if name == alternate => 1,
                             Some(name) => {
+                                let source = if resolved.theme_face { "theme" } else { "direct" };
                                 return Err(format!(
-                                    "body block {index}: unknown direct font {name:?}"
+                                    "body block {index}: unknown {source} font {name:?}"
                                 ));
                             }
-                        });
+                        };
+                        if resolved.theme_face && !theme_verified[usize::from(slot)] {
+                            let name = resolved.face.as_deref().unwrap_or(primary);
+                            return Err(format!(
+                                "body block {index}: supplied font bytes do not verify theme family {name:?}"
+                            ));
+                        }
+                        face_slots.push(slot);
                         direct_run_fonts.push(resolved.run_fonts);
                         spacing.push(resolved.spacing);
                         if let Some(inline) = resolved.trailing_page_break {

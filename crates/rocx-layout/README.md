@@ -270,8 +270,8 @@ Only the sectioned face opening accepts literal `w:eastAsia` and `w:cs`
 font names alongside the equal `w:ascii`/`w:hAnsi` pair in document defaults
 or selected paragraph-style ancestry. Affected paragraphs must contain only
 printable ASCII text and ordinary line breaks, so the other font slots are
-not used or looked up. Theme fonts, font hints, direct non-Latin slot
-declarations, and script routing remain unsupported. The
+not used or looked up. Mixing literal and theme slots, font hints, direct
+non-Latin slot declarations, and script routing remain unsupported. The
 [Writer-derived probe](tests/fixtures/application-corpus/writer-provenance.md#inherited-font-probe-45)
 isolates this case; it is not an admission result for the untouched export.
 
@@ -279,8 +279,8 @@ The same sectioned named-face opening can retain inherited `w:szCs` from
 document defaults or selected paragraph-style ancestry when every affected
 body or referenced story paragraph stays within that printable-ASCII guard.
 Only the Latin size (`w:sz`) contributes to geometry and ink. This also
-checks dormant story variants. Direct `w:szCs`, complex-script text,
-theme fonts and forced-script formatting remain unsupported.
+checks dormant story variants. Direct `w:szCs`, complex-script text and
+forced-script formatting remain unsupported.
 
 `open_direct_font_section_pages` (Rust and Python) /
 `openDirectFontSectionPages` (JavaScript) also accepts the exact inherited
@@ -292,6 +292,19 @@ There is no proofing or dictionary hyphenation; unsuppressed automatic
 hyphenation, other language declarations and direct `w:lang` reject.
 Source-bound previews preserve inherited declarations; reopening the
 edited document checks eligibility again.
+
+Under the same printable-ASCII guard, the named sectioned opening also
+accepts just the inherited tuple `asciiTheme=minorHAnsi`,
+`hAnsiTheme=minorHAnsi`, `eastAsiaTheme=minorEastAsia`,
+`cstheme=minorBidi`. It reads the literal minor Latin typeface from the
+main part's unique internal theme relationship. The exact, case-sensitive
+family must match both a slot name and the index-zero font's Unicode family
+metadata in the caller's bytes (static regular face). Body paragraphs can
+use either slot; referenced margin stories, even dormant ones, still
+require the primary slot. No font is loaded from the host or substituted.
+Direct theme fonts, mixed literal/theme cascades, theme overrides,
+embedded font declarations, and general theme and script routing remain
+unsupported.
 
 Text headers and footers are separate paint layers for sectioned openings.
 Paragraphs wrap at the effective section's content width, and each line

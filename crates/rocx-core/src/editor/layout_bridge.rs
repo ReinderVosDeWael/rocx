@@ -31,6 +31,7 @@ mod spacing;
 mod stored_fields;
 mod stories;
 mod tables;
+mod theme;
 
 pub use bookmarks::ResolvedBodyBookmark;
 pub use direct_faces::{
