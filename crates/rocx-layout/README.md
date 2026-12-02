@@ -40,6 +40,9 @@ diagnostic for each input. In inventory mode, a rejected artifact is a
 result, not a failed invocation. Add `--require-supported` before the
 font path to fail the command if any artifact was rejected. This checks
 admission only, not layout fidelity, cache behavior, or cross-host parity.
+The [authored catalog audit](../../docs/CATALOG-LAYOUT-AUDIT.md) compares
+all three bindings' catalog bytes and cold outcomes against a complete
+inventory; layout qualification remains a separate gate.
 
 ## Physical pages and edits
 

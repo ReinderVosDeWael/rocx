@@ -389,6 +389,14 @@ four independent DOCX fixtures passed schema/OPC checks. Do not admit
 columns or claim that the full sections catalog is supported; those are
 separate admission gates.
 
+[Authored catalog qualification (#57)](http://forgejo.home/reinder/rocx/issues/57)
+starts with the [three-binding audit](CATALOG-LAYOUT-AUDIT.md): require
+complete package identity and pin each original artifact's first cold
+sectioned-layout outcome. At `f470652`, all 15 authored ZIPs match across
+the bindings; none opens in the sectioned profile. Keep admission separate
+from geometry, paint, source hits, warm/cold parity, exports, browser
+checks, and performance.
+
 ## Experimental physical-page renderer (Forgejo #61)
 
 The [first renderer slice](../crates/rocx-render/README.md) consumes an
