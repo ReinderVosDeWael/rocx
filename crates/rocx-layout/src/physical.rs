@@ -2290,6 +2290,7 @@ mod tests {
         let tables = [TableInput {
             body_index: 1,
             width: 3000,
+            align: FlowAlign::Left,
             header_rows: 0,
             row_minimum: vec![0],
             row_exact: vec![None],

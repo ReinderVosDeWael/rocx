@@ -160,6 +160,31 @@ fn main() {
         )).err().expect("exact row must not clip");
         json!({"fit": fit, "clipping": clipping})
     };
+    let aligned_table = {
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        let variants = [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-align-left.docx"
+            )
+            .as_slice(),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-align-center.docx"
+            )
+            .as_slice(),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-align-right.docx"
+            )
+            .as_slice(),
+        ]
+        .map(|input| table_revision(&mut session, input));
+        let diagnostic = session
+            .open_sized_section_pages(include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-fixed-grid-align-height.docx"
+            ))
+            .err()
+            .expect("alignment with an explicit row height must reject");
+        json!({"variants": variants, "diagnostic": diagnostic})
+    };
     let fragmented_table = {
         let original = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-table-row-fragments.docx"
@@ -268,6 +293,7 @@ fn main() {
         ))
         .unwrap();
     let writer_corpus = writer_corpus(font.clone(), font_size);
+    let writer_inherited_fonts = writer_inherited_fonts(font.clone(), font_size);
     let ellipse_diagnostic = LayoutSession::new(font.clone(), font_size)
         .unwrap()
         .open_sized_section_pages(include_bytes!(
@@ -363,6 +389,7 @@ fn main() {
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
             "exactTableRow": exact_table_row,
+            "alignedTable": aligned_table,
             "fragmentedTable": fragmented_table,
             "colors": colors,
             "hyperlinks": hyperlinks,
@@ -384,6 +411,7 @@ fn main() {
             "letters": letters,
             "nestedLists": nested_lists,
             "writerCorpus": writer_corpus,
+            "writerInheritedFonts": writer_inherited_fonts,
             "ellipseDiagnostic": ellipse_diagnostic,
             "directFonts": direct_fonts,
             "inheritedFonts": inherited_fonts,
@@ -871,6 +899,52 @@ fn writer_corpus(font: Vec<u8>, font_size: i32) -> Value {
             .err()
             .expect("expected an unsupported Writer input")
     }))
+}
+
+fn writer_inherited_fonts(font: Vec<u8>, font_size: i32) -> Value {
+    const CONTROL: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/application-corpus/writer-inherited-fonts-latin-only.docx"
+    );
+    const INPUT: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/application-corpus/writer-inherited-fonts.docx"
+    );
+    const ALTERNATE: &[u8] =
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf");
+    let mut session = LayoutSession::with_direct_fonts(
+        "DejaVu Sans".into(),
+        font,
+        "Layout Alternate".into(),
+        ALTERNATE.to_vec(),
+        font_size,
+    )
+    .unwrap();
+    let control = session.open_direct_font_section_pages(CONTROL).unwrap();
+    let opened = session.open_direct_font_section_pages(INPUT).unwrap();
+    let geometry = opened.geometry();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let diagnostics = ["中", "क", "א", "é"].map(|text| {
+        let preview = opened
+            .preview_insert(caret.page, caret.x, caret.top, text)
+            .unwrap();
+        session
+            .open_direct_font_section_pages(&preview)
+            .err()
+            .unwrap()
+    });
+    json!({
+        "control": physical_result(control.geometry()),
+        "snapshot": physical_result(geometry),
+        "diagnostics": diagnostics,
+        "export": opened.preview_insert(caret.page, caret.x, caret.top, "!").unwrap(),
+    })
 }
 
 fn direct_font_fixture(primary: Vec<u8>, font_size: i32, inherited: bool) -> Value {

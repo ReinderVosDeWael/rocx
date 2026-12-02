@@ -37,6 +37,8 @@ an `Error` with a renderer category in `name` (e.g. `PageOutOfRange`,
 `ForeignSnapshot`, `UnsupportedLayer`). Direct RGB body glyph colors and
 solid underlines are included. See the [body-ink profile and native
 example](../../crates/rocx-render/README.md) for the scope.
+Run the [standalone Firefox consumer check](../../docs/RENDERER-LAYERS.md#cross-target-consumer-check-67)
+for native/Wasm geometry, renderer diagnostics, and decoded ink parity.
 
 For example, from a browser module or module worker:
 
@@ -148,6 +150,10 @@ returns the sectioned handle below; use both `pageMetrics` and
 `paragraphFontSlot`. This narrower sectioned profile rejects stories,
 tables, lists, rich inlines and odd/even starts. Unknown effective faces and
 missing glyphs never fall back to the primary face.
+The sectioned opening alone allows explicit inherited East Asian and
+complex-script font names alongside the equal Latin pair for paragraphs
+with printable ASCII text and ordinary line breaks. It never selects or
+loads those other slots. Theme names, hints, and script routing stay guarded.
 
 For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
 returns a source-bound handle without a document-wide `spec`. Query

@@ -20,7 +20,7 @@ use rocx::editor::{
         verify_plain_flow,
     },
 };
-use rocx::{BreakType, Color, RunFormat, Underline};
+use rocx::{BreakType, Color, RunFormat, TableAlignment, Underline};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Profile<'a> {
@@ -779,6 +779,12 @@ fn project_table(
         row_spans,
     } = checked;
     let widths = grid_widths(&geometry.columns_twips)?;
+    let align = match geometry.alignment {
+        None | Some(TableAlignment::Left) => FlowAlign::Left,
+        Some(TableAlignment::Center) => FlowAlign::Center,
+        Some(TableAlignment::Right) => FlowAlign::Right,
+        Some(_) => return Err("unsupported fixed-grid table alignment".into()),
+    };
     let margins = geometry.margins;
     let margins = [
         unsigned_layout_measure(margins.top, "top cell margin")?,
@@ -859,6 +865,7 @@ fn project_table(
     Ok(TableInput {
         body_index: geometry.body_index,
         width: widths.iter().sum(),
+        align,
         header_rows: geometry.header_rows,
         row_minimum: geometry
             .row_minimum_twips

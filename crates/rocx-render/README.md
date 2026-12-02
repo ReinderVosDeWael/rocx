@@ -52,3 +52,6 @@ cargo test --locked -p rocx-render --all-targets
 `python-docx`. Its two differently sized sheets each have 12 pt and
 19.5 pt runs on the same baseline. The renderer tests check both sheets'
 SVG transforms and compare their bytes between native Rust and Wasm.
+The [cross-target consumer check](../../docs/RENDERER-LAYERS.md#cross-target-consumer-check-67)
+also compares physical geometry and typed diagnostics in Firefox and verifies
+decoded pixels independently of SVG byte equality.

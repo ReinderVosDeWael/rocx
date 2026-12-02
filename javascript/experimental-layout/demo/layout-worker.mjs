@@ -253,11 +253,13 @@ async function start() {
     anchor = focus = caret;
   }
 
-  function edit({ id, pointId, text }) {
+  function edit({ id, pointId, text, erase }) {
     if (!current.draft || !anchor || !focus || pointId !== latestPointId) {
       throw new Error("Select a caret or range in the current DOCX before applying an edit.");
     }
-    const caret = current.draft.apply(docxSession, anchor, focus, text);
+    const collapsed = samePoint(anchor, focus);
+    const start = erase && collapsed ? eraseEndpoint(current.snapshot, focus, erase) : anchor;
+    const caret = start && current.draft.apply(docxSession, start, focus, text);
     if (caret === undefined) {
       self.postMessage({
         type: "unchanged", id, layoutId: current.layoutId, revision: current.snapshot.revision,
@@ -265,6 +267,25 @@ async function start() {
       return;
     }
     publishDraft(id, current.edition + 1, caret);
+  }
+
+  function navigate({ id, pointId, direction, extend }) {
+    if (!current.draft || !anchor || !focus || pointId !== latestPointId) {
+      throw new Error("Select a caret or range in the current DOCX before moving the caret.");
+    }
+    const { snapshot, layoutId } = current;
+    if (!extend && !samePoint(anchor, focus) && (direction === "left" || direction === "right")) {
+      const a = anchor.point;
+      const b = focus.point;
+      const anchorFirst = a.paragraph < b.paragraph || a.paragraph === b.paragraph && a.offset < b.offset;
+      if (anchorFirst === (direction === "left")) focus = anchor;
+    } else {
+      focus = snapshot.moveCaret(focus, direction) ?? focus;
+    }
+    if (!extend) anchor = focus;
+    self.postMessage({
+      type: "navigation", id, layoutId, revision: snapshot.revision, ...describe(snapshot, anchor, focus),
+    });
   }
 
   function renderPage({ id, page }, snapshot, layoutId) {
@@ -318,6 +339,10 @@ async function start() {
         edit(data);
         return;
       }
+      if (data.type === "navigate") {
+        navigate(data);
+        return;
+      }
       if (data.type === "cancel" && current.draft) {
         current.draft.cancel(docxSession, snapshot);
         publishDraft(data.id, 0);
@@ -357,3 +382,4 @@ async function start() {
 }
 
 start().catch((error) => self.postMessage({ type: "error", message: error.message }));
+import { eraseEndpoint, samePoint } from "./editor-keys.mjs";

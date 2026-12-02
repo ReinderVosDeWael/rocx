@@ -40,6 +40,9 @@ diagnostic for each input. In inventory mode, a rejected artifact is a
 result, not a failed invocation. Add `--require-supported` before the
 font path to fail the command if any artifact was rejected. This checks
 admission only, not layout fidelity, cache behavior, or cross-host parity.
+The [authored catalog audit](../../docs/CATALOG-LAYOUT-AUDIT.md) compares
+all three bindings' catalog bytes and cold outcomes against a complete
+inventory; layout qualification remains a separate gate.
 
 ## Physical pages and edits
 
@@ -232,6 +235,15 @@ lists, rich inlines, and odd/even section starts are not admitted by this
 profile. One-shot previews do not validate the edited document's layout
 until reopened.
 
+Only the sectioned face opening accepts literal `w:eastAsia` and `w:cs`
+font names alongside the equal `w:ascii`/`w:hAnsi` pair in document defaults
+or selected paragraph-style ancestry. Affected paragraphs must contain only
+printable ASCII text and ordinary line breaks, so the other font slots are
+not used or looked up. Theme fonts, font hints, direct non-Latin slot
+declarations, and script routing remain unsupported. The
+[Writer-derived probe](tests/fixtures/application-corpus/writer-provenance.md#inherited-font-probe-45)
+isolates this case; it is not an admission result for the untouched export.
+
 Text headers and footers are separate paint layers for sectioned openings.
 Paragraphs wrap at the effective section's content width, and each line
 aligns within those same margins.
@@ -308,6 +320,12 @@ glyph ink, and top and bottom margins, or that exceeds a fresh page body.
 Exact heights cannot be combined with splittable rows, repeated headers,
 or vertical merges in the same table. Automatic and implicit height rules
 on `trHeight` remain unsupported (omit `trHeight` for content-sized rows).
+Direct table alignment (`w:jc` left, center, or right) places a rectangular
+fixed grid within the section's body width. For center, an odd spare layout
+unit goes on the right. It moves the row, cell, and cell text origins, not
+cell wrapping, pagination, or carets. Directional or inherited alignment,
+table indentation or floating positioning, and explicit alignment combined
+with spans, repeated headers, split rows, or explicit heights are unsupported.
 The sectioned entry points are Rust `open_sized_section_pages`, Python
 `open_sized_section_pages`, and JavaScript `openSizedSectionPages`;
 the row bounds are returned by Rust `page_table_rows`, Python
