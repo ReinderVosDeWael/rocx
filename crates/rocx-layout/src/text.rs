@@ -22,11 +22,12 @@ impl Shaped {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct HardLine {
     glyphs: Vec<PositionedGlyph>,
     carets: Vec<PositionedCaret>,
     breaks: Vec<Break>,
+    tabs: Vec<Tab>,
 }
 
 impl HardLine {
@@ -34,12 +35,13 @@ impl HardLine {
         self.glyphs.capacity() * size_of::<PositionedGlyph>()
             + self.carets.capacity() * size_of::<PositionedCaret>()
             + self.breaks.capacity() * size_of::<Break>()
+            + self.tabs.capacity() * size_of::<Tab>()
     }
 }
 
 // Pens and carets are numerators over the face's UPEM. Keep glyph-local
 // metrics in design units so each can be scaled using its own font size.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct PositionedGlyph {
     pen: i128,
     id: u32,
@@ -50,13 +52,19 @@ struct PositionedGlyph {
     font_size: i32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct PositionedCaret {
     offset: u32,
     x: i128,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+struct Tab {
+    caret: PositionedCaret,
+    size: i32,
+}
+
+#[derive(Clone, Debug)]
 struct Break {
     glyph: usize,
     caret: usize,
@@ -88,13 +96,23 @@ pub(crate) fn shape_sized(
     default_size: i32,
     spans: &[SizeSpan],
 ) -> Result<Shaped, String> {
+    shape_sized_with_tabs(text, font, default_size, spans, false)
+}
+
+pub(crate) fn shape_sized_with_tabs(
+    text: &str,
+    font: &[u8],
+    default_size: i32,
+    spans: &[SizeSpan],
+    allow_tabs: bool,
+) -> Result<Shaped, String> {
     if default_size <= 0 {
         return Err("font size must be positive".into());
     }
     let face = Face::from_slice(font, 0).ok_or("invalid font face at index 0")?;
     let mut scalar_count = 0;
     for ch in text.chars() {
-        if !supported(ch) {
+        if !(supported(ch) || allow_tabs && ch == '\t') {
             return Err(format!(
                 "unsupported text character U+{:04X} at scalar offset {scalar_count}",
                 u32::from(ch)
@@ -223,6 +241,7 @@ fn shape_hard_line(
             caret: 0,
             preferred: false,
         }],
+        tabs: Vec::new(),
     };
     if text.is_empty() {
         line.carets.push(PositionedCaret {
@@ -231,10 +250,25 @@ fn shape_hard_line(
         });
         return Ok((line, end));
     }
-    let mut runs = graphemes.chunk_by(|a, b| a.size == b.size).peekable();
+    let mut runs = graphemes
+        .chunk_by(|a, b| a.size == b.size && a.text != "\t" && b.text != "\t")
+        .peekable();
     let mut pen = 0;
     let mut previous = None;
     while let Some(run) = runs.next() {
+        if run[0].text == "\t" {
+            let tab = PositionedCaret {
+                offset: run[0].start,
+                x: pen,
+            };
+            line.tabs.push(Tab {
+                caret: tab.clone(),
+                size: run[0].size,
+            });
+            line.carets.push(tab);
+            previous = None;
+            continue;
+        }
         let run_end = runs.peek().map_or(end, |next| next[0].start);
         pen = shape_run(&mut line, face, run, run_end, previous, pen)?;
         previous = run.last();
@@ -351,11 +385,28 @@ fn shape_run<'a>(
 }
 
 pub(crate) fn wrap_widths(shaped: &Shaped, widths: Widths) -> Result<Vec<Line>, String> {
+    wrap_with_tabs(shaped, widths, &[])
+}
+
+pub(crate) fn wrap_with_tabs(
+    shaped: &Shaped,
+    widths: Widths,
+    stops: &[i32],
+) -> Result<Vec<Line>, String> {
     if widths.first <= 0 || widths.rest <= 0 {
         return Err("wrap width must be positive".into());
     }
     let mut lines = Vec::new();
     for line in &shaped.hard_lines {
+        if !line.tabs.is_empty() {
+            let width = if lines.is_empty() {
+                widths.first
+            } else {
+                widths.rest
+            };
+            lines.push(materialize_tabbed(line, &shaped.scale, width, stops)?);
+            continue;
+        }
         let mut start = 0;
         loop {
             let from = &line.breaks[start];
@@ -395,6 +446,62 @@ pub(crate) fn wrap_widths(shaped: &Shaped, widths: Widths) -> Result<Vec<Line>, 
         }
     }
     Ok(lines)
+}
+
+fn materialize_tabbed(
+    line: &HardLine,
+    scale: &Scale,
+    width: i32,
+    stops: &[i32],
+) -> Result<Line, String> {
+    let mut expanded = line.clone();
+    let em = i128::from(scale.em);
+    let mut shift = 0;
+    let mut glyphs = expanded.glyphs.iter_mut().peekable();
+    let mut carets = expanded.carets.iter_mut().peekable();
+    for tab in &line.tabs {
+        let tab = &tab.caret;
+        while glyphs
+            .peek()
+            .is_some_and(|glyph| glyph.cluster < tab.offset)
+        {
+            glyphs.next().unwrap().pen += shift;
+        }
+        while carets
+            .peek()
+            .is_some_and(|caret| caret.offset <= tab.offset)
+        {
+            carets.next().unwrap().x += shift;
+        }
+        let x = tab.x + shift;
+        let stop = stops
+            .get(stops.partition_point(|&stop| i128::from(stop) * em <= x))
+            .filter(|&&stop| stop <= width)
+            .ok_or_else(|| format!("no explicit left tab stop at scalar {}", tab.offset))?;
+        shift += i128::from(*stop) * em - x;
+    }
+    for glyph in glyphs {
+        glyph.pen += shift;
+    }
+    for caret in carets {
+        caret.x += shift;
+    }
+    if scale.to_layout(expanded.carets.last().unwrap().x) > i128::from(width) {
+        return Err("tabbed hard row would require soft wrapping".into());
+    }
+    let mut placed = materialize(
+        &expanded,
+        &expanded.breaks[0],
+        expanded.breaks.last().unwrap(),
+        scale,
+    )?;
+    let tab_size = line.tabs.iter().map(|tab| tab.size).max().unwrap();
+    placed.font_size = if placed.glyphs.is_empty() {
+        tab_size
+    } else {
+        placed.font_size.max(tab_size)
+    };
+    Ok(placed)
 }
 
 fn coordinate(value: i128) -> Result<i32, String> {

@@ -110,6 +110,7 @@ fn main() {
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let underlines = underline_fixture(font.clone(), font_size);
+    let tabs = tab_fixture(font.clone(), font_size);
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -175,6 +176,7 @@ fn main() {
             "images": images,
             "lineSpacing": line_spacing,
             "underlines": underlines,
+            "tabs": tabs,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
@@ -184,6 +186,47 @@ fn main() {
             "navigation": vertical_fixture(&mut session),
         })
     );
+}
+
+fn tab_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let sources = [
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-direct-left-tabs.docx"
+        )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-direct-left-tabs-alt.docx"
+        )[..],
+    ];
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let revisions: Vec<_> = sources
+        .into_iter()
+        .map(|input| {
+            let opened = session.open_sized_section_pages(input).unwrap();
+            let geometry = opened.geometry();
+            let point = |offset| TextPoint {
+                paragraph: 0,
+                offset,
+            };
+            let ranges = [
+                geometry.selection_rects(point(1), point(2)),
+                geometry.selection_rects(point(5), point(6)),
+            ];
+            let caret = geometry
+                .caret_box(
+                    TextPoint {
+                        paragraph: 1,
+                        offset: 2,
+                    },
+                    Affinity::Downstream,
+                )
+                .unwrap();
+            let export = opened
+                .preview_insert(caret.page, caret.x, caret.top, "!")
+                .unwrap();
+            json!({ "snapshot": physical_result(geometry), "ranges": ranges, "export": export })
+        })
+        .collect();
+    json!(revisions)
 }
 
 fn underline_fixture(font: Vec<u8>, font_size: i32) -> Value {

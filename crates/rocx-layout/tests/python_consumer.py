@@ -150,6 +150,7 @@ def check(args, target):
         check_inline_png(session, target)
         check_minimum_line_spacing(session, target)
         check_direct_underlines(session, target)
+        check_direct_left_tabs(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
 
@@ -723,6 +724,29 @@ def check_direct_underlines(session, target):
             with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
                 assert before.namelist() == after.namelist()
                 assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_direct_left_tabs(session, target):
+    from docx import Document
+
+    for suffix, expected in (("", 1920), ("-alt", 2240)):
+        path = TESTS / "fixtures" / f"physical-direct-left-tabs{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native) == 1
+        assert json.loads(snapshot.page_json(0)) == native[0]["rows"]
+        for start, end in ((1, 2), (5, 6)):
+            rect, = snapshot.selection_rects((0, start), (0, end))
+            assert rect.right == expected
+            assert snapshot.hit_test(0, rect.right - 1, rect.top) == (0, end)
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--tab-edit")
+        doc = Document(BytesIO(edited))
+        assert [p.text for p in doc.paragraphs] == ["A\tB\nC\tD", "Af!ter"]
+        assert doc.paragraphs[0].paragraph_format.tab_stops[0].position.twips == (400 if not suffix else 500)
 
 
 if __name__ == "__main__":

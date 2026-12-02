@@ -48,6 +48,8 @@ The minimum-line-spacing fixture reserves more physical row space
 without changing glyph wraps or caret bounds.
 The direct single-underline fixtures compare paint-only revisions with
 the same wraps, pagination, and body scalar geometry.
+The explicit left-tab fixtures compare selectable, glyphless advances
+and shape reuse after moving one declared stop.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

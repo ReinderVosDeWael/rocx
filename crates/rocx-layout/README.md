@@ -196,6 +196,14 @@ uses the same default color as ordinary glyphs. Underline-only edits
 reuse geometry; other underline styles and inherited underlines are
 outside the profile.
 
+Sectioned body paragraphs can use direct left tab stops without leaders,
+with no indents, numbering, other alignment, or run decoration. Each
+tab is one selectable source scalar with no glyph and advances to the
+next explicit stop on its hard row. A tabbed row that needs soft
+wrapping or fallback stops is rejected. The three existing sectioned
+openers are `open_sized_section_pages` (Rust and Python) and
+`openSizedSectionPages` (JavaScript).
+
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it
 starts. An oversized chain can split; explicit page breaks and section
