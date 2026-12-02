@@ -451,6 +451,7 @@ def check_working_text(target):
     assert (spec.width, spec.height, spec.left, spec.right, spec.top, spec.bottom) == LAYOUT_UNITS
     original = draft.geometry
     assert draft.export_docx(original) == source
+    assert draft.source_paragraphs(original) == list(SOURCE)
     assert original.visual_position(0, 2) is None  # Inside e + combining accent.
 
     for index in (3, 4):  # Drawable, but not editable.
@@ -465,8 +466,10 @@ def check_working_text(target):
     expect_value_error(draft.apply, session, start, original.visual_position(1, 0), "x")
     expect_value_error(draft.apply, session, start, end, "x\n")
     expect_value_error(draft.export_docx, foreign)
+    expect_value_error(draft.source_paragraphs, foreign)
     assert draft.apply(session, start, end, "e\u0301") is None
     assert draft.export_docx(original) == source  # Rejection and no-op retain the revision.
+    assert draft.source_paragraphs(original) == list(SOURCE)
 
     def pages(geometry):
         return [geometry.page_json(i) for i in range(geometry.page_count)]
@@ -486,6 +489,8 @@ def check_working_text(target):
         expect_value_error(draft.apply, session, anchor, caret, "x")
         expect_value_error(draft.cancel, session, previous)
         expect_value_error(draft.export_docx, previous)
+        expect_value_error(draft.source_paragraphs, previous)
+        assert draft.source_paragraphs(current) == [expected_text, *SOURCE[1:]]
         cold = LayoutSession(font, 12 * 64, cache_budget=0)
         assert pages(current) == pages(cold.layout_pages([expected_text, *SOURCE[1:]], spec))
 
@@ -508,6 +513,7 @@ def check_working_text(target):
     assert draft.geometry.reuse[:2] == (0, len(SOURCE) - 1)
     assert pages(draft.geometry) == original_pages
     assert draft.export_docx(draft.geometry) == source
+    assert draft.source_paragraphs(draft.geometry) == list(SOURCE)
     expect_value_error(draft.export_docx, edited)
     expect_value_error(draft.export_docx, original)
 
@@ -529,6 +535,7 @@ def check_sized_text(session, target):
     exported = draft.export_docx(draft.geometry)
     assert exported == native_output(target, "working_text", path, "--sized")
     before, after = Document(BytesIO(source)), Document(BytesIO(exported))
+    assert draft.source_paragraphs(draft.geometry) == [p.text for p in after.paragraphs]
     assert after.paragraphs[2].text == "One plain run well"
     assert before.paragraphs[2].style.style_id == after.paragraphs[2].style.style_id
     with ZipFile(BytesIO(source)) as original, ZipFile(BytesIO(exported)) as edited:

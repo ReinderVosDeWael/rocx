@@ -362,6 +362,10 @@ void [sectionedRevision, sectionIndex, sectionWidth, footerPart, sectionInserted
 const draft: ExperimentalWorkingPages = session.openWorkingPages(new Uint8Array(), 0);
 const current = draft.geometry();
 const paragraph: number = draft.paragraph;
+const sourceParagraphs: string[] = draft.sourceParagraphs(current);
+// @ts-expect-error A revision number is not a geometry handle.
+draft.sourceParagraphs(current.revision);
+void sourceParagraphs;
 const draftWidth: number = draft.spec.width;
 const draftCaret = current.hitPosition(0, 0, 0);
 if (draftCaret) {

@@ -20,7 +20,6 @@ pub enum Layer {
     Footer,
     ListLabels,
     Tables,
-    Links,
     Images,
     Footnotes,
 }
@@ -105,6 +104,8 @@ impl PagePainter {
     /// Direct body glyph colors and solid underlines use snapshot paint data.
     /// Fixed-grid table cells are painted from page-local fragments, separately
     /// from body text.
+    /// Hyperlink text uses ordinary body ink; targets and interaction regions
+    /// stay in the snapshot, as do selection and caret geometry.
     /// Unsupported layers and non-static/non-TrueType resources fail closed.
     pub fn paint_page_svg(
         &mut self,
@@ -130,9 +131,6 @@ impl PagePainter {
         let resources = session
             .physical_font_resources(snapshot)
             .ok_or(RenderError::ForeignSnapshot)?;
-        if let Some(layer) = unsupported_layer(snapshot, page) {
-            return Err(RenderError::UnsupportedLayer { page, layer });
-        }
         for (cache, bytes) in self.faces.iter_mut().zip(&resources) {
             match (&cache.bytes, bytes) {
                 (None, None) => (),
@@ -591,16 +589,6 @@ fn write_page_borders(
         }
     }
     Ok(())
-}
-
-fn unsupported_layer(snapshot: &PhysicalSnapshot, page: usize) -> Option<Layer> {
-    [(Layer::Links, nonempty(snapshot.page_links(page)))]
-        .into_iter()
-        .find_map(|(layer, present)| present.then_some(layer))
-}
-
-fn nonempty<T>(layer: Option<&[T]>) -> bool {
-    layer.is_some_and(|items| !items.is_empty())
 }
 
 fn parse_face(bytes: &[u8]) -> Option<Face<'_>> {

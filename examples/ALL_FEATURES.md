@@ -13,6 +13,11 @@ several revisions, then exported from the original source. This sample does
 not claim working-draft support for every catalog feature. The parity trace
 disables the paragraph cache and checks that `apply` and `cancel` still
 reuse unchanged wraps from the live draft in Rust, installed Python and Wasm.
+The same fixture checks `source_paragraphs(geometry)` in Rust and Python
+and `sourceParagraphs(geometry)` in Wasm: the current source-order body,
+including empty paragraphs and authored line breaks, with stale and foreign
+geometry rejected. The browser demo uses this projection for its read-only
+source view and plain-text copy, not for reconstructing rich DOCX content.
 The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
 The [direct justification fixture pair](../crates/rocx-layout/tests/fixtures/justification.md)

@@ -189,6 +189,20 @@ viewport eviction and repaint, body-only selection and inert table hits.
 The full Firefox 161 smoke passed from a clean Cargo target, and all 54 demo
 Node tests passed.
 
+The #65 hyperlink increment on the `dca9f42` (#135) base paints linked
+glyphs as shared body ink without targets or interaction markup. The
+wrapped direct-link demo uses snapshot rectangles for its existing inert
+markings, below the ink and separate from caret and selection. Other
+unqualified sources stay on the reference path. The standalone consumer
+checks target-only SVG invariance and both fragments' decoded ink; the
+Firefox demo witness checks composited markings and ordinary pointer hits
+without navigation. From one clean Cargo target, all 22 renderer tests,
+both direct-hyperlink layout tests, 73 native/Wasm layout parity tests,
+55 demo protocol tests, and the full Firefox 161 demo smoke passed. The
+standalone Firefox consumer matched 52 SVGs and 40 diagnostics across 20
+fixtures and decoded all 52 sheets. Independent fixture readback verified
+the original and alternate packages differ only in the relationship target.
+
 ## Browser draft text input (Forgejo #63)
 
 On the #112 baseline `3068715`, focus a native text control at the
@@ -223,7 +237,21 @@ decodes across scroll, edit, and reopen; it does not virtualize the
 underlying layout or the reference painter. On the combined #120 base
 (`db8ccf6`), keep the native control tied to the caret even when the page's
 ink is evicted. Keep browser memory measurement and accessible text as
-separate, unevidenced gates.
+separate gates.
+
+The guarded editable demo samples expose revision-exact source paragraphs
+as a semantic reading view independent of rendered ink. The worker resolves
+plain-text copy from native scalar stops, preserving real paragraph and
+authored line breaks without inserting layout wraps. Fixed and rich
+read-only samples do not get an inferred transcript or clipboard text.
+Local checks passed: 58 demo Node tests, four native working-draft tests,
+73 native/Wasm parity cases, strict TypeScript declarations, and the
+installed CPython 3.15.2 consumer against the native oracle. Clean Firefox
+161 smoke read the actual clipboard after a trusted copy of a reversed
+soft-wrapped selection with a combining accent and astral scalar; it
+also checked the source view after edits, cancel, and ink eviction.
+Rich reading order, screen-reader interaction, and browser memory
+measurement remain separate qualification work.
 
 ## Interactive working text (#98, landed)
 

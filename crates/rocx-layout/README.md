@@ -99,6 +99,12 @@ a no-op returns no caret and retains the old geometry. An error also leaves
 the draft unchanged. Cancel and export take the current geometry handle;
 cancel refreshes ownership, while export never changes the draft. An
 unchanged draft exports the original bytes exactly.
+Inspect its current body text in source paragraph order with
+`source_paragraphs(geometry)` in Rust/Python or `sourceParagraphs(geometry)`
+in JavaScript. This preserves empty paragraphs and authored line breaks
+without adding soft wraps or page breaks. It rejects stale or foreign
+geometry. This is the guarded working-draft profile, not a rich DOCX
+reading-order or accessibility API.
 
 | Operation | Rust | Python | JavaScript |
 | --- | --- | --- | --- |
@@ -109,6 +115,7 @@ unchanged draft exports the original bytes exactly.
 | Source-preserving preview | `preview_insert`, `preview_replace` | same spellings | `previewInsert`, `previewReplace` |
 | Open a working draft | `open_working_pages` | `open_working_pages` | `openWorkingPages` |
 | Edit or reset draft | `apply`, `cancel` | `apply`, `cancel` | `apply`, `cancel` |
+| Read body text in working-draft paragraph order | `source_paragraphs` | `source_paragraphs` | `sourceParagraphs` |
 | Export draft against original source | `export_docx` | `export_docx` | `exportDocx` |
 | Open with resolved Latin sizes | `open_sized_pages`, `open_sized_working_pages` | same spellings | `openSizedPages`, `openSizedWorkingPages` |
 | Set up two caller-supplied named faces | `LayoutSession::with_direct_fonts` | `LayoutSession.with_direct_fonts` | `ExperimentalLayoutSession.withDirectFonts` |

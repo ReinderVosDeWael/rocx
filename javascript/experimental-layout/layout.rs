@@ -933,6 +933,20 @@ impl ExperimentalWorkingPages {
         self.working.paragraph()
     }
 
+    /// Source-order body paragraphs for this draft geometry, without soft wraps.
+    #[wasm_bindgen(js_name = sourceParagraphs, unchecked_return_type = "string[]")]
+    pub fn source_paragraphs(
+        &self,
+        current: &ExperimentalPhysicalLayoutSnapshot,
+    ) -> Result<JsValue, JsError> {
+        to_js(
+            &self
+                .working
+                .source_paragraphs(&current.snapshot)
+                .map_err(js_error)?,
+        )
+    }
+
     /// Return a separately owned handle sharing the current immutable geometry.
     pub fn geometry(&self) -> ExperimentalPhysicalLayoutSnapshot {
         ExperimentalPhysicalLayoutSnapshot {

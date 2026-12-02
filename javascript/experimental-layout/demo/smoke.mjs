@@ -199,6 +199,8 @@ const keyUp = (value) => ({ type: "keyUp", value });
 const tap = (key) => [keyDown(key), keyUp(key)];
 
 const click = (selector) => evaluate((selector) => document.querySelector(selector).click(), selector);
+const sourceParagraphs = () => evaluate(() =>
+  Array.from(document.querySelectorAll("#source-text:not([hidden]) #source-paragraphs > p"), (p) => p.textContent));
 const choose = async (from, to = from) => {
   await waitForInk();
   await mouse(move(from), down, move(to), up);
@@ -439,6 +441,9 @@ try {
   await waitForInk();
   assert.equal(await evaluate(() => document.querySelector("svg.docx").getAttribute("viewBox")),
     "0 0 4163 4608");
+  const originalSource = ["Ae\u0301😀B", "Keep", "", "two runs", "one\ntwo"];
+  assert.deepEqual(await sourceParagraphs(), originalSource);
+  assert.equal(await evaluate(() => document.querySelector("#pages").getAttribute("aria-hidden")), "true");
   await saveDownload("original");
 
   // These physical coordinates target the fixture at its pinned 12 pt.
@@ -456,6 +461,29 @@ try {
   await saveDownload("insert");
   await waitForInk();
   const panelInsertInk = await evaluate(() => document.querySelector("img.page-ink").src);
+  assert.deepEqual(await sourceParagraphs(), ["Ae\u0301😀 small wordsB", ...originalSource.slice(1)]);
+
+  // Reverse-select from the terminal caret on the second row through the
+  // combining cluster and astral scalar on the first. Read the actual
+  // clipboard, not data from a simulated ClipboardEvent.
+  await choose(await evaluate(pagePoint, 0, 52, 40), await evaluate(pagePoint, 0, 18, 12));
+  assert.match(await evaluate(() => document.querySelector("#status").textContent), /scalar offset 1$/);
+  assert.ok(await evaluate(() => document.querySelectorAll(".selection").length > 1));
+  await evaluate(() => {
+    window.trustedCopy = false;
+    document.querySelector("#native-input").addEventListener("copy", (e) => {
+      window.trustedCopy = e.isTrusted;
+    }, { once: true });
+  });
+  await keyboard(keyDown("\uE009"), ...tap("c"), keyUp("\uE009"));
+  assert.ok(await evaluate(() => window.trustedCopy));
+  const copiedText = await session("/execute/async", "POST", {
+    args: [],
+    script: `const done = arguments[0];
+      navigator.clipboard.readText().then(done, (error) => done(String(error)));`,
+  });
+  assert.equal(copiedText, "e\u0301😀 small wordsB");
+  console.log("Firefox trusted clipboard copy: reversed wrapped selection retains exact source scalars");
 
   const accentStart = await evaluate(pagePoint, 0, 18, 12);
   const accentEnd = await evaluate(pagePoint, 0, 26, 12);
@@ -495,6 +523,7 @@ try {
   assert.equal(await evaluate(() => document.querySelector("#pages").dataset.revision), beforeFailure);
   assert.ok(await evaluate(() => !document.querySelector("#apply").disabled &&
     !!document.querySelector(".caret")));
+  assert.deepEqual(await sourceParagraphs(), ["Ao\u0301😀 small words", ...originalSource.slice(1)]);
   await saveDownload("after-rejection");
 
   await click("#cancel");
@@ -503,6 +532,7 @@ try {
   assert.notEqual(await evaluate(() => document.querySelector("#pages").dataset.revision), beforeFailure);
   assert.ok(await evaluate(() => document.querySelector("#apply").disabled &&
     !document.querySelector(".caret, .selection")));
+  assert.deepEqual(await sourceParagraphs(), originalSource);
   await saveDownload("after-cancel");
 
   const checker = fileURLToPath(new URL("./check-downloads.py", import.meta.url));
@@ -628,6 +658,8 @@ try {
   });
   await waitFor(() => !window.beforeEviction.ink.isConnected, "eviction of the focused first page's ink");
   assert.ok(await evaluate(focusedAtCaret), "off-window ink eviction did not move or blur native input");
+  assert.deepEqual(await sourceParagraphs(),
+    [`Ae\u0301😀${" small words".repeat(24)}B`, ...originalSource.slice(1)]);
   await showInkPage(0);
   assert.ok(await evaluate(() => {
     const { overlay, ink, source, caret, input, revision } = window.beforeEviction;
@@ -1212,9 +1244,9 @@ try {
   await click("#linked");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-hyperlink.docx · read-only"),
     "opened hyperlink DOCX");
-  assert.ok(await evaluate(() => document.querySelector('svg.docx[data-page-renderer="reference"]') &&
-    !document.querySelector("#pages img.page-ink")),
-    "hyperlink rectangles still use the reference painter");
+  assert.ok(await evaluate(() => [...document.querySelectorAll("svg.docx")].every(
+    (page) => page.dataset.pageRenderer === "svg" && !page.querySelector("use, rect.link-region"),
+  )), "the hyperlink sample uses shared SVG ink with separate interaction layers");
   assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
     ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
 
@@ -1227,8 +1259,8 @@ try {
     const geometry = opened.geometry();
     try {
       const links = Array.from({ length: geometry.pageCount }, (_, i) => geometry.pageLinks(i)).flat();
-      const actual = [...document.querySelectorAll("svg.docx rect.link-region")].map((rect) => [
-        Number(rect.closest("svg").dataset.page),
+      const actual = [...document.querySelectorAll(".page-links rect.link-region")].map((rect) => [
+        Number(rect.closest(".page-frame").querySelector("svg[data-page]").dataset.page),
         ...["x", "y", "width", "height"].map((attr) => Number(rect.getAttribute(attr))),
         getComputedStyle(rect).pointerEvents, getComputedStyle(rect).fill,
       ]);
@@ -1254,7 +1286,44 @@ try {
   ]), "the demo visibly paints inert rectangles over the link's source range");
 
   const { page, left, right, top, bottom } = linkGeometry.links[0].rect;
-  await evaluate((index) => document.querySelector(`svg[data-page="${index}"]`).scrollIntoView({ block: "center" }), page);
+  await showInkPage(page);
+  const sharedLinkSvg = await evaluate(async (page) => {
+    const overlay = document.querySelector(`svg[data-page="${page}"]`);
+    window.linkInk = overlay.previousElementSibling;
+    return (await fetch(window.linkInk.src)).text();
+  }, page);
+  assert.match(sharedLinkSvg, /<use href="#f0g\d+"/);
+  assert.doesNotMatch(sharedLinkSvg, /<a\b|example\.invalid|data-link|selection|caret/);
+
+  // A decoded ink image alone cannot witness the cyan backdrop: check the
+  // actual page composite for both the marking and the glyphs within it.
+  const composite = await evaluate(async (screenshot) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${screenshot}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    const scale = canvas.width / innerWidth;
+    return [...document.querySelectorAll(".page-links rect.link-region")].map((rect) => {
+      const box = rect.getBoundingClientRect();
+      const x = Math.ceil(box.left * scale), y = Math.ceil(box.top * scale);
+      const w = Math.floor(box.right * scale) - x, h = Math.floor(box.bottom * scale) - y;
+      const { data } = ctx.getImageData(x, y, w, h);
+      let marking = 0, glyphs = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const [r, g, b] = data.subarray(i, i + 3);
+        if (Math.abs(r - 188) <= 4 && Math.abs(g - 233) <= 4 && Math.abs(b - 235) <= 4) marking++;
+        if (Math.max(r, g, b) < 60) glyphs++;
+      }
+      return { marking, glyphs };
+    });
+  }, await session("/screenshot"));
+  assert.equal(composite.length, 2);
+  assert.ok(composite.every(({ marking, glyphs }) => marking > 20 && glyphs > 20),
+    `both wrapped fragments keep cyan markings behind dark body ink: ${JSON.stringify(composite)}`);
   const linkStart = await evaluate(pagePoint, page, (left * 3 + right) / 256, (top + bottom) / 128);
   const linkEnd = await evaluate(pagePoint, page, (left + right * 3) / 256, (top + bottom) / 128);
   await mouse(move(linkStart), down, up);
@@ -1269,7 +1338,13 @@ try {
   assert.ok(await evaluate((target) => !document.querySelector("svg.docx a") &&
     !document.querySelector("#pages").innerHTML.includes(target) && !performance.getEntriesByName(target).length,
   target), "hyperlink target is not emitted as DOM or requested by the page");
-  console.log("Firefox hyperlinks: wrapped link regions, real scalar hit and selection, no navigation");
+  assert.ok(await evaluate((page) => {
+    const ink = document.querySelector(`svg[data-page="${page}"]`).previousElementSibling;
+    const retained = ink === window.linkInk;
+    delete window.linkInk;
+    return retained;
+  }, page), "hit and selection retain the displayed image");
+  console.log("Firefox SVG hyperlinks: composited wrap markings, real scalar hit and selection, no navigation");
 
   const pngFixture = "physical-inline-png.docx";
   const pngSource = new URL(`../../../crates/rocx-layout/tests/fixtures/${pngFixture}`, import.meta.url);

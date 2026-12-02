@@ -20,6 +20,10 @@ function element() {
     click() { if (!this.disabled) this.emit("click"); },
     append(...nodes) { for (const node of nodes) insert(this, node); },
     prepend(node) { insert(this, node, true); },
+    before(node) {
+      node.parent = this.parent;
+      this.parent.children.splice(this.parent.children.indexOf(this), 0, node);
+    },
     remove() {
       if (this.parent) {
         this.parent.children = this.parent.children.filter((node) => node !== this);
@@ -45,6 +49,7 @@ async function setup(t, {
     "pages", "change", "open", "styled", "sections", "columns", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
     "tablefragments", "colored", "linked", "pictured", "jpeg", "underlined", "footnoted", "bordered", "storyvariants", "oddsection", "directfonts",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic", "native-input", "editing-surface",
+    "source-text", "source-paragraphs",
   ].map((id) => [id, element()]));
   const root = {
     dataset: { page: "0" },
@@ -52,7 +57,9 @@ async function setup(t, {
     getScreenCTM() { return { inverse() {} }; },
   };
   const frames = () => controls.pages.children;
-  const activeRoot = () => renderer === "svg" ? frames()[0].children.find(({ tag }) => tag === "svg") : root;
+  const activeRoot = () => renderer === "svg"
+    ? frames()[0].children.find(({ attributes }) => "data-page" in attributes)
+    : root;
   controls.pages.contains = (node) => node === activeRoot();
   const requests = [];
   const downloads = [];
@@ -148,6 +155,72 @@ const pageSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" heigh
 const pointerAt = { button: 0, pointerId: 1, clientX: 15, clientY: 105, preventDefault() {} };
 const beforeText = (input, data) => input.emit("beforeinput", {
   inputType: "insertText", data, cancelable: true, preventDefault() {},
+});
+
+test("source reading order and clipboard follow only accepted layout and selection replies", async (t) => {
+  const { controls, requests, reply, emptyPage, opened } = await setup(t);
+  const input = controls["native-input"];
+  const paragraphs = () => controls["source-paragraphs"].children.map((p) => p.textContent);
+  const copied = [];
+  const copy = () => input.emit("copy", {
+    clipboardData: { setData: (...args) => copied.push(args) },
+  });
+  controls.open.click();
+  const source = ["Ae\u0301😀B", "", "one\ntwo"];
+  const opening = requests.at(-1);
+  const publish = (id, revision, texts, extra) => reply({
+    type: "layout", id, revision, pages: [emptyPage], editable: !!texts, sourceParagraphs: texts,
+    source: texts ? "working-text.docx" : "rich.docx", ...extra,
+  });
+  publish(opening.id, opening.id, source);
+  assert.deepEqual(paragraphs(), source);
+  assert.equal(controls.pages.attributes["aria-hidden"], "true");
+  assert.equal(controls["source-text"].hidden, false);
+
+  controls.pages.emit("pointerdown", pointerAt);
+  controls.pages.emit("pointerup", pointerAt);
+  const hit = requests.at(-1);
+  const focus = { paragraph: 0, offset: 4 };
+  reply({ ...hit, revision: opened.id, focus, copyText: "old" });
+  copy();
+  assert.deepEqual(copied, []);
+  reply({ ...hit, focus, copyText: "e\u0301😀" });
+  copy();
+  assert.deepEqual(copied, [["text/plain", "e\u0301😀"]]);
+
+  input.emit("keydown", { key: "ArrowLeft", shiftKey: true });
+  const navigation = requests.at(-1);
+  assert.equal(navigation.type, "navigate");
+  copy();
+  assert.equal(copied.length, 1, "pending navigation cannot copy the old selection");
+  reply({ ...navigation, type: "navigation", focus, copyText: "😀" });
+  copy();
+  assert.deepEqual(copied.at(-1), ["text/plain", "😀"]);
+  input.emit("compositionstart");
+  copy();
+  assert.equal(copied.length, 2);
+  input.emit("compositionend", { data: "" });
+  beforeText(input, "X");
+  const edit = requests.at(-1);
+  copy();
+  assert.equal(copied.length, 2);
+  publish(opening.id, opening.id + 1, ["Ae\u0301XB", ...source.slice(1)], {
+    requestId: edit.id, geometry: { focus },
+  });
+  assert.deepEqual(paragraphs(), ["Ae\u0301XB", "", "one\ntwo"]);
+  copy();
+  assert.equal(copied.length, 2, "a collapsed caret does not overwrite the clipboard");
+
+  controls.tabled.click();
+  const rich = requests.at(-1);
+  publish(rich.id - 1, opening.id, source);
+  assert.deepEqual(paragraphs(), ["Ae\u0301XB", "", "one\ntwo"]);
+  publish(rich.id, rich.id + 1, undefined);
+  assert.deepEqual(paragraphs(), []);
+  assert.equal(controls["source-text"].hidden, true);
+  assert.equal(controls.pages.attributes["aria-hidden"], "false");
+  copy();
+  assert.equal(copied.length, 2);
 });
 
 test("typing and paste share the hit/revision queue and continue after rejection", async (t) => {
@@ -319,10 +392,10 @@ test("a current SVG painter error is visible and does not install fallback ink",
     renderer: "svg", onTerminate: (status) => terminated.push(status),
   });
   const request = requests.at(-1);
-  reply({ ...request, type: "page-svg", error: "UnsupportedLayer: unsupported Header on page 0" });
+  reply({ ...request, type: "page-svg", error: "UnsupportedLayer: unsupported Images on page 0" });
   await flush();
   assert.deepEqual(terminated,
-    ["Layout demo error: SVG page 1: UnsupportedLayer: unsupported Header on page 0"]);
+    ["Layout demo error: SVG page 1: UnsupportedLayer: unsupported Images on page 0"]);
   assert.deepEqual(decodes, []);
   assert.deepEqual(frames()[0].children.map(({ tag }) => tag), ["svg"]);
 });
@@ -591,6 +664,77 @@ test("link rectangles are inert paint beneath ordinary body selection", async (t
   assert.equal(highlight.children[0].attributes.class, "selection");
   assert.equal(links.children[0].attributes.class, "link-region");
   assert.match(controls.status.textContent, /read-only.*scalar offset 8$/);
+});
+
+test("SVG link markings survive ink eviction but not a different opening", async (t) => {
+  const { controls, requests, reply, layout, emptyPage, frames, decodes, window } =
+    await setup(t, { renderer: "svg", pageCount: 8 });
+  const previous = requests.filter(({ type }) => type === "render-page");
+  controls.linked.click();
+  const request = requests.at(-1);
+  const rect = { page: 0, row: 0, left: 100, right: 300, top: 450, bottom: 750 };
+  reply({
+    type: "layout", renderer: "svg", id: request.id, revision: 4, source: "physical-direct-hyperlink.docx",
+    editable: false, pages: Array.from({ length: 8 }, (_, index) => ({
+      ...emptyPage, index, linkRects: index === 0 ? [rect] : [],
+    })),
+  });
+  for (const old of previous) reply({ ...old, type: "page-svg", svg: pageSvg });
+  await flush();
+  const [backdrop, geometry] = frames()[0].children;
+  const [links] = backdrop.children;
+  assert.equal(backdrop.attributes.viewBox, geometry.attributes.viewBox);
+  assert.equal(backdrop.attributes["pointer-events"], "none");
+  assert.equal(links.attributes["aria-hidden"], "true");
+  assert.deepEqual(links.children.map(({ tag, attributes }) => [tag, attributes]), [
+    ["rect", { class: "link-region", x: "100", y: "450", width: "200", height: "300" }],
+  ]);
+  const render = () => requests.filter(({ type, layoutId }) => type === "render-page" && layoutId === request.id);
+  const [first, ...otherPages] = render();
+  assert.deepEqual([first.type, first.layoutId, first.revision], ["render-page", request.id, 4]);
+  reply({ ...first, type: "page-svg", svg: pageSvg });
+  const decoded = decodes.at(-1);
+  decoded.resolve();
+  await flush();
+  const settle = async (pages) => {
+    for (const render of pages) {
+      const before = decodes.length;
+      reply({ ...render, type: "page-svg", svg: pageSvg });
+      if (decodes.length > before) decodes.at(-1).resolve();
+    }
+    await flush();
+  };
+  await settle(otherPages);
+  assert.deepEqual(frames()[0].children, [backdrop, decoded.image, geometry]);
+
+  controls.pages.emit("pointerdown", pointerAt);
+  controls.pages.emit("pointerup", pointerAt);
+  const point = requests.at(-1);
+  assert.deepEqual([point.type, point.layoutId, point.revision], ["point", request.id, 4]);
+  reply({ ...point, focus: { paragraph: 0, offset: 8 }, selection: [rect] });
+  assert.equal(geometry.children[0].children[0].attributes.class, "selection");
+  assert.deepEqual(frames()[0].children, [backdrop, decoded.image, geometry]);
+
+  window.scrollY = 1200;
+  const beforeJump = render().length;
+  window.emit("scroll");
+  await flush();
+  assert.deepEqual(frames()[0].children, [backdrop, geometry]);
+  await settle(render().slice(beforeJump));
+  window.scrollY = 0;
+  window.emit("scroll");
+  await flush();
+  const retry = render().findLast(({ page }) => page === 0);
+  assert.notEqual(retry.id, first.id);
+  assert.deepEqual({ ...retry, id: first.id }, first);
+  reply({ ...retry, type: "page-svg", svg: pageSvg });
+  const late = decodes.at(-1);
+  controls.open.click();
+  layout({ ...requests.at(-1), revision: 4 }, true);
+  late.resolve();
+  await flush();
+  assert.deepEqual(frames()[0].children.map(({ tag }) => tag), ["svg"]);
+  assert.notEqual(frames()[0].children[0], geometry);
 });
 
 test("the underline sample paints copied segments without taking pointer input", async (t) => {

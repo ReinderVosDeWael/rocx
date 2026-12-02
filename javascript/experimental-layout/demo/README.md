@@ -37,8 +37,22 @@ revision visible at click time.
 Reopening starts from the original fixture. Only the designated paragraph
 in each editable sample can change. Paste ignores HTML and sends the plain text
 unchanged; the draft rejects unsupported text, including paragraph breaks.
-Copy/cut from document selection, undo, paragraph splits and merges, and
-arbitrary uploads aren't supported.
+When the editor is focused, Ctrl+C (Command+C on macOS) copies the current
+rendered selection as plain source text in either editable sample. Layout
+wraps and page edges add nothing; real paragraph boundaries become one LF
+each, and authored line breaks stay intact. A collapsed caret, active
+composition, or selection awaiting a worker reply does not write the
+clipboard. The fixed and rich read-only samples do not support document
+selection copy. Cut, undo, paragraph splits and merges, and arbitrary
+uploads aren't supported.
+
+For the editable samples, **Document source text** after the page stack
+provides ordinary HTML paragraphs in source order, independent of SVG ink
+and viewport eviction. It reflects the last accepted draft revision and
+includes paragraphs that cannot be edited. The decorative pages are hidden
+from assistive technology while this source region is available; the native
+input and editing controls remain exposed. The region is read-only, is not
+a second editor, and is not a transcript for rich layouts.
 
 The browser focuses a native text control positioned at the rendered caret.
 The worker still owns the selection, edits, and export revision. Browser
@@ -92,8 +106,9 @@ text to inspect the same scalar carets and selections. Colors are not applied
 to margin stories, list labels, or table cells.
 
 Choose **Open hyperlink DOCX sample** to see the rectangles of a direct link
-that wraps across body rows. The sample is read-only. Click and drag place
-ordinary body carets and selections; the demo never visits or fetches targets.
+that wraps across body rows. The read-only sample uses shared SVG glyphs and
+a separate inert cyan backdrop. Click and drag place ordinary body carets and
+selections; the demo never visits, fetches, or sends targets to the page view.
 
 Choose **Open inline PNG DOCX sample** or **Open inline JPEG DOCX sample**
 to see a 40 × 34 pt picture on its own sheet between two text sheets. Both
@@ -123,7 +138,7 @@ printf '%s  %s\n' ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11
   "$font" | sha256sum -c -
 printf '%s  %s\n' 0afd785d3eb73a66dcd69e9c9fa64426705d07b4812d6945aa60731812c5c208 \
   "$alternate_font" | sha256sum -c -
-cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs,page-presentation.mjs,editor-keys.mjs} "$scratch/"
+cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs,page-presentation.mjs,editor-keys.mjs,source-selection.mjs} "$scratch/"
 cp "$font" "$scratch/font.ttf"
 cp "$alternate_font" "$scratch/alternate-font.ttf"
 cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
@@ -219,6 +234,10 @@ payloads. Firefox downloads to a run-owned directory in `$HOME` so Firefox
 Snap can see it; the smoke removes it on completion or failure.
 It also compares direct browser typing, trusted clipboard paste and a
 synthetic composition commit byte-for-byte with the matching Apply edits.
+Trusted Firefox clipboard copy covers a reversed pointer selection across a
+soft wrap containing a combining accent and an astral character; the HTML
+source region is checked before edits, after reflow and rejection, and after
+cancel. This is a browser/clipboard witness, not a screen-reader audit.
 The smoke checks input focus and bounds at the rendered caret, including after
 reflow and zoom. Dispatched composition events are not evidence of OS IME
 behavior.
@@ -246,8 +265,9 @@ it compares the served bytes, checks colored glyphs against the row-local
 spans and observes the decoded image pixels. Dragging over colored text
 updates scalar selection without replacing the displayed ink.
 For the [direct hyperlink fixture](../../../crates/rocx-layout/tests/fixtures/direct-hyperlinks.md),
-it compares link regions with both the painted rectangles and scalar selection
-geometry, and clicks and drags inside the link without navigating.
+it compares the inert rectangles with scalar selection geometry and checks
+the Firefox page composite for both cyan markings and dark glyphs. It clicks
+and drags inside the link without replacing the page image or navigating.
 For the [inline PNG fixture](../../../crates/rocx-layout/tests/fixtures/inline-png.md),
 it checks the presented SVG image, exact embedded bytes, and edge pixels that
 distinguish the declared stretch from aspect-preserving letterboxing. It
