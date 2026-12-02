@@ -224,6 +224,13 @@ exposing each fragment's half-open band range. Keep body hit testing
 separate. Mixed repeated headers, vertical merges, and explicit minimum
 row heights are outside the first splitting profile.
 
+The [#50](http://forgejo.home/reinder/rocx/issues/50) omitted-row subset
+uses the same split pagination, not an inferred keep-together flag. Require
+zero vertical cell insets, one effective cell text size, and matching,
+contiguous line positions on each independently wrapped band. Reject rather
+than stretching any cell's line advance or assuming continuation margins.
+Keep selected conditional styles and the existing split combinations guarded.
+
 For [#156](https://github.com/ReinderVosDeWael/rocx/issues/156), direct
 two-level decimal definitions supply `%1.` and `%1.%2.` with fixed
 gutters. Per-instance counters advance in body order; a new parent resets

@@ -153,6 +153,7 @@ def check(args, target):
         check_repeated_table_headers(session, target)
         check_inert_table_look(session, target)
         check_default_table_margins(session, target)
+        check_default_row_split(session, target)
         check_vertical_table_merge(session, target)
         check_minimum_table_row_height(session, target)
         check_exact_table_row_height(session, target)
@@ -857,6 +858,36 @@ def check_default_table_margins(session, target):
         tables_by_variant.append(table_pages)
     direct, inherited, override = tables_by_variant
     assert direct == inherited != override
+
+
+def check_default_row_split(session, target):
+    def path(variant):
+        return TESTS / "fixtures" / f"physical-default-row-split-{variant}.docx"
+
+    reference = None
+    for variant in ("split-direct", "implicit-direct", "implicit", "inert-look"):
+        fixture = path(variant)
+        opened = session.open_sized_section_pages(fixture.read_bytes())
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", fixture))
+        assert len(native) == snapshot.page_count == 2
+        if reference is None:
+            reference = native
+        else:
+            assert native == reference and snapshot.reuse[2] == 2
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+            row, = json.loads(snapshot.page_table_rows_json(page))
+            assert [row] == output["tables"]
+            for cell in row["cells"]:
+                for line in cell["rows"]:
+                    assert snapshot.hit_test(page, line["x"], line["baseline"]) is None
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        assert snapshot.hit_test(caret.page, caret.x, caret.top) == (2, 2)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", fixture, "--table-edit")
+    for variant in ("mixed-implicit", "conditional"):
+        check_sectioned_rejection(session, target, path(variant))
 
 
 def check_vertical_table_merge(session, target):

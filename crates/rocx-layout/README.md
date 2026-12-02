@@ -341,17 +341,23 @@ labels are paint-only, do not hit a text caret, and do not change the
 source paragraph's scalar offsets.
 
 Sectioned openings accept inline fixed-grid tables with matching explicit
-table, grid and cell widths, table-wide cell margins, and direct `cantSplit`
-on each row. Four direct `w:tblCellMar` sides in twips take precedence. If
-the direct element is absent, unsplittable rows may use all four explicitly
-authored twip margins on the relationship-selected default `TableNormal`
-style. Named table styles, settings overrides, base or conditional table
-styles, and partial margin sets are not resolved. The effective margins
-must leave text width in each grid column.
+table, grid and cell widths and table-wide cell margins. Four direct
+`w:tblCellMar` sides in twips take precedence. If the direct element is
+absent, rows may use all four explicitly authored twip margins on the
+relationship-selected default `TableNormal` style, except for rows with
+explicit `cantSplit=false`. Named table styles, settings overrides, base
+or conditional table styles, and partial margin sets are not resolved.
+The effective margins must leave text width in each grid column.
 A cell contains one plain size-aware paragraph. An atomic row advances
 body flow by the height of its tallest cell including margins, and starts
 a fresh sheet if it cannot fit in the remaining space. A direct
 `cantSplit=false` row can instead split at complete cell-line bands.
+A row with no `w:trPr` also permits splitting when there is no style row
+rule. It is supported only with zero top/bottom cell margins, one size
+for all cell defaults and runs, and individually measured, contiguous
+line boxes that agree at every shared band index. Cells may finish on
+different bands; no cell's line box is stretched. If `w:trPr` exists,
+direct `w:cantSplit` is still required in this profile.
 Fragments have the same source `row` and expose a half-open
 `fragment_start`/`fragment_end` band range. Atomic rows report `[0, 1)`.
 Split tables cannot contain repeating headers, vertical merges, or an

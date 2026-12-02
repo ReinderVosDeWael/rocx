@@ -149,6 +149,7 @@ fn main() {
     );
     let table_look = table_look_fixture(font.clone(), font_size);
     let table_margins = table_margins_fixture(font.clone(), font_size);
+    let default_row_split = default_row_split_fixture(font.clone(), font_size);
     let vertical_table = table_fixture(
         font.clone(),
         font_size,
@@ -479,6 +480,7 @@ fn main() {
             "tableHeaders": table_headers,
             "tableLook": table_look,
             "tableMargins": table_margins,
+            "defaultRowSplit": default_row_split,
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
             "exactTableRow": exact_table_row,
@@ -1130,6 +1132,30 @@ fn table_margins_fixture(font: Vec<u8>, font_size: i32) -> Value {
         [input!("direct"), input!("inherited"), input!("override")]
             .map(|docx| table_revision(&mut session, docx))
     )
+}
+
+fn default_row_split_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    macro_rules! input {
+        ($variant:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-default-row-split-",
+                $variant,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let accepted = [
+        input!("split-direct"),
+        input!("implicit-direct"),
+        input!("implicit"),
+        input!("inert-look"),
+    ]
+    .map(|docx| table_revision(&mut session, docx));
+    let rejected = [input!("mixed-implicit"), input!("conditional")]
+        .map(|docx| session.open_sized_section_pages(docx).err().unwrap());
+    json!({"accepted": accepted, "rejected": rejected})
 }
 
 fn keep_next_fixture(font: Vec<u8>, font_size: i32) -> Value {

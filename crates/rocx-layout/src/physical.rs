@@ -2325,11 +2325,12 @@ mod tests {
             header_rows: 0,
             row_minimum: vec![0],
             row_exact: vec![None],
-            row_splittable: vec![true],
+            row_split: vec![crate::table_layout::TableRowSplit::Explicit],
             margins: [0; 4],
             rows: vec![vec![CellInput {
                 text: "A\nB\nC".into(),
                 size: uniform_size(SIZE),
+                has_other_run_sizes: false,
                 width: 3000,
                 row_span: 1,
             }]],

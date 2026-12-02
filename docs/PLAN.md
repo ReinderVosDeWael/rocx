@@ -408,6 +408,22 @@ bold rejection appears in a scratch explicit-false probe, not in an
 admitted catalog. Qualify independent cell continuation or an equivalent
 bounded subset before opening this combination.
 
+On exact #153 `f267b4e`, the [uniform row-split follow-up](CATALOG-LAYOUT-AUDIT.md#uniform-default-row-split-checkpoint-forgejo-50)
+admits a row with no `w:trPr` only after independent cell layout proves
+matching and contiguous line positions at every occupied shared band. The row
+actually splits on spill. Require one effective cell text size and zero
+top/bottom insets; direct or guarded inherited horizontal margins work.
+Explicit rows are unchanged; mixed-size and styled conditional cases stay
+outside the omitted-row subset.
+Both unchanged header transaction catalogs still reject, now at their
+first cell's direct bold run. No catalog was admitted.
+Local qualification passed 137 bridge-enabled core tests, 257 layout and
+renderer tests, strict layout/renderer Clippy, 79 Node/Wasm comparisons,
+and the focused installed CPython 3.15.2 replay. All three layout hosts
+agree on the 15 Rust-authored catalog diagnostics. Writer confirms the
+controls' placement; independent Python readback and Transitional
+schema/OPC checks cover the inputs and three neighboring edits.
+
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).

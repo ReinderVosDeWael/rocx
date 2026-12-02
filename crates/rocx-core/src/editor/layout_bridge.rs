@@ -49,7 +49,7 @@ pub use stories::{
 };
 pub use tables::{
     FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
-    fixed_grid_tables, resolve_sectioned_table_flow,
+    TableRowSplit, fixed_grid_tables, resolve_sectioned_table_flow,
 };
 
 const IGNORABLE: &str = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";

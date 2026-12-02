@@ -885,7 +885,7 @@ fn project_table(
     ];
     if table.children.len() != rows.len()
         || rows.len() != row_spans.len()
-        || rows.len() != geometry.row_splittable.len()
+        || rows.len() != geometry.row_split.len()
     {
         return Err("raw and typed table row counts differ".into());
     }
@@ -941,6 +941,10 @@ fn project_table(
                     Ok(CellInput {
                         text,
                         size: size.ok_or_else(|| context("missing resolved cell size".into()))?,
+                        has_other_run_sizes: metrics
+                            .run_sizes
+                            .iter()
+                            .any(|&size| size != metrics.default_size),
                         width,
                         row_span,
                     })
@@ -973,7 +977,7 @@ fn project_table(
                     .transpose()
             })
             .collect::<Result<_, _>>()?,
-        row_splittable: geometry.row_splittable,
+        row_split: geometry.row_split,
         margins,
         rows,
     })
@@ -2075,7 +2079,10 @@ mod tests {
         };
         assert_eq!(table.body_index, 1);
         assert_eq!(table.width, 5120);
-        assert_eq!(table.row_splittable, [false, false]);
+        assert_eq!(
+            table.row_split,
+            [crate::table_layout::TableRowSplit::Keep; 2]
+        );
         assert_eq!(table.rows[0][0].width, 2560);
         assert_eq!(table.margins, [128; 4]);
         assert_eq!(table.rows[0][0].text, "Alpha Delta");

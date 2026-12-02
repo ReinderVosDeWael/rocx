@@ -196,7 +196,34 @@ the originals and the catalog baseline were not changed.
 All 19 focused table bridge tests and the native split-row integration
 test passed, including the existing repeated-header and vertical-merge guards.
 
-To replay the controls from the checkout with `python-docx`, `soffice`,
+## Uniform default row-split checkpoint (Forgejo #50)
+
+The #153 follow-up retains the distinction between direct keep, direct
+split, and omitted row properties. The sectioned profile still rejects
+inherited or conditional style row rules. After independent cell wrapping,
+layout accepts omission only when all cells use one effective size, the
+vertical cell margins are zero, and every cell's measured top, baseline
+and bottom match a prefix of the longest cell's contiguous line boxes.
+No leading outside those boxes needs to carry into a continuation.
+Split-cell layout already requires ink to fit within its own line box.
+Taking the maximum advance per band neither shifts a live line nor changes
+its cut point within this fixed-grid paginator. No `cantSplit` element is
+synthesized. Continuation insets, mixed sizes, and incompatible table
+properties still reject. Existing explicit rows keep their prior
+profiles, including rejection of explicit `cantSplit=false` with
+inherited margins.
+
+The original and extended independent control sets match actual spill
+placement for omission and explicit false with equivalent margins (A–C on
+sheet one, D on sheet two). Explicit true places the row together on sheet
+two. The conditional counterpart changes only the styles part and rejects,
+and a differently sized empty run is not hidden by text projection.
+The native opener reproduced all 15 catalog outcomes with two diagnostic
+changes, not admissions: both unmodified header transaction variants now
+first reject `body block 1: table row 0: cell 0: run 0: unsupported w:b`.
+The other 13 first rejections are unchanged.
+
+To replay the current controls with `python-docx`, `soffice`,
 `pdftotext`, and the local schema bundle:
 
 ```sh
@@ -209,7 +236,8 @@ To replay the controls from the checkout with `python-docx`, `soffice`,
   export PYTHONDONTWRITEBYTECODE=1
   cargo build --locked -p rocx-layout --example catalog_admission --example next_page_sections
   python crates/rocx-layout/tests/fixtures/probe_default_row_split.py \
-    "$scratch/witness" --writer --native-examples "$CARGO_TARGET_DIR/debug/examples"
+    "$scratch/witness" --checked-fixtures verify --writer \
+    --native-examples "$CARGO_TARGET_DIR/debug/examples"
   python tools/validate_ooxml.py "$scratch"/witness/*.docx
 )
 ```

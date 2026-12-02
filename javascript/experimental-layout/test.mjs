@@ -1493,6 +1493,42 @@ test("inert table look preserves fixed-grid paint and export without admitting c
   }
 });
 
+test("omitted table row properties match native split geometry, inert hits and preview bytes", async () => {
+  const bytes = (variant) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-default-row-split-${variant}.docx`, import.meta.url));
+  const native = fixture.defaultRowSplit;
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, variant] of ["split-direct", "implicit-direct", "implicit", "inert-look"].entries()) {
+      const opened = session.openSizedSectionPages(await bytes(variant));
+      const geometry = opened.geometry();
+      try {
+        checkPhysical(geometry, native.accepted[i].snapshot, i + 1);
+        if (i > 0) assert.equal(geometry.reuse.pageHits, 2);
+        assert.equal(geometry.pageCount, 2);
+        for (const [page, [row]] of native.accepted[0].pages.entries()) {
+          assert.deepEqual(geometry.pageTableRows(page), [row]);
+          assert.equal(geometry.hitTest(page, row.x, row.top), undefined);
+          for (const cell of row.cells) for (const line of cell.rows) {
+            assert.equal(geometry.hitTest(page, line.x, line.baseline), undefined);
+          }
+        }
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.accepted[i].export);
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    for (const [i, variant] of ["mixed-implicit", "conditional"].entries()) {
+      const rejected = await bytes(variant);
+      assert.throws(() => session.openSizedSectionPages(rejected), { message: native.rejected[i] });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("default table margins match equivalent direct margins, native hits and preview bytes", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const variants = ["direct", "inherited", "override"];
