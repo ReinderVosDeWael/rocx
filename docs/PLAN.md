@@ -16,6 +16,12 @@ the Writer kerning witness in #142 did not change admission; keep the
 inherited `w:kern` guard until effective threshold behavior is qualified.
 Historical GitHub PRs are unchanged.
 
+Continue the open Forgejo layout and renderer issues from this wave until
+their acceptance criteria are met. Then draft the AI-first DOCX web editor
+plan, covering data connectors (including databases and Microsoft Graph),
+asynchronous AI edits, and SSO. Get independent critical reviews, resolve
+their material findings, and present only the revised plan.
+
 ## Core crate directory move
 
 Track the [crate move (#58)](http://forgejo.home/reinder/rocx/issues/58)
@@ -865,6 +871,13 @@ suites (112 core and 191 layout tests), 62 native/Wasm comparisons
 on Node 26.13.1, and the installed CPython 3.15.2 layout consumer passed.
 Neighbor edits match across hosts byte for byte, retain field markup
 and non-main payloads, and do not evaluate the instruction.
+
+[Locked page field caches (Forgejo #52)](http://forgejo.home/reinder/rocx/issues/52)
+use the same guarded complex body form for bare `PAGE` and `NUMPAGES`
+only when the begin marker explicitly locks a clean cache. Display the
+stored text even when it disagrees with the physical page or page count;
+layout and neighboring edits do not recalculate it. Unlocked, simple,
+nested, dirty, rich, and switched page fields remain unsupported.
 
 [Standalone inline ellipse (#56)](http://forgejo.home/reinder/rocx/issues/56):
 the sectioned opener checks the locked-canvas form used by shape authoring

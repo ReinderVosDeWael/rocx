@@ -106,11 +106,16 @@ export async function storyBlocks(image) {
         field(instruction, [text(`[${label} cached placeholder]`)], { form, dirty: true, locked: false })]));
     }
   }
-  blocks.push(para([
-    text("Clean complex TITLE field (stored text only): "),
-    field({ kind: "raw", text: " TITLE " }, [text("[saved title cache]")],
-      { form: "complex", dirty: false, locked: true }),
-  ]));
+  for (const [instruction, label, cache] of [
+    [{ kind: "raw", text: " TITLE " }, "TITLE", "[saved title cache]"],
+    [{ kind: "page" }, "PAGE", "[saved page cache]"],
+    [{ kind: "numPages" }, "NUMPAGES", "[saved page count cache]"],
+  ]) {
+    blocks.push(para([
+      text(`Clean complex ${label} field (stored text only): `),
+      field(instruction, [text(cache)], { form: "complex", dirty: false, locked: true }),
+    ]));
+  }
   blocks.push(para([
     text("Nested cached field (outer complex locked=true): "),
     field({ kind: "raw", text: " IF 1 = 1 " }, [field({ kind: "page" }, [text("[nested PAGE cache]")])],

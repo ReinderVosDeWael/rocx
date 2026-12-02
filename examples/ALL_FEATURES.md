@@ -126,6 +126,12 @@ also exercise clean bare `AUTHOR` and `TITLE` caches in these openers
 The authoring catalogs include a clean locked `TITLE` example,
 using `FieldInstruction::raw` (Rust), `FieldInstruction.raw` (Python), and
 `{ kind: "raw", text: " TITLE " }` (JavaScript).
+They also include labeled, clean locked complex `PAGE` and `NUMPAGES`
+caches using `FieldInstruction::Page` / `FieldInstruction::NumPages` (Rust),
+`FieldInstruction.page()` / `FieldInstruction.num_pages()` (Python), and
+`{ kind: "page" }` / `{ kind: "numPages" }` (JavaScript). The sized sectioned
+opener displays these placeholders without recalculating them; an unlocked
+page field is still rejected.
 The tracked-text fixtures display inserted but not deleted text,
 without accepting or rejecting the package revisions.
 The inline control fixtures render the same stored text when only the

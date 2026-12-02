@@ -6,21 +6,29 @@ const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const AUTHOR: &[u8] = include_bytes!("fixtures/physical-stored-metadata-field.docx");
 const TITLE: &[u8] = include_bytes!("fixtures/physical-stored-metadata-field-alt.docx");
 const PAGE: &[u8] = include_bytes!("fixtures/physical-stored-metadata-field-page.docx");
+const LOCKED_PAGE: &[u8] = include_bytes!("fixtures/physical-locked-page-field.docx");
+const LOCKED_NUMPAGES: &[u8] = include_bytes!("fixtures/physical-locked-page-field-alt.docx");
 
 #[test]
-fn clean_metadata_cache_is_the_only_display_and_does_not_enable_page_fields() {
+fn metadata_and_locked_page_fields_render_only_the_saved_cache() {
     let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
     let author = session.open_sized_section_pages(AUTHOR).unwrap();
     let geometry = author.geometry();
     let Err(error) = session.open_sized_section_pages(PAGE) else {
-        panic!("PAGE must not publish geometry");
+        panic!("unlocked PAGE must not publish geometry");
     };
-    assert!(error.contains("complex field requires a bare DATE, TIME, AUTHOR, TITLE or SUBJECT"));
+    assert!(error.contains("complex PAGE and NUMPAGES require an explicitly locked cache"));
     assert!(session.open_sized_pages(AUTHOR).is_err());
 
     let title = session.open_sized_section_pages(TITLE).unwrap();
     assert_eq!(title.geometry().layout.reuse.page_hits, 2);
     assert!(Arc::ptr_eq(&geometry.rows[0], &title.geometry().rows[0]));
+    for locked in [LOCKED_PAGE, LOCKED_NUMPAGES] {
+        assert!(session.open_sized_pages(locked).is_err());
+        let opened = session.open_sized_section_pages(locked).unwrap();
+        assert_eq!(opened.geometry().layout.reuse.page_hits, 2);
+        assert!(Arc::ptr_eq(&geometry.rows[0], &opened.geometry().rows[0]));
+    }
     let point = |offset| TextPoint {
         paragraph: 0,
         offset,

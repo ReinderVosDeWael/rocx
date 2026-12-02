@@ -84,11 +84,12 @@ def authored(doc):
     field = paragraph(doc, "Field simple PAGE:")
     assert field.has_opaque_content and field.inline_structure[1].xml == "w:fldSimple"
     assert doc.field_at(field.anchor, 1).instruction == " PAGE "
-    metadata = paragraph(doc, "Clean complex TITLE field")
-    field = doc.field_at(metadata.anchor, 1)
-    assert (field.complex, field.instruction, field.dirty_xml, field.locked_xml, field.inline_count) == (
-        True, " TITLE ", "0", "1", 5,
-    )
+    for instruction in ("TITLE", "PAGE", "NUMPAGES"):
+        anchor = paragraph(doc, f"Clean complex {instruction} field").anchor
+        field = doc.field_at(anchor, 1)
+        assert (field.complex, field.instruction, field.dirty_xml, field.locked_xml, field.inline_count) == (
+            True, f" {instruction} ", "0", "1", 5,
+        )
     fraction = paragraph(doc, "Inline equation:").inline_structure[1]
     assert isinstance(fraction, e.ImportedFraction)
     assert (fraction.numerator, fraction.denominator) == ("1", "2")

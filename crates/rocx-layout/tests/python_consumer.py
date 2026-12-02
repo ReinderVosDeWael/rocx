@@ -1469,12 +1469,14 @@ def check_stored_metadata_fields(target):
     try:
         session.open_sized_section_pages(page.read_bytes())
     except ValueError as error:
-        assert "complex field requires a bare DATE, TIME, AUTHOR, TITLE or SUBJECT" in str(error)
+        assert "complex PAGE and NUMPAGES require an explicitly locked cache" in str(error)
         assert str(error) == json.loads(native_output(target, "next_page_sections", page, "--diagnostic"))
     else:
-        raise AssertionError("PAGE published layout")
-    for index, suffix in enumerate(("", "-alt")):
-        path = fixtures / f"physical-stored-metadata-field{suffix}.docx"
+        raise AssertionError("unlocked PAGE published layout")
+    for index, (stem, suffix) in enumerate(
+        (stem, suffix) for stem in ("stored-metadata-field", "locked-page-field") for suffix in ("", "-alt")
+    ):
+        path = fixtures / f"physical-{stem}{suffix}.docx"
         data = path.read_bytes()
         source = session.open_sized_section_pages(data)
         geometry = source.geometry

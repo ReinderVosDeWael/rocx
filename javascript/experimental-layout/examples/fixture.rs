@@ -303,7 +303,19 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-stored-metadata-field-page.docx"
         ))
         .err()
-        .expect("PAGE must not publish geometry");
+        .expect("unlocked PAGE must not publish geometry");
+    let locked_page_fields = read_only_inline_fixture(
+        font.clone(),
+        font_size,
+        [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-locked-page-field.docx"
+            ),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-locked-page-field-alt.docx"
+            ),
+        ],
+    );
     let (controls, dropdowns, multiline_controls) = control_fixtures(font.clone(), font_size);
     let notes = footnote_fixture(font.clone(), font_size);
     let stacked_notes = stacked_notes_fixture(font.clone(), font_size);
@@ -475,6 +487,7 @@ fn main() {
             "fields": fields,
             "complexFields": complex_fields,
             "metadataFields": metadata_fields,
+            "lockedPageFields": locked_page_fields,
             "metadataPageError": metadata_page_error,
             "finalText": final_text,
             "controls": controls,

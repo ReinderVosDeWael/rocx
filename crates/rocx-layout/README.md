@@ -470,14 +470,15 @@ justification slice.
 
 The same sized sectioned opener can display unformatted stored result text
 in a direct, clean simple or complex `DATE` or `TIME` field. They also admit
-bare `AUTHOR`, `TITLE`, and `SUBJECT` instructions in the complex form only.
+bare `AUTHOR`, `TITLE`, and `SUBJECT` instructions in the complex form only,
+plus bare complex `PAGE` and `NUMPAGES` with an explicit lock.
 A complex field must fit in one body paragraph and use standalone begin,
 instruction, separator, and end runs, with a nonempty plain-text cache.
 Nested, dirty, rich, and malformed fields, instructions with arguments or
-switches, and dynamic page fields such as `PAGE` remain outside this profile.
+switches, and unlocked page field caches remain outside this profile.
 The layout engine never evaluates the instruction or reads metadata to
-replace the cache. Only the stored text contributes to scalar offsets; the
-entire field paragraph is selectable but not editable through layout previews.
+replace the cache, even after repagination. Only the stored text contributes
+to scalar offsets; the field paragraph is selectable but read-only in previews.
 
 For eligible direct text-only tracked revisions the sectioned openers
 show the final text: inserted text is visible, deleted text is not.
