@@ -247,6 +247,26 @@ impl PagePainter {
         if !colors.is_empty() {
             return Err(invalid);
         }
+        let mut line_number_ink = String::new();
+        for label in snapshot
+            .page_line_numbers(page)
+            .ok_or_else(|| invalid.clone())?
+        {
+            writeln!(
+                line_number_ink,
+                r#"<g data-line-number="{}" fill="black">"#,
+                label.number
+            )
+            .unwrap();
+            write_glyphs(
+                &mut line_number_ink,
+                (label.x, label.baseline),
+                &label.glyphs,
+                0,
+                &[],
+            )?;
+            line_number_ink.push_str("</g>\n");
+        }
         let mut note_ink = String::new();
         for note in snapshot
             .page_footnotes(page)
@@ -367,6 +387,7 @@ impl PagePainter {
         svg.push_str("<g fill=\"black\">\n");
         svg.push_str(&body);
         svg.push_str("</g>\n");
+        svg.push_str(&line_number_ink);
         svg.push_str(&note_ink);
         svg.push_str(&margin_ink);
         svg.push_str(&list_ink);

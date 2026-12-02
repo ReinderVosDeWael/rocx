@@ -1,30 +1,125 @@
-use rocx_layout::LayoutSession;
+use rocx_layout::{Affinity, LayoutSession, TextPoint};
 
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const WRITER_SINGLE: &[u8] =
     include_bytes!("fixtures/application-corpus/writer-single-column.docx");
 const WRITER_COLUMNS: &[u8] = include_bytes!("fixtures/application-corpus/writer-two-columns.docx");
+const DEFAULT: &[u8] = include_bytes!("../../rocx-core/assets/default.docx");
+const BRANDED: &[u8] = include_bytes!("../../../docs/website/branded_report_template.docx");
 const GUARDED_CONTROL: &[u8] = include_bytes!("fixtures/physical-two-level-lists.docx");
+const WRITER_INHERITED: &[u8] =
+    include_bytes!("fixtures/application-corpus/writer-inherited-fonts.docx");
+const WRITER_LATIN_ONLY: &[u8] =
+    include_bytes!("fixtures/application-corpus/writer-inherited-fonts-latin-only.docx");
+const ALTERNATE: &[u8] = include_bytes!("fonts/NotoSans-subset.ttf");
+
+fn writer_font_session(primary: &str) -> LayoutSession {
+    LayoutSession::with_direct_fonts(
+        primary.into(),
+        FONT.to_vec(),
+        "Layout Alternate".into(),
+        ALTERNATE.to_vec(),
+        768,
+    )
+    .unwrap()
+}
 
 #[test]
-fn writer_documents_do_not_silently_publish_incomplete_geometry() {
+fn writer_literal_inherited_slots_reuse_latin_geometry_without_admitting_other_text() {
+    let mut session = writer_font_session("DejaVu Sans");
+    let baseline = session
+        .open_direct_font_section_pages(WRITER_LATIN_ONLY)
+        .unwrap();
+    let authored = session
+        .open_direct_font_section_pages(WRITER_INHERITED)
+        .unwrap();
+    let snapshot = authored.geometry();
+    let control = baseline.geometry();
+    assert_eq!(snapshot.rows.len(), 2);
+    assert_eq!(snapshot.rows, control.rows);
+    assert_eq!(snapshot.layout.paragraphs, control.layout.paragraphs);
+    assert_eq!(snapshot.layout.reuse.page_hits, 2);
+
+    let point = TextPoint {
+        paragraph: 2,
+        offset: 2,
+    };
+    let caret = snapshot.caret_box(point, Affinity::Downstream).unwrap();
+    assert_eq!(caret.page, 1);
+    assert_eq!(
+        snapshot.hit_test(caret.page, caret.x, caret.top),
+        Some((point.paragraph, point.offset))
+    );
+    assert_eq!(snapshot.paragraph_font_slot(2), Some(0));
+    for (input, scalar) in [("中", "4E2D"), ("क", "0915"), ("א", "05D0"), ("é", "00E9")] {
+        let preview = authored
+            .preview_insert(caret.page, caret.x, caret.top, input)
+            .unwrap();
+        assert_eq!(
+            session
+                .open_direct_font_section_pages(&preview)
+                .err()
+                .unwrap(),
+            format!(
+                "body block 2: unsupported text character U+{scalar}: inherited non-Latin font slots require printable ASCII"
+            )
+        );
+    }
+    let edited = authored
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let warm = session.open_direct_font_section_pages(&edited).unwrap();
+    let cold = writer_font_session("DejaVu Sans")
+        .open_direct_font_section_pages(&edited)
+        .unwrap();
+    assert_eq!(warm.geometry().layout.reuse.page_hits, 1);
+    assert_eq!(warm.geometry().rows, cold.geometry().rows);
+    assert_eq!(
+        warm.geometry().layout.paragraphs,
+        cold.geometry().layout.paragraphs
+    );
+
+    assert_eq!(
+        writer_font_session("Unmatched")
+            .open_direct_font_section_pages(WRITER_INHERITED)
+            .err()
+            .unwrap(),
+        "body block 0: unknown direct font \"DejaVu Sans\""
+    );
+}
+
+#[test]
+fn corpus_rejections_do_not_publish_incomplete_geometry_or_disturb_the_control() {
     let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
     let before = session.open_sized_section_pages(GUARDED_CONTROL).unwrap();
-    for (input, expected) in [
+    assert_eq!(before.geometry().rows.len(), 2);
+    for (name, input, expected) in [
         (
+            "Writer single-column",
             WRITER_SINGLE,
             "styles: unsupported inherited run property w:rFonts",
         ),
         (
+            "Writer two-column",
             WRITER_COLUMNS,
             "styles: unsupported inherited run property w:rFonts",
+        ),
+        (
+            "repository default",
+            DEFAULT,
+            "section 0: empty section range is unsupported",
+        ),
+        (
+            "branded report template",
+            BRANDED,
+            "styles: unsupported w:spacing in w:pPr",
         ),
     ] {
         let diagnostic = session
             .open_sized_section_pages(input)
             .err()
             .expect("unsupported input must not publish a geometry snapshot");
-        assert_eq!(diagnostic, expected);
+        assert_eq!(diagnostic, expected, "{name}");
     }
     let after = session.open_sized_section_pages(GUARDED_CONTROL).unwrap();
     assert_eq!(before.geometry().rows, after.geometry().rows);
