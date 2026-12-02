@@ -76,8 +76,14 @@ All six audit tests passed.
 The seven main catalog variants now get past the former `lineStart`
 rejection, but this does not qualify composed line-number paint. The
 template gets past validating the recognized lock property but its stored
-run is still outside the unformatted subset. The other seven first
-rejections are unchanged.
+run is still outside the unformatted subset. The
+[formatted-cache record](FORMATTED-CONTROL-CACHE-RECORD.md) isolates this
+rejection and explains the missing bold face and mixed-face layout authority.
+The other seven first rejections are unchanged.
+
+The [active lines-grid witness](LINES-GRID-RECORD.md) independently checks
+the seven packages' authored context and measures isolated Writer controls.
+It does not admit the active grid or qualify the catalog's section geometry.
 
 Separately, all 73 native/Node Wasm fixture parity cases passed. They do not
 qualify layout for the catalog's combinations.
