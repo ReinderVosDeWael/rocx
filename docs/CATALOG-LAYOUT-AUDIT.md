@@ -147,6 +147,73 @@ boxes for the direct and inherited pair; the override moves the first cell
 word 3.4 pt left and 2 pt down. This is within-Writer equivalence only:
 Writer and rocx paginate the fixtures differently.
 
+## Default row-split checkpoint (Forgejo #50)
+
+On exact #152 `d7e0572`, the `cantSplit` rule in ECMA-376 Part 1 is
+style-first when the element is omitted: use the effective table style's
+setting; when the style hierarchy supplies none, the row **may split**
+across pages. Omission is not `cantSplit=true`, and `<w:cantSplit/>` is
+true, not omission. The guarded `TableNormal` has no base, conditional
+regions, or row properties; no selected table style or settings override
+can supply a different value in this profile.
+
+The [independent witness](../crates/rocx-layout/tests/fixtures/probe_default_row_split.py)
+uses one fixed-grid row after ordinary text. Its matched controls change
+only `w:trPr` or move identical 0/108-twip insets between the direct
+table and the effective style. All seven DOCX inputs passed python-docx
+readback and Transitional schema/OPC checks. Writer 25.8.7.3 gives
+identical extracted word boxes for absent `w:trPr` and explicit
+`cantSplit=false`, with either source of insets: A–C on sheet one and D
+on sheet two. The `cantSplit=true` control moves all four letters to
+sheet two, so this test actually distinguishes the behaviors.
+
+The mixed-size controls show why the existing rocx splitter is not a
+general substitute. Writer advances the 8 pt cell by 9.75 pt (versus
+14.65 pt in the 12 pt cell) and keeps all four of its lines on sheet one
+while the 12 pt cell continues. With explicit false and matching direct
+margins, rocx uses shared bands: it stretches the shorter cell and moves
+its fourth line to sheet two. The difference is observable in the line
+advance as well as the page assignment; it is not just a differing page count or a
+direct-vs-inherited margin difference. The equal-size direct split
+control does place A–C and D on the same respective sheets as Writer.
+Writer is an independent witness, not desktop Word qualification.
+
+Keep the admission guards unchanged, including for rows with no
+`w:trPr` and explicit split rows using inherited margins. The next
+placement gate is independent cell advances and page-local continuation
+with effective margins, or a proven subset in which the shared bands do
+not change either cell advance or sheet assignment. Do not extend that
+subset to repeated headers, vertical merges, or explicit heights.
+
+Native Rust regenerated and cold-opened all 15 unmodified catalog packages;
+all outcomes still match the baseline. Both header transaction variants
+really have no `w:trPr` and no direct `w:tblCellMar`, and both first reject
+`body block 1: table row 0: expected explicit row properties`. In scratch
+copies, adding only `w:cantSplit w:val="0"` to the first row advances both
+to `body block 1: table row 0: cell 0: run 0: unsupported w:b`, before
+any split layout or inherited-margin decision. Bold remains unsupported;
+the originals and the catalog baseline were not changed.
+All 19 focused table bridge tests and the native split-row integration
+test passed, including the existing repeated-header and vertical-merge guards.
+
+To replay the controls from the checkout with `python-docx`, `soffice`,
+`pdftotext`, and the local schema bundle:
+
+```sh
+(
+  set -eu
+  scratch=$(mktemp -d /tmp/opencode/rocx-default-row-split.XXXXXXXX)
+  trap 'rm -r -- "$scratch"' EXIT
+  trap 'exit 1' HUP INT TERM
+  export CARGO_TARGET_DIR="$scratch/target" CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0
+  export PYTHONDONTWRITEBYTECODE=1
+  cargo build --locked -p rocx-layout --example catalog_admission --example next_page_sections
+  python crates/rocx-layout/tests/fixtures/probe_default_row_split.py \
+    "$scratch/witness" --writer --native-examples "$CARGO_TARGET_DIR/debug/examples"
+  python tools/validate_ooxml.py "$scratch"/witness/*.docx
+)
+```
+
 ## Inherited body spacing checkpoint (#44)
 
 Native Rust regenerated all 15 variants from the `3d412d9` base with the

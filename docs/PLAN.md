@@ -397,6 +397,17 @@ opens. Native, installed Python and Node/Wasm checks cover the independent
 fixture trio's geometry, hits, and neighboring edit; Writer PDF extraction
 checks direct/inherited equivalence, not rocx pagination fidelity. See the
 [default cell margins checkpoint](CATALOG-LAYOUT-AUDIT.md#default-cell-margins-checkpoint-forgejo-50).
+
+The [default row-split witness](CATALOG-LAYOUT-AUDIT.md#default-row-split-checkpoint-forgejo-50)
+on exact #152 `d7e0572` confirms that omission with an inert table style
+permits splitting. Writer agrees with explicit false for direct and
+inherited margins, but the mixed-size control shows that rocx's shared
+line bands can displace the shorter cell's text, even to a later sheet.
+Keep the guards and both unchanged catalog rejections. The first-cell
+bold rejection appears in a scratch explicit-false probe, not in an
+admitted catalog. Qualify independent cell continuation or an equivalent
+bounded subset before opening this combination.
+
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
