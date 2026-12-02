@@ -13,6 +13,7 @@ h1 { font-size: 1.5rem; }
 /* A hit can add a line of status text; do not move the page during a drag. */
 #status { block-size: 2lh; overflow: auto; }
 #pages { touch-action: none; user-select: none; }
+#pages:focus-visible { outline: 2px solid #1961be; outline-offset: 4px; }
 .page, .page-frame {
   display: block;
   width: min(100%, 467px);

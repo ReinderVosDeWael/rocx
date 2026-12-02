@@ -136,6 +136,19 @@ actions at 100% and 200% page zoom matched both soft-wrap stops and
 cross-page selection without replacing the decoded image. The smoke also
 preserved the rich reference fixtures and working-text download checks.
 
+[Keyboard-to-visible qualification (#64)](http://forgejo.home/reinder/rocx/issues/64):
+keep browser proxies separate from presentation evidence. On the #112
+head, the separate Firefox 161 headless witness matched decoded page ink
+and caret geometry at revision 4 after a trusted isolated `X` keydown
+(one animation callback, 12 ms on the browser clock, zero presentation
+samples). Full Firefox smoke also passed from a clean scratch target.
+The [display evidence procedure](../javascript/experimental-layout/demo/README.md#keyboard-to-visible-evidence-64)
+and offline adapter reuse revision accounting but do not certify actual
+presentation. This host has no accessible desktop session or calibrated
+display capture. Record real same-frame ink and caret samples and latency
+on the target display before claiming #64 acceptance; timing for bursts
+and larger editing workloads is still unmeasured.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
@@ -328,7 +341,18 @@ rejected `w:pgNumType/@w:fmt` (page-number format, not paper size); don't
 treat that as a pagination result. Capture the exact first rejection per
 fixture before changing a guard, then advance accepted cases one property
 at a time.
-The unmodified Writer baseline now isolates `gridCharSpace` for the
+
+The [Forgejo #13 corpus record](../crates/rocx-layout/tests/fixtures/application-corpus/writer-provenance.md)
+replays both unchanged Writer exports, verifies ordinary-editor copies with
+independent `python-docx` readback and schema/OPC validation, and identifies both
+repository templates as python-docx artifacts. On `f470652` the first
+sectioned-layout rejection for both Writer exports is inherited `w:rFonts`;
+focused installed Python and Wasm checks agree with Rust. The synthetic
+two-level list control passes cross-host preview byte parity. This is not
+an application-authored layout acceptance result. An admitted Writer sample
+and a verified Microsoft Word runner and sample remain missing.
+
+Earlier admission work isolated `gridCharSpace` for the
 single-column document and `columnCount` for the two-column counterpart.
 Neither publishes geometry at this baseline. The exact diagnostics agree
 in native Rust, installed Python, and Wasm (41 parity tests passed locally).

@@ -19,6 +19,7 @@ function element() {
     setAttribute(name, value) { this.attributes[name] = String(value); },
     hasPointerCapture() { return false; },
     setPointerCapture() {},
+    focus() {},
   };
 }
 
@@ -114,6 +115,30 @@ async function setup(t, {
 }
 
 const pageSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100"/></svg>';
+
+test("direct typing waits for its pointer hit and drains on the latest draft revision", async (t) => {
+  const { controls, requests, reply, layout, opened } = await setup(t);
+  const pointer = { button: 0, pointerId: 1, clientX: 15, clientY: 105 };
+  controls.pages.emit("pointerdown", pointer);
+  controls.pages.emit("pointerup", pointer);
+  const point = requests.at(-1);
+  const type = (key) => controls.pages.emit("keydown", { key, preventDefault() {} });
+  type("a");
+  type("b");
+  assert.equal(requests.at(-1), point);
+  reply({ ...point, focus: { paragraph: 0, offset: 2 } });
+  const first = requests.at(-1);
+  assert.deepEqual([first.type, first.text, first.revision, first.pointId], ["edit", "a", opened.id, point.id]);
+  layout({ ...opened, revision: opened.id + 1 }, true, first.id, {
+    focus: { paragraph: 0, offset: 3 },
+  });
+  const second = requests.at(-1);
+  assert.deepEqual([second.type, second.text, second.revision], ["edit", "b", opened.id + 1]);
+  type("c");
+  reply({ ...second, type: "error", request: "edit", message: "reflow rejected" });
+  assert.equal(requests.at(-1), second, "rejecting an edit discards queued keys");
+  assert.match(controls.diagnostic.textContent, /reflow rejected/);
+});
 
 test("SVG demo discards late ink and points across edit and reopen", async (t) => {
   const { controls, requests, reply, layout, pick, opened, frames, decodes } =
