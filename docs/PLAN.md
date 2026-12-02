@@ -422,6 +422,12 @@ paragraph until atomic pagination, separate paint in all three hosts, and
 the [no-body-hit policy](LAYOUT-PLAN.md#standalone-inline-ellipse-56) are
 qualified. The raw guard tests pass on Rust 1.88, and the independent
 fixture passes reproducibility, python-docx readback, schema and OPC checks.
+An [unmodified Writer export and ink witness](../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.md)
+now isolate a standalone inline ellipse in an actual application package.
+Writer paints it between the neighboring text lines; rocx still rejects the
+`mc:AlternateContent` run. Its WPS choice is not a locked canvas and its
+declared and transform heights differ by one layout unit. Keep admission
+closed until choice/extent handling and the separate paint path are qualified.
 
 ## Active interface milestone: local MCP server (#52)
 
