@@ -265,6 +265,14 @@ boundary before the next eligible paragraph in the same section. Do not
 add a glyph, row, scalar, or caret stop. Keep the source paragraph
 read-only and preserve the break markup on an edit to its successor.
 
+For [Forgejo #41](http://forgejo.home/reinder/rocx/issues/41), admit direct
+`both` alignment only on ordinary Latin sectioned body paragraphs. Choose
+natural-width line breaks before distributing integer slack across interior
+U+0020 gaps. Keep final and hard-ended rows natural and preserve scalar
+stops and page placement. Key the materialized wrap by mode, not the shape.
+Keep inherited justification, nonbody text, gutter line numbering and rich
+inline combinations out.
+
 For #99, start with an explicit size-aware profile so the legacy uniform
 projection keeps its caller-supplied-size behavior. Resolve physical style
 parts on the `rocx` side; feed scalar ranges and sizes into shaping rather

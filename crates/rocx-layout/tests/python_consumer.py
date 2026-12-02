@@ -177,6 +177,7 @@ def check(args, target):
         check_direct_fonts(target)
         check_inherited_fonts(target)
         check_inherited_fonts(target, sectioned=True)
+        check_justification(target)
         check_trailing_inline_break(session, target)
         check_keep_next(session, target)
         check_widow_control(session, target)
@@ -1363,6 +1364,53 @@ def check_single_level_lists(target):
                 assert {
                     name for name in before.namelist() if before.read(name) != after.read(name)
                 } == {"word/document.xml"}
+
+
+def check_justification(target):
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from xml.etree import ElementTree as ET
+    from fixtures.generate_keep_next import W
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    prior_rows = None
+    for suffix, width, alignment in (
+        ("-left", 4629, WD_ALIGN_PARAGRAPH.LEFT),
+        ("", 5440, WD_ALIGN_PARAGRAPH.JUSTIFY),
+        ("-left", 4629, WD_ALIGN_PARAGRAPH.LEFT),
+    ):
+        path = TESTS / "fixtures" / f"physical-justification{suffix}.docx"
+        source = path.read_bytes()
+        if not suffix:
+            assert 'w:jc="both" requires sectioned body text' in expect_value_error(session.open_sized_pages, source)
+        opened = session.open_sized_section_pages(source)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        rows = [json.loads(snapshot.page_json(page)) for page in range(snapshot.page_count)]
+        assert rows == [page["rows"] for page in native]
+        assert rows[0][0][1]["width"] == width
+        if prior_rows is not None:
+            assert snapshot.reuse[:2] == ((2, 2) if suffix else (2, 1))
+            assert rows[3:] == prior_rows[3:]
+        prior_rows = rows
+        start = snapshot.caret_box(0, 3, downstream=True)
+        end = snapshot.caret_box(0, 4, downstream=True)
+        assert snapshot.hit_test(0, start.x + 1, start.top) == (0, 3)
+        assert snapshot.hit_test(0, end.x - 1, start.top) == (0, 4)
+        rect, = snapshot.selection_rects((0, 3), (0, 4))
+        assert (rect.left, rect.right) == (start.x, end.x)
+        caret = snapshot.caret_box(1, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--justify-edit")
+        authored = Document(BytesIO(edited))
+        assert authored.paragraphs[0].alignment == alignment
+        assert authored.paragraphs[1].text == "Af!ter"
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            main = "word/document.xml"
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {main}
+            left, right = (ET.fromstring(package.read(main)).find(f"{W}body")[0] for package in (before, after))
+            assert ET.tostring(left) == ET.tostring(right)
 
 
 def check_trailing_inline_break(session, target):

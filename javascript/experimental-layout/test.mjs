@@ -1318,6 +1318,42 @@ test("list labels match native paint and preserve body edit coordinates", async 
   }
 });
 
+test("justified soft rows share paint and scalar geometry with native layout", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    assert.notEqual(fixture.justification[0].svg, fixture.justification[1].svg);
+    for (const [i, suffix] of ["-left", "", "-left"].entries()) {
+      const bytes = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-justification${suffix}.docx`, import.meta.url));
+      if (!suffix) {
+        assert.throws(() => session.openSizedPages(bytes), /w:jc="both" requires sectioned body text/);
+      }
+      const source = session.openSizedSectionPages(bytes);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.justification[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        assert.equal(session.paintPageSvg(geometry, 0), native.svg);
+        assert.equal(geometry.page(0).lines[4], suffix ? 4629 : 5440);
+        const point = (offset) => ({ paragraph: 0, offset });
+        const start = geometry.caretBox(point(3), "downstream");
+        const end = geometry.caretBox(point(4), "downstream");
+        assert.deepEqual(geometry.hitTest(0, start.x + 1, start.top), { revision: i + 1, ...point(3) });
+        assert.deepEqual(geometry.hitTest(0, end.x - 1, start.top), { revision: i + 1, ...point(4) });
+        const [rect] = geometry.selectionRects(point(3), point(4));
+        assert.deepEqual([rect.left, rect.right], [start.x, end.x]);
+        const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("trailing inline page breaks move the successor without adding scalar stops", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

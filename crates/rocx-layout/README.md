@@ -395,6 +395,14 @@ left alignment only when the same body paragraph explicitly disables
 `w:bidi`. This also applies to eligible standalone trailing page-break pairs.
 Active bidirectional text and inherited logical alignment remain unsupported.
 
+Direct `w:jc` with `w:val="both"` is available in these same openers for
+ordinary Latin body text with supported sizes and line breaks. Interior
+U+0020 spaces expand on soft-wrapped rows without changing row breaks,
+pagination, or scalar offsets. Hard-ended and final rows keep their natural
+widths. Inherited justification, margin stories, cells, two-column flow,
+lists, gutter line numbering, tabs, and rich inlines are outside this
+justification slice.
+
 The same sectioned openers can display unformatted stored result text
 in a direct, clean simple or complex `DATE` or `TIME` field. A complex
 field must fit in one body paragraph and use standalone begin, instruction,
