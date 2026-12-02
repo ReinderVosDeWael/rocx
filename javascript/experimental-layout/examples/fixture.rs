@@ -222,6 +222,7 @@ fn main() {
     let note_numbering = note_numbering_fixture(font.clone(), font_size);
     let romans = roman_list_fixture(font.clone(), font_size);
     let letters = letter_list_fixture(font.clone(), font_size);
+    let bullets = bullet_list_fixture(font.clone(), font_size);
     let nested_lists = {
         let first = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-two-level-lists.docx"
@@ -380,6 +381,7 @@ fn main() {
             "noteNumbering": note_numbering,
             "romans": romans,
             "letters": letters,
+            "bullets": bullets,
             "nestedLists": nested_lists,
             "writerCorpus": writer_corpus,
             "ellipseDiagnostic": ellipse_diagnostic,
@@ -1024,6 +1026,18 @@ fn letter_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!([
         list_fixture(&mut session, upper),
         list_fixture(&mut session, lower)
+    ])
+}
+
+fn bullet_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let decimal =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx");
+    let bullet =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-bullet-lists.docx");
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    json!([
+        list_fixture(&mut session, decimal),
+        list_fixture(&mut session, bullet)
     ])
 }
 

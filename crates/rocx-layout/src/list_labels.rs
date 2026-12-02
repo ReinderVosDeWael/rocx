@@ -37,6 +37,8 @@ fn next_label(
     spec: DirectListSpec,
 ) -> Result<String, String> {
     match spec.level {
+        // A literal bullet neither needs nor mutates counter state.
+        0 if spec.format == ListLabelFormat::Bullet => label_text(spec.start, spec.format),
         0 => {
             let parent = next_count(lists.get(&spec.num_id).map(|list| list.parent), spec.start)?;
             let text = label_text(parent, spec.format)?;
@@ -157,6 +159,7 @@ fn label_text(value: u32, format: ListLabelFormat) -> Result<String, String> {
         }
         UpperLetter => letter_label(value, b'A'),
         LowerLetter => letter_label(value, b'a'),
+        Bullet => Ok("•".into()),
     }
 }
 
@@ -315,6 +318,19 @@ mod tests {
                 next_label(&mut lists, spec).unwrap_err(),
                 "list counter overflow"
             );
+        }
+    }
+
+    #[test]
+    fn bullet_does_not_advance_or_allocate_a_counter() {
+        let spec = DirectListSpec {
+            format: ListLabelFormat::Bullet,
+            ..decimal(7, 0, u32::MAX)
+        };
+        let mut lists = BTreeMap::new();
+        for _ in 0..2 {
+            assert_eq!(next_label(&mut lists, spec).unwrap(), "•");
+            assert!(lists.is_empty());
         }
     }
 

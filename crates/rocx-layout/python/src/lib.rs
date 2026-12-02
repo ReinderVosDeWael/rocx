@@ -869,6 +869,49 @@ mod tests {
     }
 
     #[test]
+    fn literal_bullet_labels_repaint_without_changing_body_json() {
+        let mut session = Session::new(
+            include_bytes!("../../tests/fonts/DejaVuSans-subset.ttf").to_vec(),
+            768,
+            1 << 20,
+        )
+        .unwrap();
+        let decimal = session
+            .open_sized_section_pages(include_bytes!(
+                "../../tests/fixtures/physical-decimal-lists.docx"
+            ))
+            .unwrap()
+            .geometry()
+            .unwrap();
+        let bullets = session
+            .open_sized_section_pages(include_bytes!(
+                "../../tests/fixtures/physical-bullet-lists.docx"
+            ))
+            .unwrap()
+            .geometry()
+            .unwrap();
+        assert_eq!(bullets.reuse().2, bullets.page_count());
+        let mut count = 0;
+        for page in 0..bullets.page_count() {
+            assert_eq!(
+                bullets.page_json(page).unwrap(),
+                decimal.page_json(page).unwrap()
+            );
+            let paint: Vec<serde_json::Value> =
+                serde_json::from_str(&bullets.page_list_labels_json(page).unwrap().unwrap())
+                    .unwrap();
+            for label in paint {
+                assert_eq!(label["text"], "•");
+                let x = label["x"].as_i64().unwrap() as i32;
+                let y = label["baseline"].as_i64().unwrap() as i32;
+                assert_eq!(bullets.hit_test(page, x, y), None);
+                count += 1;
+            }
+        }
+        assert_eq!(count, 5);
+    }
+
+    #[test]
     fn page_story_json_reports_repeated_and_inherited_geometry() {
         let mut session = Session::new(
             include_bytes!("../../tests/fonts/DejaVuSans-subset.ttf").to_vec(),

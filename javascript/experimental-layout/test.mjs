@@ -1441,15 +1441,19 @@ test("two-level lists restart per parent and repaint without repaginating", asyn
   }
 });
 
-for (const [format, nativeRevisions, expected] of [
-  ["roman", fixture.romans, [["IV.", "V.", "IV.", "VI.", "V."], ["iv.", "v.", "iv.", "vi.", "v."]]],
-  ["letter", fixture.letters, [["Z.", "AA.", "Z.", "BB.", "AA."], ["z.", "aa.", "z.", "bb.", "aa."]]],
+for (const [format, files, nativeRevisions, expected] of [
+  ["roman", ["roman-lists", "roman-lists-lower"], fixture.romans,
+    [["IV.", "V.", "IV.", "VI.", "V."], ["iv.", "v.", "iv.", "vi.", "v."]]],
+  ["letter", ["letter-lists", "letter-lists-lower"], fixture.letters,
+    [["Z.", "AA.", "Z.", "BB.", "AA."], ["z.", "aa.", "z.", "bb.", "aa."]]],
+  ["bullet", ["decimal-lists", "bullet-lists"], fixture.bullets,
+    [["1.", "2.", "1.", "3.", "2."], ["•", "•", "•", "•", "•"]]],
 ]) test(`${format} list formats repaint labels without changing body pages`, async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
-    for (const [i, suffix] of ["", "-lower"].entries()) {
+    for (const [i, file] of files.entries()) {
       const docx = await readFile(new URL(
-        `../../crates/rocx-layout/tests/fixtures/physical-${format}-lists${suffix}.docx`, import.meta.url));
+        `../../crates/rocx-layout/tests/fixtures/physical-${file}.docx`, import.meta.url));
       const source = session.openSizedSectionPages(docx);
       const geometry = source.geometry();
       try {

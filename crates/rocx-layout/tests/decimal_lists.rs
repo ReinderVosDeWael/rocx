@@ -1,18 +1,157 @@
 use std::sync::Arc;
 
 use rocx::{
-    NumberingReference,
+    NumberingAlignment, NumberingLevel, NumberingReference, NumberingSuffix, ParagraphFormat,
+    TabStop,
     editor::{BodyBlock, EditBatch, ImportedDocument, NumberingEdit, ResourceEdit, TextInsertion},
 };
 use rocx_layout::{Affinity, LayoutSession, ListLabel, PhysicalSnapshot, TextPoint};
 
 const INPUT: &[u8] = include_bytes!("fixtures/physical-decimal-lists.docx");
+const BULLETS: &[u8] = include_bytes!("fixtures/physical-bullet-lists.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 
 fn labels(snapshot: &PhysicalSnapshot) -> Vec<&ListLabel> {
     (0..snapshot.rows.len())
         .flat_map(|page| snapshot.page_list_labels(page).unwrap())
         .collect()
+}
+
+#[test]
+fn literal_bullets_reuse_body_pages_and_are_not_source_text() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let decimal = session.open_sized_section_pages(INPUT).unwrap();
+    let opened = session.open_sized_section_pages(BULLETS).unwrap();
+    let warm = opened.geometry();
+    let cold = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0)
+        .unwrap()
+        .open_sized_section_pages(BULLETS)
+        .unwrap();
+    assert_eq!(warm.layout.reuse.page_hits, warm.rows.len());
+    for (old, reused) in decimal.geometry().rows.iter().zip(&warm.rows) {
+        assert!(Arc::ptr_eq(old, reused));
+    }
+    assert_eq!(warm.rows, cold.geometry().rows);
+    assert_eq!(labels(warm), labels(cold.geometry()));
+    assert_eq!(
+        labels(warm)
+            .iter()
+            .map(|label| (label.paragraph, label.text.as_str()))
+            .collect::<Vec<_>>(),
+        [(1, "•"), (3, "•"), (4, "•"), (5, "•"), (6, "•")]
+    );
+    assert!(warm.layout.paragraphs[3].len() > 1);
+    for (page, rows) in warm.rows.iter().enumerate() {
+        for label in warm.page_list_labels(page).unwrap() {
+            let row = rows
+                .iter()
+                .find(|row| row.paragraph == label.paragraph && row.line == 0)
+                .unwrap();
+            assert_eq!((label.x, label.baseline), (1024, row.baseline));
+            assert_eq!(label.glyphs.len(), 1);
+            assert_ne!(label.glyphs[0].id, 0);
+            assert_eq!(warm.hit_test(page, label.x, label.baseline), None);
+            assert_eq!(
+                warm.hit_test(page, row.x, row.top),
+                Some((row.paragraph, 0))
+            );
+        }
+    }
+
+    let caret = warm
+        .caret_box(
+            TextPoint {
+                paragraph: 3,
+                offset: 5,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    assert_eq!(warm.hit_test(caret.page, caret.x, caret.top), Some((3, 5)));
+    let edited = opened
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let source = ImportedDocument::open(BULLETS).unwrap();
+    let BodyBlock::Paragraph(paragraph) = &source.body()[3] else {
+        unreachable!()
+    };
+    let oracle = source
+        .preview_edits(EditBatch {
+            text_insertions: &[TextInsertion {
+                target: paragraph.anchor.clone(),
+                position: 5,
+                text: "!".into(),
+            }],
+            ..Default::default()
+        })
+        .unwrap()
+        .to_docx()
+        .unwrap();
+    assert_eq!(edited, oracle);
+    let reopened = session.open_sized_section_pages(&edited).unwrap();
+    assert_eq!(
+        labels(reopened.geometry())
+            .iter()
+            .map(|label| label.text.as_str())
+            .collect::<Vec<_>>(),
+        ["•"; 5]
+    );
+}
+
+#[test]
+fn compiled_literal_bullet_requires_ink_to_fit_before_the_authored_tab() {
+    let source = ImportedDocument::open(BULLETS).unwrap();
+    let authored = |hanging| {
+        let level = NumberingLevel::default()
+            .with_start(7)
+            .with_format("bullet")
+            .with_text("•")
+            .with_suffix(NumberingSuffix::Tab)
+            .with_alignment(NumberingAlignment::Left)
+            .with_paragraph_format(
+                ParagraphFormat::default()
+                    .with_left_indent(30.)
+                    .with_first_line_indent(hanging)
+                    .with_tab_stops(vec![TabStop::default().with_position(30.)]),
+            );
+        source
+            .preview_edits(EditBatch {
+                resources: &[ResourceEdit::Numbering(NumberingEdit::AbstractLevel {
+                    abstract_id: 0,
+                    level: 0,
+                    value: Some(Box::new(level)),
+                })],
+                ..Default::default()
+            })
+            .unwrap()
+            .to_docx()
+            .unwrap()
+    };
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let fixture = session.open_sized_section_pages(BULLETS).unwrap();
+    let compiled = session.open_sized_section_pages(&authored(-24.)).unwrap();
+    assert_eq!(compiled.geometry().rows, fixture.geometry().rows);
+    assert_eq!(labels(compiled.geometry()), labels(fixture.geometry()));
+    let error = session
+        .open_sized_section_pages(&authored(-1.))
+        .err()
+        .expect("a 1-point gutter cannot fit the bullet");
+    assert!(
+        error.contains("list label does not fit before its tab stop"),
+        "{error}"
+    );
+}
+
+#[test]
+fn literal_bullet_requires_a_glyph_in_the_pinned_face() {
+    let ascii_font = include_bytes!("fonts/NotoSans-subset.ttf");
+    let mut session = LayoutSession::new(ascii_font.to_vec(), 768).unwrap();
+    session.open_sized_section_pages(INPUT).unwrap();
+    let error = session
+        .open_sized_section_pages(BULLETS)
+        .err()
+        .expect("the ASCII-only face cannot paint U+2022");
+    assert!(error.contains("missing font glyph"), "{error}");
 }
 
 #[test]

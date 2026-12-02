@@ -116,7 +116,7 @@ unchanged draft exports the original bytes exactly.
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
 | Identify section-parity padding | `is_parity_blank` | same spelling | `isParityBlank` |
 | Read header or footer paint geometry | `page_story` | `page_story_json` | `pageStory` |
-| Read decimal, Roman, and alphabetic list label paint | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
+| Read decimal, Roman, alphabetic, and literal bullet label paint | `page_list_labels` | `page_list_labels_json` | `pageListLabels` |
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
@@ -254,7 +254,11 @@ of 32 letters (counter 832). An item at level one must follow a parent in
 its own numbering instance. Child counting restarts at its configured start under
 each new parent. Instances advance independently in body order. Each
 left-aligned label must fit before the explicit numbering tab at its text
-indent. Style-linked lists, overrides, explicit restarts, other suffixes,
+indent. A direct single-level `bullet` accepts only the literal `•` (U+2022)
+in the pinned face, with an explicit positive start (unused for bullets),
+left alignment, and a tab suffix. The bullet may use an authored `left`
+tab instead of `num` at the same text indent. Picture bullets, font-dependent
+symbols, style-linked lists, overrides, explicit restarts, other suffixes,
 and conflicting paragraph indents are outside this profile. Generated
 labels are paint-only, do not hit a text caret, and do not change the
 source paragraph's scalar offsets.

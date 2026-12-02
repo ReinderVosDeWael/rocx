@@ -305,8 +305,17 @@ The fixture pair changes only the number format and tests paint-only reuse,
 body scalar hits, and source-preserving previews across the experimental hosts.
 Both fixtures passed schema and relationship validation; 160 layout tests,
 seven numbering bridge tests, and 45 native/Wasm parity tests passed locally.
-Follow with a guarded literal Unicode bullet, then scope start overrides and
-restart rules separately from effective style and multilevel numbering.
+The next #49 slice admits only the direct single-level literal `•`, using
+the same fixed gutter with either a legacy numbering tab or the public
+authoring model's `left` tab at the text indent. Writer PDF extraction
+confirmed identical body placement in the independent decimal/bullet pair.
+Both packages pass schema and OPC validation. All 194 native layout
+tests and 61 Node/Wasm parity cases passed, including bullet paint, page
+reuse, scalar hits and preview bytes. The CPython 3.15 consumer matched
+native paint and preview bytes; independent readback confirmed that only
+`word/document.xml` changed. Keep start overrides and restart rules
+separate from effective style, deeper levels, picture bullets, and other
+symbols; #49 is not complete.
 [Application-authored corpus (#158)](https://github.com/ReinderVosDeWael/rocx/issues/158)
 has a verified Writer admission baseline
 ([PR #160](https://github.com/ReinderVosDeWael/rocx/pull/160)).

@@ -532,9 +532,13 @@ For [Forgejo #49](http://forgejo.home/reinder/rocx/issues/49), direct
 single-level `upperLetter` and `lowerLetter` reuse that gutter. Repeat the
 letter at each rollover (`Z.`, `AA.`, `BB.`) and bound generated labels to
 32 letters before shaping. Case changes repaint labels without modifying
-body geometry, scalar offsets, or the source numbering part. Keep glyph
-bullets, overrides, explicit restarts, style links, and broader multilevel
-numbering separate.
+body geometry, scalar offsets, or the source numbering part. The direct
+single-level `bullet` slice reuses that gutter with the catalogs' literal
+`•` (U+2022) and a matching explicit `num` or `left` tab. Its positive
+start is validated, but it does not allocate or increment a counter.
+Require glyph coverage and fit in the pinned face. Keep other characters,
+picture bullets, font overrides, start overrides, explicit restarts, style
+links, and broader multilevel numbering separate.
 
 ### Standalone inline ellipse (#56)
 
