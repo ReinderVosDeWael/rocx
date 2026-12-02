@@ -136,6 +136,19 @@ actions at 100% and 200% page zoom matched both soft-wrap stops and
 cross-page selection without replacing the decoded image. The smoke also
 preserved the rich reference fixtures and working-text download checks.
 
+[Keyboard-to-visible qualification (#64)](http://forgejo.home/reinder/rocx/issues/64):
+keep browser proxies separate from presentation evidence. On the #112
+head, the separate Firefox 161 headless witness matched decoded page ink
+and caret geometry at revision 4 after a trusted isolated `X` keydown
+(one animation callback, 12 ms on the browser clock, zero presentation
+samples). Full Firefox smoke also passed from a clean scratch target.
+The [display evidence procedure](../javascript/experimental-layout/demo/README.md#keyboard-to-visible-evidence-64)
+and offline adapter reuse revision accounting but do not certify actual
+presentation. This host has no accessible desktop session or calibrated
+display capture. Record real same-frame ink and caret samples and latency
+on the target display before claiming #64 acceptance; timing for bursts
+and larger editing workloads is still unmeasured.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
