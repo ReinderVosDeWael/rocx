@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use rocx_layout::{Affinity, LayoutSession, PageSpec, StoryKind, TextPoint};
-use rocx_render::{Layer, PagePainter, RenderError};
+use rocx_render::{PagePainter, RenderError};
 use roxmltree::{Document, Node};
 
 const FONT: &[u8] = include_bytes!("../../rocx-layout/tests/fonts/DejaVuSans-subset.ttf");
@@ -954,22 +954,75 @@ fn table_layer_keeps_zero_height_continuations_and_precedes_image_ink() {
 }
 
 #[test]
-fn rejects_links_instead_of_silently_exporting_partial_ink() {
+fn wrapped_link_paints_body_glyphs_without_targets_or_interaction_markup() {
     let mut layout = session();
     let mut painter = PagePainter::default();
     let opened = layout
         .open_sized_section_pages(fixture!("physical-direct-hyperlink"))
         .unwrap();
-    let geometry = opened.geometry();
-    let page = (0..geometry.rows.len())
-        .find(|&page| !geometry.page_links(page).unwrap().is_empty())
+    let alternate = layout
+        .open_sized_section_pages(fixture!("physical-direct-hyperlink-alternate"))
         .unwrap();
+    let geometry = opened.geometry();
+    let links = geometry.page_links(0).unwrap();
+    let [first, second] = links else {
+        panic!("expected both fragments of the wrapped link");
+    };
+    assert_ne!(
+        first.target,
+        alternate.geometry().page_links(0).unwrap()[0].target
+    );
+    let start = TextPoint {
+        paragraph: 0,
+        offset: 4,
+    };
+    let end = TextPoint {
+        paragraph: 0,
+        offset: 15,
+    };
+    let selection = || geometry.selection_rects(start, end).unwrap();
+    let before = selection();
+    assert_eq!(before, [first.rect, second.rect]);
+    let face = ttf_parser::Face::parse(FONT, 0).unwrap();
+    for page in 0..geometry.rows.len() {
+        let svg = painter.paint_page_svg(&layout, geometry, page).unwrap();
+        assert_eq!(
+            svg,
+            painter
+                .paint_page_svg(&layout, alternate.geometry(), page)
+                .unwrap()
+        );
+        let doc = Document::parse(&svg).unwrap();
+        assert_eq!(elements(&doc, "a").count(), 0);
+        assert_eq!(elements(&doc, "rect").count(), 1, "only white paper");
+        assert!(!svg.contains("example.invalid"));
+        let mut uses = elements(&doc, "use");
+        for row in geometry.rows[page].iter() {
+            let line = &geometry.layout.paragraphs[row.paragraph][row.line];
+            for glyph in &line.glyphs {
+                if face
+                    .glyph_bounding_box(ttf_parser::GlyphId(glyph.id as u16))
+                    .is_some()
+                {
+                    let node = uses.next().expect("missing body outline");
+                    let href = format!("#f0g{}", glyph.id);
+                    let transform = format!(
+                        "translate({} {}) scale(0.375 -0.375)",
+                        row.x + glyph.x,
+                        row.baseline + glyph.y
+                    );
+                    assert_eq!(node.attribute("href"), Some(href.as_str()));
+                    assert_eq!(node.attribute("transform"), Some(transform.as_str()));
+                }
+            }
+        }
+        assert!(uses.next().is_none());
+    }
+    assert_eq!(selection(), before);
+    let caret = geometry.caret_box(start, Affinity::Downstream).unwrap();
     assert_eq!(
-        painter.paint_page_svg(&layout, geometry, page),
-        Err(RenderError::UnsupportedLayer {
-            page,
-            layer: Layer::Links,
-        })
+        geometry.hit_test(caret.page, caret.x, caret.top),
+        Some((0, 4))
     );
 }
 

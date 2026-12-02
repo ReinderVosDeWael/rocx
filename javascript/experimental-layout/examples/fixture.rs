@@ -1068,12 +1068,22 @@ fn writer_corpus(font: Vec<u8>, font_size: i32) -> Value {
     const COLUMNS: &[u8] = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/application-corpus/writer-two-columns.docx"
     );
-    let mut session = LayoutSession::new(font, font_size).unwrap();
+    const ALTERNATE: &[u8] =
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf");
+    let mut sized = LayoutSession::new(font.clone(), font_size).unwrap();
+    let mut named = LayoutSession::with_direct_fonts(
+        "DejaVu Sans".into(),
+        font,
+        "Layout Alternate".into(),
+        ALTERNATE.to_vec(),
+        font_size,
+    )
+    .unwrap();
     json!([SINGLE, COLUMNS].map(|input| {
-        session
-            .open_sized_section_pages(input)
-            .err()
-            .expect("expected an unsupported Writer input")
+        json!({
+            "sized": sized.open_sized_section_pages(input).err().unwrap(),
+            "named": named.open_direct_font_section_pages(input).err().unwrap(),
+        })
     }))
 }
 
@@ -1083,6 +1093,9 @@ fn writer_inherited_fonts(font: Vec<u8>, font_size: i32) -> Value {
     );
     const INPUT: &[u8] = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/application-corpus/writer-inherited-fonts.docx"
+    );
+    const LOGICAL_START: &[u8] = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/application-corpus/writer-inherited-fonts-logical-start.docx"
     );
     const ALTERNATE: &[u8] =
         include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf");
@@ -1096,6 +1109,9 @@ fn writer_inherited_fonts(font: Vec<u8>, font_size: i32) -> Value {
     .unwrap();
     let control = session.open_direct_font_section_pages(CONTROL).unwrap();
     let opened = session.open_direct_font_section_pages(INPUT).unwrap();
+    let logical_start = session
+        .open_direct_font_section_pages(LOGICAL_START)
+        .unwrap();
     let geometry = opened.geometry();
     let caret = geometry
         .caret_box(
@@ -1118,8 +1134,10 @@ fn writer_inherited_fonts(font: Vec<u8>, font_size: i32) -> Value {
     json!({
         "control": physical_result(control.geometry()),
         "snapshot": physical_result(geometry),
+        "logicalStart": physical_result(logical_start.geometry()),
         "diagnostics": diagnostics,
         "export": opened.preview_insert(caret.page, caret.x, caret.top, "!").unwrap(),
+        "logicalStartExport": logical_start.preview_insert(caret.page, caret.x, caret.top, "!").unwrap(),
     })
 }
 

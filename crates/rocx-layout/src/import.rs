@@ -1163,11 +1163,13 @@ fn paragraph_style(
     }
     let align = match (profile, paragraph.alignment_xml.as_deref()) {
         (_, None | Some("left")) => FlowAlign::Left,
-        (Profile::Sectioned(_), Some("start"))
-            if paragraph.layout.get(&ParagraphBidi) == Some(&Boolean(false)) =>
-        {
-            FlowAlign::Left
-        }
+        (
+            Profile::Sectioned(_)
+            | Profile::DirectFaces {
+                sectioned: true, ..
+            },
+            Some("start"),
+        ) if paragraph.layout.get(&ParagraphBidi) == Some(&Boolean(false)) => FlowAlign::Left,
         (_, Some("center")) if profile != Profile::Plain => FlowAlign::Center,
         (_, Some("right")) if profile != Profile::Plain => FlowAlign::Right,
         (Profile::Sectioned(_), Some("both")) => FlowAlign::Justify,

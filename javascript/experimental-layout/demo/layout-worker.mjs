@@ -32,7 +32,7 @@ const directFaces = "physical-direct-faces-alt.docx";
 const svgSources = new Set([
   undefined, sample, styled, sections, columns, stories, storyvariants, oddsection,
   numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments,
-  colored, underlined, bordered, pictured, jpeg, footnoted, stackedNotes,
+  colored, linked, underlined, bordered, pictured, jpeg, footnoted, stackedNotes,
 ]);
 const lineStride = 9;
 const spec = {
@@ -120,7 +120,14 @@ async function start() {
     const sourceParagraphs = state.sourceParagraphs = draft?.sourceParagraphs(snapshot);
     const transfer = [];
     const imageParts = new Map();
-    const renderer = svgSources.has(source) ? "svg" : "reference";
+    // The view gets only page-local rectangles, never relationship targets.
+    // Fixed text and working drafts do not admit hyperlinks.
+    const linkPages = opened ? Array.from({ length: snapshot.pageCount }, (_, i) =>
+      snapshot.pageLinks(i)?.map(({ rect }) => rect) ?? []) : [];
+    // Only the direct-link sample has qualified the shared ink + link backdrop
+    // combination. Don't drop markings if another rich source gains links.
+    const renderer = svgSources.has(source) &&
+      (source === linked || !linkPages.some((rects) => rects.length)) ? "svg" : "reference";
     function pack({ lines, glyphs, glyphSizes, rows }) {
       transfer.push(lines.buffer, glyphs.buffer, glyphSizes.buffer, rows.buffer);
       return { lines, glyphs, glyphSizes, rows };
@@ -130,12 +137,13 @@ async function start() {
       const body = snapshot.page(i);
       const metrics = snapshot.pageMetrics(i);
       if (!metrics) throw new Error(`missing metrics for page ${i + 1}`);
+      const linkRects = linkPages[i] ?? [];
       if (renderer === "svg") {
         // The demo's geometry smoke uses line/row positions as its hit oracle.
-        // The image path does not need glyph buffers or copied paint layers.
+        // The image path needs no glyph buffers or other copied paint layers.
         const { index, lines, rows } = body;
         transfer.push(lines.buffer, rows.buffer);
-        return { index, spec: metrics.spec, lines, rows };
+        return { index, spec: metrics.spec, lines, rows, linkRects };
       }
       // Image placements are copied metadata; buffers are transferred once per internal part.
       const images = snapshot.pageImages(i) ?? [];
@@ -154,8 +162,7 @@ async function start() {
         underlines: snapshot.pageUnderlines(i),
         footnotes: JSON.parse(snapshot.pageFootnotesJson(i) ?? "[]"),
         borders: snapshot.pageBorders(i) ?? [],
-        // Targets are metadata; the renderer only needs rectangles.
-        linkRects: snapshot.pageLinks(i)?.map(({ rect }) => rect) ?? [],
+        linkRects,
         images,
         parityBlank: snapshot.isParityBlank(i),
       };
@@ -186,12 +193,13 @@ async function start() {
       editable: !!draft, edition, geometry, imageParts, renderer, sourceParagraphs,
       ...(source === directFaces && { alternateAtlas }),
     }, transfer);
+    return renderer;
   }
 
   // Prepare transferable geometry before releasing the previous opening.
   function publish(next) {
     try {
-      postLayout(next);
+      next.renderer = postLayout(next);
     } catch (error) {
       release(next);
       throw error;
@@ -336,7 +344,7 @@ async function start() {
       if (opening || !snapshot || data.layoutId !== layoutId ||
           data.revision !== snapshot.revision) return;
       if (data.type === "render-page") {
-        if (svgSources.has(current.source) && matchesPageSnapshot({
+        if (current.renderer === "svg" && matchesPageSnapshot({
           layoutId, revision: snapshot.revision, pageCount: snapshot.pageCount,
         }, data)) renderPage(data, snapshot, layoutId);
         return;

@@ -134,7 +134,6 @@ function tableWitness(name, geometry, page, image) {
 // Expectations are from the independent DOCX fixture descriptions and generators,
 // not native SVG sampling. Return one witness per successfully decoded page.
 async function witness(name, geometry, page, spec, svg) {
-  if (name === "direct-hyperlink") return "";
   const image = await raster(svg, spec);
   const { w, h, sample, count } = image;
   check(color(255, 255, 255, 0)(...sample(1, 1)) && sample(1, 1)[3] === 255, "missing white paper");
@@ -146,6 +145,23 @@ async function witness(name, geometry, page, spec, svg) {
   check(count(dark) > 0, "unexpected empty sheet");
   if (Object.hasOwn(tableScenes, name)) {
     return tableWitness(name, geometry, page, image);
+  } else if (name.startsWith("direct-hyperlink")) {
+    const links = geometry.pageLinks(page);
+    equal(links.map(({ paragraph, start, end, target }) => [paragraph, start, end, target]),
+      page === 0 ? Array.from({ length: 2 }, () => [
+        0, 4, 15, `https://example.invalid/${name.endsWith("-alternate") ? "alternate" : "original"}`,
+      ]) : [], "wrapped link metadata");
+    check(!/<a\b|example\.invalid|data-link|selection|caret/.test(svg), "interaction leaked into SVG");
+    equal(count(color(188, 233, 235)), 0, "demo link markings leaked into page ink");
+    if (!links.length) return "plain-body";
+    equal(links.map(({ rect }) => rect),
+      geometry.selectionRects({ paragraph: 0, offset: 4 }, { paragraph: 0, offset: 15 }),
+      "link rectangles and scalar selection");
+    const caret = geometry.caretBox({ paragraph: 0, offset: 4 }, "downstream");
+    equal(geometry.hitPosition(caret.page, caret.x, caret.top).point, { paragraph: 0, offset: 4 }, "body hit in link");
+    for (const { rect: { left, right, top, bottom } } of links) {
+      check(count(dark, [pt(left), pt(top), pt(right), pt(bottom)]) > 0, "missing linked glyphs");
+    }
   } else if (name === "renderer-mixed-sections") {
     equal([w, h], [[80, 90], [124, 110]][page], "authored sheet extent");
   } else if (name === "direct-run-colors") {
@@ -209,8 +225,9 @@ window.rendererQualification = (async () => {
   const reports = await (await fetchFile("native.json")).json();
   const session = new ExperimentalLayoutSession(font, 768);
   const foreign = new ExperimentalLayoutSession(font, 768);
-  let painted = 0, rejected = 0, rasters = 0, errors = 0;
+  let painted = 0, rasters = 0, errors = 0;
   const witnesses = new Set();
+  const originalLinkInk = [];
   try {
     for (const ref of reports) {
       const source = session.openSizedSectionPages(new Uint8Array(await (await fetchFile(ref.file)).arrayBuffer()));
@@ -236,22 +253,18 @@ window.rendererQualification = (async () => {
             equal(metrics, expected.metrics, "sheet metrics");
             equal([...geometry.page(page).rows], expected.rows, "body row geometry");
             equal(geometry.pageTableRows(page), expected.tableRows, "table fragment and cell geometry");
+            equal(geometry.pageLinks(page), expected.links, "page link metadata");
             equal(geometry.isParityBlank(page), expected.parityBlank, "parity");
-            if (geometry.pageLinks(page).length) {
-              const error = diagnostic(() => session.paintPageSvg(geometry, page));
-              equal(error, { name: "UnsupportedLayer", message: `unsupported Links on page ${page}` }, "link rejection");
-              equal(error, expected.paint.error, "native link rejection");
-              rejected++;
-            } else {
-              const svg = session.paintPageSvg(geometry, page);
-              // Exact JS string equality is byte equality for this UTF-8 SVG.
-              equal(svg, expected.paint.svg, "native SVG parity");
-              painted++;
-              const feature = await witness(name, geometry, page, metrics.spec, svg);
-              if (feature) {
-                witnesses.add(feature);
-                rasters++;
-              }
+            const svg = session.paintPageSvg(geometry, page);
+            // Exact JS string equality is byte equality for this UTF-8 SVG.
+            equal(svg, expected.paint.svg, "native SVG parity");
+            if (name === "direct-hyperlink") originalLinkInk[page] = svg;
+            if (name === "direct-hyperlink-alternate") equal(svg, originalLinkInk[page], "target-only ink parity");
+            painted++;
+            const feature = await witness(name, geometry, page, metrics.spec, svg);
+            if (feature) {
+              witnesses.add(feature);
+              rasters++;
             }
           } catch (error) {
             throw new Error(`${ref.file}, sheet ${page + 1}: ${error.message}`, { cause: error });
@@ -269,9 +282,9 @@ window.rendererQualification = (async () => {
     foreign.free();
     session.free();
   }
-  check(rejected > 0, "fixture never reached the unsupported link layer");
-  for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", ...Object.keys(tableScenes)]) {
+  for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg",
+    "direct-hyperlink", "direct-hyperlink-alternate", ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);
   }
-  return { fixtures: reports.length, painted, rejected, rasters, diagnostics: errors + rejected };
+  return { fixtures: reports.length, painted, rasters, diagnostics: errors };
 })();

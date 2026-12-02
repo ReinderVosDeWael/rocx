@@ -31,6 +31,11 @@ images, without adding body text stops. The standalone Firefox consumer
 qualifies table SVG across six scenes. The demo uses it for the five table
 fixtures it opens, and its Firefox smoke checks decoded cell ink, viewport
 eviction and repaint, and body-only pointer hits.
+Supported hyperlink text uses shared body ink without embedding targets
+or link markings in the SVG. The demo opts in the wrapped direct-link
+fixture and keeps its reference cyan rectangles as an inert layer below
+glyphs, selection, and caret. Only rectangle geometry is copied to the
+view; clicks and drags remain body interactions and do not navigate.
 
 | Fixture | Page to select | Independent ink check |
 | --- | --- | --- |
@@ -45,6 +50,7 @@ eviction and repaint, and body-only pointer hits.
 | `physical-vertical-table-merge.docx` | Page with restart and continuation cells | Do not paint the merged-cell text twice. |
 | `physical-table-row-fragments.docx` | Both sheets of a split row | Placed lines paint on each sheet; the exhausted cell stays white. |
 | `physical-renderer-table-layers.docx` | Sheet with the table and original PNG | Restart text and PNG paint together; an all-continuation row adds no ink or height. |
+| `physical-direct-hyperlink{,-alternate}.docx` | Sheet with the wrapped link | Both fragments contain body ink; the target-only change produces identical SVG. In the demo, both fragments keep their inert cyan markings. |
 | `physical-direct-footnote.docx` | Page with a note band and body marker | Verify both the raised marker and the note story ink. |
 | `physical-inline-png.docx` | Image-only page | Use the package pixels and the declared placement and extent. |
 | `physical-inline-jpeg.docx` | JPEG-only page | Preserve the original encoded bytes, declared extent, and decoded edge pixels. |
@@ -53,9 +59,9 @@ eviction and repaint, and body-only pointer hits.
 
 For each case compare native and Wasm SVG bytes, then independently inspect
 ink positions, layer order, or the expected absence of ink. Successful
-parity alone cannot catch a layer omitted by both targets. Keep links and
-selection overlays out of the SVG; test interaction against the layout
-snapshot.
+parity alone cannot catch a layer omitted by both targets. Keep link targets,
+link markings, and selection overlays out of the SVG; test interaction
+against the layout snapshot.
 
 ## Cross-target consumer check (#67)
 
@@ -81,14 +87,15 @@ qualification run, not another worktree's build output.
 
 The consumer uses real Wasm imports and Firefox SVG decoding without the demo
 or its fallback painter. It compares SVG bytes, page count, section metrics,
-body row placement, table fragment and cell geometry, and parity flags. It
-checks body-only hits, carets and selection in the table fixtures, and exact
-renderer errors for a missing page, a foreign snapshot and links, followed
-by a successful retry. Canvas probes check fixture colors, underlines, margin
-stories, border visibility, stretched PNG/JPEG, a column rule, list gutters,
-stacked/spilled note ink, opaque white parity sheets, and cell-line ink in
-the fixed-grid table scenes. The probes check regions rather than pinning
-browser antialiasing across versions.
+body row placement, table fragment and cell geometry, link metadata, and
+parity flags. It checks body-only hits, carets and selection in the table and
+link fixtures, and exact renderer errors for a missing page and a foreign
+snapshot, followed by a successful retry. Canvas probes check fixture colors,
+underlines, margin stories, border visibility, stretched PNG/JPEG, a column
+rule, list gutters, stacked/spilled note ink, opaque white parity sheets,
+and cell-line ink in the fixed-grid table scenes. Both wrapped link fragments
+must also have glyph pixels and no demo marking. The probes check regions
+rather than pinning browser antialiasing across versions.
 
 Run the adapter's [native/Node Wasm layout and edit/export check](../javascript/experimental-layout/README.md)
 separately: its `test.mjs` compares complete DOCX preview and working-export

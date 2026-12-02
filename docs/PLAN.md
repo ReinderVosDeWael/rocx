@@ -189,6 +189,20 @@ viewport eviction and repaint, body-only selection and inert table hits.
 The full Firefox 161 smoke passed from a clean Cargo target, and all 54 demo
 Node tests passed.
 
+The #65 hyperlink increment on the `dca9f42` (#135) base paints linked
+glyphs as shared body ink without targets or interaction markup. The
+wrapped direct-link demo uses snapshot rectangles for its existing inert
+markings, below the ink and separate from caret and selection. Other
+unqualified sources stay on the reference path. The standalone consumer
+checks target-only SVG invariance and both fragments' decoded ink; the
+Firefox demo witness checks composited markings and ordinary pointer hits
+without navigation. From one clean Cargo target, all 22 renderer tests,
+both direct-hyperlink layout tests, 73 native/Wasm layout parity tests,
+55 demo protocol tests, and the full Firefox 161 demo smoke passed. The
+standalone Firefox consumer matched 52 SVGs and 40 diagnostics across 20
+fixtures and decoded all 52 sheets. Independent fixture readback verified
+the original and alternate packages differ only in the relationship target.
+
 ## Browser draft text input (Forgejo #63)
 
 On the #112 baseline `3068715`, focus a native text control at the
@@ -578,6 +592,22 @@ TypeScript declarations. Installed Python 3.15 matched native geometry,
 diagnostics, and complete preview bytes; only the main OPC payload changed.
 The untouched Writer exports, script routing, and broader #45 acceptance
 remain open.
+
+Forgejo [#13](http://forgejo.home/reinder/rocx/issues/13), on the exact
+`dca9f42` integration base: the untouched single-column export first rejects
+inherited `w:rFonts` in the sized section opener and logical `start` alignment
+in the named-face section opener. The latter now maps direct `start` to the
+physical left edge only with a well-formed, explicitly disabled `w:bidi`.
+An isolated Writer derivative matches the physical-left control's page,
+row and hit geometry without discarding the original alignment on preview.
+The untouched single-column file now reaches the named-face profile's inline
+page-break guard; the untouched two-column file still rejects `columnCount`
+there. Neither original is admitted. Keep inline page-break composition and
+untested inherited formatting separate from this alignment change.
+Local verification passed the Rust layout and bridge suites, Clippy, all
+73 Node/Wasm parity cases, and the focused installed CPython 3.15.2
+comparisons. The derivative passed Transitional schema and OPC validation;
+both originals matched all ten part payloads of fresh pinned Writer exports.
 
 [Guarded Latin justification (#41)](http://forgejo.home/reinder/rocx/issues/41)
 expands interior U+0020 gaps on soft-wrapped ordinary body rows in the

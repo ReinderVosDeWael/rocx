@@ -591,10 +591,12 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
         }
         if matches!(field, Alignment)
             && prop.get("w:val") == Some("start")
-            && !(matches!(profile, Profile::SectionedTableFlow)
-                && props.child("w:bidi").is_some_and(|bidi| {
-                    sectioned::on_off_switch(bidi, "paragraph property") == Ok(false)
-                }))
+            && !(matches!(
+                profile,
+                Profile::SectionedTableFlow | Profile::SectionedDirectFontFaces
+            ) && props.child("w:bidi").is_some_and(|bidi| {
+                sectioned::on_off_switch(bidi, "paragraph property") == Ok(false)
+            }))
         {
             return Err(
                 "w:jc=\"start\" requires explicit left-to-right sectioned body text".into(),

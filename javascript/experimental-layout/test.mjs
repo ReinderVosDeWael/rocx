@@ -1686,16 +1686,23 @@ test("direct DOCX faces share a page without sharing shape or font identity", as
 });
 
 test("application corpus fails with the native located layout diagnostic", async () => {
+  const secondFont = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url));
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const named = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "DejaVu Sans", font, "Layout Alternate", secondFont, fixture.fontSize);
   try {
     const cases = ["writer-single-column.docx", "writer-two-columns.docx"];
     for (const [i, name] of cases.entries()) {
       const docx = await readFile(new URL(
         `../../crates/rocx-layout/tests/fixtures/application-corpus/${name}`, import.meta.url));
       assert.throws(() => session.openSizedSectionPages(docx),
-        (error) => error.message === fixture.writerCorpus[i]);
+        (error) => error.message === fixture.writerCorpus[i].sized);
+      assert.throws(() => named.openDirectFontSectionPages(docx),
+        (error) => error.message === fixture.writerCorpus[i].named);
     }
   } finally {
+    named.free();
     session.free();
   }
 });
@@ -1709,25 +1716,32 @@ test("Writer inherited font slots keep ASCII geometry and reject other character
     `../../crates/rocx-layout/tests/fixtures/application-corpus/writer-inherited-fonts${suffix}.docx`,
     import.meta.url));
   try {
-    for (const [i, suffix] of ["-latin-only", ""].entries()) {
+    const native = fixture.writerInheritedFonts;
+    const cases = [
+      ["-latin-only", native.control, null],
+      ["", native.snapshot, native.export],
+      ["-logical-start", native.logicalStart, native.logicalStartExport],
+    ];
+    for (const [i, [suffix, expected, exported]] of cases.entries()) {
       const source = session.openDirectFontSectionPages(await input(suffix));
       const geometry = source.geometry();
       try {
-        const native = fixture.writerInheritedFonts;
-        checkPhysical(geometry, i ? native.snapshot : native.control, i + 1);
+        checkPhysical(geometry, expected, i + 1);
         assert.equal(geometry.pageCount, 2);
         if (!i) continue;
         assert.equal(geometry.reuse.pageHits, 2);
         assert.deepEqual([0, 1, 2].map((p) => geometry.paragraphFontSlot(p)), [0, 0, 0]);
         const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
         assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
-          { revision: 2, paragraph: 2, offset: 2 });
-        for (const [index, text] of ["中", "क", "א", "é"].entries()) {
-          const preview = source.previewInsert(caret.page, caret.x, caret.top, text);
-          assert.throws(() => session.openDirectFontSectionPages(preview),
-            (error) => error.message === native.diagnostics[index]);
+          { revision: i + 1, paragraph: 2, offset: 2 });
+        if (!suffix) {
+          for (const [index, text] of ["中", "क", "א", "é"].entries()) {
+            const preview = source.previewInsert(caret.page, caret.x, caret.top, text);
+            assert.throws(() => session.openDirectFontSectionPages(preview),
+              (error) => error.message === native.diagnostics[index]);
+          }
         }
-        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], exported);
       } finally {
         geometry.free();
         source.free();

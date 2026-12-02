@@ -22,6 +22,7 @@ const mixed = session.openSizedSectionPages(await load("physical-renderer-mixed-
 const colors = session.openSizedSectionPages(await load("physical-direct-run-colors"));
 const underlines = session.openSizedSectionPages(await load("physical-direct-underlines"));
 const linked = session.openSizedSectionPages(await load("physical-direct-hyperlink"));
+const linkedAlternate = session.openSizedSectionPages(await load("physical-direct-hyperlink-alternate"));
 const png = session.openSizedSectionPages(await load("physical-inline-png"));
 const jpeg = session.openSizedSectionPages(await load("physical-inline-jpeg"));
 const bordered = session.openSizedSectionPages(await load("physical-page-borders"));
@@ -37,6 +38,7 @@ const mixedPages = mixed.geometry();
 const coloredPages = colors.geometry();
 const underlinedPages = underlines.geometry();
 const withLinks = linked.geometry();
+const withAlternateLinks = linkedAlternate.geometry();
 const pngPages = png.geometry();
 const jpegPages = jpeg.geometry();
 const withBorders = bordered.geometry();
@@ -100,10 +102,16 @@ try {
       opened.free();
     }
   }
-  const linkPage = Array.from({ length: withLinks.pageCount }, (_, i) => i)
-    .find(i => withLinks.pageLinks(i)?.length);
-  assert.notEqual(linkPage, undefined);
-  assert.throws(() => session.paintPageSvg(withLinks, linkPage), { name: "UnsupportedLayer", message: /Links/ });
+  assert.equal(withLinks.pageCount, 2);
+  assert.deepEqual(withLinks.pageLinks(0).map(({ rect }) => rect),
+    withLinks.selectionRects({ paragraph: 0, offset: 4 }, { paragraph: 0, offset: 15 }));
+  assert.notEqual(withLinks.pageLinks(0)[0].target, withAlternateLinks.pageLinks(0)[0].target);
+  for (let page = 0; page < withLinks.pageCount; page++) {
+    const svg = session.paintPageSvg(withLinks, page);
+    assert.equal(svg, session.paintPageSvg(withAlternateLinks, page));
+    assert.match(svg, /<use href="#f0g\d+"/);
+    assert.doesNotMatch(svg, /<a\b|example\.invalid|data-link|selection|caret/);
+  }
   for (const [pages, path, mime] of [[pngPages, pngSvg, "image/png"], [jpegPages, jpegSvg, "image/jpeg"]]) {
     const expected = await readFile(path, "utf8");
     const svg = session.paintPageSvg(pages, 1);
@@ -169,12 +177,14 @@ try {
   withBorders.free();
   jpegPages.free();
   pngPages.free();
+  withAlternateLinks.free();
   withLinks.free();
   underlinedPages.free();
   coloredPages.free();
   sectionPages.free();
   mixedPages.free();
   page.free();
+  linkedAlternate.free();
   linked.free();
   jpeg.free();
   png.free();

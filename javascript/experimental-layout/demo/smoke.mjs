@@ -1244,9 +1244,9 @@ try {
   await click("#linked");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-direct-hyperlink.docx · read-only"),
     "opened hyperlink DOCX");
-  assert.ok(await evaluate(() => document.querySelector('svg.docx[data-page-renderer="reference"]') &&
-    !document.querySelector("#pages img.page-ink")),
-    "hyperlink rectangles still use the reference painter");
+  assert.ok(await evaluate(() => [...document.querySelectorAll("svg.docx")].every(
+    (page) => page.dataset.pageRenderer === "svg" && !page.querySelector("use, rect.link-region"),
+  )), "the hyperlink sample uses shared SVG ink with separate interaction layers");
   assert.ok(await evaluate(() => document.querySelector("#editor").hidden &&
     ["#apply", "#cancel", "#download"].every((id) => document.querySelector(id).disabled)));
 
@@ -1259,8 +1259,8 @@ try {
     const geometry = opened.geometry();
     try {
       const links = Array.from({ length: geometry.pageCount }, (_, i) => geometry.pageLinks(i)).flat();
-      const actual = [...document.querySelectorAll("svg.docx rect.link-region")].map((rect) => [
-        Number(rect.closest("svg").dataset.page),
+      const actual = [...document.querySelectorAll(".page-links rect.link-region")].map((rect) => [
+        Number(rect.closest(".page-frame").querySelector("svg[data-page]").dataset.page),
         ...["x", "y", "width", "height"].map((attr) => Number(rect.getAttribute(attr))),
         getComputedStyle(rect).pointerEvents, getComputedStyle(rect).fill,
       ]);
@@ -1286,7 +1286,44 @@ try {
   ]), "the demo visibly paints inert rectangles over the link's source range");
 
   const { page, left, right, top, bottom } = linkGeometry.links[0].rect;
-  await evaluate((index) => document.querySelector(`svg[data-page="${index}"]`).scrollIntoView({ block: "center" }), page);
+  await showInkPage(page);
+  const sharedLinkSvg = await evaluate(async (page) => {
+    const overlay = document.querySelector(`svg[data-page="${page}"]`);
+    window.linkInk = overlay.previousElementSibling;
+    return (await fetch(window.linkInk.src)).text();
+  }, page);
+  assert.match(sharedLinkSvg, /<use href="#f0g\d+"/);
+  assert.doesNotMatch(sharedLinkSvg, /<a\b|example\.invalid|data-link|selection|caret/);
+
+  // A decoded ink image alone cannot witness the cyan backdrop: check the
+  // actual page composite for both the marking and the glyphs within it.
+  const composite = await evaluate(async (screenshot) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${screenshot}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    const scale = canvas.width / innerWidth;
+    return [...document.querySelectorAll(".page-links rect.link-region")].map((rect) => {
+      const box = rect.getBoundingClientRect();
+      const x = Math.ceil(box.left * scale), y = Math.ceil(box.top * scale);
+      const w = Math.floor(box.right * scale) - x, h = Math.floor(box.bottom * scale) - y;
+      const { data } = ctx.getImageData(x, y, w, h);
+      let marking = 0, glyphs = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const [r, g, b] = data.subarray(i, i + 3);
+        if (Math.abs(r - 188) <= 4 && Math.abs(g - 233) <= 4 && Math.abs(b - 235) <= 4) marking++;
+        if (Math.max(r, g, b) < 60) glyphs++;
+      }
+      return { marking, glyphs };
+    });
+  }, await session("/screenshot"));
+  assert.equal(composite.length, 2);
+  assert.ok(composite.every(({ marking, glyphs }) => marking > 20 && glyphs > 20),
+    `both wrapped fragments keep cyan markings behind dark body ink: ${JSON.stringify(composite)}`);
   const linkStart = await evaluate(pagePoint, page, (left * 3 + right) / 256, (top + bottom) / 128);
   const linkEnd = await evaluate(pagePoint, page, (left + right * 3) / 256, (top + bottom) / 128);
   await mouse(move(linkStart), down, up);
@@ -1301,7 +1338,13 @@ try {
   assert.ok(await evaluate((target) => !document.querySelector("svg.docx a") &&
     !document.querySelector("#pages").innerHTML.includes(target) && !performance.getEntriesByName(target).length,
   target), "hyperlink target is not emitted as DOM or requested by the page");
-  console.log("Firefox hyperlinks: wrapped link regions, real scalar hit and selection, no navigation");
+  assert.ok(await evaluate((page) => {
+    const ink = document.querySelector(`svg[data-page="${page}"]`).previousElementSibling;
+    const retained = ink === window.linkInk;
+    delete window.linkInk;
+    return retained;
+  }, page), "hit and selection retain the displayed image");
+  console.log("Firefox SVG hyperlinks: composited wrap markings, real scalar hit and selection, no navigation");
 
   const pngFixture = "physical-inline-png.docx";
   const pngSource = new URL(`../../../crates/rocx-layout/tests/fixtures/${pngFixture}`, import.meta.url);
