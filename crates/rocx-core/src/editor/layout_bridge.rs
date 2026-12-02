@@ -375,8 +375,18 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     attrs(node, PARAGRAPH_IDS)?;
     content(node, Children::Elements)?;
     let mut children = node.elements().peekable();
+    let mut justified = false;
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
         let props = children.next().unwrap();
+        justified = matches!(profile, Profile::SectionedTableFlow)
+            && props.child("w:jc").and_then(|jc| jc.get("w:val")) == Some("both");
+        if justified {
+            for name in ["w:numPr", "w:tabs"] {
+                if props.child(name).is_some() {
+                    return Err(format!("unsupported {name} in justified paragraph"));
+                }
+            }
+        }
         if profile.allows_numbering() && props.child("w:numPr").is_some() {
             numbering::direct_reference(node)?;
         }
@@ -386,6 +396,12 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     while let Some((index, child)) = children.next() {
         match child.name.as_str() {
             "w:pPr" => return Err("duplicate or misplaced w:pPr".into()),
+            "w:r" if justified => {
+                run_markup(child, profile, true).map_err(|e| format!("run {index}: {e}"))?;
+            }
+            _ if justified => {
+                return Err(format!("unsupported {} in justified paragraph", child.name));
+            }
             "w:r"
                 if matches!(profile, Profile::SectionedTableFlow)
                     && stored_fields::starts_complex(child) =>
@@ -550,6 +566,12 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
         attrs(prop, &["w:val"])?;
         content(prop, Children::Empty)?;
         if matches!(field, Alignment)
+            && prop.get("w:val") == Some("both")
+            && !matches!(profile, Profile::SectionedTableFlow)
+        {
+            return Err("w:jc=\"both\" requires sectioned body text".into());
+        }
+        if matches!(field, Alignment)
             && prop.get("w:val") == Some("start")
             && !(matches!(profile, Profile::SectionedTableFlow)
                 && props.child("w:bidi").is_some_and(|bidi| {
@@ -597,6 +619,10 @@ fn indents(node: &Node) -> Check {
 }
 
 fn run(node: &Node, profile: Profile) -> Check {
+    run_markup(node, profile, false)
+}
+
+fn run_markup(node: &Node, profile: Profile, justified: bool) -> Check {
     attrs(node, RUN_IDS)?;
     content(node, Children::Elements)?;
     for (index, child) in node.elements().enumerate() {
@@ -615,10 +641,14 @@ fn run(node: &Node, profile: Profile) -> Check {
                             "w:rFonts" if profile.allows_faces() => {
                                 direct_faces::declaration(prop)?;
                             }
-                            "w:color" if matches!(profile, Profile::SectionedTableFlow) => {
+                            "w:color"
+                                if !justified && matches!(profile, Profile::SectionedTableFlow) =>
+                            {
                                 direct_rgb(prop)?;
                             }
-                            "w:u" if matches!(profile, Profile::SectionedTableFlow) => {
+                            "w:u"
+                                if !justified && matches!(profile, Profile::SectionedTableFlow) =>
+                            {
                                 attrs(prop, &["w:val"])?;
                                 if prop.get("w:val") != Some("single") || !prop.children.is_empty()
                                 {
@@ -636,7 +666,7 @@ fn run(node: &Node, profile: Profile) -> Check {
             "w:t" => {
                 attrs(child, &["xml:space"])?;
                 content(child, Children::Text)?;
-                if matches!(profile, Profile::StoryFontSizes)
+                if (justified || matches!(profile, Profile::StoryFontSizes))
                     && child.children.iter().any(
                         |item| matches!(item, Content::Text(s) if s.chars().any(char::is_control)),
                     )
@@ -666,6 +696,11 @@ fn run(node: &Node, profile: Profile) -> Check {
                     return Err("unsupported w:br w:clear value".into());
                 }
                 if !matches!(child.get("w:type"), None | Some("textWrapping")) {
+                    if justified {
+                        return Err(
+                            "only ordinary line breaks are supported in justified text".into()
+                        );
+                    }
                     match profile {
                         Profile::StoryFontSizes => {
                             return Err("only ordinary story line breaks are supported".into());
@@ -683,7 +718,7 @@ fn run(node: &Node, profile: Profile) -> Check {
                 attrs(child, &[])?;
                 content(child, Children::Empty)?;
             }
-            "w:tab" if matches!(profile, Profile::SectionedTableFlow) => {
+            "w:tab" if !justified && matches!(profile, Profile::SectionedTableFlow) => {
                 attrs(child, &[])?;
                 content(child, Children::Empty)?;
             }
@@ -1037,6 +1072,100 @@ mod tests {
             crate::xml::W,
         );
         verify_document(&Node::parse(source.as_bytes())?, allow_direct)
+    }
+
+    #[test]
+    fn direct_justification_only_admits_ordinary_sectioned_body_runs() {
+        let parse = |props: &str, inlines: &str| {
+            Node::parse(
+                format!(
+                    "<w:p xmlns:w='{}'><w:pPr>{props}</w:pPr>{inlines}</w:p>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let align = "<w:jc w:val='both'/>";
+        let valid = parse(
+            align,
+            "<w:r><w:rPr><w:sz w:val='30'/></w:rPr><w:t>A B</w:t>\
+             <w:br/><w:t>C D</w:t><w:br w:type='textWrapping' w:clear='none'/><w:cr/></w:r>",
+        );
+        paragraph(&valid, Profile::SectionedTableFlow).unwrap();
+        for profile in [
+            Profile::Plain,
+            Profile::Direct,
+            Profile::FontSizes,
+            Profile::DirectFontFaces,
+            Profile::SectionedDirectFontFaces,
+            Profile::SectionedFontSizes,
+            Profile::StoryFontSizes,
+            Profile::CellFontSizes,
+        ] {
+            assert!(paragraph(&valid, profile).is_err());
+        }
+        for (props, inlines, message) in [
+            ("<w:jc w:val='left'/>", "", "duplicate w:jc"),
+            ("<w:numPr/>", "", "w:numPr"),
+            ("<w:tabs/>", "", "w:tabs"),
+            ("", "<w:r><w:tab/></w:r>", "w:tab"),
+            ("", "<w:r><w:t>A&#9;B</w:t></w:r>", "control character"),
+            (
+                "",
+                "<w:r><w:br w:type='page'/></w:r>",
+                "ordinary line breaks",
+            ),
+            (
+                "",
+                "<w:r><w:br w:type='column'/></w:r>",
+                "ordinary line breaks",
+            ),
+            ("", "<w:r><w:br w:clear='all'/></w:r>", "w:br w:clear"),
+            (
+                "",
+                "<w:r><w:footnoteReference w:id='1'/></w:r>",
+                "w:footnoteReference",
+            ),
+            ("", "<w:hyperlink/>", "w:hyperlink"),
+            ("", "<w:bookmarkStart/>", "w:bookmarkStart"),
+            ("", "<w:fldSimple/>", "w:fldSimple"),
+            (
+                "",
+                "<w:r><w:fldChar w:fldCharType='begin'/></w:r>",
+                "w:fldChar",
+            ),
+            ("", "<w:r><w:drawing/></w:r>", "w:drawing"),
+            ("", "<w:ins/>", "w:ins"),
+            ("", "<w:del/>", "w:del"),
+            ("", "<w:sdt/>", "w:sdt"),
+            (
+                "",
+                "<w:r><w:rPr><w:color w:val='AABBCC'/></w:rPr></w:r>",
+                "w:color",
+            ),
+            ("", "<w:r><w:rPr><w:u w:val='single'/></w:rPr></w:r>", "w:u"),
+        ] {
+            let invalid = parse(&format!("{align}{props}"), inlines);
+            let error = paragraph(&invalid, Profile::SectionedTableFlow).unwrap_err();
+            assert!(error.contains(message), "{props}{inlines}: {error}");
+        }
+    }
+
+    #[test]
+    fn justification_is_not_inherited_from_defaults_or_style_ancestors() {
+        let body = "<w:body><w:p><w:r><w:t>A B</w:t></w:r></w:p><w:sectPr/></w:body>";
+        let defaults = hyphenation_defaults("<w:jc w:val='both'/>");
+        let ancestor = "<w:style w:type='paragraph' w:styleId='Normal' w:default='1'>\
+            <w:basedOn w:val='Base'/></w:style>\
+            <w:style w:type='paragraph' w:styleId='Base'>\
+            <w:pPr><w:jc w:val='both'/></w:pPr></w:style>";
+        for styles in [defaults.as_str(), ancestor] {
+            let doc = hyphenation_document(body, styles, "");
+            let error = resolve_sectioned_table_flow(&doc, 768).unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains("w:pPr"), "{error}");
+        }
     }
 
     #[test]

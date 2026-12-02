@@ -198,6 +198,8 @@ impl LayoutSession {
     /// and retain their body slots.
     /// Eligible body rows support direct left, center, and right tab stops
     /// without leaders, fallback stops, or soft wrapping.
+    /// Direct `both` alignment on ordinary Latin body paragraphs expands
+    /// interior spaces on soft wraps only, without changing scalar offsets.
     /// Use [`PhysicalSnapshot::page_metrics`] to size each sheet independently.
     pub fn open_sized_section_pages(&mut self, bytes: &[u8]) -> Result<SectionedPages, String> {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;

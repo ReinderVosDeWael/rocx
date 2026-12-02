@@ -15,6 +15,10 @@ disables the paragraph cache and checks that `apply` and `cancel` still
 reuse unchanged wraps from the live draft in Rust, installed Python and Wasm.
 The separate size-aware layout fixture covers inherited and direct Latin
 sizes and preserves the existing paragraph style when exporting a draft.
+The [direct justification fixture pair](../crates/rocx-layout/tests/fixtures/justification.md)
+compares natural and justified soft wraps, scalar geometry, and exact
+neighbor-edit preview bytes. It uses `open_sized_section_pages` in Rust and
+installed Python and `openSizedSectionPages` in Wasm.
 The trailing page-break fixture also has an explicitly left-to-right `start`
 alignment variant. It uses the same sectioned openers and checks equivalent
 geometry, read-only break text, and exact preview bytes.

@@ -451,6 +451,11 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             continue;
         }
         let mut style = paragraph_style(paragraph, profile).map_err(contextualize)?;
+        if column_section.is_some() && style.align == FlowAlign::Justify {
+            return Err(contextualize(
+                "justification with two-column flow is unsupported".into(),
+            ));
+        }
         if column_section.is_some()
             && doc
                 .paragraph_numbering(&paragraph.anchor)
@@ -523,6 +528,27 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 .binary_search_by_key(&index, |&(body, _)| body)
                 .ok()
                 .map(|slot| trailing_page_breaks[slot].1);
+            if style.align == FlowAlign::Justify
+                && (!stops.is_empty()
+                    || !guarded.is_empty()
+                    || !ranges.is_empty()
+                    || !fields.is_empty()
+                    || note.is_some()
+                    || break_index.is_some()
+                    || !paragraph.inline_structure.iter().all(|node| {
+                        matches!(node, ImportedInlineNode::Run(run)
+                            if run.format == (RunFormat {
+                                size: run.format.size,
+                                ..RunFormat::default()
+                            }) && run.items.iter().all(|item| matches!(item,
+                                ImportedInline::Text(_)
+                                | ImportedInline::Break(BreakType::Line | BreakType::TextWrapping))))
+                    }))
+            {
+                return Err(contextualize(
+                    "justification requires ordinary sized text and line breaks".into(),
+                ));
+            }
             let ordinary_metrics;
             let mut paragraph_metrics = metrics;
             let inlines = if let Some(break_index) = break_index {
@@ -994,6 +1020,7 @@ fn paragraph_style(
         }
         (_, Some("center")) if profile != Profile::Plain => FlowAlign::Center,
         (_, Some("right")) if profile != Profile::Plain => FlowAlign::Right,
+        (Profile::Sectioned(_), Some("both")) => FlowAlign::Justify,
         (Profile::Plain, _) => return Err("unsupported paragraph alignment (expected left)".into()),
         (_, _) => {
             return Err("unsupported paragraph alignment (expected left, center, or right)".into());

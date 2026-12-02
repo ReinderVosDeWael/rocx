@@ -44,6 +44,7 @@ pub(crate) enum FlowAlign {
     Left,
     Center,
     Right,
+    Justify,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,6 +79,12 @@ impl FlowStyle {
 pub(crate) struct Widths {
     pub first: i32,
     pub rest: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Wrap {
+    widths: Widths,
+    justify: bool,
 }
 mod text;
 
@@ -207,7 +214,7 @@ struct Entry {
 }
 
 struct Wrapped {
-    widths: Widths,
+    wrap: Wrap,
     tabs: Box<[text::TabStop]>,
     lines: Arc<Vec<Line>>,
     cost: usize,
@@ -221,10 +228,10 @@ impl Entry {
             && self.sizes == sizes
     }
 
-    fn lines(&mut self, widths: Widths, tabs: &[text::TabStop]) -> Option<Arc<Vec<Line>>> {
+    fn lines(&mut self, wrap: Wrap, tabs: &[text::TabStop]) -> Option<Arc<Vec<Line>>> {
         let index = self.wraps.iter().position(|v| {
             v.as_ref()
-                .is_some_and(|v| v.widths == widths && &*v.tabs == tabs)
+                .is_some_and(|v| v.wrap == wrap && &*v.tabs == tabs)
         })?;
         self.wraps[..=index].rotate_right(1);
         Some(Arc::clone(&self.wraps[0].as_ref()?.lines))
@@ -232,7 +239,7 @@ impl Entry {
 
     fn remember(
         &mut self,
-        widths: Widths,
+        wrap: Wrap,
         tabs: &[text::TabStop],
         lines: &Arc<Vec<Line>>,
         budget: usize,
@@ -261,7 +268,7 @@ impl Entry {
         }
         self.wraps.rotate_right(1);
         self.wraps[0] = Some(Wrapped {
-            widths,
+            wrap,
             tabs: tabs.into(),
             lines: Arc::clone(lines),
             cost,
@@ -487,15 +494,25 @@ impl LayoutSession {
         width_for: impl Fn(usize) -> Result<Widths, String>,
         sizes: &[ParagraphSize],
     ) -> Result<(ParagraphGeometry, Reuse), String> {
-        self.paragraph_geometry_filtered(paragraphs, width_for, sizes, &[], &[], |_| {
-            ParagraphInput::Text
-        })
+        self.paragraph_geometry_filtered(
+            paragraphs,
+            |index| {
+                Ok(Wrap {
+                    widths: width_for(index)?,
+                    justify: false,
+                })
+            },
+            sizes,
+            &[],
+            &[],
+            |_| ParagraphInput::Text,
+        )
     }
 
     fn paragraph_geometry_filtered<'a>(
         &mut self,
         paragraphs: &[String],
-        width_for: impl Fn(usize) -> Result<Widths, String>,
+        wrap_for: impl Fn(usize) -> Result<Wrap, String>,
         sizes: &[ParagraphSize],
         tab_stops: &[Vec<text::TabStop>],
         face_slots: &[u8],
@@ -526,7 +543,12 @@ impl LayoutSession {
                     "paragraph {index}: unsupported text character U+0009 without direct tab stops"
                 ));
             }
-            let widths = width_for(index)?;
+            let wrap = wrap_for(index)?;
+            if wrap.justify && !tabs.is_empty() {
+                return Err(format!(
+                    "paragraph {index}: justification with tabs is unsupported"
+                ));
+            }
             let (default_size, spans) = sizes.get(index).map_or((self.size, &[][..]), |size| {
                 (size.default, size.spans.as_slice())
             });
@@ -538,7 +560,7 @@ impl LayoutSession {
                 .entries
                 .get_mut(&key)
                 .filter(|e| e.matches(text, default_size, spans, face_slot))
-                .and_then(|e| e.lines(widths, tabs))
+                .and_then(|e| e.lines(wrap, tabs))
             {
                 reuse.shaped_hits += 1;
                 reuse.line_hits += 1;
@@ -582,14 +604,16 @@ impl LayoutSession {
                     }
                 }
             };
-            let wrapped = if tabs.is_empty() {
-                text::wrap_widths(&entry.shaped, widths)
+            let wrapped = if wrap.justify {
+                text::wrap_justified(&entry.shaped, wrap.widths)
+            } else if tabs.is_empty() {
+                text::wrap_widths(&entry.shaped, wrap.widths)
             } else {
-                text::wrap_with_tabs(&entry.shaped, widths, tabs)
+                text::wrap_with_tabs(&entry.shaped, wrap.widths, tabs)
             };
             let wrapped = wrapped.map(Arc::new);
             if let Ok(lines) = &wrapped {
-                entry.remember(widths, tabs, lines, self.budget);
+                entry.remember(wrap, tabs, lines, self.budget);
             }
             if entry.cost <= self.budget {
                 while self.used > self.budget - entry.cost || self.entries.len() >= 8192 {

@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::{
     FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, Line, Page, ParagraphInput, ParagraphSize,
-    PlacedLine, SectionStart, Widths,
+    PlacedLine, SectionStart, Widths, Wrap,
 };
 use crate::{
     glyph_colors::{self, GlyphColorSpan},
@@ -1044,7 +1044,12 @@ impl LayoutSession {
         } else {
             self.paragraph_geometry_filtered(
                 paragraphs,
-                width_for,
+                |index| {
+                    Ok(Wrap {
+                        widths: width_for(index)?,
+                        justify: styles.get(index).align == FlowAlign::Justify,
+                    })
+                },
                 sizes.unwrap_or_default(),
                 tab_stops,
                 face_slots,
@@ -1820,7 +1825,7 @@ fn compose_page(
         let line_box = page.line_box(style, line == 0);
         let spare = (line_box.width() - width).max(0);
         let offset = match style.align {
-            FlowAlign::Left => 0,
+            FlowAlign::Left | FlowAlign::Justify => 0,
             FlowAlign::Center => spare / 2,
             FlowAlign::Right => spare,
         };
