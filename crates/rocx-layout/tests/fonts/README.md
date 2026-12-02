@@ -1,6 +1,6 @@
 # Layout test fonts
 
-Both fonts are fixture data only. Tests supply the pinned bytes; no system
+These fonts are fixture data only. Tests supply the pinned bytes; no system
 font lookup is required.
 
 ## DejaVu Sans
@@ -63,3 +63,15 @@ HarfBuzz 10.2.0 shaped the following probes with default features:
 An independent Pillow/FreeType rendering of `A` at 72 px on an identical
 baseline differed at 637 pixels. Use `fi` within one shape span versus
 `f` and `i` in separately shaped spans to exercise keep/split behavior.
+
+## Synthetic English localization witness (#45)
+
+`EnglishWitness.ttf` is a 1,044-byte, repository-generated fixture, not
+derived from any real font. Its Latin `ENG` LangSys has an exclusive
+`locl` feature substituting glyph 3 (advance 1,000) for the default glyph 2
+(advance 500) on ASCII `A`, at 1,000 units per em. The outline also changes.
+Generate or verify it with
+[`generate_named_language.py`](../fixtures/generate_named_language.py)
+using fontTools 4.63.0 and python-docx 1.2.0.
+
+SHA-256: `0c5e0d071b157c77a5269b3efe415061cc32f946eca08d8cbbf3719391f0eedb`.

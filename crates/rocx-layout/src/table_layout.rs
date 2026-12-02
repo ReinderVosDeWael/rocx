@@ -732,10 +732,7 @@ mod tests {
             space_after: 0,
         };
         let sections = [SectionPages::next(3, spec)];
-        let size = ParagraphSize {
-            default: 768,
-            spans: Vec::new(),
-        };
+        let size = ParagraphSize::uniform(768);
         let sizes = [size.clone(), size.clone(), size.clone()];
         let styles = [FlowStyle::default(); 3];
         let text = ["Before", "", "After"].map(str::to_string);
@@ -829,10 +826,7 @@ mod tests {
             space_after: 0,
         };
         let sections = [SectionPages::next(3, page)];
-        let size = ParagraphSize {
-            default: 768,
-            spans: Vec::new(),
-        };
+        let size = ParagraphSize::uniform(768);
         let sizes = [size.clone(), size.clone(), size.clone()];
         let styles = [FlowStyle::default(); 3];
         let text = ["Before", "", "After"].map(str::to_string);
@@ -906,10 +900,7 @@ mod tests {
                 space_after: 0,
             },
         )];
-        let sizes = std::array::from_fn::<_, 3, _>(|_| ParagraphSize {
-            default: 768,
-            spans: Vec::new(),
-        });
+        let sizes = std::array::from_fn::<_, 3, _>(|_| ParagraphSize::uniform(768));
         let styles = [FlowStyle::default(); 3];
         let text = ["Before", "", "After"].map(str::to_string);
         let layout = |session: &mut LayoutSession, input: &TableInput| {
@@ -961,10 +952,7 @@ mod tests {
     fn split_input() -> TableInput {
         let cell = |text: &str| CellInput {
             text: text.into(),
-            size: ParagraphSize {
-                default: 768,
-                spans: Vec::new(),
-            },
+            size: ParagraphSize::uniform(768),
             has_other_run_sizes: false,
             width: 3000,
             row_span: 1,
@@ -999,10 +987,7 @@ mod tests {
             space_after: 0,
         };
         let sections = [SectionPages::next(3, page)];
-        let size = ParagraphSize {
-            default: 768,
-            spans: Vec::new(),
-        };
+        let size = ParagraphSize::uniform(768);
         let sizes = [size.clone(), size.clone(), size];
         let styles = [FlowStyle::default(); 3];
         let text = ["Before", "", "After"].map(str::to_string);

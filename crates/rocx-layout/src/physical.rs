@@ -2006,10 +2006,7 @@ mod tests {
     }
 
     fn uniform_size(size: i32) -> ParagraphSize {
-        ParagraphSize {
-            default: size,
-            spans: Vec::new(),
-        }
+        ParagraphSize::uniform(size)
     }
 
     fn spec(content_height: i32) -> PageSpec {
@@ -2042,12 +2039,7 @@ mod tests {
             ..crate::SectionPages::next(text.len(), page)
         }];
         let styles = [FlowStyle::default(); 5];
-        let sizes = [const {
-            ParagraphSize {
-                default: SIZE,
-                spans: Vec::new(),
-            }
-        }; 5];
+        let sizes = [const { ParagraphSize::uniform(SIZE) }; 5];
         let lay = |engine: &mut LayoutSession, text: &[String]| {
             engine
                 .layout_sectioned_pages(text, &sections, &styles, &sizes)
@@ -2992,6 +2984,7 @@ mod tests {
             uniform_size(SIZE),
             ParagraphSize {
                 default: SIZE,
+                language: None,
                 spans: vec![
                     SizeSpan { end: 2, size: SIZE },
                     SizeSpan {
@@ -3336,6 +3329,7 @@ mod tests {
         let sizes = [
             ParagraphSize {
                 default: LARGE_SIZE,
+                language: None,
                 spans: vec![
                     SizeSpan { end: 1, size: SIZE },
                     SizeSpan {

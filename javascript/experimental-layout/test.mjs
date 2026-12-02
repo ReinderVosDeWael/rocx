@@ -2172,6 +2172,50 @@ test("unused inherited complex sizes match native geometry, hits, ink and export
   }
 });
 
+test("inherited English reaches cached shaping, body and header ink, and exact export", async () => {
+  const readVariant = suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-named-language-${suffix}.docx`, import.meta.url));
+  const readFont = name => readFile(new URL(`../../crates/rocx-layout/tests/fonts/${name}.ttf`, import.meta.url));
+  const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", await readFont("EnglishWitness"),
+    "Layout Alternate", await readFont("NotoSans-subset"), fixture.fontSize);
+  try {
+    for (const [index, suffix] of ["control", "defaults", "style", "control"].entries()) {
+      const source = session.openDirectFontSectionPages(await readVariant(suffix));
+      const geometry = source.geometry();
+      const native = fixture.namedLanguage[index];
+      try {
+        checkPhysical(geometry, native.snapshot, index + 1);
+        for (const [page, expected] of native.pages.entries()) {
+          assert.equal(session.paintPageSvg(geometry, page), expected.svg);
+          const { geometry: layer } = geometry.pageStory(page, "header");
+          assert.deepEqual(unpack(layer), expected.header.rows.map(({ paragraph, line }) => ({
+            paragraph, line, geometry: expected.header.layout.paragraphs[paragraph][line],
+          })));
+          const [, , x, top] = layer.rows;
+          assert.equal(geometry.hitTest(page, x, top), undefined);
+          assert.equal(geometry.pageStory(page, "footer"), undefined);
+        }
+        const caret = geometry.caretBox({ paragraph: 0, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    for (const [suffix, diagnostic] of [
+      ["dormant-language", /section 0 footer word\/footer1\.xml: .*inherited w:lang requires exactly/],
+      ["dormant-script", /section 0 footer word\/footer1\.xml: .*U\+05D0: inherited w:lang requires printable ASCII/],
+      ["hyphenation", /unsupported active setting w:autoHyphenation/],
+    ]) {
+      const bytes = await readVariant(suffix);
+      assert.throws(() => session.openDirectFontSectionPages(bytes), diagnostic);
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("a margin-story color boundary cannot cut a shaped cluster", async () => {
   const input = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-story-color-cluster-cut.docx", import.meta.url));

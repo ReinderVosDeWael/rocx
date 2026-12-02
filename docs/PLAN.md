@@ -774,6 +774,25 @@ tests, 11 focused Rust 1.88 tests, Clippy, installed CPython 3.15.2 parity
 and 79 Node 26.13.1/Wasm cases. All six fixtures and both ASCII previews
 passed independent Transitional schema and OPC validation.
 
+On base #154 `5401c3a`, the [#45 inherited language checkpoint](CATALOG-LAYOUT-AUDIT.md#named-inherited-language-checkpoint-45)
+passes the exact catalog `w:lang` tuple's active `en-US` to Latin Rustybuzz
+shaping and keys the paragraph shape and wraps by language. It applies only
+to affected printable-ASCII paragraphs in the named sectioned body and
+primary-face stories. The synthetic English `locl` witness changes glyph
+IDs, widths, wraps, hits and header ink; test dormant stories, direct and
+unknown languages, non-ASCII and unsuppressed auto-hyphenation as rejections.
+The five unchanged catalogs now first reject `styles: unsupported w:rFonts
+attribute w:asciiTheme` in the named opener; the sized guard is unchanged.
+Keep theme resolution, exact Cambria resources and metrics, and richer
+story contents separate. No catalog opens and no face substitution is used.
+Local verification passed 139 bridge-enabled core tests, 260 layout and
+renderer tests, 80 Node 26.13.1/Wasm cases, and focused installed CPython
+3.15.2 geometry, diagnostic and exact preview parity. All six fixture
+inputs and the English-default preview passed Transitional schema and OPC
+validation.
+The integration base is revised #157 `e682f717`: keep its uniform implicit
+row splitting and grouped parity report alongside the language witness.
+
 Forgejo [#13](http://forgejo.home/reinder/rocx/issues/13), on the exact
 `dca9f42` integration base: the untouched single-column export first rejects
 inherited `w:rFonts` in the sized section opener and logical `start` alignment

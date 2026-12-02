@@ -269,8 +269,12 @@ and compare the Writer-derived probe to its Latin-only control.
 The named sectioned body and primary-face margin routes may retain a
 well-formed inherited `w:szCs` only with this same printable-ASCII proof.
 Check every referenced story, not just the variants painted at open.
-Continue to reject direct complex-script sizes, `w:lang`, themes, and
-forced script modes; do not apply any complex-script metrics.
+Do not apply any complex-script metrics. On these same printable-ASCII
+paths, admit the exact inherited catalog `w:lang` tuple (`en-US`, `en-US`,
+`ar-SA`), apply the active Latin language at shaping time, and key cached
+shapes and wraps by language. Keep other language declarations, direct
+complex-script sizes, themes, and forced script modes guarded. No proofing
+UI or dictionary hyphenation is added.
 
 For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
 break-only run after ordinary text sets the existing physical break

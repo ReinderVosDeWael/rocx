@@ -174,10 +174,7 @@ mod tests {
         )];
         let text = ["Before", "", "After"].map(str::to_string);
         let styles = [FlowStyle::default(); 3];
-        let sizes = [0; 3].map(|_| ParagraphSize {
-            default: 768,
-            spans: Vec::new(),
-        });
+        let sizes = [0; 3].map(|_| ParagraphSize::uniform(768));
         let mut images = [ImageInput {
             body_index: 1,
             width: 2560,

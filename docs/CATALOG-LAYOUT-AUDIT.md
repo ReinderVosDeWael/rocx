@@ -443,6 +443,59 @@ fonts or Cambria metrics. The sized opening still rejects inherited
 hosts with the unchanged downloads, pass `--wasm-glue /path/to/rocx.js`
 to `tools/probe_catalog_fonts.py` in the environment below.
 
+## Named inherited language checkpoint (#45)
+
+The read-only probe on #154 base `5401c3a` verifies the exact `w:lang` tuple
+shown above in both style catalogs of all five inputs, and checks the main
+part and every relationship-selected header/footer, including the dormant
+first variants. There is no direct language override, forced script or
+special script wrap markup. Their `w:t` text is printable ASCII, even
+inside richer inlines that the named opener still rejects. There is no
+`w:autoHyphenation` setting or custom East Asian line-break settings.
+`w:themeFontLang` is a separate theme-selection input, not a run-language
+override; the theme is not resolved here.
+
+`w:lang` identifies languages for spell/grammar checking by script. This
+engine does not run proofing, show its marks or consult a dictionary.
+It does use the explicit active Latin language (`en-US`) with fixed LTR
+Latin script in Rustybuzz 0.20.1; its English `ENG` language system can
+select localized outlines, advances and clusters. East Asian and bidi
+values are inactive only under the existing printable-ASCII and no
+forced-script guards. The supported declaration is the exact tuple from
+relationship-selected document defaults or selected paragraph-style
+ancestry; there is no locale inference or face substitution. Alternate
+languages, partial/malformed declarations, direct `w:lang`, and ineligible
+script text reject, including in dormant referenced stories.
+
+Wrap policy is unchanged: prefer ASCII spaces, with a safe shaped-cluster
+boundary for an overlong word, and no inserted hyphens. Those boundaries
+and advances are taken from the localized shape; unsuppressed active
+automatic hyphenation still rejects. This is not evidence of matching
+Word's default line-break or proofing behavior.
+
+The [independent fixture generator](../crates/rocx-layout/tests/fixtures/generate_named_language.py)
+builds a synthetic Latin `locl` face and identical-package controls that
+differ only in the style payload. At a 4,608-unit width the untagged
+paragraph and header fit on one 3,840-unit row; the explicit tuple selects
+a wider English glyph (ID 3 instead of 2) and both layers wrap at scalar
+offsets 4 and 8. The body hit/caret shifts by 384 units after the first
+letter. Tests also check empty rows, ordinary line breaks, cold and warm
+reuse without aliasing the untagged shape, inert story hits, and exact
+preview exports. The negative inputs reject active Turkish in a selected
+dormant footer style even over English defaults, Hebrew in a dormant
+English footer, and active dictionary hyphenation. Replay the fixtures
+with `python-docx==1.2.0` and `fonttools==4.63.0`, then run
+`cargo test --locked -p rocx-layout
+--test inherited_language`; the native/Wasm and installed Python
+consumer suites exercise the same fixtures.
+
+The five untouched archives retain the SHA-256 values above. The named
+opener now rejects `styles: unsupported w:rFonts attribute w:asciiTheme`
+in all five; the sized opener still rejects
+`styles: unsupported inherited run property w:rFonts`. They publish no
+geometry or paint. This advances the diagnostic only, not theme routing,
+Cambria admission or metrics, or support for the original rich stories.
+
 ## Reproduce
 
 Use the versions in `.python-version` and `.nvmrc`, stable Rust with

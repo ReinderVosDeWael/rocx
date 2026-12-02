@@ -1,9 +1,9 @@
 use std::mem::size_of;
 
-use rustybuzz::{Direction, Face, UnicodeBuffer};
+use rustybuzz::{Direction, Face, Language, UnicodeBuffer};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{Caret, Glyph, Line, SizeSpan, Widths};
+use crate::{Caret, Glyph, LatinLanguage, Line, SizeSpan, Widths};
 
 #[derive(Debug)]
 pub(crate) struct Shaped {
@@ -119,20 +119,24 @@ pub(crate) fn shape_sized(
     default_size: i32,
     spans: &[SizeSpan],
 ) -> Result<Shaped, String> {
-    shape_sized_with_tabs(text, font, default_size, spans, false)
+    shape_with_properties(text, font, default_size, spans, false, None)
 }
 
-pub(crate) fn shape_sized_with_tabs(
+pub(crate) fn shape_with_properties(
     text: &str,
     font: &[u8],
     default_size: i32,
     spans: &[SizeSpan],
     allow_tabs: bool,
+    language: Option<LatinLanguage>,
 ) -> Result<Shaped, String> {
     if default_size <= 0 {
         return Err("font size must be positive".into());
     }
     let face = Face::from_slice(font, 0).ok_or("invalid font face at index 0")?;
+    let language = language.map(|language| match language {
+        LatinLanguage::EnUs => "en-US".parse::<Language>().expect("static nonempty tag"),
+    });
     let mut scalar_count = 0;
     for ch in text.chars() {
         if !(supported(ch) || allow_tabs && ch == '\t') {
@@ -151,7 +155,14 @@ pub(crate) fn shape_sized_with_tabs(
     let mut start = 0;
     let mut parts = text.split('\n').peekable();
     while let Some(part) = parts.next() {
-        let (line, end) = shape_hard_line(part, start, &face, default_size, &mut spans)?;
+        let (line, end) = shape_hard_line(
+            part,
+            start,
+            &face,
+            default_size,
+            &mut spans,
+            language.as_ref(),
+        )?;
         hard_lines.push(line);
         if parts.peek().is_some() {
             start = next_scalar(end)?;
@@ -226,6 +237,7 @@ fn shape_hard_line(
     face: &Face<'_>,
     default_size: i32,
     spans: &mut &[SizeSpan],
+    language: Option<&Language>,
 ) -> Result<(HardLine, u32), String> {
     let mut graphemes = Vec::new();
     let mut end = start;
@@ -296,7 +308,7 @@ fn shape_hard_line(
             continue;
         }
         let run_end = runs.peek().map_or(end, |next| next[0].start);
-        pen = shape_run(&mut line, face, run, run_end, previous, pen)?;
+        pen = shape_run(&mut line, face, run, run_end, previous, pen, language)?;
         previous = run.last();
     }
     line.breaks.push(Break {
@@ -335,6 +347,7 @@ fn shape_run<'a>(
     end: u32,
     mut previous: Option<&'a Grapheme<'a>>,
     mut pen: i128,
+    language: Option<&Language>,
 ) -> Result<i128, String> {
     let start = run[0].start;
     let font_size = run[0].size;
@@ -347,6 +360,9 @@ fn shape_run<'a>(
     }
     buffer.set_direction(Direction::LeftToRight);
     buffer.set_script(rustybuzz::script::LATIN);
+    if let Some(language) = language {
+        buffer.set_language(language.clone());
+    }
     let output = rustybuzz::shape(face, &[], buffer);
     let infos = output.glyph_infos();
     let positions = output.glyph_positions();
@@ -816,7 +832,7 @@ mod tests {
                 alignment: TabAlignment::Right,
             },
         ];
-        let shaped = shape_sized_with_tabs("A\t\tB\t", FONT, SIZE, &[], true).unwrap();
+        let shaped = shape_with_properties("A\t\tB\t", FONT, SIZE, &[], true, None).unwrap();
         let lines = wrap_with_tabs(
             &shaped,
             Widths {
@@ -833,7 +849,7 @@ mod tests {
             assert_eq!(lines[0].carets[offset].x, x);
         }
 
-        let shaped = shape_sized_with_tabs("A\tB", FONT, SIZE, &[], true).unwrap();
+        let shaped = shape_with_properties("A\tB", FONT, SIZE, &[], true, None).unwrap();
         let error = wrap_with_tabs(
             &shaped,
             Widths {
@@ -850,7 +866,7 @@ mod tests {
     fn decimal_tabs_reject_unqualified_fields_gaps_and_wrapping() {
         let layout = |text: &str, position, width| {
             wrap_with_tabs(
-                &shape_sized_with_tabs(text, FONT, SIZE, &[], true).unwrap(),
+                &shape_with_properties(text, FONT, SIZE, &[], true, None).unwrap(),
                 Widths {
                     first: width,
                     rest: width,

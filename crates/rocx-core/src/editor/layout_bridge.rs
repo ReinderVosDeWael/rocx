@@ -123,11 +123,19 @@ impl Profile {
     }
 }
 
-/// Effective sizes of eligible runs in paragraph order, in 1/64 point.
+/// Active inherited Latin language in the guarded named-face profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LatinLanguage {
+    EnUs,
+}
+
+/// Effective sizes of eligible runs in paragraph order, in 1/64 point,
+/// and the paragraph-wide shaping language when explicitly resolved.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedParagraphSizes {
     pub default_size: i32,
     pub run_sizes: Vec<i32>,
+    pub language: Option<LatinLanguage>,
 }
 
 /// Check direct layout markup and resolve the guarded Latin font-size cascade.

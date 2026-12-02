@@ -54,6 +54,8 @@ pub fn resolve_sectioned_direct_font_faces(
 /// Apply each paragraph's effective spacing, if present, only to body flow.
 /// Inherited complex-script sizes are validated but unused in the guarded
 /// printable-ASCII paragraphs; the Latin size cascade is unchanged.
+/// For the guarded inherited language tuple, callers must shape those
+/// paragraphs using the resolved Latin language, not ignore the declaration.
 pub fn resolve_sectioned_direct_font_flow(
     doc: &ImportedDocument,
     baseline: i32,
@@ -129,11 +131,13 @@ pub(super) fn resolve_paragraph<'a>(
         let (sizes, inherited) = resolver.paragraph_with_inherited_face(paragraph, location)?;
         (sizes, inherited, None)
     };
-    if inherited.has_inactive_slots || inherited.has_complex_size {
+    if inherited.has_inactive_slots || inherited.has_complex_size || sizes.language.is_some() {
         let property = if inherited.has_inactive_slots {
             "inherited non-Latin font slots require"
-        } else {
+        } else if inherited.has_complex_size {
             "inherited w:szCs requires"
+        } else {
+            "inherited w:lang requires"
         };
         verify_ascii_text(paragraph, property).map_err(unsupported)?;
     }
@@ -182,7 +186,8 @@ fn latin_pair(fonts: &Node) -> std::result::Result<&str, String> {
 
 fn verify_ascii_text(paragraph: &Node, property: &str) -> std::result::Result<(), String> {
     // The raw profile excludes script-forcing run and paragraph-mark
-    // formatting. Printable ASCII therefore selects the Latin face and size.
+    // formatting. Printable ASCII selects only the Latin face, size and
+    // language; the East Asian and bidi language slots are not consulted.
     // Ordinary line breaks and empty rows do not contribute script text.
     // Do not guess routing for any other text, even if the font covers it.
     for run in paragraph.elements().filter(|node| node.name == "w:r") {
@@ -660,7 +665,7 @@ mod tests {
         for (properties, expected) in [
             (
                 format!("{size}<w:lang w:bidi='ar-SA'/>"),
-                "unsupported inherited run property w:lang",
+                "inherited w:lang requires exactly",
             ),
             (
                 format!("{size}<w:cs/>"),
@@ -699,6 +704,79 @@ mod tests {
             )
             .unwrap_err();
             assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn inherited_language_is_an_exact_named_section_contract() {
+        use super::super::LatinLanguage;
+
+        let body = "<w:p><w:r><w:t>A</w:t></w:r></w:p>";
+        let lang = "<w:lang w:val='en-US' w:eastAsia='en-US' w:bidi='ar-SA'/>";
+        let defaults = |properties: &str| {
+            format!(
+                "<w:docDefaults><w:rPrDefault><w:rPr>{properties}</w:rPr></w:rPrDefault></w:docDefaults>"
+            )
+        };
+        let doc = document(body, &defaults(lang));
+        assert_eq!(
+            resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap()[0]
+                .sizes
+                .language,
+            Some(LatinLanguage::EnUs)
+        );
+        for result in [
+            resolve_direct_font_faces(&doc, 768, "Primary").map(|_| ()),
+            super::super::resolve_font_sizes(&doc, 768).map(|_| ()),
+            super::super::resolve_sectioned_font_sizes(&doc, 768).map(|_| ()),
+        ] {
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("unsupported inherited run property w:lang")
+            );
+        }
+        for (markup, expected) in [
+            (format!("{lang}{lang}"), "duplicate w:lang"),
+            (lang.replace("en-US", "en-GB"), "requires exactly"),
+            (lang.replace("en-US", "en-us"), "requires exactly"),
+            (lang.replace(" w:eastAsia='en-US'", ""), "requires exactly"),
+            (lang.replace("ar-SA", "he-IL"), "requires exactly"),
+            (lang.replace("/>", " w:extra='1'/>"), "attribute w:extra"),
+            (
+                lang.replace("/>", "><w:r/></w:lang>"),
+                "unsupported w:r in w:lang",
+            ),
+        ] {
+            let doc = document(body, &defaults(&markup));
+            let error = resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+        let direct = body.replace("<w:t>", &format!("<w:rPr>{lang}</w:rPr><w:t>"));
+        for (body, expected) in [
+            (direct, "unsupported w:lang"),
+            (
+                body.replace("<w:t>", "<w:rPr><w:cs/></w:rPr><w:t>"),
+                "unsupported w:cs",
+            ),
+            (
+                body.replace(">A<", ">é<"),
+                "inherited w:lang requires printable ASCII",
+            ),
+            (
+                body.replace(">A<", ">\u{ad}<"),
+                "inherited w:lang requires printable ASCII",
+            ),
+        ] {
+            let error = resolve_sectioned_direct_font_faces(
+                &document(&body, &defaults(lang)),
+                768,
+                "Primary",
+            )
+            .unwrap_err();
             assert!(error.to_string().contains(expected), "{error}");
         }
     }

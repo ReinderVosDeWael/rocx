@@ -14,9 +14,9 @@ TESTS = Path(__file__).resolve().parent
 FONT = TESTS / "fonts/DejaVuSans-subset.ttf"
 
 
-def native_output(target, example, *args):
+def native_output(target, example, *args, font=FONT):
     return subprocess.check_output(
-        ["cargo", "run", "--quiet", "--locked", "-p", "rocx-layout", "--example", example, "--", FONT, *args],
+        ["cargo", "run", "--quiet", "--locked", "-p", "rocx-layout", "--example", example, "--", font, *args],
         cwd=TESTS.parents[2],
         env={**os.environ, "CARGO_TARGET_DIR": target},
     )
@@ -192,6 +192,7 @@ def check(args, target):
         check_named_page_stories(target)
         check_named_inherited_spacing(target)
         check_named_script_size(target)
+        check_named_language(target)
         check_justification(target)
         check_trailing_inline_break(session, target)
         check_keep_next(session, target)
@@ -2088,6 +2089,56 @@ def check_named_script_size(target):
         path = fixture(suffix)
         expected = json.loads(native_output(
             target, "direct_font_pages", alternate, path, "--sectioned-diagnostic",
+        ))
+        assert expect_value_error(session.open_direct_font_section_pages, path.read_bytes()) == expected
+
+
+def check_named_language(target):
+    from docx import Document
+
+    font = TESTS / "fonts" / "EnglishWitness.ttf"
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        "Layout Primary", font.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+
+    def fixture(suffix):
+        return TESTS / "fixtures" / f"physical-named-language-{suffix}.docx"
+
+    for suffix in ("control", "defaults", "style", "control"):
+        path = fixture(suffix)
+        source = path.read_bytes()
+        opened = session.open_direct_font_section_pages(source)
+        geometry = opened.geometry
+        rows = json.loads(native_output(target, "direct_font_pages", alternate, path, "--sectioned", font=font))
+        stories = json.loads(native_output(
+            target, "direct_font_pages", alternate, path, "--sectioned-stories", font=font,
+        ))
+        assert geometry.page_count == len(rows)
+        for page, expected in enumerate(rows):
+            assert [row + [geometry.paragraph_font_slot(row[0]["paragraph"])]
+                    for row in json.loads(geometry.page_json(page))] == expected
+            story = json.loads(geometry.page_story_json(page, "header"))
+            assert story["rows"] == stories[page]["header"]["rows"]
+            assert story["layout"]["paragraphs"] == stories[page]["header"]["layout"]["paragraphs"]
+            row = story["rows"][0]
+            assert geometry.hit_test(page, row["x"], row["top"]) is None
+        caret = geometry.caret_box(0, 2, downstream=True)
+        assert geometry.hit_test(caret.page, caret.x, caret.top) == (0, 2)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(
+            target, "direct_font_pages", alternate, path, "--sectioned-language-edit", font=font,
+        )
+        assert Document(BytesIO(edited)).paragraphs[0].text == "AA!A AAA AAA"
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert set(before.namelist()) == set(after.namelist())
+            assert {p for p in before.namelist() if before.read(p) != after.read(p)} == {
+                "word/document.xml"
+            }
+    for suffix in ("dormant-language", "dormant-script", "hyphenation"):
+        path = fixture(suffix)
+        expected = json.loads(native_output(
+            target, "direct_font_pages", alternate, path, "--sectioned-diagnostic", font=font,
         ))
         assert expect_value_error(session.open_direct_font_section_pages, path.read_bytes()) == expected
 

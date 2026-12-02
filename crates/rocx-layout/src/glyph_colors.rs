@@ -149,10 +149,7 @@ mod tests {
             },
         )];
         let styles = [FlowStyle::default()];
-        let sizes = [ParagraphSize {
-            default: 768,
-            spans: Vec::new(),
-        }];
+        let sizes = [ParagraphSize::uniform(768)];
         let face = include_bytes!("../tests/fonts/DejaVuSans-subset.ttf");
         let mut session = LayoutSession::new(face.to_vec(), 768).unwrap();
         let mut colors = [vec![ColorSpan {

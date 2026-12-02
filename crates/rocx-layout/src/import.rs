@@ -460,10 +460,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 underlines.push(Vec::new());
                 tab_stops.push(Vec::new());
                 links.push(Vec::new());
-                sizes.push(ParagraphSize {
-                    default: baseline,
-                    spans: Vec::new(),
-                });
+                sizes.push(ParagraphSize::uniform(baseline));
                 draft_sizes.push(baseline);
                 styles.push(FlowStyle::default());
                 continue;
@@ -513,10 +510,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             underlines.push(Vec::new());
             tab_stops.push(Vec::new());
             links.push(Vec::new());
-            sizes.push(ParagraphSize {
-                default: baseline,
-                spans: Vec::new(),
-            });
+            sizes.push(ParagraphSize::uniform(baseline));
             draft_sizes.push(baseline);
             styles.push(FlowStyle::default());
             continue;
@@ -599,6 +593,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             ordinary_metrics = ResolvedParagraphSizes {
                 default_size: sizes.default_size,
                 run_sizes: sizes.run_sizes[..break_index].to_vec(),
+                language: sizes.language,
             };
             paragraph_metrics = Some(&ordinary_metrics);
             text
@@ -1729,6 +1724,7 @@ fn project_body_runs(
         ParagraphSize {
             default: metrics.default_size,
             spans,
+            language: metrics.language,
         }
     });
     Ok((text, size))

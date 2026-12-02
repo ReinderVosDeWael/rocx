@@ -185,6 +185,7 @@ impl Session {
     /// Open ordinary body paragraphs across NextPage sections with the session's named faces.
     /// Guarded inherited spacing applies only to the body.
     /// Read-only header/footer variants must resolve to the primary face.
+    /// The guarded inherited language tuple applies English shaping to printable ASCII.
     fn open_direct_font_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
         self.0
             .open_direct_font_section_pages(docx)

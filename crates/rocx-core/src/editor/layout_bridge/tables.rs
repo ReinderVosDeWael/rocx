@@ -1405,7 +1405,8 @@ mod tests {
             projected.tables[0].rows[0][0],
             ResolvedParagraphSizes {
                 default_size: 640,
-                run_sizes: vec![640, 960]
+                run_sizes: vec![640, 960],
+                language: None,
             },
         );
         assert_eq!(projected.tables[0].rows[0][1].run_sizes, [768]);

@@ -426,6 +426,7 @@ fn main() {
         .as_slice(),
     ]
     .map(|input| named_story_fixture(font.clone(), font_size, input, 8));
+    let named_language = named_language_fixture(font_size);
     let inline_break = trailing_page_break_fixture(font.clone(), font_size);
     let justification = justification_fixture(font.clone(), font_size);
     let borders = {
@@ -563,6 +564,7 @@ fn main() {
             "namedSpacing": named_spacing,
             "namedSpacingControl": named_spacing_control,
             "namedScriptSizes": named_script_sizes,
+            "namedLanguage": named_language,
             "inlineBreak": inline_break,
             "justification": justification,
             "keepNext": keep_next,
@@ -1579,6 +1581,41 @@ fn named_story_fixture(font: Vec<u8>, font_size: i32, input: &[u8], edit: usize)
             offset: 2,
         },
     )
+}
+
+fn named_language_fixture(font_size: i32) -> [Value; 4] {
+    let control = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-named-language-control.docx"
+    );
+    let mut session = LayoutSession::with_direct_fonts(
+        "Layout Primary".into(),
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/EnglishWitness.ttf").to_vec(),
+        "Layout Alternate".into(),
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf").to_vec(),
+        font_size,
+    )
+    .unwrap();
+    [
+        control.as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-language-defaults.docx"
+        ),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-language-style.docx"
+        ),
+        control,
+    ]
+    .map(|input| {
+        let opened = session.open_direct_font_section_pages(input).unwrap();
+        story_result(
+            &session,
+            &opened,
+            TextPoint {
+                paragraph: 0,
+                offset: 2,
+            },
+        )
+    })
 }
 
 fn story_result(session: &LayoutSession, source: &SectionedPages, edit: TextPoint) -> Value {

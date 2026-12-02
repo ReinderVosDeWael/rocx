@@ -277,9 +277,18 @@ document defaults or selected paragraph-style ancestry when every affected
 body or referenced story paragraph stays within that printable-ASCII guard.
 Only the Latin size (`w:sz`) contributes to geometry and ink. This also
 checks dormant story variants. Direct `w:szCs`, complex-script text,
-run language (`w:lang`), theme fonts and forced-script formatting do not
-gain support. Source-bound previews preserve the inherited declarations;
-reopening the edited document checks eligibility again.
+theme fonts and forced-script formatting remain unsupported.
+
+`open_direct_font_section_pages` (Rust and Python) /
+`openDirectFontSectionPages` (JavaScript) also accepts the exact inherited
+`w:lang` tuple `w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"` from
+document defaults or selected paragraph-style ancestry under that same
+script guard. The body and primary-face story shaper use explicit English,
+so a face's OpenType localization can change glyphs, widths and wrapping.
+There is no proofing or dictionary hyphenation; unsuppressed automatic
+hyphenation, other language declarations and direct `w:lang` reject.
+Source-bound previews preserve inherited declarations; reopening the
+edited document checks eligibility again.
 
 Text headers and footers are separate paint layers for sectioned openings.
 Paragraphs wrap at the effective section's content width, and each line
