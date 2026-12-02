@@ -1,5 +1,21 @@
 # Active plan — editing existing DOCX files
 
+## Forgejo layout merge queue
+
+The 19-PR wave from [#124](http://forgejo.home/reinder/rocx/pulls/124)
+through [#142](http://forgejo.home/reinder/rocx/pulls/142) landed in order
+on `main`, ending at `ecb2cf8`. PR #124 unblocked when the
+[Python rerun and verification aggregate](http://forgejo.home/reinder/rocx/actions/runs/941)
+passed. Before each fast-forward, the exact base/head pair passed Forgejo's
+Verification, Documentation, Installed MCP, and Packed JavaScript PR gates.
+The [final push verification](http://forgejo.home/reinder/rocx/actions/runs/1133)
+is separate from those PR checks.
+
+This closes the merge wave, not the layout coverage gates. In particular,
+the Writer kerning witness in #142 did not change admission; keep the
+inherited `w:kern` guard until effective threshold behavior is qualified.
+Historical GitHub PRs are unchanged.
+
 ## Core crate directory move
 
 Track the [crate move (#58)](http://forgejo.home/reinder/rocx/issues/58)
@@ -678,8 +694,9 @@ native/Wasm SVG. Strict TypeScript passed before integration. The combined
 #120 candidate keeps justification separate from gutter line numbering,
 even on a suppressed row, and from two-column flow. Rust 1.88 bridge and
 focused justification, line-numbering, equal-column, and fixed-grid table
-tests passed on the combined tree. Combined consumer qualification remains
-in hosted CI.
+tests passed on the combined tree. Combined consumer qualification passed
+on [Forgejo PR #124](http://forgejo.home/reinder/rocx/pulls/124), which
+landed at `42181ce`.
 
 [Direct bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51)
 start with nonempty, disjoint pairs in one sectioned body paragraph.
