@@ -28,9 +28,8 @@ def main():
     parser.add_argument("grid_json", nargs="?", type=Path, help="Compare a pre-generated fixed-grid result")
     args = parser.parse_args()
     if args.native:
-        # Independent installed-consumer qualification. Different rustc
-        # versions can otherwise reuse the root cdylib's unhashed rocx.rlib
-        # across nested workspace builds (#96). One scratch for all oracles.
+        # Independent installed-consumer qualification: don't reuse checkout
+        # artifacts for the native oracle. One scratch for all examples.
         preferred = Path("/tmp/opencode")
         with tempfile.TemporaryDirectory(prefix="rocx-layout-oracles.", dir=preferred if preferred.is_dir() else None) as target:
             check(args, target)

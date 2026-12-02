@@ -122,6 +122,14 @@ jobs:
             for page in 0 1; do
               cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-multiple-footnotes-spill.docx" "$page" > "$scratch/spilled-notes-$page.svg"
             done
+            for spec in fixed-grid-table:3 horizontal-table-span:2 vertical-table-merge:3 repeated-table-headers:4 table-row-fragments:2 renderer-table-layers:1; do
+              scene=${spec%:*}
+              page=0
+              while [ "$page" -lt "${spec#*:}" ]; do
+                cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-$scene.docx" "$page" > "$scratch/$scene-$page.svg"
+                page=$((page + 1))
+              done
+            done
             node javascript/experimental-layout/renderer-test.mjs "$scratch/pkg/rocx.js" "$font" "$scenes" \
               "$scratch/page.svg" "$scratch/section-0.svg" "$scratch/section-1.svg" \
               "$scratch/colors.svg" "$scratch/underlines.svg" "$scratch/mixed-section-0.svg" "$scratch/mixed-section-1.svg" \

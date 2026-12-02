@@ -581,6 +581,14 @@ Qualify exact fit and one-unit spill, unchanged placement on recolor,
 and native, installed Python, Wasm and browser paint parity before opening
 such documents successfully.
 
+The [Writer-authored witness](../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.md)
+measures visible ink from the unmodified DOCX in Writer. That fixture
+instead uses a WPS choice and VML fallback under `mc:AlternateContent`,
+where the native opener currently fails closed. Its declared and shape
+transform heights differ after rounding. Qualify branch selection and
+extent handling separately; the locked-canvas measurement does not
+justify admitting this form.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

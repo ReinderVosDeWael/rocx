@@ -39,6 +39,16 @@ const dark = (r, g, b) => Math.min(r, g, b) < 235;
 const color = (r, g, b, tolerance = 4) => (a, d, e) =>
   Math.abs(r - a) <= tolerance && Math.abs(g - d) <= tolerance && Math.abs(b - e) <= tolerance;
 
+// Logical rows by physical sheet, with * marking a repeated header copy.
+const tableScenes = {
+  "fixed-grid-table": [[], ["0"], ["1"]],
+  "horizontal-table-span": [["0"], ["1"]],
+  "vertical-table-merge": [[], ["0", "1"], []],
+  "repeated-table-headers": [[], ["0", "1"], ["0*", "2"], []],
+  "table-row-fragments": [["0"], ["0"]],
+  "renderer-table-layers": [["0", "1"]],
+};
+
 async function raster(svg, spec) {
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   try {
@@ -74,6 +84,53 @@ async function raster(svg, spec) {
   }
 }
 
+function tableWitness(name, geometry, page, image) {
+  const rows = geometry.pageTableRows(page);
+  equal(rows.map(row => `${row.row}${row.repeated_header ? "*" : ""}`),
+    tableScenes[name][page], "table rows on this sheet");
+  for (const row of rows) {
+    equal(row.body_index, 1, "table source slot");
+    for (const cell of row.cells) {
+      for (const line of cell.rows) {
+        equal(geometry.hitTest(page, line.x, line.top), undefined, "table cell leaked a body hit");
+        check(image.count(dark, [pt(line.x), pt(line.top), pt(cell.x + cell.width), pt(line.bottom)]) > 0,
+          "missing cell ink inside the placed line box");
+      }
+    }
+  }
+  if (name === "fixed-grid-table" && page === 1) {
+    equal(geometry.page(page).rows.length, 0, "table-only sheet has body rows");
+    equal(rows[0].cells.map(cell => cell.rows.length), [2, 1], "wrapped cell and side cell");
+  } else if (name === "horizontal-table-span" && page === 0) {
+    equal(rows[0].cells.map(cell => [cell.width, cell.rows.length]), [[5120, 1]], "horizontal merge");
+    const cell = rows[0].cells[0], line = cell.rows[0];
+    check(image.count(dark, [pt(cell.x + 2560), pt(line.top), pt(cell.x + cell.width), pt(line.bottom)]) > 0,
+      "merged cell ink stops at the original column seam");
+  } else if (name === "vertical-table-merge" && rows.length) {
+    equal(rows.map(row => [row.cells[0].row_span, row.cells[0].rows.length]),
+      [[2, 3], [0, 0]], "restart and covered cell");
+    check(rows[0].cells[0].rows.at(-1).top >= rows[1].top, "merged ink must extend below its restart row");
+  } else if (name === "table-row-fragments") {
+    const [row] = rows;
+    equal([row.fragment_start, row.fragment_end], [2 * page, 2 * page + 2], "split band range");
+    equal(row.cells.map(cell => cell.rows.length), page === 0 ? [2, 2] : [2, 0], "split cell line counts");
+    if (page === 1) {
+      const cell = row.cells[1];
+      equal(image.count(dark, [pt(cell.x), pt(row.top), pt(cell.x + cell.width), pt(row.bottom)]),
+        0, "exhausted cell printed on the continuation");
+    }
+  } else if (name === "renderer-table-layers") {
+    const continuation = rows[1];
+    equal(continuation.top, continuation.bottom, "all-continuation row height");
+    equal(continuation.cells.map(cell => [cell.row_span, cell.rows.length]), [[0, 0], [0, 0]],
+      "all-continuation row carries no source ink");
+    const [png] = geometry.pageImages(page);
+    check(color(255, 0, 0)(...image.sample(pt(png.x) + 2, pt(png.top) + 2)),
+      "table sheet lost its PNG ink");
+  }
+  return rows.length ? name : "plain-body";
+}
+
 // Expectations are from the independent DOCX fixture descriptions and generators,
 // not native SVG sampling. Return one witness per successfully decoded page.
 async function witness(name, geometry, page, spec, svg) {
@@ -87,7 +144,9 @@ async function witness(name, geometry, page, spec, svg) {
     return "blank";
   }
   check(count(dark) > 0, "unexpected empty sheet");
-  if (name === "renderer-mixed-sections") {
+  if (Object.hasOwn(tableScenes, name)) {
+    return tableWitness(name, geometry, page, image);
+  } else if (name === "renderer-mixed-sections") {
     equal([w, h], [[80, 90], [124, 110]][page], "authored sheet extent");
   } else if (name === "direct-run-colors") {
     check(count(color(192, 32, 48)) > 0 && count(color(32, 80, 176)) > 0, "missing authored run ink");
@@ -159,6 +218,14 @@ window.rendererQualification = (async () => {
       const name = ref.file.replace(/^physical-/, "").replace(/\.docx$/, "");
       try {
         equal(geometry.pageCount, ref.pages.length, `${name}: page count`);
+        if (Object.hasOwn(tableScenes, name)) {
+          equal(geometry.pageCount, tableScenes[name].length, "authored table fixture page count");
+          const before = { paragraph: 0, offset: 0 }, after = { paragraph: 2, offset: 5 };
+          equal(geometry.selectionRects(before, after).map(rect => rect.page),
+            [0, geometry.pageCount - 1], "table cell text leaked into the body selection");
+          equal(geometry.caretBox({ paragraph: 1, offset: 0 }, "downstream"), undefined,
+            "table slot leaked a body caret");
+        }
         equal(diagnostic(() => session.paintPageSvg(geometry, geometry.pageCount)), ref.outOfRange, `${name}: range`);
         equal(diagnostic(() => foreign.paintPageSvg(geometry, 0)), ref.foreign, `${name}: ownership`);
         equal([ref.outOfRange.name, ref.foreign.name], ["PageOutOfRange", "ForeignSnapshot"], "error categories");
@@ -168,6 +235,7 @@ window.rendererQualification = (async () => {
             const metrics = geometry.pageMetrics(page);
             equal(metrics, expected.metrics, "sheet metrics");
             equal([...geometry.page(page).rows], expected.rows, "body row geometry");
+            equal(geometry.pageTableRows(page), expected.tableRows, "table fragment and cell geometry");
             equal(geometry.isParityBlank(page), expected.parityBlank, "parity");
             if (geometry.pageLinks(page).length) {
               const error = diagnostic(() => session.paintPageSvg(geometry, page));
@@ -202,7 +270,7 @@ window.rendererQualification = (async () => {
     session.free();
   }
   check(rejected > 0, "fixture never reached the unsupported link layer");
-  for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg"]) {
+  for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);
   }
   return { fixtures: reports.length, painted, rejected, rasters, diagnostics: errors + rejected };

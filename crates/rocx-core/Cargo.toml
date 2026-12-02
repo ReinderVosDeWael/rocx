@@ -11,7 +11,9 @@ homepage = "https://reindervosdewael.github.io/rocx/"
 documentation = "https://reindervosdewael.github.io/rocx/"
 
 [lib]
-crate-type = ["rlib", "cdylib"]
+# Keep Rust dependency artifacts hashed in shared targets (Forgejo #1).
+# Maturin requests cdylib explicitly for the Python extension.
+crate-type = ["rlib"]
 
 [features]
 # Enables integration tests requiring an external Python + python-docx install.
