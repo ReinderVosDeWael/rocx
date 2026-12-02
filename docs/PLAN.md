@@ -726,6 +726,15 @@ and the template control's bold stored run (1). The updated inventory audit
 passes; the strict all-supported gate still fails. All 73 separate
 native/Node Wasm fixture cases pass, but do not qualify catalog layout.
 
+[Active lines-grid diagnostic (#47)](LINES-GRID-RECORD.md) on #144
+keeps all seven grid-bearing catalogs rejected. Independent Writer
+controls show that pitch and paragraph snapping can move rows and change
+page breaks; disabling run snapping alone does not restore ordinary
+geometry. Writer's authored `nextColumn` section differs from its
+inline column-break control. Replay the single-section pairs in desktop
+Word for first-row offset, advance and rollover before implementing a
+bounded geometry slice; defer the catalog's composed section transition.
+
 ## Experimental physical-page renderer (Forgejo #61)
 
 The [first renderer slice](../crates/rocx-render/README.md) consumes an
