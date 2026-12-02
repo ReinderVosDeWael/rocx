@@ -476,6 +476,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&labels)
     }
 
+    /// Copy gutter line numbers: [] if unpainted, undefined if missing.
+    #[wasm_bindgen(js_name = pageLineNumbers, unchecked_return_type = "readonly ExperimentalLayoutLineNumberLabel[] | undefined")]
+    pub fn page_line_numbers(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        match self.snapshot.page_line_numbers(index) {
+            Some(labels) => to_js(&labels),
+            None => Ok(JsValue::UNDEFINED),
+        }
+    }
+
     /// Copy table row fragments for a zero-based sheet: [] if empty, undefined if missing.
     /// Rust's serialized row records expose `fragment_start` and `fragment_end`.
     #[wasm_bindgen(js_name = pageTableRows, unchecked_return_type = "readonly ExperimentalLayoutTableRow[] | undefined")]

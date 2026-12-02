@@ -198,6 +198,10 @@ impl LayoutSession {
     /// and retain their body slots.
     /// Eligible body rows support direct left, center, and right tab stops
     /// without leaders, fallback stops, or soft wrapping.
+    /// Direct `both` alignment on ordinary Latin body paragraphs expands
+    /// interior spaces on soft wraps only, without changing scalar offsets.
+    /// A separate guarded single-column profile exposes gutter line numbers
+    /// via [`PhysicalSnapshot::page_line_numbers`] and excludes justification.
     /// Use [`PhysicalSnapshot::page_metrics`] to size each sheet independently.
     pub fn open_sized_section_pages(&mut self, bytes: &[u8]) -> Result<SectionedPages, String> {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
@@ -205,6 +209,7 @@ impl LayoutSession {
             text,
             sections,
             section_numbering,
+            line_numbering,
             page_borders,
             mut styles,
             sizes,
@@ -227,6 +232,11 @@ impl LayoutSession {
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
         let stories =
             self.prepare_page_stories(&source, &sections, &story_margins, even_page_stories)?;
+        if line_numbering.is_some()
+            && (!stories.is_empty() || list_labels.iter().any(Option::is_some))
+        {
+            return Err("line numbering with margin stories or lists is unsupported".into());
+        }
         let borders = crate::page_borders::prepare(&sections, page_borders, &stories)?;
         let mut geometry = self.layout_sectioned_asset_pages(
             &text,
@@ -250,6 +260,9 @@ impl LayoutSession {
         geometry.stories = stories;
         geometry.place_page_borders(&borders);
         geometry.place_list_labels(&list_labels);
+        if let Some(numbering) = line_numbering {
+            self.place_line_numbers(&mut geometry, &numbering)?;
+        }
         Ok(SectionedPages(BoundPages {
             source,
             geometry: Arc::new(geometry),
@@ -274,6 +287,7 @@ impl LayoutSession {
                 draft_sizes: Vec::new(),
                 sections: Vec::new(),
                 section_numbering: Vec::new(),
+                line_numbering: None,
                 page_borders: Vec::new(),
                 story_margins: Vec::new(),
                 even_page_stories: false,

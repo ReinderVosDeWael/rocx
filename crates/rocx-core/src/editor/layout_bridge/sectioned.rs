@@ -4,7 +4,7 @@ use super::{Check, Children, IGNORABLE, Profile, attrs, content};
 use crate::{
     Diagnostic, Result, Rule,
     editor::{ALTERNATE, ImportedDocument, resource_fields::Part},
-    xml::Node,
+    xml::{Content, Node},
 };
 
 pub(super) fn verify_settings(
@@ -12,13 +12,20 @@ pub(super) fn verify_settings(
     profile: Profile,
     has_tables: bool,
     has_inline_page_breaks: bool,
+    has_decimal_tabs: bool,
 ) -> Result<bool> {
     let Some((path, root)) = Part::Settings.load(&doc.package, &doc.main)? else {
+        if has_decimal_tabs {
+            return Err(Diagnostic::new(Rule::UnsupportedProfile, DECIMAL_SYMBOL).into());
+        }
         return Ok(false);
     };
     let checked = (|| {
         if has_inline_page_breaks {
             inline_page_break_settings(&root)?;
+        }
+        if has_decimal_tabs {
+            decimal_tab_settings(&root)?;
         }
         page_settings(&root, profile, has_tables)
     })();
@@ -27,6 +34,60 @@ pub(super) fn verify_settings(
             .at(path)
             .into()
     })
+}
+
+const DECIMAL_SYMBOL: &str = r#"decimal tabs require explicit w:decimalSymbol w:val=".""#;
+
+pub(super) fn has_decimal_tab(paragraph: &Node) -> bool {
+    paragraph.name == "w:p"
+        && paragraph
+            .child("w:pPr")
+            .and_then(|props| props.child("w:tabs"))
+            .is_some_and(|stops| {
+                stops
+                    .elements()
+                    .any(|tab| tab.name == "w:tab" && tab.get("w:val") == Some("decimal"))
+            })
+}
+
+pub(super) fn decimal_tab_runs<'a>(runs: impl Iterator<Item = &'a Node>) -> Check {
+    let unsupported = "decimal tabs require ordinary text runs and hard line breaks";
+    for run in runs {
+        if run.name != "w:r" {
+            return Err(unsupported.into());
+        }
+        for item in run.elements() {
+            match item.name.as_str() {
+                "w:rPr" | "w:tab" | "w:cr" => (),
+                "w:br" if matches!(item.get("w:type"), None | Some("textWrapping")) => (),
+                "w:t" => {
+                    if item.children.iter().any(
+                        |child| matches!(child, Content::Text(text) if text.chars().any(char::is_control)),
+                    ) {
+                        return Err("decimal tab text requires explicit tab and break elements".into());
+                    }
+                }
+                _ => return Err(unsupported.into()),
+            }
+        }
+    }
+    Ok(())
+}
+
+fn decimal_tab_settings(root: &Node) -> Check {
+    let mut symbols = root
+        .elements()
+        .filter(|node| node.name == "w:decimalSymbol");
+    let symbol = symbols.next().ok_or(DECIMAL_SYMBOL)?;
+    if symbols.next().is_some() {
+        return Err("duplicate w:decimalSymbol in w:settings with decimal tabs".into());
+    }
+    attrs(symbol, &["w:val"])?;
+    content(symbol, Children::Empty)?;
+    if symbol.get("w:val") != Some(".") {
+        return Err(DECIMAL_SYMBOL.into());
+    }
+    Ok(())
 }
 
 fn inline_page_break_settings(root: &Node) -> Check {
@@ -207,6 +268,57 @@ mod tests {
 
     fn main(body: &str) -> Node {
         parse("document", &format!("<w:body>{body}</w:body>"))
+    }
+
+    #[test]
+    fn decimal_tabs_require_a_single_period_setting_in_the_selected_part() {
+        let body = "<w:p><w:pPr><w:tabs><w:tab w:val='decimal' w:pos='800'/></w:tabs></w:pPr>\
+                    <w:r><w:tab/><w:t>1.2</w:t></w:r></w:p>";
+        let period = "<w:decimalSymbol w:val='.'/>";
+        assert!(resolve_sectioned_table_flow(&document(body, period), 768).is_ok());
+        for (settings, message) in [
+            ("", DECIMAL_SYMBOL),
+            ("<w:decimalSymbol w:val=','/>", DECIMAL_SYMBOL),
+            ("<w:decimalSymbol/>", DECIMAL_SYMBOL),
+            (
+                "<w:decimalSymbol w:val='.'/><w:decimalSymbol w:val='.'/>",
+                "duplicate w:decimalSymbol",
+            ),
+        ] {
+            let error = resolve_sectioned_table_flow(&document(body, settings), 768)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("word/layout-settings.xml"), "{error}");
+            assert!(error.contains(message), "{error}");
+        }
+        for (old, new, message) in [
+            (
+                "</w:tabs>",
+                "<w:tab w:val='left' w:pos='900'/></w:tabs>",
+                "a decimal tab stop must be the only direct stop",
+            ),
+            (
+                "<w:tab/><w:t>1.2</w:t>",
+                "<w:tab/><w:t>1.2</w:t><w:br w:type='page'/>",
+                "decimal tabs require ordinary text runs and hard line breaks",
+            ),
+            (
+                "</w:p>",
+                "<w:bookmarkStart w:id='0' w:name='B'/></w:p>",
+                "decimal tabs require ordinary text runs and hard line breaks",
+            ),
+            (
+                "<w:tab/><w:t>1.2</w:t>",
+                "<w:t>&#9;1.2</w:t>",
+                "decimal tab text requires explicit tab and break elements",
+            ),
+        ] {
+            let error =
+                resolve_sectioned_table_flow(&document(&body.replace(old, new), period), 768)
+                    .unwrap_err()
+                    .to_string();
+            assert!(error.contains(message), "{error}");
+        }
     }
 
     #[test]

@@ -251,12 +251,27 @@ starts through this profile. Keep the sized sectioned and single-section
 direct-face openings unchanged. Test a style-only face change across
 different section dimensions, unchanged-section reuse, and later-section
 preview bytes using pinned faces in Rust, Python, and Wasm.
+The follow-up accepts literal inherited `w:eastAsia` and `w:cs` names along
+with an equal explicit Latin pair, only for affected paragraphs containing
+printable ASCII and ordinary line breaks. No catalog entry is needed for
+those unused slots. Reject non-ASCII text in such paragraphs until routing
+is implemented; keep themes, font hints, direct non-Latin slot declarations,
+and forced script modes guarded. Reuse the existing sectioned face opening
+and compare the Writer-derived probe to its Latin-only control.
 
 For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
 break-only run after ordinary text sets the existing physical break
 boundary before the next eligible paragraph in the same section. Do not
 add a glyph, row, scalar, or caret stop. Keep the source paragraph
 read-only and preserve the break markup on an edit to its successor.
+
+For [Forgejo #41](http://forgejo.home/reinder/rocx/issues/41), admit direct
+`both` alignment only on ordinary Latin sectioned body paragraphs. Choose
+natural-width line breaks before distributing integer slack across interior
+U+0020 gaps. Keep final and hard-ended rows natural and preserve scalar
+stops and page placement. Key the materialized wrap by mode, not the shape.
+Keep inherited justification, nonbody text, gutter line numbering and rich
+inline combinations out.
 
 For #99, start with an explicit size-aware profile so the legacy uniform
 projection keeps its caller-supplied-size behavior. Resolve physical style
@@ -368,6 +383,17 @@ placement, without clipping, scaling or vertically shifting text. Prove
 the one-layout-unit pagination and clipping boundaries independently,
 compare warm and cold snapshots, and use the same fixtures to compare
 geometry, diagnostics and a following-paragraph preview across hosts.
+
+For the next [#50](http://forgejo.home/reinder/rocx/issues/50) slice, admit
+direct physical `w:tblPr/w:jc` left, center, and right only for rectangular
+fixed grids with whole, content-sized rows. Offset the grid within the
+owning section's body width by zero, half the spare width rounded down
+in layout units, or all the spare width. Offset every cell and text origin
+equally. Alignment must not change wrapping, row height, page fit, or body
+navigation; pages that contain a shifted row must not reuse stale table
+placement. Directional or inherited alignment, indentation, floating
+positioning, and alignment combined with spans, repeated headers, split
+rows, or explicit heights remain outside this slice.
 
 For [#125](https://github.com/ReinderVosDeWael/rocx/issues/125), project
 direct body run RGB colors without putting them in shaping or page keys.
@@ -560,6 +586,14 @@ navigation skips the slot and an edit to adjacent text preserves the drawing.
 Qualify exact fit and one-unit spill, unchanged placement on recolor,
 and native, installed Python, Wasm and browser paint parity before opening
 such documents successfully.
+
+The [Writer-authored witness](../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.md)
+measures visible ink from the unmodified DOCX in Writer. That fixture
+instead uses a WPS choice and VML fallback under `mc:AlternateContent`,
+where the native opener currently fails closed. Its declared and shape
+transform heights differ after rounding. Qualify branch selection and
+extent handling separately; the locked-canvas measurement does not
+justify admitting this form.
 
 ## Delivery order and exit tests
 
