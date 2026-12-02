@@ -104,6 +104,28 @@ export interface ExperimentalLayoutListLabelGlyph {
   readonly fontSize: number;
 }
 
+/** Generated decimal line-number ink, never a body hit or edit target. */
+export interface ExperimentalLayoutLineNumberLabel {
+  readonly paragraph: number;
+  readonly number: number;
+  readonly text: string;
+  /** Origin, advance and baseline in page-local 1/64 pt. */
+  readonly x: number;
+  readonly advance: number;
+  readonly baseline: number;
+  readonly glyphs: readonly ExperimentalLayoutLineNumberGlyph[];
+}
+
+export interface ExperimentalLayoutLineNumberGlyph {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly advance: number;
+  /** Local to the generated label, not the source paragraph. */
+  readonly cluster: number;
+  readonly font_size: number;
+}
+
 /** Read-only body table geometry in page-local 1/64 pt, separate from body text. */
 export interface ExperimentalLayoutTableRow {
   readonly repeated_header: boolean;

@@ -36,13 +36,17 @@
     <button id="apply" disabled>Apply edit</button>
     <button id="cancel" disabled>Discard draft edits</button>
     <button id="download" disabled>Download current DOCX</button>
-    <p id="edit-help">Edit paragraph 1 in the plain sample or paragraph 3 in the styled sample.
-      Click to insert, or drag to replace.
-      Leave the field empty to delete the selection.</p>
+    <p id="edit-help">Click and type in paragraph 1 (plain) or paragraph 3 (styled).
+      Drag or use Shift+Arrow to select. Paste inserts plain text. Backspace or Delete erases text.
+      Apply is optional.</p>
   </fieldset>
   <p id="diagnostic" role="status"></p>
   <p id="status" role="status">Loading layout worker…</p>
-  <div id="pages"></div>
+  <div id="editing-surface">
+    <div id="pages" role="group" aria-label="Document pages"></div>
+    <textarea id="native-input" rows="1" aria-label="Type or paste at the document caret"
+      aria-describedby="edit-help" autocomplete="off" autocapitalize="off" spellcheck="false" disabled></textarea>
+  </div>
 </main>
 <script type="module" src="./main.mjs"></script>
 </html>

@@ -31,6 +31,7 @@ const options = {
     "browser.download.dir": scratch,
     "browser.download.useDownloadDir": true,
     "browser.download.always_ask_before_handling_new_types": false,
+    "dom.events.testing.asyncClipboard": true,
   },
 };
 if (process.env.FIREFOX_BIN) options.binary = process.env.FIREFOX_BIN;
@@ -81,6 +82,12 @@ const up = { type: "pointerUp", button: 0 };
 const mouse = (...actions) => session("/actions", "POST", {
   actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }],
 });
+const keyboard = (...actions) => session("/actions", "POST", {
+  actions: [{ type: "key", id: "keyboard", actions }],
+});
+const keyDown = (value) => ({ type: "keyDown", value });
+const keyUp = (value) => ({ type: "keyUp", value });
+const tap = (key) => [keyDown(key), keyUp(key)];
 
 const click = (selector) => evaluate((selector) => document.querySelector(selector).click(), selector);
 const choose = async (from, to = from) => {
@@ -326,6 +333,7 @@ try {
   await saveDownload("original");
 
   // These physical coordinates target the fixture at its pinned 12 pt.
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
   const insertPoint = await evaluate(pagePoint, 0, 38, 12);
   await choose(insertPoint);
   assert.match(await evaluate(() => document.querySelector("#status").textContent),
@@ -337,6 +345,8 @@ try {
     /paragraph 1 · scalar offset 16$/);
   assert.ok(await evaluate(() => document.querySelector(".caret") && !document.querySelector(".selection")));
   await saveDownload("insert");
+  await waitForInk();
+  const panelInsertInk = await evaluate(() => document.querySelector("img.page-ink").src);
 
   const accentStart = await evaluate(pagePoint, 0, 18, 12);
   const accentEnd = await evaluate(pagePoint, 0, 26, 12);
@@ -389,6 +399,97 @@ try {
   const checker = fileURLToPath(new URL("./check-downloads.py", import.meta.url));
   const { stdout } = await promisify(execFile)(process.env.PYTHON ?? "python3", [checker, scratch]);
   console.log(stdout.trim());
+
+  // Trusted keyboard events go to the rendered page, not the Apply field.
+  await waitForInk();
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  await choose(await evaluate(pagePoint, 0, 38, 12));
+  const focusedAtCaret = () => {
+    const input = document.querySelector("#native-input");
+    const caret = document.querySelector(".caret");
+    if (document.activeElement !== input || !caret) return false;
+    const a = input.getBoundingClientRect(), b = caret.getBoundingClientRect();
+    return Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 &&
+      Math.abs(a.height - b.height) < 1;
+  };
+  assert.ok(await evaluate(focusedAtCaret));
+  await keyboard(...[..." small wordsXY"].flatMap(tap));
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("scalar offset 18"),
+    "a burst of direct typing reaches the rendered caret");
+  await keyboard(keyDown("\uE008"), ...tap("\uE012"), keyUp("\uE008"));
+  await waitFor(() => document.querySelector(".selection") &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 17"), "Shift+Left selects Y");
+  await keyboard(...tap("Z"), ...tap("\uE003"));
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 16") &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 17"), "replace Y and erase Z");
+  await keyboard(...tap("\uE012"));
+  await waitFor(() => !document.querySelector("#apply").disabled, "left navigation resolves");
+  // At a soft wrap, Left can move to the other visual stop at the same scalar.
+  if (await evaluate(() => document.querySelector("#status").textContent.endsWith("scalar offset 17"))) {
+    await keyboard(...tap("\uE012"));
+  }
+  await waitFor(() => document.querySelector("#status").textContent.endsWith("scalar offset 16"), "move before X");
+  await keyboard(...tap("\uE017"));
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 17") &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 16") &&
+    document.querySelector(".caret") && !document.querySelector(".selection"), "typed replacement and both erase keys");
+  await waitForInk();
+  assert.ok(await evaluate(focusedAtCaret), "reflow keeps browser focus at the new caret");
+  assert.equal(await evaluate(() => document.querySelector("img.page-ink").src), panelInsertInk);
+  await saveDownload("keyboard");
+  assert.deepEqual(await readFile(join(scratch, "keyboard.docx")), await readFile(join(scratch, "insert.docx")));
+  console.log("Firefox direct typing: queued edits, Shift selection, both erase keys, and exact DOCX export");
+
+  await click("#open");
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original"),
+    "original revision for paste");
+  await waitForInk();
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  await choose(await evaluate(pagePoint, 0, 38, 12));
+  await evaluate(() => { document.querySelector("#pages").style.zoom = "2"; });
+  await waitFor(focusedAtCaret, "native input follows the scaled caret");
+  await evaluate(() => { document.querySelector("#pages").style.zoom = ""; });
+  await waitFor(focusedAtCaret, "native input returns to the unscaled caret");
+  const clipboard = await session("/execute/async", "POST", {
+    args: [" small words"],
+    script: `
+      const [text, done] = arguments;
+      const input = document.activeElement;
+      window.trustedPaste = false;
+      input.addEventListener("paste", (event) => { window.trustedPaste = event.isTrusted; }, { once: true });
+      navigator.clipboard.writeText(text).then(() => done(null), (error) => done(String(error)));
+    `,
+  });
+  assert.equal(clipboard, null);
+  await keyboard(keyDown("\uE009"), ...tap("v"), keyUp("\uE009"));
+  await waitFor(() => window.trustedPaste &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 16"), "trusted Firefox clipboard paste");
+  await saveDownload("paste");
+  assert.deepEqual(await readFile(join(scratch, "paste.docx")), await readFile(join(scratch, "insert.docx")));
+
+  await choose(await evaluate(pagePoint, 0, 26, 12), await evaluate(pagePoint, 0, 18, 12));
+  await evaluate(() => {
+    const input = document.activeElement;
+    input.dispatchEvent(new CompositionEvent("compositionstart"));
+    input.value = "o";
+    input.dispatchEvent(new InputEvent("input", {
+      inputType: "insertCompositionText", isComposing: true, data: "o",
+    }));
+  });
+  assert.ok(await evaluate(() => document.querySelector("#status").textContent.includes("draft 1") &&
+    !!document.querySelector(".selection")));
+  await evaluate(() => {
+    const input = document.activeElement;
+    input.dispatchEvent(new CompositionEvent("compositionend", { data: "o\u0301" }));
+    input.dispatchEvent(new InputEvent("beforeinput", {
+      cancelable: true, inputType: "insertText", data: "o\u0301",
+    }));
+  });
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 2") &&
+    !!document.querySelector(".caret") && !document.querySelector(".selection"), "synthetic composition commit");
+  await saveDownload("composition");
+  assert.deepEqual(await readFile(join(scratch, "composition.docx")), await readFile(join(scratch, "replace.docx")));
+  console.log("Firefox trusted clipboard paste and synthetic composition events: exact DOCX exports");
 
   const trace = await session("/execute/async", "POST", {
     args: [traceDraftCalls.toString()],

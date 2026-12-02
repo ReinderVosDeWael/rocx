@@ -5,6 +5,7 @@ use crate::{
     glyph_colors::ColorSpan,
     hyperlinks::LinkSpan,
     inline_images::ImageInput,
+    line_numbers::{LineNumbering, Restart, SectionLineNumbering},
     table_layout::{CellInput, TableInput},
     text::{TabAlignment, TabStop},
     underlines::UnderlineSpan,
@@ -19,7 +20,7 @@ use rocx::editor::{
         verify_plain_flow,
     },
 };
-use rocx::{BreakType, Color, RunFormat, Underline};
+use rocx::{BreakType, Color, RunFormat, TableAlignment, Underline};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Profile<'a> {
@@ -66,6 +67,7 @@ pub(crate) struct Projection {
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
     pub(crate) section_numbering: Vec<crate::page_numbers::SectionNumbering>,
+    pub(crate) line_numbering: Option<LineNumbering>,
     pub(crate) page_borders: Vec<Option<rocx::PageBorders>>,
     pub(crate) story_margins: Vec<crate::stories::StoryMargins>,
     pub(crate) even_page_stories: bool,
@@ -150,6 +152,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let sections = doc.sections().map_err(|e| format!("section layout: {e}"))?;
     let mut page_sections = Vec::new();
     let mut section_numbering = Vec::new();
+    let mut section_line_numbering = Vec::new();
     let mut story_margins = Vec::new();
     let layered = matches!(profile, Profile::Sectioned(_));
     let sectioned = layered
@@ -178,6 +181,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             };
             if layered {
                 section_numbering.push(section_page_numbering(section, index)?);
+                section_line_numbering.push(section_line_numbers(section, index)?);
             }
             page_sections.push(SectionPages {
                 end: section.body_end,
@@ -242,6 +246,35 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         });
     }
     let body = doc.body();
+    let has_line_numbering = section_line_numbering.iter().any(Option::is_some);
+    let section_line_numbering = if has_line_numbering {
+        let settings = section_line_numbering
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .ok_or("mixed numbered and unnumbered sections are unsupported")?;
+        if settings
+            .iter()
+            .any(|setting| setting.restart != settings[0].restart)
+        {
+            return Err("mixed line-number restart policies are unsupported".into());
+        }
+        if page_sections
+            .iter()
+            .any(|section| section.columns.is_some() || section.start != SectionStart::Next)
+            || section_numbering
+                .iter()
+                .copied()
+                .any(crate::page_numbers::SectionNumbering::is_custom)
+        {
+            return Err(
+                "line numbering requires single-column NextPage flow without custom page numbering"
+                    .into(),
+            );
+        }
+        Some(settings)
+    } else {
+        None
+    };
     let mut face_slots = Vec::new();
     let mut direct_run_fonts = Vec::new();
     let (
@@ -255,6 +288,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         trailing_page_breaks,
         even_page_stories,
         page_borders,
+        section_markers,
     ) = match profile {
         Profile::Sized(baseline) | Profile::DirectFaces { baseline, .. } => {
             let resolved = if let Profile::DirectFaces {
@@ -304,6 +338,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Vec::new(),
                 false,
                 Vec::new(),
+                Vec::new(),
             )
         }
         Profile::Sectioned(baseline) => {
@@ -326,6 +361,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 resolved.trailing_page_breaks,
                 resolved.even_page_stories,
                 resolved.page_borders,
+                resolved.section_markers,
             )
         }
         _ => (
@@ -338,6 +374,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             Vec::new(),
             Vec::new(),
             false,
+            Vec::new(),
             Vec::new(),
         ),
     };
@@ -368,6 +405,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         Profile::Plain => Vec::new(),
         _ => Vec::with_capacity(body.len()),
     };
+    let mut uncounted_rows = Vec::new();
     for (index, block) in body.iter().enumerate() {
         let contextualize = |e| format!("body block {index}: {e}");
         let paragraph = match block {
@@ -451,6 +489,19 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             continue;
         }
         let mut style = paragraph_style(paragraph, profile).map_err(contextualize)?;
+        let suppressed = matches!(
+            paragraph.layout.get(&LayoutField::SuppressLineNumbers),
+            Some(LayoutValue::Boolean(true))
+        );
+        if suppressed && !has_line_numbering {
+            return Err(contextualize(
+                "unsupported paragraph suppressLineNumbers".into(),
+            ));
+        }
+        let section_marker = has_line_numbering && section_markers.binary_search(&index).is_ok();
+        if has_line_numbering && (suppressed || section_marker) {
+            uncounted_rows.push(index);
+        }
         if column_section.is_some()
             && doc
                 .paragraph_numbering(&paragraph.anchor)
@@ -601,6 +652,12 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             paragraph_text(doc, paragraph, metrics, run_fonts)
         }
         .map_err(contextualize)?;
+        if has_line_numbering && ((text.is_empty() && !section_marker) || text.contains('\n')) {
+            return Err(contextualize(
+                "line numbering does not support authored empty paragraphs or hard line breaks"
+                    .into(),
+            ));
+        }
         paragraphs.push(text);
         links.push(link_spans);
         if let Some(size) = size {
@@ -621,6 +678,28 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     }
     if !checked_bookmarks.is_empty() {
         return Err(BOOKMARK_MISMATCH.into());
+    }
+    if has_line_numbering
+        && (page_borders.iter().any(Option::is_some)
+            || even_page_stories
+            || story_margins.iter().any(|margins| margins.title_page)
+            || !tables.is_empty()
+            || !images.is_empty()
+            || !footnotes.is_empty()
+            || !bookmarks.is_empty()
+            || !field_paragraphs.is_empty()
+            || !control_paragraphs.is_empty()
+            || !revision_paragraphs.is_empty()
+            || !trailing_page_breaks.is_empty()
+            || links.iter().any(|spans| !spans.is_empty())
+            || colors.iter().any(|spans| !spans.is_empty())
+            || underlines.iter().any(|spans| !spans.is_empty())
+            || tab_stops.iter().any(|stops| !stops.is_empty())
+            || styles
+                .iter()
+                .any(|style| style.keep_next || style.keep_lines || style.widow_control))
+    {
+        return Err("unsupported line-numbering interaction".into());
     }
     if let Some(index) = column_section
         && (page_sections
@@ -677,6 +756,10 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         draft_sizes,
         sections: page_sections,
         section_numbering,
+        line_numbering: section_line_numbering.map(|sections| LineNumbering {
+            sections,
+            uncounted_rows,
+        }),
         page_borders,
         story_margins,
         even_page_stories,
@@ -696,6 +779,12 @@ fn project_table(
         row_spans,
     } = checked;
     let widths = grid_widths(&geometry.columns_twips)?;
+    let align = match geometry.alignment {
+        None | Some(TableAlignment::Left) => FlowAlign::Left,
+        Some(TableAlignment::Center) => FlowAlign::Center,
+        Some(TableAlignment::Right) => FlowAlign::Right,
+        Some(_) => return Err("unsupported fixed-grid table alignment".into()),
+    };
     let margins = geometry.margins;
     let margins = [
         unsigned_layout_measure(margins.top, "top cell margin")?,
@@ -776,6 +865,7 @@ fn project_table(
     Ok(TableInput {
         body_index: geometry.body_index,
         width: widths.iter().sum(),
+        align,
         header_rows: geometry.header_rows,
         row_minimum: geometry
             .row_minimum_twips
@@ -879,6 +969,48 @@ fn section_page_numbering(
     })
 }
 
+fn section_line_numbers(
+    section: &ImportedSection,
+    index: usize,
+) -> Result<Option<SectionLineNumbering>, String> {
+    use LayoutField::{LineCountBy, LineDistance, LineRestart, LineStart};
+    use LayoutValue::{Integer, Token};
+    let fields =
+        [LineStart, LineCountBy, LineDistance, LineRestart].map(|field| section.layout.get(&field));
+    let [
+        Some(Integer(start @ 0..=32767)),
+        Some(Integer(count_by @ 1..=100)),
+        Some(Integer(distance)),
+        Some(Token(restart)),
+    ] = fields
+    else {
+        return if fields == [None; 4] {
+            Ok(None)
+        } else {
+            Err(format!(
+                "section {index}: incomplete or unsupported line numbering"
+            ))
+        };
+    };
+    let restart = match restart.as_str() {
+        "newPage" => Restart::Page,
+        "newSection" => Restart::Section,
+        "continuous" => Restart::Continuous,
+        _ => return Err(format!("section {index}: unsupported lineRestart")),
+    };
+    let distance = layout_measure(*distance, "lineDistance")
+        .map_err(|error| format!("section {index}: {error}"))?;
+    if distance <= 0 {
+        return Err(format!("section {index}: expected positive lineDistance"));
+    }
+    Ok(Some(SectionLineNumbering {
+        start: *start as u32,
+        count_by: *count_by as u32,
+        distance,
+        restart,
+    }))
+}
+
 fn equal_columns(
     section: &ImportedSection,
     index: usize,
@@ -906,7 +1038,7 @@ fn page_spec_for_profile(
     index: usize,
     sectioned: bool,
     two_columns: bool,
-    logical_numbers: bool,
+    layered_section: bool,
 ) -> Result<PageSpec, String> {
     use LayoutField::*;
     use LayoutValue::{Boolean, Integer, Token};
@@ -931,9 +1063,12 @@ fn page_spec_for_profile(
             (TitlePage, Boolean(true)) => sectioned,
             // The raw gate requires the exact element shape. No page fields are evaluated.
             (PageFormat, Token(token)) => {
-                sectioned && (token == "decimal" || logical_numbers && token == "lowerRoman")
+                sectioned && (token == "decimal" || layered_section && token == "lowerRoman")
             }
-            (PageStart, Integer(start)) => logical_numbers && *start > 0,
+            (PageStart, Integer(start)) => layered_section && *start > 0,
+            (LineNumbering | LineStart | LineCountBy | LineDistance | LineRestart, _) => {
+                layered_section
+            }
             // The sectioned raw bridge checks every edge and carries paint separately.
             (
                 BorderOffset | BorderDisplay | BorderZOrder | BorderTop | BorderLeft | BorderBottom
@@ -1037,6 +1172,7 @@ fn paragraph_style(
                     && matches!(paragraph.layout.get(&LineHeight), Some(Integer(height)) if *height > 0) =>
                 {}
             (TabStops, LayoutValue::Tabs(_)) if matches!(profile, Profile::Sectioned(_)) => (),
+            (SuppressLineNumbers, Boolean(true)) if matches!(profile, Profile::Sectioned(_)) => (),
             (LeftIndent, Integer(twips)) if profile != Profile::Plain => {
                 style.left = layout_measure(*twips, "paragraph leftIndent")?;
             }
