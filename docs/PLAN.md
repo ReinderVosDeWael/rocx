@@ -354,6 +354,17 @@ the shared SVG at its declared extent and found no picture text hit.
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
 reserves additional row space without rewrapping or enlarging text hit boxes
 ([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).
+[Authored paragraph formatting (#44)](http://forgejo.home/reinder/rocx/issues/44)
+adds a guarded direct automatic line-height multiplier in the single-section
+sized profile. The independently authored 1× / 1.25× pair checks pagination,
+cached wraps, scalar hits, and source-preserving edits. The full native layout
+suite, Clippy, the installed Python parity case, all 61 Node/Wasm parity
+cases, and independent schema/OPC validation of both inputs passed locally.
+Exact and inherited spacing, multipliers below 1×, sectioned multipliers,
+and heading/default layout remain open.
+The #131 integration keeps this profile separate from sectioned justification,
+line numbering, and named-face openings. Their existing witnesses remain in
+the combined suite; this slice does not add combinations with them.
 [Single run underlines (#137)](https://github.com/ReinderVosDeWael/rocx/issues/137)
 add decoration-only paint ([PR #139](https://github.com/ReinderVosDeWael/rocx/pull/139)).
 [Explicit left tabs (#140)](https://github.com/ReinderVosDeWael/rocx/issues/140)

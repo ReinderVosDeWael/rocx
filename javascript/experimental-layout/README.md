@@ -205,6 +205,11 @@ Direct justified Latin body text uses the same page buffers and hit APIs.
 Paint the reported glyph origins: eligible interior spaces are already
 expanded on soft wraps. Hard-ended and final lines retain their natural widths.
 
+The single-section `openSizedPages` and `openSizedWorkingPages` profiles
+accept explicit direct `auto` paragraph line spacing of 1× or more. The
+multiplier changes row reservation and pagination, not glyph wraps or caret
+bounds. Other profiles retain their existing spacing guards.
+
 `geometry.isParityBlank(index)` distinguishes a generated odd/even section
 padding sheet from an authored sheet, including a table-only sheet.
 Padding has preceding-section metrics but no text, stories or hit regions.

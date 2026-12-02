@@ -217,6 +217,7 @@ fn main() {
     let bookmarks = bookmark_fixture(font.clone(), font_size);
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
+    let auto_line_spacing = auto_line_spacing_fixture(font.clone(), font_size);
     let underlines = underline_fixture(font.clone(), font_size);
     let tabs = tab_fixture(
         font.clone(),
@@ -458,6 +459,7 @@ fn main() {
             "bookmarks": bookmarks,
             "images": images,
             "lineSpacing": line_spacing,
+            "autoLineSpacing": auto_line_spacing,
             "underlines": underlines,
             "tabs": tabs,
             "alignedTabs": aligned_tabs,
@@ -751,6 +753,42 @@ fn line_spacing_fixture(font: Vec<u8>, font_size: i32) -> Value {
         .preview_insert(caret.page, caret.x, caret.top, "!")
         .unwrap();
     json!({"snapshot": physical_result(geometry), "export": export})
+}
+
+fn auto_line_spacing_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let single = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-auto-line-spacing-single.docx"
+    );
+    let multiple = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-auto-line-spacing-multiple.docx"
+    );
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let first = session.open_sized_pages(single).unwrap();
+    let second = session.open_sized_pages(multiple).unwrap();
+    let warm = session.open_sized_pages(multiple).unwrap();
+    let geometry = second.geometry();
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = second
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let rejected = session.open_sized_section_pages(multiple).err().unwrap();
+    let snapshots = [
+        first.geometry().as_ref(),
+        geometry.as_ref(),
+        warm.geometry().as_ref(),
+    ]
+    .map(physical_result);
+    json!({
+        "snapshots": snapshots, "export": export, "rejected": rejected,
+    })
 }
 
 fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {

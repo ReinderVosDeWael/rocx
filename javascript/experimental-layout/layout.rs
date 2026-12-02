@@ -201,7 +201,8 @@ impl ExperimentalLayoutSession {
         self.open_pages_with(bytes, LayoutSession::open_pages)
     }
 
-    /// Open a DOCX with resolved font sizes and bind its geometry and edit previews.
+    /// Bind geometry and edit previews with resolved font sizes and explicit
+    /// direct automatic line spacing of at least one single line.
     #[wasm_bindgen(js_name = openSizedPages)]
     pub fn open_sized_pages(
         &mut self,

@@ -110,7 +110,8 @@ impl LayoutSession {
         self.open_profile(bytes, false)
     }
 
-    /// Open a supported DOCX using inherited and direct Latin font sizes.
+    /// Open a supported DOCX using inherited and direct Latin font sizes and
+    /// explicit direct automatic line spacing of at least one single line.
     pub fn open_sized_pages(&mut self, bytes: &[u8]) -> Result<OpenedPages, String> {
         self.open_profile(bytes, true)
     }

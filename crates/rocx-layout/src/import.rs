@@ -1205,6 +1205,18 @@ fn paragraph_style(
                     && rule == "atLeast"
                     && matches!(paragraph.layout.get(&LineHeight), Some(Integer(height)) if *height > 0) =>
                 {}
+            (LineHeight, Integer(height))
+                if matches!(profile, Profile::Sized(_))
+                    && *height >= 240
+                    && matches!(paragraph.layout.get(&LineRule), Some(Token(rule)) if rule == "auto") =>
+            {
+                style.line_multiplier = (*height != 240).then_some(*height);
+            }
+            (LineRule, Token(rule))
+                if matches!(profile, Profile::Sized(_))
+                    && rule == "auto"
+                    && matches!(paragraph.layout.get(&LineHeight), Some(Integer(height)) if *height >= 240) =>
+                {}
             (TabStops, LayoutValue::Tabs(_)) if matches!(profile, Profile::Sectioned(_)) => (),
             (SuppressLineNumbers, Boolean(true)) if matches!(profile, Profile::Sectioned(_)) => (),
             (LeftIndent, Integer(twips)) if profile != Profile::Plain => {
