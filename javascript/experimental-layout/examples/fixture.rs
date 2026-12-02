@@ -7,6 +7,9 @@ use rocx_layout::{
 };
 use serde_json::{Value, json};
 
+#[path = "../../../crates/rocx-layout/examples/locked_weight_control/oracle.rs"]
+mod locked_weight_control;
+
 fn main() {
     let font_path = std::env::args_os().nth(1).expect("expected font path");
     let font = std::fs::read(font_path).expect("read font");
@@ -544,6 +547,7 @@ fn main() {
             "metadataPageError": metadata_page_error,
             "finalText": final_text,
             "controls": controls,
+            "lockedWeight": locked_weight_control::report(),
             "dropdowns": dropdowns,
             "multilineControls": multiline_controls,
             "notes": notes,

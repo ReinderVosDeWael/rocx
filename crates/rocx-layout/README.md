@@ -121,6 +121,8 @@ reading-order or accessibility API.
 | Set up two caller-supplied named faces | `LayoutSession::with_direct_fonts` | `LayoutSession.with_direct_fonts` | `ExperimentalLayoutSession.withDirectFonts` |
 | Open with direct paragraph-uniform faces | `open_direct_font_pages` | `open_direct_font_pages` | `openDirectFontPages` |
 | Open ordinary NextPage sections with paragraph-uniform faces | `open_direct_font_section_pages` | `open_direct_font_section_pages` | `openDirectFontSectionPages` |
+| Set up the pinned 12 pt Book/Bold pair | `LayoutSession::with_weight_pair` | `LayoutSession.with_weight_pair` | `ExperimentalLayoutSession.withWeightPair` |
+| Open one locked single-line text control with a regular or bold cache | `open_weight_pair_section_pages` | `open_weight_pair_section_pages` | `openWeightPairSectionPages` |
 | Query the paragraph's face slot | `paragraph_font_slot` | `paragraph_font_slot` | `paragraphFontSlot` |
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
@@ -622,6 +624,33 @@ With the Python layout consumer and `python-docx` installed, run
 `python tools/benchmark_layout.py` from the repository root. It reports
 opening, edit reflow, and export separately and compares every page of the
 warm draft to a fresh layout of the exported document.
+
+## Pinned locked-control profile
+
+In Rust and Python use `with_weight_pair(book, bold)` and
+`open_weight_pair_section_pages(docx)`; in JavaScript use
+`withWeightPair(book, bold)` and `openWeightPairSectionPages(docx)`.
+Supply the exact [DejaVu Sans Book and Bold subsets](tests/fonts/README.md)
+in that order. The constructor verifies their digests and equal vertical
+metrics and scale. The session uses 12 pt; there is no host font lookup,
+substitution, or synthesized bold.
+
+The opt-in opener requires a basic single-column section with explicit
+page geometry and literal `DejaVu Sans` in both Latin document run-default
+font slots at an effective 12 pt. It displays one direct, unbound
+`sdtLocked` inline plain-text control between ordinary regular runs.
+Each run contains one nonempty printable-ASCII text leaf; only the cache
+may contain direct `w:b`, whose on/off value selects bold or regular.
+Only soft wrapping is supported. Tables, stories, fields, lists, bindings,
+placeholders, other control types, other font routing, and bold ordinary
+body runs stay guarded.
+
+The cache participates in body hits and selection, but the entire
+containing paragraph remains read-only. A neighboring ordinary paragraph
+still supports a source-bound preview. No activation, evaluation,
+control editing, or working draft is supported. The
+[independent fixtures](tests/fixtures/locked-weight-controls.md)
+exercise the three experimental hosts, not the published authoring API.
 
 ## Run the consumers
 

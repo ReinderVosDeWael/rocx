@@ -582,6 +582,13 @@ uses glyph-local slots through the existing shape, wrap, cache and SVG
 paths. The real Book/Bold subset pair tests equal-metric mixed layout,
 single-pen rounding and cluster-safe stops. Keep the source and font
 authority work for the locked control separate; no DOCX guard is relaxed.
+
+The [pinned locked-control increment](MIXED-FACE-DESIGN.md#locked-control-increment)
+on revised #161 `f5c46eb7` gives the Book/Bold subset pair explicit authority
+only in a separate experimental opener for one locked single-line stored
+text control. Keep the entire paragraph read-only and verify preview
+bytes on a neighbor. The old catalog and Cambria template stay guarded;
+no bold cell or ordinary body run is admitted.
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
 are the next page-space reservation milestone. The independent fixture pair
 is schema- and relationship-validated; only the stored note text differs.

@@ -27,6 +27,7 @@ fn row_words(rows: &[Row]) -> Vec<i32> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let font = std::fs::read(args.next().ok_or("expected FONT.ttf DOCX...")?)?;
+    let mut weighted = None;
     let mut session = LayoutSession::new(font.clone(), 768)?;
     let foreign = LayoutSession::new(font, 768)?;
     let mut painter = PagePainter::default();
@@ -36,14 +37,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .file_name()
             .and_then(|name| name.to_str())
             .ok_or("expected a UTF-8 DOCX file name")?;
-        let opened = session.open_sized_section_pages(&std::fs::read(&file)?)?;
+        let bytes = std::fs::read(&file)?;
+        let (session, opened) = if name.starts_with("physical-locked-weight-") {
+            let bold = include_bytes!(
+                "../../../crates/rocx-layout/tests/fonts/DejaVuSans-Bold-subset.ttf"
+            );
+            let book =
+                include_bytes!("../../../crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf");
+            if weighted.is_none() {
+                weighted = Some(LayoutSession::with_weight_pair(
+                    book.to_vec(),
+                    bold.to_vec(),
+                )?);
+            }
+            let session = weighted.as_mut().unwrap();
+            let opened = session.open_weight_pair_section_pages(&bytes)?;
+            (session, opened)
+        } else {
+            let opened = session.open_sized_section_pages(&bytes)?;
+            (&mut session, opened)
+        };
         let snapshot = opened.geometry();
         let pages: Vec<_> = snapshot
             .rows
             .iter()
             .enumerate()
             .map(|(index, rows)| {
-                let paint = match painter.paint_page_svg(&session, snapshot, index) {
+                let paint = match painter.paint_page_svg(session, snapshot, index) {
                     Ok(svg) => json!({ "svg": svg }),
                     Err(error) => json!({ "error": diagnostic(error) }),
                 };
@@ -89,7 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "file": name,
             "pages": pages,
             "outOfRange": diagnostic(
-                painter.paint_page_svg(&session, snapshot, pages.len()).unwrap_err()
+                painter.paint_page_svg(session, snapshot, pages.len()).unwrap_err()
             ),
             "foreign": diagnostic(painter.paint_page_svg(&foreign, snapshot, 0).unwrap_err()),
         }));

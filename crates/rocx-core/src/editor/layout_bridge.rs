@@ -992,7 +992,11 @@ fn direct_section_properties(body: &Node) -> impl Iterator<Item = &Node> {
 mod tests {
     use super::*;
 
-    fn hyphenation_document(body: &str, styles: &str, settings: &str) -> ImportedDocument {
+    pub(super) fn hyphenation_document(
+        body: &str,
+        styles: &str,
+        settings: &str,
+    ) -> ImportedDocument {
         let mut package = ImportedDocument::open(include_bytes!("../../assets/default.docx"))
             .unwrap()
             .package;

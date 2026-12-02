@@ -75,6 +75,54 @@ test("native parity for physical page border paint, guards and bound preview byt
   }
 });
 
+test("pinned locked control matches native geometry, switches and preview bytes", async () => {
+  const fixtures = "../../crates/rocx-layout/tests/fixtures/";
+  const book = await readFile(new URL("../../crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf", import.meta.url));
+  const bold = await readFile(new URL("../../crates/rocx-layout/tests/fonts/DejaVuSans-Bold-subset.ttf", import.meta.url));
+  const read = name => readFile(new URL(`${fixtures}physical-${name}.docx`, import.meta.url));
+  const expected = fixture.lockedWeight;
+  assert.throws(() => wasm.ExperimentalLayoutSession.withWeightPair(bold, book), { message: expected.badPair });
+  const session = wasm.ExperimentalLayoutSession.withWeightPair(book, bold);
+  try {
+    for (const [i, name] of ["regular", "off", "bold", "narrow"].entries()) {
+      const ref = expected.cases[i];
+      const source = session.openWeightPairSectionPages(await read(`locked-weight-${name}`));
+      const g = source.geometry();
+      try {
+        assert.equal(g.paragraphFontSlot(0), ref.slot ?? undefined);
+        assert.equal(g.pageCount, ref.rows.length);
+        assert.deepEqual(g.reuse, {
+          shapedHits: ref.reuse.shaped_hits, lineHits: ref.reuse.line_hits, pageHits: ref.reuse.page_hits,
+        });
+        for (const [page, rows] of ref.rows.entries()) {
+          const packed = g.page(page);
+          assert.deepEqual([...packed.rows], rows.flatMap(([r]) =>
+            [r.paragraph, r.line, r.x, r.top, r.baseline, r.bottom]));
+          assert.deepEqual(unpack(packed), rows.map(([r, geometry]) =>
+            ({ paragraph: r.paragraph, line: r.line, geometry })));
+        }
+        const p = offset => ({ paragraph: 0, offset });
+        for (const [offset, affinity, caret, hit] of ref.probes) {
+          assert.deepEqual(g.caretBox(p(offset), affinity), caret);
+          const { paragraph, offset: actual } = g.hitTest(caret.page, caret.x, caret.top);
+          assert.deepEqual([paragraph, actual], hit);
+        }
+        assert.deepEqual(g.selectionRects(p(9), p(2)), ref.regions);
+        assert.throws(() => source.previewReplace(p(2), p(9), "!"), { message: ref.readOnly });
+        const c = g.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(c.page, c.x, c.top, "!")], ref.preview);
+      } finally {
+        g.free();
+        source.free();
+      }
+    }
+    const missing = await read("inline-locked-text-control-bold");
+    assert.throws(() => session.openWeightPairSectionPages(missing), { message: expected.missingFamily });
+  } finally {
+    session.free();
+  }
+});
+
 function unpack(page) {
   assert.ok(page.lines instanceof Uint32Array);
   assert.ok(page.glyphs instanceof Uint32Array);

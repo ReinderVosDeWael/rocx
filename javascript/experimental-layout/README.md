@@ -158,6 +158,13 @@ profile resolves validated document defaults, paragraph style ancestors,
 and direct run overrides. It does not do fallback, theme resolution, or
 mixed-face lines.
 
+For the separate locked control profile, call `withWeightPair(book, bold)`
+with the exact fixture font pair and `openWeightPairSectionPages(docx)`.
+Only the control's stored text can select bold; its whole paragraph is
+read-only. The names in Rust and Python are `with_weight_pair` and
+`open_weight_pair_section_pages`. See the
+[shared profile requirements](../../crates/rocx-layout/README.md#pinned-locked-control-profile).
+
 With the same named session, `openDirectFontSectionPages(bytes)` resolves
 ordinary body paragraphs across single-column `NextPage` sections. It
 returns the sectioned handle below; use `pageMetrics` for the sheet extent

@@ -66,7 +66,10 @@ def compare(original, changed):
 def verify_preview(original, preview):
     a, b = compare(original, preview)
     assert control(a) == control(b)
-    assert b.replace(b"Af!ter", b"After") == a
+    # The editor can normalize the declaration and root namespace bindings.
+    # The actual body bytes must differ only at the neighboring text.
+    body = lambda xml: re.search(rb"<w:body>.*?</w:body>", xml, re.S).group()
+    assert body(b).replace(b"Af!ter", b"After") == body(a)
     assert [p.text for p in Document(BytesIO(preview)).paragraphs] == ["See  now", "Af!ter"]
 
 

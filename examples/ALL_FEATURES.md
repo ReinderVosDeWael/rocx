@@ -136,6 +136,12 @@ The tracked-text fixtures display inserted but not deleted text,
 without accepting or rejecting the package revisions.
 The inline control fixtures render the same stored text when only the
 control tag changes, reusing layout and preserving the wrapper.
+The separate [pinned locked-control fixtures](../crates/rocx-layout/tests/fixtures/locked-weight-controls.md)
+show a real regular-to-bold stored-run switch, not a new authoring operation.
+Rust/Python `with_weight_pair` then `open_weight_pair_section_pages`, and
+JavaScript `withWeightPair` then `openWeightPairSectionPages`, keep the
+control paragraph read-only and replay the same neighboring preview bytes.
+The published `.template.docx` and its theme font remain outside this profile.
 The direct footnote fixtures compare a one-row and two-row note band.
 The reference moves when the larger note no longer fits on its old sheet.
 The multiple-footnote fixtures stack two note bands, reuse placement on a

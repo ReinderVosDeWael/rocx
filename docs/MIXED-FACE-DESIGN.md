@@ -4,6 +4,8 @@ Design and independent font evidence at exact #158 `044eee8596f24896052b5e58e02f
 The proposal is for read-only cell text and stored text in an existing kind
 of inline control, not general character formatting or catalog admission.
 The [kernel precursor](#kernel-precursor) does not change DOCX admission.
+The [locked-control increment](#locked-control-increment) uses that
+precursor without relaxing the legacy openers.
 
 ## Authority and admission
 
@@ -289,3 +291,35 @@ focused installed CPython 3.15.2 geometry, diagnostic and preview parity
 for the existing named-face and control profiles. The independent
 HarfBuzz/fontTools subset oracle reproduced the full-font widths, and
 regeneration reproduced the pinned bold and existing Noto fixture bytes.
+
+## Locked-control increment
+
+The separate opener admits one `sdtLocked` single-line inline text control
+in one ordinary single-column section, with literal `DejaVu Sans` in both
+Latin document run-default slots and 12 pt effective text. This first
+profile deliberately pins the reproducible Book/Bold *subsets* rather than
+the full sources proposed above: their verified outlines, advances and
+metrics for the admitted printable ASCII match the full-font oracle.
+It compares raw run ownership, text and format against typed inspection.
+Only the cached run can select a different glyph slot. No body weight,
+table, theme, script or other control admission changes.
+
+The [independent fixture set](../crates/rocx-layout/tests/fixtures/locked-weight-controls.md)
+isolates absent, false and true weight with an extra width-only variant.
+The containing paragraph remains read-only even at regular flanks; the
+adjacent ordinary edit agrees with the direct source-anchor transaction.
+Use Rust/Python `with_weight_pair` and `open_weight_pair_section_pages`,
+or JavaScript `withWeightPair` and `openWeightPairSectionPages`.
+The canonical theme font resolver and its exact UTF-16 trailing-byte
+guard from `f5c46eb7` are unchanged.
+
+Local qualification on the combined tree passed 146 bridge tests, 274
+layout/renderer tests, strict native and Wasm Clippy, 85 Node 26.13.1/Wasm
+comparisons and strict TypeScript. Installed CPython 3.15.2 and Wasm matched
+native stops, reuse, diagnostics and complete neighboring preview bytes.
+Firefox 161 matched 64 native/shared SVGs and decoded all 64 sheets across
+26 scenes, including the four locked-control sources. All four input
+packages and the wide bold preview passed Transitional schema and OPC
+validation and independent `python-docx` readback. Only the main payload
+changed; restoring the edited neighbor's text restores the original body
+bytes, including the full control, despite root namespace normalization.

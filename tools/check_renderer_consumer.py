@@ -28,6 +28,7 @@ SCENES = (
     "multiple-footnotes", "multiple-footnotes-spill", "direct-hyperlink", "direct-hyperlink-alternate",
     "fixed-grid-table", "horizontal-table-span", "vertical-table-merge",
     "repeated-table-headers", "table-row-fragments", "renderer-table-layers",
+    "locked-weight-regular", "locked-weight-off", "locked-weight-bold", "locked-weight-narrow",
 )
 
 
@@ -56,6 +57,7 @@ def stage(site, scratch, cli):
     for source in [*files, WASM / "renderer-consumer.mjs"]:
         shutil.copyfile(source, site / source.name)
     shutil.copyfile(font, site / "font.ttf")
+    shutil.copyfile(font.with_name("DejaVuSans-Bold-subset.ttf"), site / "bold.ttf")
     (site / "index.html").write_text(
         '<!doctype html><meta charset="utf-8"><title>Renderer qualification</title>'
         '<script type="module" src="./renderer-consumer.mjs"></script>',

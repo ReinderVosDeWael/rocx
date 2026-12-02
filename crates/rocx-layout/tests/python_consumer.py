@@ -178,6 +178,7 @@ def check(args, target):
         check_stored_metadata_fields(target)
         check_final_text_revisions(session, target)
         check_inline_controls(session, target)
+        check_locked_weight_control(target)
         check_direct_footnotes(session, target)
         check_multiple_footnotes(session, target)
         check_footnote_numbering(session, target)
@@ -1606,6 +1607,40 @@ def check_final_text_revisions(session, target):
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_locked_weight_control(target, keep_preview=None):
+    from docx import Document
+
+    expected = json.loads(native_output(target, "locked_weight_control"))
+    book = FONT.read_bytes()
+    bold = (TESTS / "fonts/DejaVuSans-Bold-subset.ttf").read_bytes()
+    assert expect_value_error(LayoutSession.with_weight_pair, bold, book) == expected["badPair"]
+    session = LayoutSession.with_weight_pair(book, bold)
+    for name, ref in zip(("regular", "off", "bold", "narrow"), expected["cases"], strict=True):
+        source = (TESTS / "fixtures" / f"physical-locked-weight-{name}.docx").read_bytes()
+        opened = session.open_weight_pair_section_pages(source)
+        g = opened.geometry
+        assert g.paragraph_font_slot(0) == ref["slot"]
+        assert [json.loads(g.page_json(page)) for page in range(g.page_count)] == ref["rows"]
+        reuse = ref["reuse"]
+        assert g.reuse == (reuse["shaped_hits"], reuse["line_hits"], reuse["page_hits"])
+        for offset, affinity, rect, hit in ref["probes"]:
+            caret = g.caret_box(0, offset, downstream=affinity == "downstream")
+            assert {k: getattr(caret, k) for k in rect} == rect
+            assert g.hit_test(caret.page, caret.x, caret.top) == tuple(hit)
+        regions = g.selection_rects((0, 9), (0, 2))
+        assert [{k: getattr(r, k) for k in ("page", "row", "left", "right", "top", "bottom")}
+                for r in regions] == ref["regions"]
+        assert expect_value_error(opened.preview_replace, (0, 2), (0, 9), "!") == ref["readOnly"]
+        point = g.caret_box(1, 2, downstream=True)
+        preview = opened.preview_insert(point.page, point.x, point.top, "!")
+        assert preview == bytes(ref["preview"])
+        assert Document(BytesIO(preview)).paragraphs[1].text == "Af!ter"
+        if keep_preview is not None and name == "bold":
+            keep_preview.write_bytes(preview)
+    missing = (TESTS / "fixtures/physical-inline-locked-text-control-bold.docx").read_bytes()
+    assert expect_value_error(session.open_weight_pair_section_pages, missing) == expected["missingFamily"]
 
 
 def check_inline_controls(session, target):

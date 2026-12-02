@@ -5,6 +5,7 @@ use std::ops::Range;
 use crate::{
     Diagnostic, Result, Rule, RunFormat,
     editor::{BodyBlock, ImportedInline, ImportedInlineNode, read_run, run_format},
+    ooxml::WordParts,
     xml::Content,
 };
 
@@ -189,4 +190,118 @@ fn literal_run(node: &Node, cache: bool) -> std::result::Result<(String, Option<
         _ => return Err("unsupported w:t xml:space value".into()),
     }
     Ok((raw, bold))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::layout_bridge::tests::hyphenation_document;
+
+    const STYLES: &str = r#"<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="DejaVu Sans" w:hAnsi="DejaVu Sans"/>
+        </w:rPr></w:rPrDefault></w:docDefaults>"#;
+    const CONTROL: &str = "<w:sdt><w:sdtPr><w:lock w:val='sdtLocked'/><w:text/></w:sdtPr>\
+        <w:sdtContent><w:r><w:rPr><w:b w:val='1'/></w:rPr><w:t>Afi</w:t></w:r></w:sdtContent></w:sdt>";
+    const FLANK: &str = "<w:r><w:t>Q</w:t></w:r>";
+
+    fn check(control: &str, flank: &str, styles: &str) -> Result<ResolvedLockedWeightFlow> {
+        let body = format!("<w:body><w:p>{flank}{control}{FLANK}</w:p><w:sectPr/></w:body>");
+        resolve_locked_weight_control_flow(&hyphenation_document(&body, styles, ""))
+    }
+
+    #[test]
+    fn resolves_all_raw_switch_spellings_through_typed_cache_inspection() {
+        for (properties, is_bold) in [
+            ("<w:b/>", true),
+            ("<w:b w:val='true'/>", true),
+            ("<w:b w:val='on'/>", true),
+            ("<w:b w:val='1'/>", true),
+            ("<w:b w:val='false'/>", false),
+            ("<w:b w:val='off'/>", false),
+            ("<w:b w:val='0'/>", false),
+            ("", false),
+        ] {
+            let source = CONTROL.replace("<w:b w:val='1'/>", properties);
+            let flow = check(&source, FLANK, STYLES).unwrap();
+            assert_eq!(flow.text, ["QAfiQ"]);
+            assert_eq!(flow.bold_range, is_bold.then_some(1..4));
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_cache_metadata_and_surrounding_format() {
+        for (old, new, expected) in [
+            ("'sdtLocked'", "'unlocked'", "expected an sdtLocked"),
+            (
+                "<w:text/>",
+                "<w:text w:multiLine='1'/>",
+                "expected an sdtLocked",
+            ),
+            ("<w:text/>", "<w:dropDownList/>", "expected an sdtLocked"),
+            (
+                "<w:text/>",
+                "<w:text/><w:dataBinding/>",
+                "unsupported inline control property",
+            ),
+            (
+                "<w:text/>",
+                "<w:text/><w:showingPlcHdr/>",
+                "unsupported inline control property",
+            ),
+            ("w:val='1'", "w:val='maybe'", "unreadable cached weight w:b"),
+            ("<w:b w:val='1'/>", "<w:b/><w:b/>", "only one w:b"),
+            ("<w:b w:val='1'/>", "<w:bCs/>", "only one w:b"),
+            ("<w:b w:val='1'/>", "<w:i/>", "only one w:b"),
+            (
+                "<w:b w:val='1'/>",
+                "<w:rStyle w:val='Emphasis'/>",
+                "only one w:b",
+            ),
+            (
+                "<w:b w:val='1'/>",
+                "<w:b><w:r/></w:b>",
+                "unsupported content",
+            ),
+            (
+                "<w:t>Afi</w:t>",
+                "<w:t>Afi</w:t><w:t>Extra</w:t>",
+                "exactly one ordinary w:t",
+            ),
+            ("Afi", "é", "printable ASCII"),
+            ("Afi", "", "printable ASCII"),
+            ("Afi", "A&#9;fi", "printable ASCII"),
+            ("Afi", " Afi", "xml:space"),
+            (
+                "</w:sdtContent>",
+                "<w:r><w:t>Second</w:t></w:r></w:sdtContent>",
+                "one cached text run",
+            ),
+        ] {
+            let source = CONTROL.replace(old, new);
+            let error = check(&source, FLANK, STYLES).err().unwrap().to_string();
+            assert!(
+                error.contains(expected) && error.contains("body block 0: inline 1"),
+                "{error}"
+            );
+        }
+        for flank in [
+            "<w:r><w:rPr><w:b/></w:rPr><w:t>A</w:t></w:r>",
+            "<w:r><w:rPr><w:rFonts w:ascii='Wrong' w:hAnsi='Wrong'/></w:rPr><w:t>A</w:t></w:r>",
+            "<w:r><w:tab/></w:r>",
+            "<w:r><w:br/></w:r>",
+            "",
+        ] {
+            assert!(check(CONTROL, flank, STYLES).is_err());
+        }
+        for styles in [
+            STYLES.replace("DejaVu Sans", "Wrong"),
+            STYLES.replace("w:hAnsi=", "w:hAnsiTheme="),
+            STYLES.replace("</w:rPr>", "<w:b/></w:rPr>"),
+            STYLES.replace("</w:rPr>", "<w:sz w:val='23'/></w:rPr>"),
+            format!(
+                "{STYLES}<w:style w:type='character' w:default='1' w:styleId='Default'><w:rPr><w:b/></w:rPr></w:style>"
+            ),
+        ] {
+            assert!(check(CONTROL, FLANK, &styles).is_err());
+        }
+    }
 }
