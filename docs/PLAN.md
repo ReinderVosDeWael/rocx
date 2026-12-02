@@ -565,6 +565,22 @@ diagnostics, and complete preview bytes; only the main OPC payload changed.
 The untouched Writer exports, script routing, and broader #45 acceptance
 remain open.
 
+Forgejo [#13](http://forgejo.home/reinder/rocx/issues/13), on the exact
+`dca9f42` integration base: the untouched single-column export first rejects
+inherited `w:rFonts` in the sized section opener and logical `start` alignment
+in the named-face section opener. The latter now maps direct `start` to the
+physical left edge only with a well-formed, explicitly disabled `w:bidi`.
+An isolated Writer derivative matches the physical-left control's page,
+row and hit geometry without discarding the original alignment on preview.
+The untouched single-column file now reaches the named-face profile's inline
+page-break guard; the untouched two-column file still rejects `columnCount`
+there. Neither original is admitted. Keep inline page-break composition and
+untested inherited formatting separate from this alignment change.
+Local verification passed the Rust layout and bridge suites, Clippy, all
+73 Node/Wasm parity cases, and the focused installed CPython 3.15.2
+comparisons. The derivative passed Transitional schema and OPC validation;
+both originals matched all ten part payloads of fresh pinned Writer exports.
+
 [Guarded Latin justification (#41)](http://forgejo.home/reinder/rocx/issues/41)
 expands interior U+0020 gaps on soft-wrapped ordinary body rows in the
 sized sectioned opener. It keeps the natural breaks, page placements,

@@ -221,6 +221,35 @@ mod tests {
     }
 
     #[test]
+    fn sectioned_logical_start_requires_a_direct_inactive_bidi_switch() {
+        for (bidi, accepted) in [
+            ("<w:bidi w:val='0'/>", true),
+            ("<w:bidi w:val='false'/>", true),
+            ("<w:bidi w:val='off'/>", true),
+            ("", false),
+            ("<w:bidi/>", false),
+            ("<w:bidi w:val='1'/>", false),
+            ("<w:bidi w:val='False'/>", false),
+            ("<w:bidi w:val='0' w:extra='1'/>", false),
+            ("<w:bidi w:val='0'><w:r/></w:bidi>", false),
+            ("<w:bidi w:val='0'/><w:bidi w:val='0'/>", false),
+        ] {
+            let doc = document(
+                &format!(
+                    "<w:p><w:pPr>{bidi}<w:jc w:val='start'/></w:pPr><w:r><w:t>A</w:t></w:r></w:p>"
+                ),
+                "",
+            );
+            assert_eq!(
+                resolve_sectioned_direct_font_faces(&doc, 640, "Primary").is_ok(),
+                accepted,
+                "{bidi}"
+            );
+            assert!(resolve_direct_font_faces(&doc, 640, "Primary").is_err());
+        }
+    }
+
+    #[test]
     fn resolves_faces_and_sizes_in_original_paragraph_order() {
         let doc = document(
             "<w:p/>\
