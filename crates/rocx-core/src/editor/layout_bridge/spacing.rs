@@ -1,4 +1,4 @@
-//! Guarded paragraph spacing for ordinary sized sectioned body flow.
+//! Guarded paragraph spacing for ordinary sectioned body flow.
 
 use super::{Children, attrs, content};
 use crate::xml::Node;
@@ -56,7 +56,11 @@ impl ResolvedParagraphSpacing {
         }
     }
 
-    pub(super) fn for_body(self, paragraph: &Node) -> Result<Option<Self>, String> {
+    pub(super) fn for_body(
+        self,
+        paragraph: &Node,
+        named_faces: bool,
+    ) -> Result<Option<Self>, String> {
         let props = paragraph.child("w:pPr");
         let spacing = props.and_then(|props| props.child("w:spacing"));
         if spacing.and_then(|spacing| spacing.get("w:lineRule")) == Some("auto")
@@ -78,7 +82,9 @@ impl ResolvedParagraphSpacing {
             .all(|run| {
                 run.name == "w:r"
                     && run.elements().all(|item| match item.name.as_str() {
-                        "w:rPr" => item.elements().all(|prop| prop.name == "w:sz"),
+                        "w:rPr" => item.elements().all(|prop| {
+                            prop.name == "w:sz" || named_faces && prop.name == "w:rFonts"
+                        }),
                         "w:t" | "w:cr" => true,
                         "w:br" => matches!(item.get("w:type"), None | Some("textWrapping")),
                         _ => false,

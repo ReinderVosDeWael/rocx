@@ -152,6 +152,7 @@ def check(args, target):
         check_horizontal_table_span(session, target)
         check_repeated_table_headers(session, target)
         check_inert_table_look(session, target)
+        check_default_table_margins(session, target)
         check_vertical_table_merge(session, target)
         check_minimum_table_row_height(session, target)
         check_exact_table_row_height(session, target)
@@ -187,6 +188,8 @@ def check(args, target):
         check_inherited_fonts(target)
         check_inherited_fonts(target, sectioned=True)
         check_named_page_stories(target)
+        check_named_inherited_spacing(target)
+        check_named_script_size(target)
         check_justification(target)
         check_trailing_inline_break(session, target)
         check_keep_next(session, target)
@@ -828,6 +831,33 @@ def check_inert_table_look(session, target):
         assert str(error) == native_error == "styles: unsupported default table style property w:tblStylePr"
     else:
         raise AssertionError("an active conditional table style must reject")
+
+
+def check_default_table_margins(session, target):
+    tables_by_variant = []
+    for variant in ("direct", "inherited", "override"):
+        path = TESTS / "fixtures" / f"physical-table-margins-{variant}.docx"
+        opened = session.open_sized_section_pages(path.read_bytes())
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native)
+        table_pages = []
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+            tables = json.loads(snapshot.page_table_rows_json(page))
+            assert tables == output["tables"]
+            table_pages.append(tables)
+            for row in tables:
+                for cell in row["cells"]:
+                    for line in cell["rows"]:
+                        assert snapshot.hit_test(page, line["x"], line["top"]) is None
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        assert snapshot.hit_test(caret.page, caret.x, caret.top) == (2, 2)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--table-edit")
+        tables_by_variant.append(table_pages)
+    direct, inherited, override = tables_by_variant
+    assert direct == inherited != override
 
 
 def check_vertical_table_merge(session, target):
@@ -1926,6 +1956,104 @@ def check_named_page_stories(target):
         'section 0 footer word/footer2.xml: word/footer2.xml block 0: '
         'story requires primary font "Layout Primary", found "Layout Alternate"'
     )
+
+
+def check_named_inherited_spacing(target):
+    from fixtures.generate_named_inherited_spacing import verify
+
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        "Layout Primary", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+
+    def fixture(suffix):
+        return TESTS / "fixtures" / f"physical-named-inherited-spacing-{suffix}.docx"
+
+    for suffix, count in (("control", 3), ("inherited", 4)):
+        path = fixture(suffix)
+        source = path.read_bytes()
+        session.clear_caches()  # The native example is cold for each input.
+        opened = session.open_direct_font_section_pages(source)
+        geometry = opened.geometry
+        assert geometry.page_count == count
+        assert [geometry.paragraph_font_slot(p) for p in range(5)] == [0, 1, 0, 1, 0]
+        rows = json.loads(native_output(target, "direct_font_pages", alternate, path, "--sectioned"))
+        stories = json.loads(native_output(
+            target, "direct_font_pages", alternate, path, "--sectioned-stories",
+        ))
+        for page in range(count):
+            assert [row + [geometry.paragraph_font_slot(row[0]["paragraph"])]
+                    for row in json.loads(geometry.page_json(page))] == rows[page]
+            for kind in ("header", "footer"):
+                story = json.loads(geometry.page_story_json(page, kind))
+                assert story == stories[page][kind]
+                row = story["rows"][0]
+                assert geometry.hit_test(page, row["x"], row["top"]) is None
+                assert expect_value_error(opened.preview_insert, page, row["x"], row["top"], "!") == (
+                    "no text at page point"
+                )
+        caret = geometry.caret_box(4, 2, downstream=True)
+        assert geometry.hit_test(caret.page, caret.x, caret.top) == (4, 2)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(
+            target, "direct_font_pages", alternate, path, "--sectioned-spacing-edit",
+        )
+        if suffix == "inherited":
+            verify(source, fixture("control").read_bytes(), edited)
+
+    for suffix in ("story-default", "story-style"):
+        path = fixture(suffix)
+        expected = json.loads(native_output(
+            target, "direct_font_pages", alternate, path, "--sectioned-diagnostic",
+        ))
+        assert expect_value_error(session.open_direct_font_section_pages, path.read_bytes()) == expected
+
+
+def check_named_script_size(target):
+    from fixtures.generate_named_script_size import verify
+
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        "Layout Primary", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+
+    def fixture(suffix):
+        return TESTS / "fixtures" / f"physical-named-script-size-{suffix}.docx"
+
+    control = fixture("control")
+    rows = json.loads(native_output(target, "direct_font_pages", alternate, control, "--sectioned"))
+    stories = json.loads(native_output(
+        target, "direct_font_pages", alternate, control, "--sectioned-stories",
+    ))
+    for suffix in ("control", "defaults", "style"):
+        path = fixture(suffix)
+        source = path.read_bytes()
+        session.clear_caches()  # Compare to the cold native control.
+        opened = session.open_direct_font_section_pages(source)
+        geometry = opened.geometry
+        assert geometry.page_count == len(rows) == 4
+        for page in range(geometry.page_count):
+            assert [row + [geometry.paragraph_font_slot(row[0]["paragraph"])]
+                    for row in json.loads(geometry.page_json(page))] == rows[page]
+            for kind in ("header", "footer"):
+                story = json.loads(geometry.page_story_json(page, kind))
+                assert story == stories[page][kind]
+                for row in story["rows"]:
+                    assert geometry.hit_test(page, row["x"], row["top"]) is None
+        caret = geometry.caret_box(8, 2, downstream=True)
+        assert geometry.hit_test(caret.page, caret.x, caret.top) == (8, 2)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(
+            target, "direct_font_pages", alternate, path, "--sectioned-story-edit",
+        )
+        verify(source, control.read_bytes(), suffix, edited)
+
+    for suffix in ("non-ascii-body", "non-ascii-dormant", "forced"):
+        path = fixture(suffix)
+        expected = json.loads(native_output(
+            target, "direct_font_pages", alternate, path, "--sectioned-diagnostic",
+        ))
+        assert expect_value_error(session.open_direct_font_section_pages, path.read_bytes()) == expected
 
 
 def check_application_corpus(session, target):

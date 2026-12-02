@@ -183,6 +183,7 @@ impl Session {
             .map_err(PyValueError::new_err)
     }
     /// Open ordinary body paragraphs across NextPage sections with the session's named faces.
+    /// Guarded inherited spacing applies only to the body.
     /// Read-only header/footer variants must resolve to the primary face.
     fn open_direct_font_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
         self.0

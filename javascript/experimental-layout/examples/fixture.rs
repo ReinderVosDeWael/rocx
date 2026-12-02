@@ -148,6 +148,7 @@ fn main() {
         ),
     );
     let table_look = table_look_fixture(font.clone(), font_size);
+    let table_margins = table_margins_fixture(font.clone(), font_size);
     let vertical_table = table_fixture(
         font.clone(),
         font_size,
@@ -379,7 +380,45 @@ fn main() {
     let direct_fonts = direct_font_fixture(font.clone(), font_size, false);
     let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
     let sectioned_fonts = sectioned_font_fixture(font.clone(), font_size);
-    let named_stories = named_story_fixture(font.clone(), font_size);
+    let named_stories = named_story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-page-stories.docx"
+        ),
+        8,
+    );
+    let named_spacing = named_story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-inherited-spacing-inherited.docx"
+        ),
+        4,
+    );
+    let named_spacing_control = named_story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-inherited-spacing-control.docx"
+        ),
+        4,
+    );
+    let named_script_sizes = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-script-size-control.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-script-size-defaults.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-script-size-style.docx"
+        )
+        .as_slice(),
+    ]
+    .map(|input| named_story_fixture(font.clone(), font_size, input, 8));
     let inline_break = trailing_page_break_fixture(font.clone(), font_size);
     let justification = justification_fixture(font.clone(), font_size);
     let borders = {
@@ -466,6 +505,7 @@ fn main() {
             "tableSpan": table_span,
             "tableHeaders": table_headers,
             "tableLook": table_look,
+            "tableMargins": table_margins,
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
             "exactTableRow": exact_table_row,
@@ -507,6 +547,9 @@ fn main() {
             "inheritedFonts": inherited_fonts,
             "sectionedFonts": sectioned_fonts,
             "namedStories": named_stories,
+            "namedSpacing": named_spacing,
+            "namedSpacingControl": named_spacing_control,
+            "namedScriptSizes": named_script_sizes,
             "inlineBreak": inline_break,
             "justification": justification,
             "keepNext": keep_next,
@@ -1100,6 +1143,24 @@ fn table_look_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!({"inert": inert, "svg": svg, "diagnostic": diagnostic})
 }
 
+fn table_margins_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    macro_rules! input {
+        ($variant:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-table-margins-",
+                $variant,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    json!(
+        [input!("direct"), input!("inherited"), input!("override")]
+            .map(|docx| table_revision(&mut session, docx))
+    )
+}
+
 fn keep_next_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let input =
         include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-keep-next.docx");
@@ -1452,7 +1513,7 @@ fn story_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
     )
 }
 
-fn named_story_fixture(font: Vec<u8>, font_size: i32) -> Value {
+fn named_story_fixture(font: Vec<u8>, font_size: i32, input: &[u8], edit: usize) -> Value {
     let mut session = LayoutSession::with_direct_fonts(
         "Layout Primary".into(),
         font,
@@ -1461,16 +1522,12 @@ fn named_story_fixture(font: Vec<u8>, font_size: i32) -> Value {
         font_size,
     )
     .unwrap();
-    let source = session
-        .open_direct_font_section_pages(include_bytes!(
-            "../../../crates/rocx-layout/tests/fixtures/physical-named-page-stories.docx"
-        ))
-        .unwrap();
+    let source = session.open_direct_font_section_pages(input).unwrap();
     story_result(
         &session,
         &source,
         TextPoint {
-            paragraph: 8,
+            paragraph: edit,
             offset: 2,
         },
     )

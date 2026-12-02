@@ -259,6 +259,12 @@ is implemented; keep themes, font hints, direct non-Latin slot declarations,
 and forced script modes guarded. Reuse the existing sectioned face opening
 and compare the Writer-derived probe to its Latin-only control.
 
+The named sectioned body and primary-face margin routes may retain a
+well-formed inherited `w:szCs` only with this same printable-ASCII proof.
+Check every referenced story, not just the variants painted at open.
+Continue to reject direct complex-script sizes, `w:lang`, themes, and
+forced script modes; do not apply any complex-script metrics.
+
 For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
 break-only run after ordinary text sets the existing physical break
 boundary before the next eligible paragraph in the same section. Do not
@@ -493,6 +499,15 @@ and line wrapping; the additional height goes into the row reservation.
 Keep the multiplier in physical placement state, not in shape or wrap
 keys, and normalize 240 to the unchanged single-line style. Do not infer
 an omitted rule or admit inherited or clipping line spacing in this slice.
+
+The sectioned #44 follow-ups reuse the same placement for inherited body
+spacing. Resolve explicit nonnegative twip gaps and complete line pairs
+through the selected style ancestry and direct overrides. In the named
+opener, take the natural advance from each paragraph's effective face,
+including empty paragraphs. Physical header/footer parts remain separate:
+reject effective inherited spacing rather than applying body spacing to a
+story or ignoring its defaults. Keep automatic gaps, rich style geometry
+and spacing with trailing inline page breaks outside this slice.
 
 For [#137](https://github.com/ReinderVosDeWael/rocx/issues/137), emit
 solid direct single underlines as separate per-page paint. Use the pinned

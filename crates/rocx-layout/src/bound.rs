@@ -125,8 +125,10 @@ impl LayoutSession {
 
     /// Open ordinary body paragraphs across guarded NextPage sections using
     /// one effective Latin face per paragraph from the session's two-face catalog.
+    /// Guarded inherited body spacing uses that face's natural row advance.
     /// Read-only header/footer variants use the same effective page selector
-    /// as the sized sectioned profile, but must resolve to the primary face.
+    /// as the sized sectioned profile, but must resolve to the primary face
+    /// without inherited spacing.
     pub fn open_direct_font_section_pages(
         &mut self,
         bytes: &[u8],

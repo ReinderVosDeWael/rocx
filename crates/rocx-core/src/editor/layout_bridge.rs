@@ -319,7 +319,7 @@ fn verify_document_markup<'a>(
             "w:tbl" if tables.is_some() => {
                 let tables = tables.as_deref_mut().unwrap();
                 tables.push(
-                    tables::table(block, index)
+                    tables::discover_table(block, index, false)
                         .map_err(|e| error_at(&format!("body block {index}"), e))?,
                 );
             }
@@ -516,7 +516,12 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
                     // For sectioned body flow the resolver additionally requires
                     // an inherited line pair to override.
                     (Some("auto"), height)
-                        if matches!(profile, Profile::FontSizes | Profile::SectionedTableFlow) =>
+                        if matches!(
+                            profile,
+                            Profile::FontSizes
+                                | Profile::SectionedTableFlow
+                                | Profile::SectionedDirectFontFaces
+                        ) =>
                     {
                         if !matches!(height, Some(crate::editor::LayoutValue::Integer(n)) if *n >= 240)
                         {
@@ -1017,15 +1022,20 @@ mod tests {
             )
         };
         let doc = hyphenation_document(body, &styles("<w:spacing w:before='40'/>"), "");
+        let expected = Some(ResolvedParagraphSpacing {
+            before_twips: Some(0),
+            after_twips: Some(0),
+            line: Some(ResolvedLineSpacing::Minimum(400)),
+        });
         assert_eq!(
             resolve_sectioned_table_flow(&doc, 768)
                 .unwrap()
                 .paragraph_spacing,
-            [Some(ResolvedParagraphSpacing {
-                before_twips: Some(0),
-                after_twips: Some(0),
-                line: Some(ResolvedLineSpacing::Minimum(400)),
-            })]
+            [expected]
+        );
+        assert_eq!(
+            resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap()[0].spacing,
+            expected
         );
         // The other sectioned sizes-only profile must not discard the defaults.
         assert!(resolve_sectioned_font_sizes(&doc, 768).is_err());
@@ -1052,11 +1062,15 @@ mod tests {
             ("<w:contextualSpacing/>", "w:contextualSpacing"),
         ] {
             let doc = hyphenation_document(body, &styles(base), "");
-            let error = resolve_sectioned_table_flow(&doc, 768).unwrap_err();
-            let message = error.to_string();
-            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
-            assert!(message.contains("paragraph style \"Base\""), "{message}");
-            assert!(message.contains(diagnostic), "{message}");
+            for error in [
+                resolve_sectioned_table_flow(&doc, 768).unwrap_err(),
+                resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap_err(),
+            ] {
+                let message = error.to_string();
+                assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+                assert!(message.contains("paragraph style \"Base\""), "{message}");
+                assert!(message.contains(diagnostic), "{message}");
+            }
         }
     }
 
@@ -1567,12 +1581,24 @@ mod tests {
             Profile::Direct,
             Profile::DirectFontFaces,
             Profile::SectionedFontSizes,
-            Profile::SectionedDirectFontFaces,
         ] {
             assert!(verify_document_profile(&valid, profile).is_err());
         }
         // The raw sectioned body guard defers the decision to style resolution.
         assert!(verify_document_profile(&valid, Profile::SectionedTableFlow).is_ok());
+        assert!(verify_document_profile(&valid, Profile::SectionedDirectFontFaces).is_ok());
+        let direct_only = hyphenation_document(
+            "<w:body><w:p><w:pPr><w:spacing w:line='300' w:lineRule='auto'/></w:pPr>\
+             <w:r><w:t>Body</w:t></w:r></w:p><w:sectPr/></w:body>",
+            &hyphenation_defaults("<w:spacing w:after='200'/>"),
+            "",
+        );
+        assert_eq!(
+            resolve_sectioned_direct_font_faces(&direct_only, 768, "Primary")
+                .unwrap_err()
+                .to_string(),
+            "body block 0: expected explicit positive atLeast line spacing"
+        );
         for bad in [
             "w:line='300'",
             "w:lineRule='auto'",

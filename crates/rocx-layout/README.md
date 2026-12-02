@@ -250,6 +250,19 @@ reopened.
 paragraph explicitly disables `w:bidi`. Missing, active or malformed direction
 does not establish left-to-right flow. Logical `end` remains unsupported.
 
+The sized and named-face sectioned openings resolve guarded inherited spacing
+for ordinary body text and line breaks. Nonnegative `before` and `after`
+twips cascade independently through document defaults, the selected paragraph
+style's `basedOn` chain, and direct overrides. The inherited line pair must
+explicitly specify `auto` and a multiplier of at least 240; a complete
+direct `auto` or positive `atLeast` pair can replace it. The multiplier
+uses the selected paragraph face's natural advance, including for empty
+rows, and does not enlarge the ink or hit box. Automatic before/after gaps,
+contextual spacing, partial or exact line pairs, rich body formatting, and
+combining inherited spacing with inline page breaks remain unsupported.
+Margin stories remain separate: active inherited spacing there rejects even
+in a dormant variant, rather than being ignored or applied using body geometry.
+
 Only the sectioned face opening accepts literal `w:eastAsia` and `w:cs`
 font names alongside the equal `w:ascii`/`w:hAnsi` pair in document defaults
 or selected paragraph-style ancestry. Affected paragraphs must contain only
@@ -258,6 +271,15 @@ not used or looked up. Theme fonts, font hints, direct non-Latin slot
 declarations, and script routing remain unsupported. The
 [Writer-derived probe](tests/fixtures/application-corpus/writer-provenance.md#inherited-font-probe-45)
 isolates this case; it is not an admission result for the untouched export.
+
+The same sectioned named-face opening can retain inherited `w:szCs` from
+document defaults or selected paragraph-style ancestry when every affected
+body or referenced story paragraph stays within that printable-ASCII guard.
+Only the Latin size (`w:sz`) contributes to geometry and ink. This also
+checks dormant story variants. Direct `w:szCs`, complex-script text,
+run language (`w:lang`), theme fonts and forced-script formatting do not
+gain support. Source-bound previews preserve the inherited declarations;
+reopening the edited document checks eligibility again.
 
 Text headers and footers are separate paint layers for sectioned openings.
 Paragraphs wrap at the effective section's content width, and each line
@@ -328,7 +350,13 @@ labels are paint-only, do not hit a text caret, and do not change the
 source paragraph's scalar offsets.
 
 Sectioned openings accept inline fixed-grid tables with matching explicit
-cell widths, table-wide cell margins, and direct `cantSplit` on each row.
+table, grid and cell widths, table-wide cell margins, and direct `cantSplit`
+on each row. Four direct `w:tblCellMar` sides in twips take precedence. If
+the direct element is absent, unsplittable rows may use all four explicitly
+authored twip margins on the relationship-selected default `TableNormal`
+style. Named table styles, settings overrides, base or conditional table
+styles, and partial margin sets are not resolved. The effective margins
+must leave text width in each grid column.
 A cell contains one plain size-aware paragraph. An atomic row advances
 body flow by the height of its tallest cell including margins, and starts
 a fresh sheet if it cannot fit in the remaining space. A direct
@@ -519,9 +547,10 @@ with an integer `w:line` of at least 240 (1×). Use Rust and Python
 / `openSizedWorkingPages`. The pinned font's natural line advance, including
 leading, is multiplied by `w:line / 240` and rounded to the nearest layout unit.
 Extra height is reserved below the original caret box. Explicit 1× is
-geometry-equivalent to no line-height request. This does not resolve inherited
-spacing, implicit rules, exact spacing, or multipliers below 1×. The plain,
-direct-font, and sectioned profiles do not gain this feature.
+geometry-equivalent to no line-height request. This direct-only form does not
+resolve implicit rules, exact spacing, or multipliers below 1×, and is not
+enabled in the plain, named-face, or sectioned openings. The sectioned
+inherited-spacing cascade above is a separate profile.
 
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters

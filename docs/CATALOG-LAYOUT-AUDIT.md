@@ -116,6 +116,104 @@ wheel, and pinned Node 26.13.1/Wasm reproduced all 15 outcomes on the
 Rust-authored packages. This repeated cold admission, not independent
 catalog authoring across bindings.
 
+## Default cell margins checkpoint (Forgejo #50)
+
+On exact #150 `eeb5568`, resolve all four cell margins from the
+relationship-selected default `TableNormal` only when `w:tblCellMar` is
+absent from the table itself. The style must have no base or conditional
+formatting; an absent or incomplete source is not a request to invent
+insets. A complete direct set still wins. Widths remain explicit and must
+agree, and the inherited insets must leave text width in each grid column.
+This does not add implicit row properties, split rows with inherited
+margins, or bold cell text.
+
+The untouched Rust-authored `header-shared` and `header-local` variants now
+first reject `body block 1: table row 0: expected explicit row properties`.
+Native Rust, an installed CPython 3.15.2 wheel and Node 26.3.1/Wasm agree
+on all 15 outcomes on the Rust-authored packages; none opens. Adding only a
+direct `w:cantSplit` to the first row in scratch copies, without inserting
+margins, advances both native probes to
+`body block 1: table row 0: cell 0: run 0: unsupported w:b`.
+
+The isolated `physical-table-margins-{direct,inherited,override}` fixtures
+are not catalog derivatives. They agree on body, grid and cell widths and
+show that an explicit 0/108-twip set and the default source give the same
+geometry and ink, while a differing direct set moves the cell text. The
+preview changes only `word/document.xml`, with the table bytes and selected
+style payload intact. All three inputs and the preview pass independent
+python-docx readback and Transitional schema/OPC validation.
+LibreOffice Writer 25.8.7.3 PDF exports also give identical extracted word
+boxes for the direct and inherited pair; the override moves the first cell
+word 3.4 pt left and 2 pt down. This is within-Writer equivalence only:
+Writer and rocx paginate the fixtures differently.
+
+## Default row-split checkpoint (Forgejo #50)
+
+On exact #152 `d7e0572`, the `cantSplit` rule in ECMA-376 Part 1 is
+style-first when the element is omitted: use the effective table style's
+setting; when the style hierarchy supplies none, the row **may split**
+across pages. Omission is not `cantSplit=true`, and `<w:cantSplit/>` is
+true, not omission. The guarded `TableNormal` has no base, conditional
+regions, or row properties; no selected table style or settings override
+can supply a different value in this profile.
+
+The [independent witness](../crates/rocx-layout/tests/fixtures/probe_default_row_split.py)
+uses one fixed-grid row after ordinary text. Its matched controls change
+only `w:trPr` or move identical 0/108-twip insets between the direct
+table and the effective style. All seven DOCX inputs passed python-docx
+readback and Transitional schema/OPC checks. Writer 25.8.7.3 gives
+identical extracted word boxes for absent `w:trPr` and explicit
+`cantSplit=false`, with either source of insets: A–C on sheet one and D
+on sheet two. The `cantSplit=true` control moves all four letters to
+sheet two, so this test actually distinguishes the behaviors.
+
+The mixed-size controls show why the existing rocx splitter is not a
+general substitute. Writer advances the 8 pt cell by 9.75 pt (versus
+14.65 pt in the 12 pt cell) and keeps all four of its lines on sheet one
+while the 12 pt cell continues. With explicit false and matching direct
+margins, rocx uses shared bands: it stretches the shorter cell and moves
+its fourth line to sheet two. The difference is observable in the line
+advance as well as the page assignment; it is not just a differing page count or a
+direct-vs-inherited margin difference. The equal-size direct split
+control does place A–C and D on the same respective sheets as Writer.
+Writer is an independent witness, not desktop Word qualification.
+
+Keep the admission guards unchanged, including for rows with no
+`w:trPr` and explicit split rows using inherited margins. The next
+placement gate is independent cell advances and page-local continuation
+with effective margins, or a proven subset in which the shared bands do
+not change either cell advance or sheet assignment. Do not extend that
+subset to repeated headers, vertical merges, or explicit heights.
+
+Native Rust regenerated and cold-opened all 15 unmodified catalog packages;
+all outcomes still match the baseline. Both header transaction variants
+really have no `w:trPr` and no direct `w:tblCellMar`, and both first reject
+`body block 1: table row 0: expected explicit row properties`. In scratch
+copies, adding only `w:cantSplit w:val="0"` to the first row advances both
+to `body block 1: table row 0: cell 0: run 0: unsupported w:b`, before
+any split layout or inherited-margin decision. Bold remains unsupported;
+the originals and the catalog baseline were not changed.
+All 19 focused table bridge tests and the native split-row integration
+test passed, including the existing repeated-header and vertical-merge guards.
+
+To replay the controls from the checkout with `python-docx`, `soffice`,
+`pdftotext`, and the local schema bundle:
+
+```sh
+(
+  set -eu
+  scratch=$(mktemp -d /tmp/opencode/rocx-default-row-split.XXXXXXXX)
+  trap 'rm -r -- "$scratch"' EXIT
+  trap 'exit 1' HUP INT TERM
+  export CARGO_TARGET_DIR="$scratch/target" CARGO_BUILD_JOBS=1 CARGO_PROFILE_DEV_DEBUG=0
+  export PYTHONDONTWRITEBYTECODE=1
+  cargo build --locked -p rocx-layout --example catalog_admission --example next_page_sections
+  python crates/rocx-layout/tests/fixtures/probe_default_row_split.py \
+    "$scratch/witness" --writer --native-examples "$CARGO_TARGET_DIR/debug/examples"
+  python tools/validate_ooxml.py "$scratch"/witness/*.docx
+)
+```
+
 ## Inherited body spacing checkpoint (#44)
 
 Native Rust regenerated all 15 variants from the `3d412d9` base with the
@@ -204,7 +302,7 @@ python3 -B tools/probe_catalog_fonts.py /path/to/catalog-downloads
 
 The probe needs `python-docx` and prints the relationship-resolved physical
 story references as well as both native diagnostics. It writes no packages.
-The current version expects the named-face diagnostic from the next
+The current version expects the named-face diagnostic from the latest
 checkpoint below.
 As separate controls, the checked-in Writer-derived literal DejaVu Sans probe
 (`writer-inherited-fonts.docx`) still opens in the named-face section profile
@@ -253,6 +351,69 @@ style guard was relaxed, and none of the untouched archives published
 geometry or paint. Alternate story faces, the original story contents,
 inherited automatic spacing in the named-face profile, and theme
 resolution remain outside this result.
+
+## Named inherited body spacing checkpoint (#44/#48)
+
+On exact #150 `eeb5568`, the named sectioned opener gains the guarded #147
+body spacing cascade. A style-only control verifies natural advances of
+894 (primary) and 1046 (alternate) layout units, different automatic row
+advances, pagination from three to four sheets, and unchanged header and
+footer geometry. A complete direct 1× pair and zero gaps reset the
+alternate empty row without changing its face. Active spacing inherited
+by a story from document defaults, or by a dormant footer from a selected
+style, still rejects. Story tabs and automatic before/after gaps are not
+admitted.
+
+Native Rust, installed CPython 3.15.2, and Node 26.13.1/Wasm agree that
+the five untouched archives now first reject
+`styles: unsupported inherited run property w:szCs` in the named opener.
+The run-property whitelist checks presence of unsupported child elements
+before validating the attributes of an allowed `w:rFonts` element; this
+new first error does not indicate any theme-font support. The sized
+opening still first rejects `styles: unsupported inherited run property
+w:rFonts`. None of the archives published geometry or paint, and the
+five SHA-256 values above are unchanged.
+
+## Named inherited script-size checkpoint (#45)
+
+On exact #152 `d7e0572c`, the sectioned named-face opener retains a valid
+inherited `w:szCs` from document defaults or selected paragraph-style
+ancestry, but only when each affected paragraph contains printable ASCII.
+Ordinary line breaks and empty rows do not select a script; neither a
+direct Latin size nor a Latin face override cancels the inherited guard.
+The same check runs for every referenced header and footer part, including
+variants that the current section settings never paint. Direct sizes for
+complex scripts, language-driven behavior, theme fonts, hints and forced
+script formatting are not modeled.
+
+The [independent python-docx fixtures](../crates/rocx-layout/tests/fixtures/generate_named_script_size.py)
+add a distinct 45 pt complex-script size to either document defaults or
+the selected style cascade, changing only `word/styles.xml`. The two
+positives match the control's Latin body and story glyphs, empty row
+metrics, page geometry, body scalar hits, and exact SVG ink. The four
+sheets cover all six first/even/default header and footer slots, one
+inherited header and an aliased footer in the second section. A Hebrew
+body run and a Hebrew run in a dormant first footer reject, as does direct
+`w:cs` in an otherwise ASCII header. An ASCII preview changes only
+`word/document.xml`; a non-ASCII edit can be exported as an ordinary
+transaction but the resulting file is not eligible for this layout.
+
+LibreOffice Writer 25.8.7.3's PDF extraction produced identical page and
+word boxes for the printable-ASCII trio. A scratch control kept the
+Hebrew glyph and removed only `w:szCs` from styles: the extracted glyph
+box was 12 pt tall without the declaration and 54 pt with it. This is a
+property-use witness, not a claim of Word fidelity or matching rocx and
+Writer pagination.
+
+The five unchanged archives reproduce the SHA-256 values listed above.
+Native Rust, installed Python and Node/Wasm now report
+`styles: unsupported inherited run property w:lang` for all five in the
+named opener. The whitelist still checks unsupported children before
+checking the attributes of `w:rFonts`, so this does not qualify theme
+fonts or Cambria metrics. The sized opening still rejects inherited
+`w:rFonts`. No catalog publishes geometry or paint. To repeat all three
+hosts with the unchanged downloads, pass `--wasm-glue /path/to/rocx.js`
+to `tools/probe_catalog_fonts.py` in the environment below.
 
 ## Reproduce
 

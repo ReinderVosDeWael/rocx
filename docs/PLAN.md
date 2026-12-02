@@ -393,6 +393,27 @@ counterpart with the same diagnostic. The standalone Node/Wasm renderer
 checks, 59 demo tests, strict TypeScript, and Wasm Clippy also passed.
 The combined tree passed 133 core bridge tests and 247 layout/renderer tests,
 the focused installed Python replay, and repeat schema/OPC and raw XML checks.
+The next #50 increment on exact #150 `eeb5568` resolves four explicit
+twip margins from the selected default `TableNormal` only when the direct
+table-wide element is absent. Keep the explicit grid and cell widths,
+unsplittable rows, ordinary cell runs, and existing table-style guards.
+Both unmodified header transaction variants now reject
+`body block 1: table row 0: expected explicit row properties`; neither
+opens. Native, installed Python and Node/Wasm checks cover the independent
+fixture trio's geometry, hits, and neighboring edit; Writer PDF extraction
+checks direct/inherited equivalence, not rocx pagination fidelity. See the
+[default cell margins checkpoint](CATALOG-LAYOUT-AUDIT.md#default-cell-margins-checkpoint-forgejo-50).
+
+The [default row-split witness](CATALOG-LAYOUT-AUDIT.md#default-row-split-checkpoint-forgejo-50)
+on exact #152 `d7e0572` confirms that omission with an inert table style
+permits splitting. Writer agrees with explicit false for direct and
+inherited margins, but the mixed-size control shows that rocx's shared
+line bands can displace the shorter cell's text, even to a later sheet.
+Keep the guards and both unchanged catalog rejections. The first-cell
+bold rejection appears in a scratch explicit-false probe, not in an
+admitted catalog. Qualify independent cell continuation or an equivalent
+bounded subset before opening this combination.
+
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
@@ -700,6 +721,36 @@ Clippy, focused Rust 1.88 tests, 76 native/Node Wasm parity cases, and
 installed CPython 3.15.2 story geometry, diagnostics and preview bytes.
 Both independent fixtures and the preview passed Transitional schema and
 OPC validation; the preview changed only `word/document.xml`.
+
+On exact #150 `eeb5568`, the [#44/#48 spacing follow-up](CATALOG-LAYOUT-AUDIT.md#named-inherited-body-spacing-checkpoint-4448)
+reuses #147 effective spacing in the named sectioned body. It keeps the
+two face slots' natural advance separate and preserves scalar hits. Margin
+ink stays out of body hits; active inherited spacing from defaults or
+selected styles rejects even in dormant stories. A neighboring body edit
+preserves the original style, story and relationship payloads. The five
+unchanged catalogs now reach `styles: unsupported inherited run property
+w:szCs` in the named opener; the sized opener still stops at inherited
+`w:rFonts`. Keep theme fonts, richer stories and automatic gaps open.
+Local checks passed: 135 core bridge-enabled tests, 254 layout and renderer
+tests, 12 focused Rust 1.88 tests, Clippy, installed CPython 3.15.2
+geometry and preview parity, and 77 Node 26.13.1/Wasm parity cases.
+Independent fixture readback and
+Transitional schema and OPC validation passed for all four inputs and the
+exact cross-host preview.
+
+On exact #152 `d7e0572c`, the [#45 inherited script-size checkpoint](CATALOG-LAYOUT-AUDIT.md#named-inherited-script-size-checkpoint-45)
+admits well-formed inherited `w:szCs` only in the sectioned named-face
+opening and only for affected printable-ASCII paragraphs. Document defaults
+and selected paragraph-style ancestry are checked in the body and every
+referenced margin story, including dormant variants. Only `w:sz` contributes
+to geometry. Keep actual script sizes, direct `w:szCs`, script forcing,
+`w:lang` and theme fonts guarded. The five untouched catalogs advance to
+`styles: unsupported inherited run property w:lang` in the named opener;
+the sized opener still rejects inherited `w:rFonts`. No catalog opens.
+Local verification passed 138 bridge-enabled tests, 258 layout and renderer
+tests, 11 focused Rust 1.88 tests, Clippy, installed CPython 3.15.2 parity
+and 79 Node 26.13.1/Wasm cases. All six fixtures and both ASCII previews
+passed independent Transitional schema and OPC validation.
 
 Forgejo [#13](http://forgejo.home/reinder/rocx/issues/13), on the exact
 `dca9f42` integration base: the untouched single-column export first rejects

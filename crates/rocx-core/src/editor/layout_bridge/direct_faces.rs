@@ -1,6 +1,6 @@
 use super::{
-    ImportedDocument, Profile, ResolvedParagraphSizes, SizeResolver, attrs, inline_page_breaks,
-    sectioned, size_resolver, stories, verify_document_profile,
+    ImportedDocument, Profile, ResolvedParagraphSizes, ResolvedParagraphSpacing, SizeResolver,
+    attrs, inline_page_breaks, sectioned, size_resolver, stories, verify_document_profile,
 };
 use crate::{
     Diagnostic, Result, Rule,
@@ -16,6 +16,8 @@ pub struct ResolvedDirectFontParagraph {
     pub face: Option<String>,
     /// Exact direct declarations, one per raw run (including non-text runs).
     pub run_fonts: Vec<Option<String>>,
+    /// Effective spacing when using the inherited sectioned body profile.
+    pub spacing: Option<ResolvedParagraphSpacing>,
     /// Raw inline index of a guarded trailing standalone page break, if any.
     pub trailing_page_break: Option<usize>,
 }
@@ -49,6 +51,9 @@ pub fn resolve_sectioned_direct_font_faces(
 /// Resolve the guarded sectioned body and the relationship-selected even-page
 /// story switch. The caller must compose eligible effective stories separately
 /// and validate section geometry, transitions and body catalog membership.
+/// Apply each paragraph's effective spacing, if present, only to body flow.
+/// Inherited complex-script sizes are validated but unused in the guarded
+/// printable-ASCII paragraphs; the Latin size cascade is unchanged.
 pub fn resolve_sectioned_direct_font_flow(
     doc: &ImportedDocument,
     baseline: i32,
@@ -83,14 +88,14 @@ fn resolve_body_faces(
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut resolver = size_resolver(doc, styles, baseline, profile)?;
     resolver.verify_default_character_style(styles)?;
-    let paragraphs = body
+    let paragraphs: Vec<_> = body
         .elements()
         .enumerate()
         .filter(|(_, node)| node.name == "w:p")
         .map(|(index, paragraph)| {
             let location = format!("body block {index}");
             let mut resolved =
-                resolve_paragraph(&mut resolver, paragraph, &location, primary_name)?;
+                resolve_paragraph(&mut resolver, paragraph, &location, primary_name, profile)?;
             resolved.trailing_page_break = breaks
                 .binary_search_by_key(&index, |&(body, _)| body)
                 .ok()
@@ -98,6 +103,13 @@ fn resolve_body_faces(
             Ok(resolved)
         })
         .collect::<Result<_>>()?;
+    if !breaks.is_empty() && paragraphs.iter().any(|p| p.spacing.is_some()) {
+        return Err(Diagnostic::new(
+            Rule::UnsupportedProfile,
+            "unsupported inherited spacing interaction with trailing page breaks",
+        )
+        .into());
+    }
     Ok((paragraphs, even_stories))
 }
 
@@ -106,12 +118,24 @@ pub(super) fn resolve_paragraph<'a>(
     paragraph: &'a Node,
     location: &str,
     primary_name: &str,
+    profile: Profile,
 ) -> Result<ResolvedDirectFontParagraph> {
     let unsupported =
         |message: String| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);
-    let (sizes, inherited) = resolver.paragraph_with_inherited_face(paragraph, location)?;
-    if inherited.has_inactive_slots {
-        verify_ascii_text(paragraph).map_err(unsupported)?;
+    let (sizes, inherited, spacing) = if matches!(profile, Profile::SectionedDirectFontFaces) {
+        resolver.sectioned_named_body_paragraph(paragraph, location)?
+    } else {
+        // Primary-face stories share the catalog, but not body spacing geometry.
+        let (sizes, inherited) = resolver.paragraph_with_inherited_face(paragraph, location)?;
+        (sizes, inherited, None)
+    };
+    if inherited.has_inactive_slots || inherited.has_complex_size {
+        let property = if inherited.has_inactive_slots {
+            "inherited non-Latin font slots require"
+        } else {
+            "inherited w:szCs requires"
+        };
+        verify_ascii_text(paragraph, property).map_err(unsupported)?;
     }
     let (face, run_fonts) = paragraph_faces(paragraph, inherited.latin.unwrap_or(primary_name))
         .map_err(|message| unsupported(message.into()))?;
@@ -119,6 +143,7 @@ pub(super) fn resolve_paragraph<'a>(
         sizes,
         face: (face != primary_name).then(|| face.to_owned()),
         run_fonts,
+        spacing,
         trailing_page_break: None,
     })
 }
@@ -155,11 +180,11 @@ fn latin_pair(fonts: &Node) -> std::result::Result<&str, String> {
         .ok_or_else(|| "w:rFonts requires equal, nonempty w:ascii and w:hAnsi names".into())
 }
 
-fn verify_ascii_text(paragraph: &Node) -> std::result::Result<(), String> {
-    // The raw profile has already excluded run/paragraph switches that can
-    // force another slot. Printable ASCII therefore selects the explicit
-    // Latin pair. Do not guess the routing for any other text, even if the
-    // layout kernel could shape it with the selected font.
+fn verify_ascii_text(paragraph: &Node, property: &str) -> std::result::Result<(), String> {
+    // The raw profile excludes script-forcing run and paragraph-mark
+    // formatting. Printable ASCII therefore selects the Latin face and size.
+    // Ordinary line breaks and empty rows do not contribute script text.
+    // Do not guess routing for any other text, even if the font covers it.
     for run in paragraph.elements().filter(|node| node.name == "w:r") {
         for text in run.elements().filter(|node| node.name == "w:t") {
             for item in &text.children {
@@ -167,7 +192,7 @@ fn verify_ascii_text(paragraph: &Node) -> std::result::Result<(), String> {
                     && let Some(ch) = value.chars().find(|ch| !matches!(ch, ' '..='~'))
                 {
                     return Err(format!(
-                        "unsupported text character U+{:04X}: inherited non-Latin font slots require printable ASCII",
+                        "unsupported text character U+{:04X}: {property} printable ASCII",
                         u32::from(ch)
                     ));
                 }
@@ -603,6 +628,112 @@ mod tests {
                 "{error}"
             );
         }
+    }
+
+    #[test]
+    fn inherited_complex_size_does_not_enable_script_switches_or_other_profiles() {
+        let size = "<w:szCs w:val='90'/>";
+        let defaults = |properties: &str| {
+            format!(
+                "<w:docDefaults><w:rPrDefault><w:rPr>{properties}</w:rPr></w:rPrDefault></w:docDefaults>"
+            )
+        };
+        let body = "<w:p><w:r><w:t>A</w:t></w:r></w:p><w:sectPr/>";
+        let doc = document(body, &defaults(size));
+        assert!(resolve_sectioned_direct_font_faces(&doc, 768, "Primary").is_ok());
+        assert!(resolve_direct_font_faces(&doc, 768, "Primary").is_err());
+        assert!(super::super::resolve_font_sizes(&doc, 768).is_err());
+        for (flag, name) in [
+            ("<w:cs/>", "w:cs"),
+            ("<w:rtl/>", "w:rtl"),
+            (size, "w:szCs"),
+            ("<w:lang w:bidi='ar-SA'/>", "w:lang"),
+        ] {
+            let direct = format!("<w:p><w:r><w:rPr>{flag}</w:rPr><w:t>A</w:t></w:r></w:p>");
+            let doc = document(&direct, &defaults(size));
+            let error = resolve_sectioned_direct_font_faces(&doc, 768, "Primary").unwrap_err();
+            assert!(
+                error.to_string().contains(&format!("unsupported {name}")),
+                "{error}"
+            );
+        }
+        for (properties, expected) in [
+            (
+                format!("{size}<w:lang w:bidi='ar-SA'/>"),
+                "unsupported inherited run property w:lang",
+            ),
+            (
+                format!("{size}<w:cs/>"),
+                "unsupported inherited run property w:cs",
+            ),
+            (
+                format!("{size}<w:rtl/>"),
+                "unsupported inherited run property w:rtl",
+            ),
+            (
+                format!("<w:rFonts w:asciiTheme='minorHAnsi'/>{size}"),
+                "attribute w:asciiTheme",
+            ),
+            (format!("{size}{size}"), "duplicate w:szCs"),
+            (
+                "<w:szCs w:val='0'/>".into(),
+                "w:szCs requires a positive half-point integer",
+            ),
+            (
+                "<w:szCs w:val='67108864'/>".into(),
+                "w:szCs requires a positive half-point integer",
+            ),
+            (
+                "<w:szCs w:val='90' w:extra='1'/>".into(),
+                "unsupported w:szCs attribute w:extra",
+            ),
+            (
+                "<w:szCs w:val='90'><w:r/></w:szCs>".into(),
+                "unsupported w:r in w:szCs",
+            ),
+        ] {
+            let error = resolve_sectioned_direct_font_faces(
+                &document(body, &defaults(&properties)),
+                768,
+                "Primary",
+            )
+            .unwrap_err();
+            assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
+    fn named_inherited_spacing_does_not_enable_theme_fonts_or_trailing_break_combinations() {
+        let inherited = "<w:pPrDefault><w:pPr><w:spacing w:after='200' w:line='276' w:lineRule='auto'/>\
+                         </w:pPr></w:pPrDefault>";
+        let defaults = format!(
+            "<w:docDefaults>{inherited}<w:rPrDefault><w:rPr>\
+                <w:rFonts w:asciiTheme='minorHAnsi' w:hAnsiTheme='minorHAnsi'/>\
+                </w:rPr></w:rPrDefault></w:docDefaults>"
+        );
+        let error = resolve_sectioned_direct_font_faces(
+            &document("<w:p><w:r><w:t>A</w:t></w:r></w:p><w:sectPr/>", &defaults),
+            768,
+            "Primary",
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("attribute w:asciiTheme"),
+            "{error}"
+        );
+
+        let styles =
+            "<w:style w:styleId='Spaced'><w:pPr><w:spacing w:after='10'/></w:pPr></w:style>";
+        let body = "<w:p><w:pPr><w:pStyle w:val='Spaced'/></w:pPr><w:r><w:t>A</w:t></w:r></w:p>\
+                    <w:p><w:r><w:t>B</w:t></w:r><w:r><w:br w:type='page'/></w:r></w:p>\
+                    <w:p><w:r><w:t>C</w:t></w:r></w:p><w:sectPr/>";
+        let error = resolve_sectioned_direct_font_faces(&document(body, styles), 768, "Primary")
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "unsupported inherited spacing interaction with trailing page breaks"
+        );
     }
 
     #[test]

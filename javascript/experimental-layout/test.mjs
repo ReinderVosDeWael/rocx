@@ -1494,6 +1494,40 @@ test("inert table look preserves fixed-grid paint and export without admitting c
   }
 });
 
+test("default table margins match equivalent direct margins, native hits and preview bytes", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const variants = ["direct", "inherited", "override"];
+  const [direct, inherited, override] = fixture.tableMargins;
+  assert.deepEqual(inherited.pages, direct.pages);
+  assert.notDeepEqual(override.pages, inherited.pages);
+  try {
+    for (const [i, variant] of variants.entries()) {
+      const bytes = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-table-margins-${variant}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(bytes);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.tableMargins[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        for (const [page, rows] of native.pages.entries()) {
+          assert.deepEqual(geometry.pageTableRows(page), rows);
+          for (const row of rows) for (const cell of row.cells) for (const line of cell.rows) {
+            assert.equal(geometry.hitTest(page, line.x, line.top), undefined);
+          }
+        }
+        if (variant === "inherited") assert.equal(geometry.reuse.pageHits, geometry.pageCount);
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("horizontal spans occupy their full grid and match native paint and export", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-horizontal-table-span.docx", import.meta.url));
@@ -2001,6 +2035,103 @@ for (const [name, native] of [
     }
   });
 }
+
+test("named inherited spacing matches native geometry, story paint and preview bytes", async () => {
+  const readVariant = suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-named-inherited-spacing-${suffix}.docx`, import.meta.url));
+  const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", font, "Layout Alternate", await readFile(new URL(
+      "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url)), fixture.fontSize);
+  try {
+    for (const [suffix, native, count] of [
+      ["control", fixture.namedSpacingControl, 3], ["inherited", fixture.namedSpacing, 4],
+    ]) {
+      session.clearCaches(); // The native fixture snapshots each cold open.
+      const revision = suffix === "control" ? 1 : 2;
+      const source = session.openDirectFontSectionPages(await readVariant(suffix));
+      const geometry = source.geometry();
+      try {
+        checkPhysical(geometry, native.snapshot, revision);
+        assert.equal(geometry.pageCount, count);
+        assert.deepEqual([0, 1, 2, 3, 4].map(p => geometry.paragraphFontSlot(p)), [0, 1, 0, 1, 0]);
+        for (const [page, expected] of native.pages.entries()) {
+          assert.equal(session.paintPageSvg(geometry, page), expected.svg);
+          for (const kind of ["header", "footer"]) {
+            const story = geometry.pageStory(page, kind);
+            assert.equal(story.partName, expected[kind].part_name);
+            const [, , x, top] = story.geometry.rows;
+            assert.equal(geometry.hitTest(page, x, top), undefined);
+            assert.throws(() => source.previewInsert(page, x, top, "!"), /^Error: no text at page point$/);
+          }
+        }
+        const caret = geometry.caretBox({ paragraph: 4, offset: 2 }, "downstream");
+        assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
+          { revision, paragraph: 4, offset: 2 });
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    for (const [suffix, kind, part] of [
+      ["story-default", "header", "header1"], ["story-style", "footer", "footer2"],
+    ]) {
+      const bytes = await readVariant(suffix);
+      assert.throws(() => session.openDirectFontSectionPages(bytes), {
+        message: `section 0 ${kind} word/${part}.xml: word/${part}.xml block 0: inherited spacing is only supported in body flow`,
+      });
+    }
+  } finally {
+    session.free();
+  }
+});
+
+test("unused inherited complex sizes match native geometry, hits, ink and export", async () => {
+  const readVariant = suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-named-script-size-${suffix}.docx`, import.meta.url));
+  const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", font, "Layout Alternate", await readFile(new URL(
+      "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url)), fixture.fontSize);
+  try {
+    const control = fixture.namedScriptSizes[0];
+    for (const [index, suffix] of ["control", "defaults", "style"].entries()) {
+      session.clearCaches();
+      const source = session.openDirectFontSectionPages(await readVariant(suffix));
+      const geometry = source.geometry();
+      try {
+        checkPhysical(geometry, control.snapshot, index + 1);
+        for (const [page, expected] of control.pages.entries()) {
+          assert.equal(session.paintPageSvg(geometry, page), expected.svg);
+          for (const kind of ["header", "footer"]) {
+            const story = geometry.pageStory(page, kind);
+            assert.equal(story.partName, expected[kind].part_name);
+            for (const { x, top } of expected[kind].rows) {
+              assert.equal(geometry.hitTest(page, x, top), undefined);
+            }
+          }
+        }
+        const caret = geometry.caretBox({ paragraph: 8, offset: 2 }, "downstream");
+        assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
+          { revision: index + 1, paragraph: 8, offset: 2 });
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")],
+          fixture.namedScriptSizes[index].export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    for (const [suffix, message] of [
+      ["non-ascii-body", "body block 0: unsupported text character U+05D0: inherited w:szCs requires printable ASCII"],
+      ["non-ascii-dormant", "section 0 footer word/footer2.xml: word/footer2.xml block 0: unsupported text character U+05D0: inherited w:szCs requires printable ASCII"],
+      ["forced", "section 0 header word/header3.xml: word/header3.xml block 0: run 0: unsupported w:cs"],
+    ]) {
+      const bytes = await readVariant(suffix);
+      assert.throws(() => session.openDirectFontSectionPages(bytes), { message });
+    }
+  } finally {
+    session.free();
+  }
+});
 
 test("a margin-story color boundary cannot cut a shaped cluster", async () => {
   const input = await readFile(new URL(
