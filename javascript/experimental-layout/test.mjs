@@ -927,6 +927,21 @@ test("list labels match native paint and preserve body edit coordinates", async 
   }
 });
 
+test("application corpus fails with the native located layout diagnostic", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const cases = ["writer-single-column.docx", "writer-two-columns.docx"];
+    for (const [i, name] of cases.entries()) {
+      const docx = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/application-corpus/${name}`, import.meta.url));
+      assert.throws(() => session.openSizedSectionPages(docx),
+        (error) => error.message === fixture.writerCorpus[i]);
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("two-level lists restart per parent and repaint without repaginating", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
