@@ -72,3 +72,17 @@ fn a_trailing_inline_page_break_moves_only_the_following_paragraph() {
     assert_eq!(reopened.geometry().rows.len(), 2);
     assert_eq!(reopened.geometry().layout.paragraphs[1][0].end, 6);
 }
+
+#[test]
+fn the_legacy_named_face_opener_does_not_admit_inline_page_breaks() {
+    let mut session = LayoutSession::with_direct_fonts(
+        "Primary".into(),
+        FONT.to_vec(),
+        "Alternate".into(),
+        include_bytes!("fonts/NotoSans-subset.ttf").to_vec(),
+        768,
+    )
+    .unwrap();
+    assert!(session.open_direct_font_pages(FLAT).is_ok());
+    assert!(session.open_direct_font_pages(SPLIT).is_err());
+}

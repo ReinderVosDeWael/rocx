@@ -261,10 +261,6 @@ fn sectioned_faces_fail_closed_without_substituting_a_face_or_admitting_other_la
             include_bytes!("fixtures/physical-odd-page-section.docx").as_slice(),
             "unsupported section type",
         ),
-        (
-            include_bytes!("fixtures/physical-trailing-page-break.docx").as_slice(),
-            "unsupported inline",
-        ),
     ] {
         let error = session.open_direct_font_section_pages(bytes).err().unwrap();
         assert!(error.contains(expected), "{error}");

@@ -1910,6 +1910,42 @@ def check_writer_inherited_fonts(target):
         assert [jc.get(val) for jc in main.findall("./w:body/w:p/w:pPr/w:jc", ns)] == ["start"] * 3
         assert [bidi.get(val) for bidi in main.findall("./w:body/w:p/w:pPr/w:bidi", ns)] == ["0"] * 3
 
+    path = root / "writer-inherited-fonts-inline-break.docx"
+    source = path.read_bytes()
+    inline = session.open_direct_font_section_pages(source)
+    geometry = inline.geometry
+    assert geometry.page_count == 2 and geometry.reuse[2] == 2
+    native = json.loads(native_output(target, "direct_font_pages", alternate, path, "--writer-sectioned"))
+    for page, rows in enumerate(native):
+        assert geometry.page_json(page) == logical.geometry.page_json(page)
+        assert [row + [geometry.paragraph_font_slot(row[0]["paragraph"])]
+                for row in json.loads(geometry.page_json(page))] == rows
+    end = geometry.caret_box(0, 31, downstream=True)
+    assert end.page == 0 and geometry.hit_test(end.page, end.x, end.top) == (0, 31)
+    try:
+        inline.preview_insert(end.page, end.x, end.top, "!")
+    except ValueError as error:
+        assert str(error) == "inline page-break paragraphs are read-only in this layout profile"
+    else:
+        raise AssertionError("inline page-break paragraph accepted an edit")
+    caret = geometry.caret_box(1, 2, downstream=True)
+    assert caret.page == 1 and geometry.hit_test(caret.page, caret.x, caret.top) == (1, 2)
+    edited = inline.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "direct_font_pages", alternate, path, "--writer-sectioned-break-edit")
+    assert Document(BytesIO(edited)).paragraphs[1].text == "Th!e next sheet starts here."
+    with ZipFile(root / "writer-single-column.docx") as original, \
+         ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+        assert sorted(original.namelist()) == sorted(before.namelist()) == sorted(after.namelist())
+        assert {part for part in original.namelist() if original.read(part) != before.read(part)} == {"word/styles.xml"}
+        assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+        main = ET.fromstring(after.read("word/document.xml"))
+        _, successor, _ = main.findall("./w:body/w:p", ns)
+        text, = successor.findall("./w:r/w:t", ns)
+        assert text.text == "Th!e next sheet starts here."
+        text.text = "The next sheet starts here."
+        before_main = ET.fromstring(before.read("word/document.xml"))
+        assert ET.canonicalize(ET.tostring(main)) == ET.canonicalize(ET.tostring(before_main))
+
 
 def check_sectioned_rejection(session, target, path):
     expected = json.loads(native_output(target, "next_page_sections", path, "--diagnostic"))

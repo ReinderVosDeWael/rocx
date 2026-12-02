@@ -5,7 +5,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let usage = "usage: direct_font_pages PRIMARY ALTERNATE INPUT \
         [--edit|--inherited-edit|--sectioned|--sectioned-edit|--writer-sectioned|\
-        --writer-sectioned-edit|--writer-sectioned-diagnostic]";
+        --writer-sectioned-edit|--writer-sectioned-break-edit|--writer-sectioned-diagnostic]";
     let primary = fs::read(args.next().ok_or(usage)?)?;
     let alternate = fs::read(args.next().ok_or(usage)?)?;
     let input = fs::read(args.next().ok_or(usage)?)?;
@@ -19,6 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(mode) if mode == "--sectioned-edit" => (true, Some(2), "Layout Primary"),
         Some(mode) if mode == "--writer-sectioned" => (true, None, "DejaVu Sans"),
         Some(mode) if mode == "--writer-sectioned-edit" => (true, Some(2), "DejaVu Sans"),
+        Some(mode) if mode == "--writer-sectioned-break-edit" => (true, Some(1), "DejaVu Sans"),
         _ if diagnostic => (true, None, "DejaVu Sans"),
         _ => return Err(usage.into()),
     };

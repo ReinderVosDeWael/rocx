@@ -178,8 +178,9 @@ pub(super) fn on_off_switch(switch: &Node, location: &str) -> std::result::Resul
 #[cfg(test)]
 mod tests {
     use super::super::{
-        resolve_font_sizes, resolve_sectioned_font_sizes, resolve_sectioned_table_flow,
-        resolve_story_font_sizes, verify_direct_flow, verify_document_profile, verify_plain_flow,
+        resolve_font_sizes, resolve_sectioned_direct_font_faces, resolve_sectioned_font_sizes,
+        resolve_sectioned_table_flow, resolve_story_font_sizes, verify_direct_flow,
+        verify_document_profile, verify_plain_flow,
     };
     use super::*;
 
@@ -204,6 +205,36 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn named_faces_use_the_compatibility_guard_only_when_a_trailing_break_is_present() {
+        let before = "<w:p><w:r><w:t>A</w:t></w:r>";
+        let after = "</w:p><w:p><w:r><w:t>B</w:t></w:r></w:p><w:sectPr/>";
+        for (switch, accepted) in [
+            ("", true),
+            ("<w:splitPgBreakAndParaMark w:val='0'/>", true),
+            ("<w:splitPgBreakAndParaMark/>", false),
+            ("<w:splitPgBreakAndParaMark w:val='maybe'/>", false),
+        ] {
+            let settings = format!("<w:compat>{switch}</w:compat>");
+            let flat = document(&format!("{before}{after}"), &settings);
+            assert!(resolve_sectioned_direct_font_faces(&flat, 768, "Primary").is_ok());
+            let split = document(
+                &format!("{before}<w:r><w:br w:type='page'/></w:r>{after}"),
+                &settings,
+            );
+            let result = resolve_sectioned_direct_font_faces(&split, 768, "Primary");
+            if accepted {
+                assert_eq!(result.unwrap()[0].trailing_page_break, Some(1));
+            } else {
+                let error = result.unwrap_err();
+                assert!(
+                    error.to_string().contains("w:splitPgBreakAndParaMark"),
+                    "{error}"
+                );
+            }
+        }
     }
     use crate::{
         editor::SectionStoryKind,

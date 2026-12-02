@@ -1,4 +1,4 @@
-"""Derive font-slot and alignment probes and a Latin-only control from Writer's export."""
+"""Derive font-slot, alignment and inline page-break probes from Writer's export."""
 
 import argparse
 from io import BytesIO
@@ -16,7 +16,7 @@ def w(name):
     return f"{{{W}}}{name}"
 
 
-def derivative(*, keep_slots, keep_logical_start=False):
+def derivative(*, keep_slots, keep_logical_start=False, keep_inline_break=False):
     out = BytesIO()
     with (
         ZipFile(FIXTURES / "writer-single-column.docx") as original,
@@ -24,14 +24,14 @@ def derivative(*, keep_slots, keep_logical_start=False):
     ):
         for entry in original.infolist():
             data = original.read(entry)
-            if entry.filename == "word/document.xml":
+            if entry.filename == "word/document.xml" and not keep_inline_break:
                 root = etree.fromstring(data)
                 body = root.find(w("body"))
                 first, second, _ = body.findall(w("p"))
                 run = first[-1]
                 assert run.tag == w("r") and run[0].get(w("type")) == "page"
                 first.remove(run)
-                # The face profile does not compose trailing inline page breaks.
+                # The comparison control uses a direct break-before.
                 props = second.find(w("pPr"))
                 assert props[0].tag == w("pStyle")
                 props.insert(1, etree.Element(w("pageBreakBefore")))
@@ -67,7 +67,9 @@ def derivative(*, keep_slots, keep_logical_start=False):
         "The next sheet starts here.",
         "Editable orchard sentinel.",
     ]
-    assert doc.paragraphs[1].paragraph_format.page_break_before is True
+    assert doc.paragraphs[1].paragraph_format.page_break_before is (
+        None if keep_inline_break else True
+    )
     return result
 
 
@@ -75,11 +77,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    for suffix in ("", "-latin-only", "-logical-start"):
+    for suffix in ("", "-latin-only", "-logical-start", "-inline-break"):
         path = FIXTURES / f"writer-inherited-fonts{suffix}.docx"
         data = derivative(
             keep_slots=suffix != "-latin-only",
             keep_logical_start=suffix == "-logical-start",
+            keep_inline_break=suffix == "-inline-break",
         )
         if args.check:
             assert path.read_bytes() == data, f"{path.name} is out of date"
