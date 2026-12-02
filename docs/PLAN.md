@@ -325,7 +325,8 @@ focused installed Python and Wasm checks agree with Rust. The synthetic
 two-level list control passes cross-host preview byte parity. This is not
 an application-authored layout acceptance result. An admitted Writer sample
 and a verified Microsoft Word runner and sample remain missing.
-The unmodified Writer baseline now isolates `gridCharSpace` for the
+
+Earlier admission work isolated `gridCharSpace` for the
 single-column document and `columnCount` for the two-column counterpart.
 Neither publishes geometry at this baseline. The exact diagnostics agree
 in native Rust, installed Python, and Wasm (41 parity tests passed locally).
