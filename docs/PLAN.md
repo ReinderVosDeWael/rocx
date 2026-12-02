@@ -315,6 +315,16 @@ rejected `w:pgNumType/@w:fmt` (page-number format, not paper size); don't
 treat that as a pagination result. Capture the exact first rejection per
 fixture before changing a guard, then advance accepted cases one property
 at a time.
+
+The [Forgejo #13 corpus record](../crates/rocx-layout/tests/fixtures/application-corpus/writer-provenance.md)
+replays both unchanged Writer exports, verifies ordinary-editor copies with
+independent `python-docx` readback and schema/OPC validation, and identifies both
+repository templates as python-docx artifacts. On `f470652` the first
+sectioned-layout rejection for both Writer exports is inherited `w:rFonts`;
+focused installed Python and Wasm checks agree with Rust. The synthetic
+two-level list control passes cross-host preview byte parity. This is not
+an application-authored layout acceptance result. An admitted Writer sample
+and a verified Microsoft Word runner and sample remain missing.
 The unmodified Writer baseline now isolates `gridCharSpace` for the
 single-column document and `columnCount` for the two-column counterpart.
 Neither publishes geometry at this baseline. The exact diagnostics agree
