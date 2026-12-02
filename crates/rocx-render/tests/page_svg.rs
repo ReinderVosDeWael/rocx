@@ -673,6 +673,7 @@ fn footnote_markers_and_stories_paint_without_becoming_body_hits() {
         fixture!("physical-multiple-footnotes"),
         fixture!("physical-multiple-footnotes-spill"),
         fixture!("physical-footnote-numbering-upper-roman"),
+        fixture!("physical-footnote-paragraphs"),
     ] {
         let opened = layout.open_sized_section_pages(bytes).unwrap();
         let geometry = opened.geometry();

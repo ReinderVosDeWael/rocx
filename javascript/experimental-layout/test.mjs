@@ -658,19 +658,25 @@ test("authored note starts and formats match native geometry, errors and preview
 test("note height reflows body while note and marker paint match native", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
-    for (const [i, suffix] of ["", "-long"].entries()) {
+    for (const [i, [name, page, paragraphs]] of [
+      ["direct-footnote", 0, [0]], ["direct-footnote-long", 1, [0, 0]],
+      ["footnote-paragraphs", 1, [0, 1]],
+    ].entries()) {
       const data = await readFile(new URL(
-        `../../crates/rocx-layout/tests/fixtures/physical-direct-footnote${suffix}.docx`, import.meta.url));
+        `../../crates/rocx-layout/tests/fixtures/physical-${name}.docx`, import.meta.url));
       const source = session.openSizedSectionPages(data);
       const geometry = source.geometry();
       try {
         const native = fixture.notes[i];
         checkPhysical(geometry, native.snapshot, i + 1);
         assert.deepEqual(native.notes.map((_, page) => JSON.parse(geometry.pageFootnoteJson(page) ?? "null")), native.notes);
-        assert.equal(geometry.pageCount, i + 2);
-        const note = native.notes[i];
-        const row = note.story.rows[0];
-        assert.equal(geometry.hitPosition(i, row.x, row.top), undefined);
+        assert.equal(geometry.pageCount, page + 2);
+        const note = native.notes[page];
+        assert.deepEqual(note.story.rows.map(row => row.paragraph), paragraphs);
+        for (const row of note.story.rows) {
+          assert.equal(geometry.hitPosition(page, row.x, row.top), undefined);
+        }
+        assert.equal(geometry.caretBox({ paragraph: 1, offset: 4 }, "upstream"), undefined);
         const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
         assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
       } finally {

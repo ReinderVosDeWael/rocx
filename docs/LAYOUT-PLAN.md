@@ -522,6 +522,13 @@ keys include its text and available width as usual; body wrap keys are
 unchanged. The page cache still depends on reservation heights, not the
 formatted label. Per-section/page restarts, alternate placement, custom
 marks, special entries, continuations and endnote flow are separate work.
+The next guarded increment allows up to eight nonempty unformatted direct
+paragraphs in one ordinary footnote. Only the first paragraph has the leading
+note mark; later paragraphs start unmarked in the same band. The entire band
+reserves space and moves with its body reference; an oversized note is
+rejected rather than split or partially painted. Paragraph formatting and
+rich inline content remain unsupported. Story paragraph indexes are local to
+the note; they add no body scalar offsets.
 
 For [#150](https://github.com/ReinderVosDeWael/rocx/issues/150), direct
 single-level `upperRoman` and `lowerRoman` reuse the decimal fixed

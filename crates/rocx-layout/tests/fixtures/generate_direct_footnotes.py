@@ -11,24 +11,26 @@ from docx.opc.part import Part
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Twips
-from lxml.etree import tostring
+from lxml.etree import fromstring, tostring
 
 from generate_keep_next import base_document, deterministic_docx
 
 FIXTURES = {
-    "physical-direct-footnote.docx": "Note",
-    "physical-direct-footnote-long.docx": "Alpha Delta",
+    "physical-direct-footnote.docx": ("Note",),
+    "physical-direct-footnote-long.docx": ("Alpha Delta",),
+    "physical-footnote-paragraphs.docx": ("Note", "Delta"),
+    "physical-footnote-paragraphs-overflow.docx": ("Note", "Alpha", "Beta", "Delta", "End"),
 }
 PART = "word/footnotes.xml"
 
 
-def generate(text):
+def generate(paragraphs):
     doc = base_document("Guarded direct footnote fixture (#147)")
     doc.sections[0].page_height = Twips(1300)
     doc.add_paragraph("Before")
     add_reference(doc.add_paragraph("Ref"), "1")
     doc.add_paragraph("After")
-    attach_notes(doc, [("1", text)])
+    attach_notes(doc, [("1", paragraphs)])
     return deterministic_docx(doc)
 
 
@@ -41,17 +43,21 @@ def add_reference(paragraph, id_):
 def note_element(id_, text):
     note = OxmlElement("w:footnote")
     note.set(qn("w:id"), id_)
-    paragraph = OxmlElement("w:p")
-    marker = OxmlElement("w:r")
-    marker.append(OxmlElement("w:footnoteRef"))
-    paragraph.append(marker)
-    run = OxmlElement("w:r")
-    label = OxmlElement("w:t")
-    label.set(qn("xml:space"), "preserve")
-    label.text = f" {text}"
-    run.append(label)
-    paragraph.append(run)
-    note.append(paragraph)
+    paragraphs = (text,) if isinstance(text, str) else text
+    for index, value in enumerate(paragraphs):
+        paragraph = OxmlElement("w:p")
+        if index == 0:
+            marker = OxmlElement("w:r")
+            marker.append(OxmlElement("w:footnoteRef"))
+            paragraph.append(marker)
+        run = OxmlElement("w:r")
+        label = OxmlElement("w:t")
+        if index == 0:
+            label.set(qn("xml:space"), "preserve")
+        label.text = f" {value}" if index == 0 else value
+        run.append(label)
+        paragraph.append(run)
+        note.append(paragraph)
     return note
 
 
@@ -64,8 +70,9 @@ def attach_notes(doc, entries):
 
 
 def verify():
-    fixtures = {name: generate(text) for name, text in FIXTURES.items()}
-    for name, text in FIXTURES.items():
+    fixtures = {name: generate(paragraphs) for name, paragraphs in FIXTURES.items()}
+    baseline = "physical-direct-footnote.docx"
+    for name, paragraphs in FIXTURES.items():
         doc = Document(BytesIO(fixtures[name]))
         assert [p.text for p in doc.paragraphs] == ["Before", "Ref", "After"]
         ref, = doc.paragraphs[1]._p.xpath("./w:r/w:footnoteReference")
@@ -73,11 +80,17 @@ def verify():
         note = doc.part.part_related_by(RT.FOOTNOTES)
         assert note.content_type == CT.WML_FOOTNOTES
         assert str(note.partname) == f"/{PART}"
-        assert b"<w:footnoteRef/>" in note.blob and f"> {text}<".encode() in note.blob
-    original, longer = fixtures.values()
-    with ZipFile(BytesIO(original)) as old, ZipFile(BytesIO(longer)) as new:
-        assert old.namelist() == new.namelist()
-        assert {part for part in old.namelist() if old.read(part) != new.read(part)} == {PART}
+        (entry,) = fromstring(note.blob)
+        assert entry.tag == qn("w:footnote") and entry.get(qn("w:id")) == "1"
+        assert [child.tag for child in entry] == [qn("w:p")] * len(paragraphs)
+        expected = (" " + paragraphs[0], *paragraphs[1:])
+        for index, (p, text) in enumerate(zip(entry, expected, strict=True)):
+            assert [node.text for node in p.iter(qn("w:t"))] == [text]
+            assert len(list(p.iter(qn("w:footnoteRef")))) == (1 if index == 0 else 0)
+        with ZipFile(BytesIO(fixtures[baseline])) as old, ZipFile(BytesIO(fixtures[name])) as new:
+            assert old.namelist() == new.namelist()
+            changed = {part for part in old.namelist() if old.read(part) != new.read(part)}
+            assert changed == (set() if name == baseline else {PART})
     return fixtures
 
 
@@ -91,4 +104,4 @@ if __name__ == "__main__":
             fixture.write_bytes(data)
         elif fixture.read_bytes() != data:
             parser.exit(1, f"{name} differs from independent regeneration\n")
-    print("Fixtures OK: the two packages differ only in footnote story text")
+    print("Fixtures OK: the packages differ only in the footnote story")

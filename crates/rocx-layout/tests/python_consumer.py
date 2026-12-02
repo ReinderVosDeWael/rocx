@@ -1178,8 +1178,12 @@ def check_inline_controls(session, target):
 
 
 def check_direct_footnotes(session, target):
-    for page, suffix in enumerate(("", "-long")):
-        path = TESTS / "fixtures" / f"physical-direct-footnote{suffix}.docx"
+    for name, page, paragraphs in (
+        ("direct-footnote", 0, [0]),
+        ("direct-footnote-long", 1, [0, 0]),
+        ("footnote-paragraphs", 1, [0, 1]),
+    ):
+        path = TESTS / "fixtures" / f"physical-{name}.docx"
         source = path.read_bytes()
         opened = session.open_sized_section_pages(source)
         snapshot = opened.geometry
@@ -1190,8 +1194,10 @@ def check_direct_footnotes(session, target):
         del note["story"]["layout"]["reuse"], expected["story"]["layout"]["reuse"]
         assert note == expected
         assert snapshot.page_footnote_json(snapshot.page_count) is None
-        row = note["story"]["rows"][0]
-        assert snapshot.hit_test(page, row["x"], row["top"]) is None
+        assert [row["paragraph"] for row in note["story"]["rows"]] == paragraphs
+        for row in note["story"]["rows"]:
+            assert snapshot.hit_test(page, row["x"], row["top"]) is None
+        assert snapshot.caret_box(1, 4, downstream=False) is None
         caret = snapshot.caret_box(2, 2, downstream=True)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
         assert edited == native_output(target, "next_page_sections", path, "--footnote-edit")

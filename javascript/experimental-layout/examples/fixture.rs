@@ -405,6 +405,9 @@ fn footnote_fixture(font: Vec<u8>, font_size: i32) -> Value {
         &include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-direct-footnote-long.docx"
         )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-footnote-paragraphs.docx"
+        )[..],
     ];
     footnote_revisions(font, font_size, &sources)
 }
