@@ -537,7 +537,12 @@ drop-downs only when an explicit `w:lastValue` selects a unique nonempty
 value with a single-line label exactly matching the one unformatted
 cached text run. Reject inconsistent caches and richer forms; do not
 resolve or change the selection. Keep the same read-only paragraph policy
-and exclude unused labels from layout keys.
+and exclude unused labels from layout keys. Admit the authored multiline
+plain-text form separately: one unformatted run of text and ordinary
+`w:br` leaves. Count each break as one displayed scalar. Preserve explicit
+lock values without affecting layout or making unlocked controls editable.
+Do not flatten formatted runs, nest other inlines, or reinterpret
+page/column breaks inside a control.
 
 For [#147](https://github.com/ReinderVosDeWael/rocx/issues/147), start
 with a measured plain footnote block on the sheet containing its

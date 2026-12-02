@@ -731,6 +731,7 @@ for (const [name, file, key, error] of [
   ["tracked revisions display final text", "final-text-revisions", "finalText", /tracked revision paragraphs are read-only/],
   ["plain-text controls display stored text", "inline-plain-text-control", "controls", /content control paragraphs are read-only/],
   ["drop-down controls display the stored selection", "inline-dropdown-control", "dropdowns", /content control paragraphs are read-only/],
+  ["multiline controls display stored hard rows", "inline-multiline-control", "multilineControls", /content control paragraphs are read-only/],
 ]) test(`${name} without editing their paragraphs`, async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
@@ -739,6 +740,12 @@ for (const [name, file, key, error] of [
         "../../crates/rocx-layout/tests/fixtures/physical-inline-dropdown-control-stale.docx", import.meta.url));
       assert.throws(() => session.openSizedSectionPages(stale),
         /drop-down cached text must match the stored selection display text/);
+    }
+    if (key === "multilineControls") {
+      const pageBreak = await readFile(new URL(
+        "../../crates/rocx-layout/tests/fixtures/physical-inline-multiline-control-page-break.docx", import.meta.url));
+      assert.throws(() => session.openSizedSectionPages(pageBreak),
+        /multiline control only supports unformatted text and ordinary line breaks/);
     }
     for (const [index, suffix] of ["", "-alt"].entries()) {
       const data = await readFile(new URL(
@@ -754,6 +761,15 @@ for (const [name, file, key, error] of [
         const field = geometry.caretBox(point(4), "downstream");
         assert.throws(() => source.previewInsert(field.page, field.x, field.top, "!"), error);
         assert.throws(() => source.previewReplace(point(0), point(3), "New"), error);
+        if (key === "multilineControls") {
+          const eol = geometry.caretBox(point(6), "downstream");
+          const next = geometry.caretBox(point(7), "downstream");
+          assert.notEqual(eol.row, next.row);
+          assert.deepEqual(geometry.hitTest(next.page, next.x, next.top), {
+            revision: index + 1, ...point(7),
+          });
+          assert.throws(() => source.previewReplace(point(5), point(8), "New"), error);
+        }
         const caret = geometry.caretBox({ paragraph: 1, offset: 2 }, "downstream");
         assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
       } finally {

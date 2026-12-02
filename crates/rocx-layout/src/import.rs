@@ -1273,7 +1273,11 @@ pub(crate) fn project_runs(
 
 enum TextRun<'a> {
     Ordinary(&'a rocx::editor::ImportedRun),
-    Stored { text: &'a str, direct_runs: usize },
+    Stored {
+        text: &'a str,
+        direct_runs: usize,
+        kind: StoredInlineKind,
+    },
 }
 
 #[derive(Default)]
@@ -1311,8 +1315,14 @@ fn project_body_runs(
             TextRun::Stored {
                 text: stored,
                 direct_runs,
+                kind,
             } => {
-                if stored.chars().any(char::is_control) {
+                // Only the explicit multiline control guard emits LF,
+                // and only for a source w:br, not a raw character in w:t.
+                if stored
+                    .chars()
+                    .any(|c| c.is_control() && !(kind == StoredInlineKind::Control && c == '\n'))
+                {
                     return Err("unsupported control character in stored inline text".into());
                 }
                 // The size resolver counts all direct field runs. The cache
@@ -1497,6 +1507,7 @@ fn project_body_runs(
                 TextRun::Stored {
                     text: &field.text,
                     direct_runs,
+                    kind: field.kind,
                 },
                 false,
                 &mut end,

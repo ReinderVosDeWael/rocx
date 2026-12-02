@@ -2,7 +2,7 @@
 use super::{Check, Children, Node, Profile, RUN_IDS, attrs, content, run};
 use crate::xml::Content;
 
-/// Guarded stored plain text in a direct field or content control.
+/// Guarded stored text in a direct field or content control.
 #[derive(Debug)]
 pub struct ResolvedStoredInline {
     pub inline_index: usize,
@@ -152,8 +152,7 @@ pub(super) fn collect(body: &Node) -> Vec<Vec<ResolvedStoredInline>> {
                     "w:fldSimple" => (StoredInlineKind::SimpleField, text_parts(node).collect()),
                     "w:sdt" => (
                         StoredInlineKind::Control,
-                        text_parts(node.child("w:sdtContent").expect("guarded inline control"))
-                            .collect(),
+                        super::inline_controls::stored_text(node),
                     ),
                     _ if starts_complex(node) => {
                         let (run_count, text) = complex(node, inlines.by_ref().map(|(_, n)| n))

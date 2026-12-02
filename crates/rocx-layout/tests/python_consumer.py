@@ -1405,11 +1405,17 @@ def check_inline_controls(session, target):
     assert "drop-down cached text must match the stored selection display text" in expect_value_error(
         session.open_sized_section_pages, stale.read_bytes()
     )
+    page_break = TESTS / "fixtures" / "physical-inline-multiline-control-page-break.docx"
+    assert "multiline control only supports unformatted text and ordinary line breaks" in expect_value_error(
+        session.open_sized_section_pages, page_break.read_bytes()
+    )
     for kind, suffix, tag in (
         ("plain-text", "", "Original"),
         ("plain-text", "-alt", "Alternate"),
         ("dropdown", "", "Status"),
         ("dropdown", "-alt", "Status"),
+        ("multiline", "", "plain-review"),
+        ("multiline", "-alt", "plain-review"),
     ):
         path = TESTS / "fixtures" / f"physical-inline-{kind}-control{suffix}.docx"
         data = path.read_bytes()
@@ -1426,21 +1432,48 @@ def check_inline_controls(session, target):
         assert "content control paragraphs are read-only" in expect_value_error(
             opened.preview_insert, caret.page, caret.x, caret.top, "!"
         )
+        if kind == "multiline":
+            eol = snapshot.caret_box(0, 6, downstream=True)
+            next_row = snapshot.caret_box(0, 7, downstream=True)
+            assert eol.row != next_row.row
+            assert snapshot.hit_test(next_row.page, next_row.x, next_row.top) == (0, 7)
+            assert "content control paragraphs are read-only" in expect_value_error(
+                opened.preview_replace, (0, 5), (0, 8), "New"
+            )
         after = snapshot.caret_box(1, 2, downstream=True)
         edited = opened.preview_insert(after.page, after.x, after.top, "!")
         assert edited == native_output(target, "next_page_sections", path, "--control-edit")
         first, second = Document(BytesIO(edited)).paragraphs
         control, = first._p.xpath("./w:sdt")
-        original, = Document(BytesIO(data)).paragraphs[0]._p.xpath("./w:sdt")
-        assert etree.tostring(control, method="c14n", exclusive=True) == etree.tostring(
+        original = Document(BytesIO(data)).paragraphs[0]._p
+        # Compare the whole unchanged paragraph, including the hidden
+        # deletion and stored control properties (not just visible text).
+        assert etree.tostring(first._p, method="c14n", exclusive=True) == etree.tostring(
             original, method="c14n", exclusive=True
         )
         assert control.find(f"{qn('w:sdtPr')}/{qn('w:tag')}").get(qn("w:val")) == tag
-        assert control.find(f"{qn('w:sdtContent')}/{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
+        text = control.findall(f"{qn('w:sdtContent')}/{qn('w:r')}/{qn('w:t')}")
+        if kind == "multiline":
+            assert [item.text for item in text] == ["A😀", "Delta"]
+            assert len(control.findall(f"{qn('w:sdtContent')}/{qn('w:r')}/{qn('w:br')}")) == 1
+            lock, = control.findall(f"{qn('w:sdtPr')}/{qn('w:lock')}")
+            assert lock.get(qn("w:val")) == ("sdtLocked" if suffix else "contentLocked")
+            deleted, = first._p.xpath("./w:del/w:r/w:delText")
+            assert deleted.text == "Hidden"
+        else:
+            assert [item.text for item in text] == ["Alpha Delta"]
         assert second.text == "Af!ter"
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+            if kind == "multiline":
+                # This independent witness begins with a direct body
+                # paragraph; compare its full serialized markup as well.
+                def first_paragraph(package):
+                    main = package.read("word/document.xml")
+                    return main.split(b"<w:body><w:p>", 1)[1].split(b"</w:p>", 1)[0]
+
+                assert first_paragraph(before) == first_paragraph(after)
 
 
 def check_direct_footnotes(session, target):

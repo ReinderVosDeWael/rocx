@@ -1,7 +1,10 @@
 //! Direct unbound plain-text and drop-down controls with package-stored content only.
 use std::collections::BTreeSet;
 
-use super::{Check, Children, Node, attrs, content, stored_fields, unique_properties};
+use super::{
+    Check, Children, Node, Profile, attrs, content, run, stored_fields, unique_properties,
+};
+use crate::xml::Content;
 
 pub(super) fn verify_shape(control: &Node) -> Check {
     attrs(control, &[])?;
@@ -23,6 +26,7 @@ pub(super) fn verify_shape(control: &Node) -> Check {
             "inline content control requires exactly one explicit text or drop-down type".into(),
         );
     }
+    let mut multiline = false;
     for prop in props.elements() {
         match prop.name.as_str() {
             "w:alias" | "w:tag" => {
@@ -41,11 +45,22 @@ pub(super) fn verify_shape(control: &Node) -> Check {
                     return Err("invalid content-control ID".into());
                 }
             }
+            "w:lock" => {
+                attrs(prop, &["w:val"])?;
+                if !matches!(
+                    prop.get("w:val"),
+                    Some("unlocked" | "sdtLocked" | "contentLocked" | "sdtContentLocked")
+                ) {
+                    return Err("unsupported inline control lock value".into());
+                }
+            }
             "w:text" => {
                 attrs(prop, &["w:multiLine"])?;
-                if !matches!(prop.get("w:multiLine"), None | Some("0" | "off" | "false")) {
-                    return Err("multiline text controls are unsupported".into());
-                }
+                multiline = match prop.get("w:multiLine") {
+                    None | Some("0" | "off" | "false") => false,
+                    Some("1" | "on" | "true") => true,
+                    _ => return Err("unsupported inline text control w:multiLine value".into()),
+                };
             }
             "w:dropDownList" => continue,
             _ => return Err(format!("unsupported inline control property {}", prop.name)),
@@ -54,11 +69,78 @@ pub(super) fn verify_shape(control: &Node) -> Check {
     }
     attrs(payload, &[])?;
     content(payload, Children::Elements)?;
+    if multiline {
+        return verify_multiline_text(payload);
+    }
     stored_fields::verify_plain_text(payload)?;
+    if stored_fields::text_parts(payload).any(|part| part.chars().any(char::is_control)) {
+        return Err("unsupported control character in stored inline text".into());
+    }
     if let Some(list) = dropdown {
         verify_selection(list, payload)?;
     }
     Ok(())
+}
+
+fn verify_multiline_text(payload: &Node) -> Check {
+    let mut children = payload.elements();
+    let (Some(result), None) = (children.next(), children.next()) else {
+        return Err("multiline control requires one unformatted text run".into());
+    };
+    if result.name != "w:r" {
+        return Err("multiline control requires one unformatted text run".into());
+    }
+    let mut has_text = false;
+    for leaf in result.elements() {
+        match leaf.name.as_str() {
+            "w:t" => {
+                for child in &leaf.children {
+                    if let Content::Text(text) = child {
+                        if text.chars().any(char::is_control) {
+                            return Err(
+                                "unsupported control character in multiline control w:t".into()
+                            );
+                        }
+                        has_text |= !text.is_empty();
+                    }
+                }
+            }
+            "w:br"
+                if matches!(leaf.get("w:type"), None | Some("textWrapping"))
+                    && matches!(leaf.get("w:clear"), None | Some("none")) => {}
+            _ => {
+                return Err(format!(
+                    "multiline control only supports unformatted text and ordinary line breaks (found {})",
+                    leaf.name
+                ));
+            }
+        }
+    }
+    run(result, Profile::Plain)?;
+    if !has_text {
+        return Err("expected nonempty stored text in multiline control".into());
+    }
+    Ok(())
+}
+
+pub(super) fn stored_text(control: &Node) -> String {
+    let payload = control
+        .child("w:sdtContent")
+        .expect("guarded inline control");
+    let mut text = String::new();
+    for leaf in payload.elements().flat_map(Node::elements) {
+        // The guard only admits w:br in the explicit multiline form.
+        if leaf.name == "w:br" {
+            text.push('\n');
+        } else {
+            for child in &leaf.children {
+                if let Content::Text(part) = child {
+                    text.push_str(part);
+                }
+            }
+        }
+    }
+    text
 }
 
 fn verify_selection(list: &Node, payload: &Node) -> Check {
@@ -115,13 +197,13 @@ mod tests {
     }
 
     #[test]
-    fn require_direct_unbound_plain_text_without_placeholder_or_multiline() {
+    fn require_direct_unbound_plain_text_without_placeholders() {
         let text = "<w:r><w:t>Stored</w:t></w:r>";
         assert!(check("<w:alias w:val='Note'/><w:tag w:val='key'/><w:text/>", text).is_ok());
         for props in [
             "",
             "<w:richText/>",
-            "<w:text w:multiLine='1'/>",
+            "<w:text w:multiLine='maybe'/>",
             "<w:dataBinding/><w:text/>",
             "<w:showingPlcHdr/><w:text/>",
             "<w:placeholder/><w:text/>",
@@ -131,6 +213,52 @@ mod tests {
         for payload in ["", "<w:p/>", "<w:sdt/>", "<w:r><w:br/></w:r>"] {
             assert!(check("<w:text/>", payload).is_err(), "{payload}");
         }
+    }
+
+    #[test]
+    fn multiline_control_requires_one_unformatted_run_with_ordinary_line_breaks() {
+        let ordinary = "<w:r><w:t>first</w:t><w:br/><w:t>second</w:t></w:r>";
+        for lock in ["unlocked", "sdtLocked", "contentLocked", "sdtContentLocked"] {
+            assert!(
+                check(
+                    &format!("<w:lock w:val='{lock}'/><w:text w:multiLine='1'/>"),
+                    ordinary
+                )
+                .is_ok()
+            );
+        }
+        for props in [
+            "<w:text w:multiLine='0'/>",
+            "<w:text w:multiLine='1'/><w:lock w:val='other'/>",
+            "<w:text w:multiLine='1'/><w:richText/>",
+            "<w:text w:multiLine='1'/><w:dataBinding/>",
+            "<w:text w:multiLine='1'/><w:showingPlcHdr/>",
+        ] {
+            assert!(check(props, ordinary).is_err(), "{props}");
+        }
+        let multi = "<w:text w:multiLine='true'/>";
+        for payload in [
+            ordinary.replace("<w:br/>", "<w:br w:type='page'/>"),
+            ordinary.replace("<w:br/>", "<w:br w:type='column'/>"),
+            ordinary.replace("<w:br/>", "<w:br w:clear='all'/>"),
+            ordinary.replace("<w:br/>", "<w:tab/>"),
+            ordinary.replace("<w:br/>", "<w:cr/>"),
+            ordinary.replace("first", "first&#10;"),
+            ordinary.replace("<w:r>", "<w:r><w:rPr><w:b/></w:rPr>"),
+            ordinary.replace("<w:br/>", "<w:ins/>"),
+            format!("{ordinary}{ordinary}"),
+            "<w:r><w:br/></w:r>".into(),
+        ] {
+            assert!(check(multi, &payload).is_err(), "{payload}");
+        }
+        assert!(
+            check(
+                multi,
+                &ordinary.replace("<w:br/>", "<w:br w:type='textWrapping' w:clear='none'/>")
+            )
+            .is_ok()
+        );
+        assert!(check("<w:text/>", "<w:r><w:t>first&#10;second</w:t></w:r>").is_err());
     }
 
     #[test]
@@ -212,5 +340,42 @@ mod tests {
         assert_eq!(stored.inline_index, 1);
         assert_eq!(stored.text, "Saved & ready");
         assert_eq!(stored.kind, stored_fields::StoredInlineKind::Control);
+    }
+
+    #[test]
+    fn authored_multiline_control_projects_the_break_in_source_order() {
+        use crate::editor::ImportedDocument;
+        use crate::ooxml::WordParts;
+        use crate::{
+            ContentControlProperties, ContentControlText, Document, InlineContentControl,
+            Paragraph, Section, TextRun,
+        };
+        use futures_executor::block_on;
+
+        let control =
+            InlineContentControl::new(vec![TextRun::new("first line\nsecond line").into()])
+                .with_properties(
+                    ContentControlProperties::default()
+                        .with_tag("plain-review")
+                        .with_text(ContentControlText::Plain {
+                            multi_line: Some(true),
+                        }),
+                );
+        let paragraph = Paragraph::from_children(vec![TextRun::new("See ").into(), control.into()]);
+        let docx =
+            block_on(Document::new(vec![Section::new(vec![paragraph.into()]).into()]).resolve())
+                .unwrap()
+                .to_docx()
+                .unwrap();
+        let doc = ImportedDocument::open(&docx).unwrap();
+        let root = doc.package.word(&doc.main).unwrap();
+        let body =
+            super::super::verify_document_profile(&root, Profile::SectionedTableFlow).unwrap();
+        let paragraphs = stored_fields::collect(body);
+        assert_eq!(paragraphs[0].len(), 1);
+        let stored = &paragraphs[0][0];
+        assert_eq!(stored.inline_index, 1);
+        assert_eq!(stored.kind, stored_fields::StoredInlineKind::Control);
+        assert_eq!(stored.text, "first line\nsecond line");
     }
 }

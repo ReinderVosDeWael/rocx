@@ -300,7 +300,7 @@ fn main() {
         ))
         .err()
         .expect("PAGE must not publish geometry");
-    let (controls, dropdowns) = control_fixtures(font.clone(), font_size);
+    let (controls, dropdowns, multiline_controls) = control_fixtures(font.clone(), font_size);
     let notes = footnote_fixture(font.clone(), font_size);
     let stacked_notes = stacked_notes_fixture(font.clone(), font_size);
     let note_numbering = note_numbering_fixture(font.clone(), font_size);
@@ -470,6 +470,7 @@ fn main() {
             "finalText": final_text,
             "controls": controls,
             "dropdowns": dropdowns,
+            "multilineControls": multiline_controls,
             "notes": notes,
             "stackedNotes": stacked_notes,
             "noteNumbering": note_numbering,
@@ -613,7 +614,7 @@ fn final_text_fixture(font: Vec<u8>, font_size: i32) -> Value {
     read_only_inline_fixture(font, font_size, sources)
 }
 
-fn control_fixtures(font: Vec<u8>, font_size: i32) -> (Value, Value) {
+fn control_fixtures(font: Vec<u8>, font_size: i32) -> (Value, Value, Value) {
     let plain = [
         &include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-inline-plain-text-control.docx"
@@ -630,9 +631,18 @@ fn control_fixtures(font: Vec<u8>, font_size: i32) -> (Value, Value) {
             "../../../crates/rocx-layout/tests/fixtures/physical-inline-dropdown-control-alt.docx"
         )[..],
     ];
+    let multiline = [
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-multiline-control.docx"
+        )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-multiline-control-alt.docx"
+        )[..],
+    ];
     (
         read_only_inline_fixture(font.clone(), font_size, plain),
-        read_only_inline_fixture(font, font_size, dropdown),
+        read_only_inline_fixture(font.clone(), font_size, dropdown),
+        read_only_inline_fixture(font, font_size, multiline),
     )
 }
 

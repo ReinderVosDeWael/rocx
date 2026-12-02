@@ -451,12 +451,18 @@ read-only in layout previews. Opening does not accept or reject
 revisions in the package.
 
 Unbound direct inline plain-text and drop-down controls display only their
-stored text. A drop-down requires explicit single-line labels, unique
+stored text in `open_sized_section_pages` (Rust and Python) /
+`openSizedSectionPages` (JavaScript/Wasm). With explicit `w:multiLine`,
+one unformatted text run can include ordinary `w:br` line breaks. Each
+break counts as one scalar, just as in ordinary body text. A drop-down
+requires explicit single-line labels, unique
 nonempty choice values, and a stored selection (`w:lastValue`) whose label
 matches the single unformatted cached text run exactly. Layout does not
-select an item or repair stale text. The entire paragraph is selectable
-but read-only in layout previews. Block, rich, bound, nested, multiline,
-or placeholder controls are not supported by this profile.
+select an item or repair stale text. Stored locks are preserved, and even
+an unlocked control's entire paragraph is selectable but read-only in
+layout previews. Block, rich, bound, nested, and placeholder controls
+are not supported. Multiline controls with formatted or multiple runs,
+tabs, or page/column breaks are also rejected.
 
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it

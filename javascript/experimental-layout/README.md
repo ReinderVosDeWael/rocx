@@ -191,6 +191,10 @@ Direct clean `DATE` and `TIME` fields, including the guarded complex form,
 paint their stored plain text without evaluating instructions. Only the
 cache contributes field offsets, and the entire source paragraph stays
 read-only.
+Direct unbound plain-text controls can also display one unformatted
+multiline run; each ordinary line break contributes one scalar. The
+whole paragraph stays selectable but read-only regardless of the
+stored control lock.
 
 Eligible left-aligned body paragraphs support explicit left, center and right
 tab stops. A tab contributes one selectable scalar and no glyph. Center and

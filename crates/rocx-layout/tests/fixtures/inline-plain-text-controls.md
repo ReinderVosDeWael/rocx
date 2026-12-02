@@ -17,3 +17,13 @@ Run `python3 -B crates/rocx-layout/tests/fixtures/generate_inline_plain_text_con
 with python-docx 1.2.0 to verify the packages; pass `--generate` to recreate them.
 The three drop-down packages pass the Transitional schema/OPC validator;
 the stale variant fails the layout profile's consistency check, not the schema.
+
+The #54 multiline pair stores `A😀`, an ordinary `w:br`, and `Delta` in
+one `w:r` inside an unbound `w:sdt` with `w:multiLine="1"`. The surrounding
+text is `See ` and ` now`. An adjacent tracked deletion stays in the
+package but contributes no visible scalars. Only the lock value differs
+in the alternate. The rejected variant replaces the line break with a
+page break. All three packages are schema-valid; only the ordinary line
+break fits this layout profile. Regenerate or verify them with
+`python3 -B crates/rocx-layout/tests/fixtures/generate_inline_multiline_controls.py`
+(use `--generate` to recreate).

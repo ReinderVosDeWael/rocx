@@ -392,6 +392,19 @@ block controls and additional revision forms are not part of this slice.
 Native Rust tests (including compiler-authored markup), Clippy, and all
 45 Node/Wasm parity cases passed. The three independent packages pass
 Transitional schema/OPC validation.
+The next #54 slice admits the catalog's direct multiline plain-text
+control: one unformatted run with ordinary line breaks, counted in source
+scalar order. Lock-only variants reuse geometry; keep every control
+paragraph read-only. A neighboring edit preserves the control and an
+omitted deletion. The 112 bridge-enabled core unit tests, 191 native
+layout tests, focused Rust 1.88 tests, strict Clippy, installed Python
+3.15 consumer, and all 61 Node/Wasm parity tests passed. The three
+independent witnesses and both neighboring-edit previews pass
+Transitional schema/OPC validation.
+On the exact #131 base `d66c6c0`, the focused bridge and layout tests
+passed and the native parity example retained both the metadata-field
+and multiline-control witnesses.
+Rich/block and row/cell controls and further revision types remain open.
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
 are the next page-space reservation milestone. The independent fixture pair
 is schema- and relationship-validated; only the stored note text differs.
