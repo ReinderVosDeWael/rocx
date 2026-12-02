@@ -446,6 +446,15 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Return separate gutter label paint, or None for a missing sheet.
+    fn page_line_numbers_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_line_numbers(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// Serialize read-only table rows for a zero-based page; return `"[]"` if empty
     /// or None if the page is missing. Cell row coordinates are page-local,
     /// with line indices into that cell's lines. Geometry uses 1/64 pt.

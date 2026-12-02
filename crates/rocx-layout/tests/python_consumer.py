@@ -118,6 +118,7 @@ def check(args, target):
         check_working_text(target)
         check_equal_columns(target)
         check_page_numbering(target)
+        check_line_numbering(target)
         check_sized_text(session, target)
         path = TESTS / "fixtures" / "physical-page-breaks.docx"
         forced = session.open_pages(path.read_bytes()).geometry
@@ -261,6 +262,89 @@ def check_page_numbering(target):
     assert expect_value_error(session.open_sized_section_pages, overflow) == (
         "section 1: lowerRoman page number outside 1..=3999"
     )
+
+
+def check_line_numbering(target):
+    from docx import Document
+    from xml.etree import ElementTree as ET
+
+    font = FONT.read_bytes()
+    session = LayoutSession(font, 768)
+
+    def path_for(name):
+        return TESTS / "fixtures" / f"physical-line-numbering-{name}.docx"
+
+    control = session.open_sized_section_pages(path_for("control").read_bytes()).geometry
+    main = "word/document.xml"
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+    def paint(snapshot):
+        return [json.loads(snapshot.page_line_numbers_json(i)) for i in range(snapshot.page_count)]
+
+    def markup(package, tag):
+        root = ET.fromstring(package.read(main))
+        return [ET.tostring(node) for node in root.iter(w + tag)]
+
+    for name in ("control", *(f"{mode}-{start}"
+                              for mode in ("newPage", "newSection", "continuous")
+                              for start in (0, 17))):
+        path = path_for(name)
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        geometry = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert paint(geometry) == [page["lineNumbers"] for page in native]
+        assert geometry.page_line_numbers_json(geometry.page_count) is None
+        for i, (labels, page) in enumerate(zip(paint(geometry), native, strict=True)):
+            assert json.loads(geometry.page_json(i)) == page["rows"] == json.loads(control.page_json(i))
+            assert all(geometry.hit_test(i, label["x"], label["baseline"]) is None for label in labels)
+        caret = geometry.caret_box(2, 2, downstream=True)
+        edit = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edit == native_output(target, "next_page_sections", path, "--spacing-edit")
+        assert Document(BytesIO(edit)).paragraphs[2].text == "A3!"
+        warm = session.open_sized_section_pages(edit).geometry
+        cold = LayoutSession(font, 768, cache_budget=0).open_sized_section_pages(edit).geometry
+        assert paint(warm) == paint(cold) == paint(geometry)
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edit)) as after:
+            assert set(before.namelist()) == set(after.namelist())
+            assert [n for n in before.namelist() if before.read(n) != after.read(n)] == [main]
+            for tag in ("lnNumType", "suppressLineNumbers"):
+                assert markup(before, tag) == markup(after, tag)
+
+    def mutate(old, new, count=-1, *, fixture="continuous-0"):
+        source = path_for(fixture).read_bytes()
+        result = BytesIO()
+        with ZipFile(BytesIO(source)) as original, ZipFile(result, "w") as changed:
+            for name in original.namelist():
+                data = original.read(name)
+                changed.writestr(name, data.replace(old, new, count) if name == main else data)
+        return result.getvalue()
+
+    for old, new, count, diagnostic in (
+        (b'w:restart="continuous"', b'w:restart="newPage"', 1, "mixed line-number restart"),
+        (b'<w:lnNumType w:countBy="2" w:distance="240" w:start="0" w:restart="continuous"/>',
+         b"", 1, "mixed numbered and unnumbered"),
+        (b'w:distance="240"', b'w:distance="600"', -1, "does not fit in the gutter"),
+        (b'w:distance="240"', b'w:distance="640"', -1, "leaves no gutter"),
+        (b'<w:cols w:space="720"/>', b'<w:cols w:num="2" w:space="720"/>', 1, "single-column NextPage"),
+        (b'<w:cols w:space="720"/>', b'<w:cols w:space="720"/><w:docGrid w:type="lines" w:linePitch="340"/>',
+         1, "gridMode"),
+        (b'<w:t>A1</w:t>', b'<w:t>A</w:t><w:br/><w:t>1</w:t>', 1, "hard line breaks"),
+        (b'<w:suppressLineNumbers/>', b'<w:suppressLineNumbers w:val="yes"/>', 1, "suppressLineNumbers"),
+    ):
+        assert diagnostic in expect_value_error(session.open_sized_section_pages, mutate(old, new, count))
+
+    # Explicit false overrides the suppression rather than skipping the row.
+    enabled = mutate(b'<w:suppressLineNumbers/>', b'<w:suppressLineNumbers w:val="false"/>', 1)
+    first = paint(session.open_sized_section_pages(enabled).geometry)[0]
+    assert [(label["paragraph"], label["number"]) for label in first] == [(1, 2), (3, 4)]
+
+    # Natural pagination (not just pageBreakBefore) starts a new page counter.
+    reflow = mutate(b'w:line="340"', b'w:line="1400"', fixture="newPage-0")
+    geometry = session.open_sized_section_pages(reflow).geometry
+    assert json.loads(geometry.page_line_numbers_json(0)) == []
+    assert [(label["paragraph"], label["number"])
+            for label in json.loads(geometry.page_line_numbers_json(1))] == [(3, 2)]
 
 
 def check_equal_columns(target):

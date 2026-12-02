@@ -11,6 +11,41 @@ const font = await readFile(fontPath);
 const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 await wasm.default({ module_or_path: await readFile(new URL("./rocx_bg.wasm", glueUrl)) });
 
+test("line numbers match native geometry, SVG, previews and rejection diagnostics", async () => {
+  for (const native of fixture.lineNumbers) {
+    const bytes = await readFile(new URL(
+      `../../crates/rocx-layout/tests/fixtures/physical-line-numbering-${native.name}.docx`, import.meta.url));
+    const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+    const opened = session.openSizedSectionPages(bytes);
+    const geometry = opened.geometry();
+    try {
+      checkPhysical(geometry, native.snapshot, 1);
+      for (const [page, labels] of native.labels.entries()) {
+        assert.deepEqual(geometry.pageLineNumbers(page), labels);
+        const svg = session.paintPageSvg(geometry, page);
+        assert.equal(svg, native.svg[page]);
+        assert.deepEqual([...svg.matchAll(/<g data-line-number="(\d+)" fill="black">\n<use /g)]
+          .map(([, number]) => Number(number)), labels.map(label => label.number));
+        for (const label of labels) {
+          assert.equal(geometry.hitTest(page, label.x, label.baseline), undefined);
+          assert.equal(label.x + label.advance, geometry.pageMetrics(page).spec.left - 768);
+        }
+      }
+      assert.equal(geometry.pageLineNumbers(geometry.pageCount), undefined);
+      const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+      assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      for (const [text, message] of native.unsupported ?? []) {
+        const preview = opened.previewReplace({ paragraph: 2, offset: 0 }, { paragraph: 2, offset: 2 }, text);
+        assert.throws(() => session.openSizedSectionPages(preview), { message });
+      }
+    } finally {
+      geometry.free();
+      opened.free();
+      session.free();
+    }
+  }
+});
+
 test("native parity for physical page border paint, guards and bound preview bytes", async () => {
   const input = (suffix) => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-page-borders${suffix}.docx`, import.meta.url));

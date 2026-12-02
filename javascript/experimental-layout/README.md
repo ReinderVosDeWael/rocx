@@ -155,6 +155,11 @@ returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageNumberLabel(index)` returns the logical number and its
 formatted label without changing the physical page index. It does not
 evaluate `PAGE` fields; parity blanks have no label.
+`geometry.pageLineNumbers(index)` returns separate decimal gutter ink for
+eligible single-column `NextPage` openings. Labels have page-local origins
+and baselines and have no body hits or edit offsets. An unpainted sheet
+returns `[]`; a missing sheet returns `undefined`. `paintPageSvg` draws
+these labels using the same primary face as native SVG.
 The handle has the same native one-shot preview methods as `openPages`;
 working drafts remain restricted to one section.
 The guarded equal-width two-column profile returns ordinary sheet geometry

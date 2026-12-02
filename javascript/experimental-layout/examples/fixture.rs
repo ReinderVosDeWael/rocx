@@ -67,6 +67,7 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-page-numbering-restart.docx"
         ),
     );
+    let line_numbers = line_numbering_fixtures(&font, font_size);
     let equal_columns = equal_columns_fixture(
         font.clone(),
         font_size,
@@ -346,6 +347,7 @@ fn main() {
             "sized": sized,
             "sections": sections,
             "pageNumbers": page_numbers,
+            "lineNumbers": line_numbers,
             "equalColumns": equal_columns,
             "columnSeparator": column_separator,
             "stories": stories,
@@ -1101,6 +1103,66 @@ fn next_page_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
         .map(|page| geometry.page_number_label(page))
         .collect::<Vec<_>>();
     json!({"snapshot": physical_result(geometry), "metrics": metrics, "labels": labels, "export": export})
+}
+
+fn line_numbering_fixtures(font: &[u8], size: i32) -> Vec<Value> {
+    macro_rules! fixture {
+        ($name:literal) => {
+            (
+                $name,
+                include_bytes!(concat!(
+                    "../../../crates/rocx-layout/tests/fixtures/physical-line-numbering-",
+                    $name,
+                    ".docx",
+                ))
+                .as_slice(),
+            )
+        };
+    }
+    [
+        fixture!("control"),
+        fixture!("newPage-0"),
+        fixture!("newPage-17"),
+        fixture!("newSection-0"),
+        fixture!("newSection-17"),
+        fixture!("continuous-0"),
+        fixture!("continuous-17"),
+    ]
+    .into_iter()
+    .map(|(name, input)| {
+        let mut session = LayoutSession::new(font.to_vec(), size).unwrap();
+        let opened = session.open_sized_section_pages(input).unwrap();
+        let geometry = opened.geometry();
+        let mut painter = rocx_render::PagePainter::default();
+        let labels: Vec<_> = (0..geometry.rows.len())
+            .map(|page| geometry.page_line_numbers(page).unwrap())
+            .collect();
+        let svg: Vec<_> = (0..geometry.rows.len())
+            .map(|page| painter.paint_page_svg(&session, geometry, page).unwrap())
+            .collect();
+        let start = TextPoint {
+            paragraph: 2,
+            offset: 0,
+        };
+        let end = TextPoint {
+            paragraph: 2,
+            offset: 2,
+        };
+        let caret = geometry.caret_box(end, Affinity::Downstream).unwrap();
+        let export = opened
+            .preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap();
+        let unsupported = (name != "control").then(|| {
+            ["".into(), "A3 ".repeat(80)].map(|text: String| {
+                let preview = opened.preview_replace(start, end, &text).unwrap();
+                let message = session.open_sized_section_pages(&preview).err().unwrap();
+                json!([text, message])
+            })
+        });
+        json!({"name": name, "snapshot": physical_result(geometry), "labels": labels,
+            "svg": svg, "export": export, "unsupported": unsupported})
+    })
+    .collect()
 }
 
 fn equal_columns_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {

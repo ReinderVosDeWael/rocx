@@ -129,6 +129,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "borders": geometry.page_borders(page),
                     "columnSeparator": geometry.page_column_separator(page),
                     "pageNumberLabel": geometry.page_number_label(page),
+                    "lineNumbers": geometry.page_line_numbers(page),
                 })
             })
             .collect();

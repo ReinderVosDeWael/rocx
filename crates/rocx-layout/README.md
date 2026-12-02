@@ -128,6 +128,26 @@ unchanged draft exports the original bytes exactly.
 | Read physical page border paint | `page_borders` | `page_borders_json` | `pageBorders` |
 | Read the generated column separator | `page_column_separator` | `page_column_separator_json` | `pageColumnSeparator` |
 | Read the logical page number and display label | `page_number_label` | `page_number_label_json` | `pageNumberLabel` |
+| Read generated gutter line numbers | `page_line_numbers` | `page_line_numbers_json` | `pageLineNumbers` |
+
+The sized section opener supports a guarded line-numbering profile for
+single-column `NextPage` flow. Every section supplies a validated `start`,
+`countBy`, positive `distance`, and the same explicit restart policy.
+`newPage` restarts after the first sheet of each section; `newSection`
+continues within a section; `continuous` carries across sections with
+zero start, while a positive start resets the count. The next counted line
+is `start + 1` after a reset; labels appear at multiples of `countBy`.
+Directly suppressed paragraphs and structurally empty section closers do not
+count. Other empty paragraphs and wrapped or hard-break text are excluded.
+Labels use the session's primary face and size at the body row's baseline,
+with advances right-aligned to `body_left - distance`. Unfittable labels
+reject opening rather than changing body geometry or scalar hits.
+Mixed numbered/unnumbered sections, custom logical page numbering, active
+grids, rich body content, borders, lists, stories, and same-sheet or parity
+section transitions are outside this slice. Direct paragraph page breaks
+and minimum spacing remain supported. An existing sheet without ink returns
+an empty collection (JSON `[]` in Python); a missing sheet returns
+`None`/`undefined`. The shared Rust and Wasm SVG renderer paints the gutter ink.
 
 The sectioned profile exposes direct single and dashed RGB page borders as
 page-local stroke bands in 1/64 point, separate from text flow and hits.

@@ -29,6 +29,11 @@ The logical page-number fixtures qualify decimal and lower-Roman
 labels and positive restarts at ordinary `NextPage` boundaries.
 `page_number_label` (Rust), `page_number_label_json` (Python), and
 `pageNumberLabel` (Wasm) return metadata; they do not evaluate fields.
+The separate experimental [line-numbering fixtures](../crates/rocx-layout/tests/fixtures/line-numbering.md)
+cover the three restart policies, direct suppression, and right-aligned
+gutter ink without changing body hits. Read the paint with `page_line_numbers`
+(Rust), `page_line_numbers_json` (Python), or `pageLineNumbers` (Wasm).
+The independent samples are not a claim that the mixed sections catalog opens.
 The NextPage fixture renders two differently sized sheets, keeps global
 body paragraph coordinates, and previews an edit in the later section.
 The separate sectioned face fixture uses the pinned DejaVu/Noto catalog
