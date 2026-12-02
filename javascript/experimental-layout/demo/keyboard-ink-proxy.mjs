@@ -40,10 +40,16 @@ function readLayers() {
   const overlay = caret?.closest('svg[data-page-renderer="svg"]');
   const ink = overlay?.previousElementSibling;
   if (!ink?.matches("img.page-ink") || !ink.complete || !ink.naturalWidth) return null;
+  const input = document.querySelector("#native-input");
+  const anchor = input?.getBoundingClientRect();
+  const line = caret.getBoundingClientRect();
   return {
     revision: Number(pages.dataset.revision),
     ink: ink.currentSrc,
     caret: JSON.stringify([overlay.dataset.page, ...["x1", "x2", "y1", "y2"].map((a) => caret.getAttribute(a))]),
+    focusedAtCaret: !!anchor && document.activeElement === input &&
+      Math.abs(anchor.left - line.left) < 1 && Math.abs(anchor.top - line.top) < 1 &&
+      Math.abs(anchor.height - line.height) < 1,
   };
 }
 
@@ -69,22 +75,30 @@ async function openAndPick() {
       { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 },
     ],
   }] });
-  return waitFor(() => document.querySelector("#status").textContent.endsWith("scalar offset 4") &&
-    document.activeElement.id === "pages" && readLayers(), "focused original caret");
+  return waitFor(() => {
+    const state = readLayers();
+    return document.querySelector("#status").textContent.endsWith("scalar offset 4") &&
+      state?.focusedAtCaret && state;
+  }, "native input focused at the original caret");
 }
 
 function arm(expected, baselineRevision) {
-  const record = { keys: [], animationCallbacks: 0, match: null };
+  const input = document.querySelector("#native-input");
+  const record = { keys: [], textInputs: [], animationCallbacks: 0, match: null };
   window.keyboardInkProxy = record;
   function onKey(event) {
-    if (!event.isTrusted || event.repeat || event.key !== "X" || event.target.id !== "pages") return;
+    if (!event.isTrusted || event.repeat || event.key !== "X" || event.target !== input) return;
     record.keys.push(event.timeStamp);
     if (record.keys.length === 1) requestAnimationFrame(observe);
+  }
+  function onTextInput(event) {
+    if (event.isTrusted && !event.isComposing && event.inputType === "insertText" &&
+        event.data === "X" && event.target === input) record.textInputs.push(event.timeStamp);
   }
   function observe() {
     record.animationCallbacks++;
     const state = readLayers();
-    if (state?.revision === baselineRevision + 1 &&
+    if (state?.focusedAtCaret && state.revision === baselineRevision + 1 &&
         state.ink === expected.ink && state.caret === expected.caret) {
       record.match = { at: performance.now(), revision: state.revision };
     } else {
@@ -92,6 +106,7 @@ function arm(expected, baselineRevision) {
     }
   }
   window.addEventListener("keydown", onKey, { capture: true });
+  window.addEventListener("beforeinput", onTextInput, { capture: true });
 }
 
 try {
@@ -125,11 +140,13 @@ try {
   await session("/actions", "POST", { actions: [{
     type: "key", id: "keyboard", actions: [{ type: "keyDown", value: "X" }, { type: "keyUp", value: "X" }],
   }] });
-  const { keys, animationCallbacks, match } = await waitFor(() => window.keyboardInkProxy.match &&
+  const { keys, textInputs, animationCallbacks, match } = await waitFor(() => window.keyboardInkProxy.match &&
     window.keyboardInkProxy, "trusted input and matching DOM layers in one animation callback");
   assert.equal(keys.length, 1);
+  assert.equal(textInputs.length, 1);
   const [at] = keys;
-  assert.ok(at > 0 && match.at >= at, "event and observation use the document's performance clock");
+  assert.ok(at > 0 && textInputs[0] >= at && match.at >= textInputs[0],
+    "events and observation use the document's performance clock");
 
   const opening = randomUUID();
   const accounting = accountVisibleInputs([{ session: opening, revision: match.revision, at }], [{
@@ -142,7 +159,8 @@ try {
     evidence: "proxy", qualifiesDisplay: false,
     browser: `Firefox ${opened.capabilities.browserVersion}`, headless: true,
     scenario: "isolated X insertion after emoji in working-text.docx",
-    trustedKeydowns: keys.length, animationCallbacks, revision: match.revision,
+    trustedKeydowns: keys.length, trustedTextInputs: textInputs.length,
+    animationCallbacks, revision: match.revision,
     keydownToMatchingDomMs: match.at - at, accounting,
   }, null, 2));
 } finally {

@@ -31,6 +31,7 @@ const options = {
     "browser.download.dir": scratch,
     "browser.download.useDownloadDir": true,
     "browser.download.always_ask_before_handling_new_types": false,
+    "dom.events.testing.asyncClipboard": true,
   },
 };
 if (process.env.FIREFOX_BIN) options.binary = process.env.FIREFOX_BIN;
@@ -403,7 +404,15 @@ try {
   await waitForInk();
   await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
   await choose(await evaluate(pagePoint, 0, 38, 12));
-  assert.equal(await evaluate(() => document.activeElement.id), "pages");
+  const focusedAtCaret = () => {
+    const input = document.querySelector("#native-input");
+    const caret = document.querySelector(".caret");
+    if (document.activeElement !== input || !caret) return false;
+    const a = input.getBoundingClientRect(), b = caret.getBoundingClientRect();
+    return Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 &&
+      Math.abs(a.height - b.height) < 1;
+  };
+  assert.ok(await evaluate(focusedAtCaret));
   await keyboard(...[..." small wordsXY"].flatMap(tap));
   await waitFor(() => document.querySelector("#status").textContent.endsWith("scalar offset 18"),
     "a burst of direct typing reaches the rendered caret");
@@ -425,10 +434,62 @@ try {
     document.querySelector("#status").textContent.endsWith("scalar offset 16") &&
     document.querySelector(".caret") && !document.querySelector(".selection"), "typed replacement and both erase keys");
   await waitForInk();
+  assert.ok(await evaluate(focusedAtCaret), "reflow keeps browser focus at the new caret");
   assert.equal(await evaluate(() => document.querySelector("img.page-ink").src), panelInsertInk);
   await saveDownload("keyboard");
   assert.deepEqual(await readFile(join(scratch, "keyboard.docx")), await readFile(join(scratch, "insert.docx")));
   console.log("Firefox direct typing: queued edits, Shift selection, both erase keys, and exact DOCX export");
+
+  await click("#open");
+  await waitFor(() => document.querySelector("#status").textContent.includes("working-text.docx · original"),
+    "original revision for paste");
+  await waitForInk();
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "center" }));
+  await choose(await evaluate(pagePoint, 0, 38, 12));
+  await evaluate(() => { document.querySelector("#pages").style.zoom = "2"; });
+  await waitFor(focusedAtCaret, "native input follows the scaled caret");
+  await evaluate(() => { document.querySelector("#pages").style.zoom = ""; });
+  await waitFor(focusedAtCaret, "native input returns to the unscaled caret");
+  const clipboard = await session("/execute/async", "POST", {
+    args: [" small words"],
+    script: `
+      const [text, done] = arguments;
+      const input = document.activeElement;
+      window.trustedPaste = false;
+      input.addEventListener("paste", (event) => { window.trustedPaste = event.isTrusted; }, { once: true });
+      navigator.clipboard.writeText(text).then(() => done(null), (error) => done(String(error)));
+    `,
+  });
+  assert.equal(clipboard, null);
+  await keyboard(keyDown("\uE009"), ...tap("v"), keyUp("\uE009"));
+  await waitFor(() => window.trustedPaste &&
+    document.querySelector("#status").textContent.endsWith("scalar offset 16"), "trusted Firefox clipboard paste");
+  await saveDownload("paste");
+  assert.deepEqual(await readFile(join(scratch, "paste.docx")), await readFile(join(scratch, "insert.docx")));
+
+  await choose(await evaluate(pagePoint, 0, 26, 12), await evaluate(pagePoint, 0, 18, 12));
+  await evaluate(() => {
+    const input = document.activeElement;
+    input.dispatchEvent(new CompositionEvent("compositionstart"));
+    input.value = "o";
+    input.dispatchEvent(new InputEvent("input", {
+      inputType: "insertCompositionText", isComposing: true, data: "o",
+    }));
+  });
+  assert.ok(await evaluate(() => document.querySelector("#status").textContent.includes("draft 1") &&
+    !!document.querySelector(".selection")));
+  await evaluate(() => {
+    const input = document.activeElement;
+    input.dispatchEvent(new CompositionEvent("compositionend", { data: "o\u0301" }));
+    input.dispatchEvent(new InputEvent("beforeinput", {
+      cancelable: true, inputType: "insertText", data: "o\u0301",
+    }));
+  });
+  await waitFor(() => document.querySelector("#status").textContent.includes("draft 2") &&
+    !!document.querySelector(".caret") && !document.querySelector(".selection"), "synthetic composition commit");
+  await saveDownload("composition");
+  assert.deepEqual(await readFile(join(scratch, "composition.docx")), await readFile(join(scratch, "replace.docx")));
+  console.log("Firefox trusted clipboard paste and synthetic composition events: exact DOCX exports");
 
   const trace = await session("/execute/async", "POST", {
     args: [traceDraftCalls.toString()],

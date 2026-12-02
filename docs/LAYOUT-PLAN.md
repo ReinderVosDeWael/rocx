@@ -251,6 +251,13 @@ starts through this profile. Keep the sized sectioned and single-section
 direct-face openings unchanged. Test a style-only face change across
 different section dimensions, unchanged-section reuse, and later-section
 preview bytes using pinned faces in Rust, Python, and Wasm.
+The follow-up accepts literal inherited `w:eastAsia` and `w:cs` names along
+with an equal explicit Latin pair, only for affected paragraphs containing
+printable ASCII and ordinary line breaks. No catalog entry is needed for
+those unused slots. Reject non-ASCII text in such paragraphs until routing
+is implemented; keep themes, font hints, direct non-Latin slot declarations,
+and forced script modes guarded. Reuse the existing sectioned face opening
+and compare the Writer-derived probe to its Latin-only control.
 
 For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
 break-only run after ordinary text sets the existing physical break
@@ -565,6 +572,14 @@ navigation skips the slot and an edit to adjacent text preserves the drawing.
 Qualify exact fit and one-unit spill, unchanged placement on recolor,
 and native, installed Python, Wasm and browser paint parity before opening
 such documents successfully.
+
+The [Writer-authored witness](../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.md)
+measures visible ink from the unmodified DOCX in Writer. That fixture
+instead uses a WPS choice and VML fallback under `mc:AlternateContent`,
+where the native opener currently fails closed. Its declared and shape
+transform heights differ after rounding. Qualify branch selection and
+extent handling separately; the locked-canvas measurement does not
+justify admitting this form.
 
 ## Delivery order and exit tests
 

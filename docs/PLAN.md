@@ -166,6 +166,30 @@ with no table text in body hits, carets or selections. The combined Node
 run passed 61 layout parity cases and 49 demo tests. The table demo remains
 on its reference painter pending integrated presentation qualification.
 
+## Browser draft text input (Forgejo #63)
+
+On the #112 baseline `3068715`, focus a native text control at the
+rendered caret without moving source text, selection, or export authority
+out of the worker. Submit browser typing, plain-text paste, and nonempty
+composition commits through the same revision-checked queue. Unsupported
+input leaves the draft intact and does not discard later queued commands.
+Preedit stays out of the draft and is not painted. Keep OS-driven IME
+candidate placement, commit/cancel, and platform coverage open; browser
+tests that dispatch composition events are not OS IME evidence.
+
+Local qualification on `ced0d25`: 46 Node demo tests and the full Firefox
+161 smoke from a clean Cargo target passed. Firefox checked native input
+focus at the caret after zoom and reflow, and compared trusted typing,
+trusted clipboard paste, and a synthetic composition commit with the
+matching Apply edits byte for byte.
+
+Combined with the exact #116 candidate `d4349b5`, all 51 Node demo tests
+and the isolated Firefox 161 smoke passed. The updated headless proxy
+recorded one trusted keydown and one trusted `beforeinput` at the native
+control, and matched revision 4's DOM ink and caret in 20 ms. It recorded
+zero presentation samples; physical-display and OS IME qualification
+remain open.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
@@ -423,6 +447,18 @@ Sectioned ordinary body faces ([#45](http://forgejo.home/reinder/rocx/issues/45)
 compose that cascade with `NextPage` page geometry in an explicit two-face
 opening. Keep stories, tables, lists, other rich inlines, mixed faces within
 a paragraph, theme/script routing, and fallback outside this slice.
+The follow-up admits a Writer-derived probe which retains literal
+`w:eastAsia` and `w:cs` declarations in the inherited font cascade. These
+slots are unused only in the guarded printable ASCII profile. The
+Latin-only control checks geometry and reuse, and distinct CJK,
+Devanagari, RTL, and accented Latin probes check rejection on reopening.
+Both derivatives pass independent Python readback and Transitional/OPC
+validation. The layout and bridge suites, Clippy, and the Rust 1.88 layout
+test build passed locally, along with 61 native/Wasm parity cases and strict
+TypeScript declarations. Installed Python 3.15 matched native geometry,
+diagnostics, and complete preview bytes; only the main OPC payload changed.
+The untouched Writer exports, script routing, and broader #45 acceptance
+remain open.
 
 [Direct bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51)
 start with nonempty, disjoint pairs in one sectioned body paragraph.
@@ -494,6 +530,12 @@ paragraph until atomic pagination, separate paint in all three hosts, and
 the [no-body-hit policy](LAYOUT-PLAN.md#standalone-inline-ellipse-56) are
 qualified. The raw guard tests pass on Rust 1.88, and the independent
 fixture passes reproducibility, python-docx readback, schema and OPC checks.
+An [unmodified Writer export and ink witness](../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.md)
+now isolate a standalone inline ellipse in an actual application package.
+Writer paints it between the neighboring text lines; rocx still rejects the
+`mc:AlternateContent` run. Its WPS choice is not a locked canvas and its
+declared and transform heights differ by one layout unit. Keep admission
+closed until choice/extent handling and the separate paint path are qualified.
 
 ## Active interface milestone: local MCP server (#52)
 

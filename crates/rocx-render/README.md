@@ -28,6 +28,8 @@ Missing embedded bytes report `MissingImage`.
 The painter uses layout's selected header and footer, including inherited
 variants, and draws generated column separators and list labels from
 physical coordinates without adding source offsets.
+Guarded `NextPage` line numbers use a separate gutter ink group, with
+no change to body ink or geometry.
 Footnote markers and note stories use their separate layout geometry,
 including stacked notes and notes that move to another sheet with
 their references. Fixed-grid table fragments paint black cell glyphs

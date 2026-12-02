@@ -39,6 +39,56 @@ fn elements<'a, 'input: 'a>(
 }
 
 #[test]
+fn line_numbers_paint_primary_face_outlines_separately_from_body() {
+    let mut layout = session();
+    let control = layout
+        .open_sized_section_pages(fixture!("physical-line-numbering-control"))
+        .unwrap();
+    let numbered = layout
+        .open_sized_section_pages(fixture!("physical-line-numbering-newSection-17"))
+        .unwrap();
+    let mut painter = PagePainter::default();
+    let geometry = numbered.geometry();
+    let page = 2;
+    let plain_svg = painter
+        .paint_page_svg(&layout, control.geometry(), page)
+        .unwrap();
+    let svg = painter.paint_page_svg(&layout, geometry, page).unwrap();
+    let plain = Document::parse(&plain_svg).unwrap();
+    let doc = Document::parse(&svg).unwrap();
+    let plain_body = elements(&plain, "g").next().unwrap();
+    let body = elements(&doc, "g").next().unwrap();
+    assert_eq!(svg[body.range()], plain_svg[plain_body.range()]);
+    let groups: Vec<_> = elements(&doc, "g")
+        .filter_map(|g| Some((g, g.attribute("data-line-number")?)))
+        .collect();
+    assert_eq!(
+        groups.iter().map(|(_, n)| *n).collect::<Vec<_>>(),
+        ["18", "20"]
+    );
+    for ((group, _), label) in groups
+        .into_iter()
+        .zip(geometry.page_line_numbers(page).unwrap())
+    {
+        for (node, glyph) in group.children().filter(Node::is_element).zip(&label.glyphs) {
+            let id = format!("f0g{}", glyph.id);
+            assert_eq!(node.attribute("href"), Some(format!("#{id}").as_str()));
+            assert!(node.attribute("transform").unwrap().starts_with(&format!(
+                "translate({} {})",
+                label.x + glyph.x,
+                label.baseline + glyph.y,
+            )));
+            assert!(elements(&doc, "path").any(|path| path.attribute("id") == Some(id.as_str())));
+        }
+        assert_eq!(
+            group.children().filter(Node::is_element).count(),
+            label.glyphs.len()
+        );
+        assert_eq!(geometry.hit_test(page, label.x, label.baseline), None);
+    }
+}
+
+#[test]
 fn visible_outline_and_point_units_are_deterministic() {
     let mut layout = session();
     let mut painter = PagePainter::default();

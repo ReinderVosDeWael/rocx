@@ -61,6 +61,8 @@ pub struct ResolvedSectionedFlow {
     pub footnotes: Vec<super::ResolvedFootnote>,
     /// Direct, paintable borders in section order, including an implicit final section.
     pub page_borders: Vec<Option<crate::PageBorders>>,
+    /// Body indices of empty paragraphs whose only property closes a section.
+    pub section_markers: Vec<usize>,
     /// Guarded standalone page-break runs in body order: original body block
     /// and final raw inline index (excluding pPr). Their run sizes are retained.
     pub trailing_page_breaks: Vec<(usize, usize)>,
@@ -92,6 +94,23 @@ pub fn resolve_sectioned_table_flow(
     let bookmarks = bookmarks::collect(body)?;
     let trailing_page_breaks = inline_page_breaks::collect(body)?;
     let page_borders = super::page_borders::resolve(body)?;
+    let section_markers = body
+        .elements()
+        .enumerate()
+        .filter_map(|(index, block)| {
+            (block.name == "w:p"
+                && block
+                    .elements()
+                    .map(|node| node.name.as_str())
+                    .eq(["w:pPr"])
+                && block
+                    .child("w:pPr")?
+                    .elements()
+                    .map(|node| node.name.as_str())
+                    .eq(["w:sectPr"]))
+            .then_some(index)
+        })
+        .collect();
     let even_page_stories = sectioned::verify_settings(
         doc,
         Profile::SectionedTableFlow,
@@ -129,6 +148,7 @@ pub fn resolve_sectioned_table_flow(
         images,
         footnotes,
         page_borders,
+        section_markers,
         trailing_page_breaks,
         even_page_stories,
     })

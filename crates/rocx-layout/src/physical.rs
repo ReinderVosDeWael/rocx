@@ -57,6 +57,8 @@ pub struct PhysicalSnapshot {
     #[serde(skip)]
     pub(crate) page_numbering: Vec<crate::page_numbers::NumberingBand>,
     #[serde(skip)]
+    pub(crate) line_numbers: Vec<Vec<crate::LineNumberLabel>>,
+    #[serde(skip)]
     pub(crate) column_sheets: Vec<Option<ColumnSheet>>,
     #[serde(skip)]
     paragraph_font_slots: Option<Arc<[Option<u8>]>>,
@@ -1237,6 +1239,7 @@ impl LayoutSession {
             footnotes,
             page_metrics,
             page_numbering: Vec::new(),
+            line_numbers: Vec::new(),
             column_sheets: column_sheets.unwrap_or_default(),
             paragraph_font_slots,
             stories: Vec::new(),
