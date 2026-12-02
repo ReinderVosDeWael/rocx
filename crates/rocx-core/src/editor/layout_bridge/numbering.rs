@@ -88,13 +88,15 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
         .collect();
     let resolve = |num_id| {
         let instance = instances.get(&num_id).ok_or("missing numbering instance")?;
-        if !instance.level_overrides.is_empty()
-            || !instance.start_overrides.is_empty()
-            || !instance.style_ids.is_empty()
-        {
-            return Err("numbering overrides and style links are unsupported".into());
+        if !instance.level_overrides.is_empty() || !instance.style_ids.is_empty() {
+            return Err("numbering replacement levels and style links are unsupported".into());
         }
-        raw.verify_instance(num_id)?;
+        let start_override = raw.verify_instance(num_id)?;
+        match (start_override, instance.start_overrides.as_slice()) {
+            (None, []) => {}
+            (Some(start), [typed]) if typed.level == 0 && typed.start == start => {}
+            _ => return Err("raw and typed numbering start overrides disagree".into()),
+        }
         let abstract_num = abstracts
             .get(&instance.abstract_id)
             .ok_or("missing abstract numbering definition")?;
@@ -116,6 +118,13 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                 .flatten()
                 .ok_or("raw and typed numbering levels disagree")?;
             specs[index] = Some(read_spec(num_id, level, raw_level, multilevel)?);
+        }
+        if let Some(start) = start_override {
+            let first = specs[0].as_mut().ok_or("missing numbering level 0")?;
+            if multilevel || first.format != ListLabelFormat::Decimal {
+                return Err("start override requires a single-level decimal list".into());
+            }
+            first.start = start;
         }
         Ok(specs)
     };
@@ -180,17 +189,41 @@ impl<'a> RawCatalog<'a> {
         Ok(catalog)
     }
 
-    fn verify_instance(&self, num_id: u32) -> Check<()> {
+    fn verify_instance(&self, num_id: u32) -> Check<Option<u32>> {
         let node = self.instances.get(&num_id).ok_or("missing raw w:num")?;
         attrs(node, &["w:numId"])?;
         content(node, Children::Elements)?;
         let mut children = node.elements();
-        if !matches!(children.next(), Some(n) if n.name == "w:abstractNumId")
-            || children.next().is_some()
-        {
-            return Err("expected only w:abstractNumId in w:num (no overrides)".into());
+        if !matches!(children.next(), Some(n) if n.name == "w:abstractNumId") {
+            return Err("expected w:abstractNumId first in w:num".into());
         }
-        Ok(())
+        let Some(override_level) = children.next() else {
+            return Ok(None);
+        };
+        if override_level.name != "w:lvlOverride" || children.next().is_some() {
+            return Err("expected at most one start-only override in w:num".into());
+        }
+        attrs(override_level, &["w:ilvl"])?;
+        content(override_level, Children::Elements)?;
+        if id(override_level, "w:ilvl").map_err(|e| e.to_string())? != 0 {
+            return Err("start override requires level 0".into());
+        }
+        let mut payload = override_level.elements();
+        let start = payload
+            .next()
+            .filter(|node| node.name == "w:startOverride")
+            .ok_or("expected a start-only override with w:startOverride")?;
+        if payload.next().is_some() {
+            return Err("expected a start-only override with one w:startOverride".into());
+        }
+        attrs(start, &["w:val"])?;
+        content(start, Children::Empty)?;
+        start
+            .get("w:val")
+            .and_then(unsigned_decimal)
+            .filter(|start| *start > 0)
+            .map(Some)
+            .ok_or_else(|| "expected positive w:startOverride".into())
     }
 
     fn levels(&self, abstract_id: u32) -> Check<[Option<&'a Node>; 2]> {
@@ -693,7 +726,7 @@ mod tests {
         check(
             &root,
             multi(&both).replace("</w:num>", "<w:lvlOverride w:ilvl='1'/></w:num>"),
-            "no overrides",
+            "requires level 0",
         );
     }
 
@@ -770,19 +803,63 @@ mod tests {
         );
         check(
             &base.replace("</w:num>", "<w:lvlOverride w:ilvl='0'/></w:num>"),
-            "no overrides",
-        );
-        check(
-            &base.replace(
-                "</w:num>",
-                "<w:lvlOverride w:ilvl='0'><w:startOverride w:val='2'/></w:lvlOverride></w:num>",
-            ),
-            "overrides",
+            "start-only override",
         );
         check(
             &base.replace("w:numId='7'", "w:numId='8'"),
             "missing numbering instance",
         );
+    }
+
+    #[test]
+    fn only_positive_start_overrides_on_single_level_decimal_instances_are_supported() {
+        let body = paragraph_with(NUM_PR);
+        let with_override = |level: &str, payload: &str| {
+            catalog(
+                level,
+                &INSTANCE.replace("</w:num>", &format!("{payload}</w:num>")),
+            )
+        };
+        const START: &str =
+            "<w:lvlOverride w:ilvl='0'><w:startOverride w:val='7'/></w:lvlOverride>";
+        let source = document(&body, Some(&with_override(LEVEL, START)));
+        assert_eq!(direct_list_specs(&source).unwrap()[0].unwrap().start, 7);
+        let multi = catalog_with_type(
+            "multilevel",
+            &format!("{LEVEL}{CHILD_LEVEL}"),
+            &INSTANCE.replace("</w:num>", &format!("{START}</w:num>")),
+        );
+        assert!(
+            direct_list_specs(&document(&body, Some(&multi)))
+                .unwrap_err()
+                .to_string()
+                .contains("start override requires a single-level decimal list")
+        );
+
+        for (level, payload) in [
+            (LEVEL.to_owned(), START.replace("val='7'", "val='0'")),
+            (LEVEL.to_owned(), START.replace("ilvl='0'", "ilvl='1'")),
+            (
+                LEVEL.to_owned(),
+                START.replace("val='7'", "val='7' w:unexpected='x'"),
+            ),
+            (
+                LEVEL.to_owned(),
+                START.replace("val='7'/>", "val='7'>x</w:startOverride>"),
+            ),
+            (LEVEL.to_owned(), format!("{START}{START}")),
+            (
+                LEVEL.replace("val='decimal'", "val='upperRoman'"),
+                START.to_owned(),
+            ),
+            (
+                LEVEL.to_owned(),
+                START.replace("</w:lvlOverride>", &format!("{LEVEL}</w:lvlOverride>")),
+            ),
+        ] {
+            let source = document(&body, Some(&with_override(&level, &payload)));
+            assert!(direct_list_specs(&source).is_err(), "{payload}");
+        }
     }
 
     #[test]

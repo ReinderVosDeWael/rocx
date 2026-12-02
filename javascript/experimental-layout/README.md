@@ -177,6 +177,9 @@ returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageNumberLabel(index)` returns the logical number and its
 formatted label without changing the physical page index. It does not
 evaluate `PAGE` fields; parity blanks have no label.
+Bare complex `PAGE` and `NUMPAGES` in this opener can display clean, explicitly
+locked plain caches as read-only body text. The label and page count do not
+replace saved cache text.
 `geometry.pageLineNumbers(index)` returns separate decimal gutter ink for
 eligible single-column `NextPage` openings. Labels have page-local origins
 and baselines and have no body hits or edit offsets. An unpainted sheet
@@ -238,6 +241,8 @@ body hit testing and edits do not target them.
 with page-local origins and label-relative glyphs. Existing sheets with
 no labels return `[]`; a missing sheet returns `undefined`. These labels
 are separate from body hit testing, selections, and text previews.
+A single-level decimal instance can start at its positive level-0
+override without changing labels from other instances or body placement.
 
 `geometry.pageTableRows(index)` reads fixed-grid table row geometry.
 Each cell contains page-local row coordinates and its own line geometry;

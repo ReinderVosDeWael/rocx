@@ -735,6 +735,7 @@ for (const [name, file, key, error] of [
   ["simple fields display stored results", "stored-simple-field", "fields", /simple field paragraphs are read-only/],
   ["complex fields display stored results", "stored-complex-field", "complexFields", /complex field paragraphs are read-only/],
   ["complex metadata fields display stored results", "stored-metadata-field", "metadataFields", /complex field paragraphs are read-only/],
+  ["locked page fields display stored results", "locked-page-field", "lockedPageFields", /complex field paragraphs are read-only/],
   ["tracked revisions display final text", "final-text-revisions", "finalText", /tracked revision paragraphs are read-only/],
   ["plain-text controls display stored text", "inline-plain-text-control", "controls", /content control paragraphs are read-only/],
   ["drop-down controls display the stored selection", "inline-dropdown-control", "dropdowns", /content control paragraphs are read-only/],
@@ -800,12 +801,12 @@ test("dirty complex fields reject without publishing layout", async () => {
   }
 });
 
-test("complex metadata support does not admit PAGE", async () => {
+test("unlocked complex PAGE rejects without publishing layout", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
     const data = await readFile(new URL(
       "../../crates/rocx-layout/tests/fixtures/physical-stored-metadata-field-page.docx", import.meta.url));
-    assert.match(fixture.metadataPageError, /complex field requires a bare DATE, TIME, AUTHOR, TITLE or SUBJECT/);
+    assert.match(fixture.metadataPageError, /complex PAGE and NUMPAGES require an explicitly locked cache/);
     assert.throws(() => session.openSizedSectionPages(data),
       (error) => error.message === fixture.metadataPageError);
   } finally {
@@ -1614,16 +1615,19 @@ test("table-only pages match native cell paint without body text stops", async (
   }
 });
 
-test("list labels match native paint and preserve body edit coordinates", async () => {
+for (const [file, expected, counters] of [
+  ["decimal-lists", fixture.lists, ["1.", "2.", "1.", "3.", "2."]],
+  ["decimal-start-override", fixture.decimalStartOverride, ["7.", "8.", "1.", "9.", "2."]],
+]) test(`${file} labels match native paint and preserve body edit coordinates`, async () => {
   const docx = await readFile(new URL(
-    "../../crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx", import.meta.url));
+    `../../crates/rocx-layout/tests/fixtures/physical-${file}.docx`, import.meta.url));
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const source = session.openSizedSectionPages(docx);
   const geometry = source.geometry();
   try {
-    checkPhysical(geometry, fixture.lists.snapshot, 1);
+    checkPhysical(geometry, expected.snapshot, 1);
     const numbered = [];
-    for (const [page, labels] of fixture.lists.labels.entries()) {
+    for (const [page, labels] of expected.labels.entries()) {
       const actual = geometry.pageListLabels(page);
       assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
         ...label,
@@ -1637,10 +1641,10 @@ test("list labels match native paint and preserve body edit coordinates", async 
           { paragraph: label.paragraph, offset: 0 });
       }
     }
-    assert.deepEqual(numbered, [[1, "1."], [3, "2."], [4, "1."], [5, "3."], [6, "2."]]);
+    assert.deepEqual(numbered, [1, 3, 4, 5, 6].map((paragraph, i) => [paragraph, counters[i]]));
     assert.equal(geometry.pageListLabels(geometry.pageCount), undefined);
     const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
-    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], fixture.lists.export);
+    assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], expected.export);
   } finally {
     geometry.free();
     source.free();

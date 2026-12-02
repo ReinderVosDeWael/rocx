@@ -344,10 +344,13 @@ indent. A direct single-level `bullet` accepts only the literal `•` (U+2022)
 in the pinned face, with an explicit positive start (unused for bullets),
 left alignment, and a tab suffix. The bullet may use an authored `left`
 tab instead of `num` at the same text indent. Picture bullets, font-dependent
-symbols, style-linked lists, overrides, explicit restarts, other suffixes,
+symbols, style-linked lists, replacement levels, explicit restarts, other suffixes,
 and conflicting paragraph indents are outside this profile. Generated
 labels are paint-only, do not hit a text caret, and do not change the
 source paragraph's scalar offsets.
+Single-level decimal instances can override the level-0 start with one
+positive `w:startOverride`. It does not change shared abstract numbering
+or the start of any other instance. Other start overrides stay guarded.
 
 Sectioned openings accept inline fixed-grid tables with matching explicit
 table, grid and cell widths and table-wide cell margins. Four direct
@@ -504,14 +507,15 @@ justification slice.
 
 The same sized sectioned opener can display unformatted stored result text
 in a direct, clean simple or complex `DATE` or `TIME` field. They also admit
-bare `AUTHOR`, `TITLE`, and `SUBJECT` instructions in the complex form only.
+bare `AUTHOR`, `TITLE`, and `SUBJECT` instructions in the complex form only,
+plus bare complex `PAGE` and `NUMPAGES` with an explicit lock.
 A complex field must fit in one body paragraph and use standalone begin,
 instruction, separator, and end runs, with a nonempty plain-text cache.
 Nested, dirty, rich, and malformed fields, instructions with arguments or
-switches, and dynamic page fields such as `PAGE` remain outside this profile.
+switches, and unlocked page field caches remain outside this profile.
 The layout engine never evaluates the instruction or reads metadata to
-replace the cache. Only the stored text contributes to scalar offsets; the
-entire field paragraph is selectable but not editable through layout previews.
+replace the cache, even after repagination. Only the stored text contributes
+to scalar offsets; the field paragraph is selectable but read-only in previews.
 
 For eligible direct text-only tracked revisions the sectioned openers
 show the final text: inserted text is visible, deleted text is not.

@@ -16,6 +16,7 @@ from docx.shared import Twips
 from generate_next_page_sections import PAGE_FIELDS, W, check, tags
 
 FIXTURE = Path(__file__).with_name("physical-decimal-lists.docx")
+OVERRIDE = Path(__file__).with_name("physical-decimal-start-override.docx")
 PAGE = (2200, 4400, 200, 200, 200, 200, 100, 100, 0)
 BODY = (
     ("Before", None),
@@ -40,7 +41,7 @@ def add(parent, name, **attrs):
 
 def generate(
     number_format="decimal", start=1, *,
-    title="Physical decimal lists fixture (#109)", label="%1.", tab="num",
+    title="Physical decimal lists fixture (#109)", label="%1.", tab="num", override_start=None,
 ):
     doc = Document()
     doc.core_properties.title = title
@@ -65,7 +66,7 @@ def generate(
         if rel.reltype.rsplit("/", 1)[-1] in {"settings", "stylesWithEffects"}:
             doc.part.drop_rel(rel.rId)
 
-    # Replace the template catalog; neither concrete instance has any overrides.
+    # Replace the template catalog; the second instance always uses the abstract start.
     numbering = doc.part.numbering_part.element
     numbering.clear()
     abstract = add(numbering, "abstractNum", abstractNumId=0)
@@ -80,7 +81,10 @@ def generate(
     add(add(level_props, "tabs"), "tab", val=tab, pos=600)
     add(level_props, "ind", left=600, hanging=480)
     for id_ in (1, 2):
-        add(add(numbering, "num", numId=id_), "abstractNumId", val=0)
+        instance = add(numbering, "num", numId=id_)
+        add(instance, "abstractNumId", val=0)
+        if id_ == 1 and override_start is not None:
+            add(add(instance, "lvlOverride", ilvl=0), "startOverride", val=override_start)
 
     for text, id_ in BODY:
         p = doc.add_paragraph(text)
@@ -220,7 +224,24 @@ def main():
         parser.exit(1, "Fixture bytes differ from a fresh regeneration\n")
     if args.generate:
         FIXTURE.write_bytes(data)
-    print("Fixture OK: explicit NextPage, two independent decimal counters, reproducible ZIP")
+    override = generate(override_start=7)
+    if args.generate:
+        OVERRIDE.write_bytes(override)
+    elif OVERRIDE.read_bytes() != override:
+        parser.exit(1, "Start override fixture differs from independent regeneration\n")
+    assert [p.text for p in Document(BytesIO(override)).paragraphs] == [text for text, _ in BODY]
+    with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(override)) as after:
+        name = "word/numbering.xml"
+        assert before.namelist() == after.namelist()
+        assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {name}
+        expected = ET.fromstring(after.read(name))
+        first, second = expected.findall(f"{W}num")
+        verify_node(first[1], "lvlOverride", {"ilvl": "0"}, ("startOverride",))
+        verify_node(first[1][0], "startOverride", {"val": "7"})
+        first.remove(first[1])
+        assert ET.tostring(expected) == ET.tostring(ET.fromstring(before.read(name)))
+        assert len(second) == 1
+    print("Fixtures OK: explicit NextPage, independent counters, and a start-only override")
 
 
 if __name__ == "__main__":

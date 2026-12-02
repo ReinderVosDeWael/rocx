@@ -1,4 +1,4 @@
-"""Build independent complex metadata field cache and PAGE rejection fixtures."""
+"""Build independent complex metadata and locked page field cache fixtures."""
 import argparse
 from io import BytesIO
 from pathlib import Path
@@ -11,7 +11,7 @@ from docx.oxml.ns import qn
 from generate_keep_next import base_document, deterministic_docx
 
 
-def generate(instruction):
+def generate(instruction, locked=False):
     doc = base_document("Live title (not the cache)")
     doc.core_properties.author = "Live author (not the cache)"
     doc.core_properties.subject = "Live subject (not the cache)"
@@ -20,6 +20,8 @@ def generate(instruction):
     def marker(kind):
         node = OxmlElement("w:fldChar")
         node.set(qn("w:fldCharType"), kind)
+        if kind == "begin" and locked:
+            node.set(qn("w:fldLock"), "true")
         paragraph.add_run()._r.append(node)
 
     marker("begin")
@@ -55,6 +57,18 @@ def verify():
             assert left.namelist() == right.namelist()
             assert {part for part in left.namelist() if left.read(part) != right.read(part)} == {main}
             assert left.read(main).replace(b" AUTHOR ", token, 1) == right.read(main)
+    for suffix, instruction in (("", "PAGE"), ("-alt", "NUMPAGES")):
+        name = f"physical-locked-page-field{suffix}.docx"
+        data = fixtures[name] = generate(instruction, locked=True)
+        field, after = Document(BytesIO(data)).paragraphs
+        assert (field.text, after.text) == ("See Alpha Delta now", "After")
+        assert field._p.xpath("./w:r/w:instrText/text()") == [f" {instruction} "]
+        assert field._p.xpath("./w:r/w:fldChar[@w:fldCharType='begin']/@w:fldLock") == ["true"]
+        with ZipFile(BytesIO(page)) as left, ZipFile(BytesIO(data)) as right:
+            assert left.namelist() == right.namelist()
+            assert {part for part in left.namelist() if left.read(part) != right.read(part)} == {main}
+            expected = left.read(main).replace(b" PAGE ", f" {instruction} ".encode(), 1)
+            assert expected.replace(b'w:fldCharType="begin"', b'w:fldCharType="begin" w:fldLock="true"', 1) == right.read(main)
     return fixtures
 
 
@@ -68,4 +82,4 @@ if __name__ == "__main__":
             fixture.write_bytes(data)
         elif fixture.read_bytes() != data:
             parser.exit(1, f"{name} differs from independent regeneration\n")
-    print("Fixtures OK: only the instruction changes; stored text differs from live metadata")
+    print("Fixtures OK: only the instruction and lock change; stored text differs from live values")

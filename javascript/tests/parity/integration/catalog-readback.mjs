@@ -73,9 +73,11 @@ async function authored(doc) {
   equal([field.hasOpaqueContent, field.inlineStructure[1].kind, field.inlineStructure[1].name],
     [true, "opaque", "w:fldSimple"], "opaque field in ordered sequence");
   equal(doc.fieldAt({target: field.anchor, inlineIndex: 1}).instruction, " PAGE ", "typed field instruction");
-  const metadata = doc.fieldAt({target: paragraph(doc, "Clean complex TITLE field").anchor, inlineIndex: 1});
-  equal([metadata.complex, metadata.instruction, metadata.dirtyXml, metadata.lockedXml, metadata.inlineCount],
-    [true, " TITLE ", "0", "1", 5], "clean locked metadata field");
+  for (const instruction of ["TITLE", "PAGE", "NUMPAGES"]) {
+    const stored = doc.fieldAt({target: paragraph(doc, `Clean complex ${instruction} field`).anchor, inlineIndex: 1});
+    equal([stored.complex, stored.instruction, stored.dirtyXml, stored.lockedXml, stored.inlineCount],
+      [true, ` ${instruction} `, "0", "1", 5], "clean locked field");
+  }
   const fraction = paragraph(doc, "Inline equation:").inlineStructure[1];
   equal([fraction.kind, fraction.numerator, fraction.denominator], ["fraction", "1", "2"], "source fraction");
   const caption = one(doc.controls(), c => c.id === "5001", "locked caption");

@@ -16,6 +16,12 @@ the Writer kerning witness in #142 did not change admission; keep the
 inherited `w:kern` guard until effective threshold behavior is qualified.
 Historical GitHub PRs are unchanged.
 
+Continue the open Forgejo layout and renderer issues from this wave until
+their acceptance criteria are met. Then draft the AI-first DOCX web editor
+plan, covering data connectors (including databases and Microsoft Graph),
+asynchronous AI edits, and SSO. Get independent critical reviews, resolve
+their material findings, and present only the revised plan.
+
 ## Core crate directory move
 
 Track the [crate move (#58)](http://forgejo.home/reinder/rocx/issues/58)
@@ -620,6 +626,12 @@ native paint and preview bytes; independent readback confirmed that only
 `word/document.xml` changed. Keep start overrides and restart rules
 separate from effective style, deeper levels, picture bullets, and other
 symbols; #49 is not complete.
+
+The next #49 slice accepts one positive level-0 concrete start override on
+an otherwise admitted single-level decimal instance. It changes only that
+instance's labels and reuses body geometry. Replacement levels, overrides
+on other formats or multilevel lists, and explicit restart rules stay
+guarded.
 [Application-authored corpus (#158)](https://github.com/ReinderVosDeWael/rocx/issues/158)
 has a verified Writer admission baseline
 ([PR #160](https://github.com/ReinderVosDeWael/rocx/pull/160)).
@@ -932,6 +944,16 @@ suites (112 core and 191 layout tests), 62 native/Wasm comparisons
 on Node 26.13.1, and the installed CPython 3.15.2 layout consumer passed.
 Neighbor edits match across hosts byte for byte, retain field markup
 and non-main payloads, and do not evaluate the instruction.
+
+[Locked page field caches (Forgejo #52)](http://forgejo.home/reinder/rocx/issues/52)
+use the same guarded complex body form for bare `PAGE` and `NUMPAGES`
+only when the begin marker explicitly locks a clean cache. Display the
+stored text even when it disagrees with the physical page or page count;
+layout and neighboring edits do not recalculate it. Unlocked, simple,
+nested, dirty, rich, and switched page fields remain unsupported.
+Local qualification on the named-story baseline passed the native guard and
+layout tests, the installed CPython geometry/diagnostic and exact-export
+checks, all 77 native/Wasm cases, and independent fixture schema/OPC checks.
 
 [Standalone inline ellipse (#56)](http://forgejo.home/reinder/rocx/issues/56):
 the sectioned opener checks the locked-canvas form used by shape authoring

@@ -126,6 +126,12 @@ also exercise clean bare `AUTHOR` and `TITLE` caches in these openers
 The authoring catalogs include a clean locked `TITLE` example,
 using `FieldInstruction::raw` (Rust), `FieldInstruction.raw` (Python), and
 `{ kind: "raw", text: " TITLE " }` (JavaScript).
+They also include labeled, clean locked complex `PAGE` and `NUMPAGES`
+caches using `FieldInstruction::Page` / `FieldInstruction::NumPages` (Rust),
+`FieldInstruction.page()` / `FieldInstruction.num_pages()` (Python), and
+`{ kind: "page" }` / `{ kind: "numPages" }` (JavaScript). The sized sectioned
+opener displays these placeholders without recalculating them; an unlocked
+page field is still rejected.
 The tracked-text fixtures display inserted but not deleted text,
 without accepting or rejecting the package revisions.
 The inline control fixtures render the same stored text when only the
@@ -143,7 +149,11 @@ default child restarts, and page reuse after a numbering-only edit.
 The [literal bullet fixture](../crates/rocx-layout/tests/fixtures/bullet-lists.md)
 reuses body placement and scalar offsets when a direct decimal level changes
 to the catalogs' `•`. The guarded layout fixture is separate from the
-catalog's style-linked bullet instances and start overrides.
+catalog's style-linked bullet instances and overrides on non-decimal or
+multilevel lists. The [decimal start override fixture](../crates/rocx-layout/tests/fixtures/decimal-lists.md)
+shows the guarded single-level layout use of the existing concrete
+`start_overrides` (Rust and Python) / `startOverrides` (JavaScript)
+authoring capability.
 The direct-font fixtures change one paragraph's face without changing its
 text. The Rust, installed Python, and Wasm checks compare face slots,
 positioned geometry, and exact source-bound preview bytes.

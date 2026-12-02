@@ -59,7 +59,7 @@ fn standalone_leaf<'a>(node: &'a Node, tag: &str) -> Result<&'a Node, String> {
     Err(format!("complex field requires a standalone {tag} run"))
 }
 
-fn marker(node: &Node, kind: &str) -> Check {
+fn marker<'a>(node: &'a Node, kind: &str) -> Result<&'a Node, String> {
     let leaf = standalone_leaf(node, "w:fldChar")?;
     let allowed = if kind == "begin" {
         &["w:fldCharType", "w:dirty", "w:fldLock"][..]
@@ -73,14 +73,14 @@ fn marker(node: &Node, kind: &str) -> Check {
     if !clean_flags(leaf) {
         return Err("complex field requires a clean stored result".into());
     }
-    Ok(())
+    Ok(leaf)
 }
 
 pub(super) fn complex<'a>(
     begin: &Node,
     mut remaining: impl Iterator<Item = &'a Node>,
 ) -> Result<(usize, String), String> {
-    marker(begin, "begin")?;
+    let begin = marker(begin, "begin")?;
     let missing = || "incomplete complex field in body paragraph".to_owned();
     let code = standalone_leaf(remaining.next().ok_or_else(missing)?, "w:instrText")?;
     attrs(code, &["xml:space"])?;
@@ -92,15 +92,19 @@ pub(super) fn complex<'a>(
             _ => Err("complex field requires a text-only instruction".to_owned()),
         })
         .collect::<Result<String, _>>()?;
-    if !matches!(code.get("xml:space"), None | Some("preserve" | "default"))
-        || !matches!(
-            instruction.trim(),
-            "DATE" | "TIME" | "AUTHOR" | "TITLE" | "SUBJECT"
-        )
-    {
-        return Err(
-            "complex field requires a bare DATE, TIME, AUTHOR, TITLE or SUBJECT instruction".into(),
-        );
+    if !matches!(code.get("xml:space"), None | Some("preserve" | "default")) {
+        return Err("complex field instruction has unsupported xml:space".into());
+    }
+    match instruction.trim() {
+        "DATE" | "TIME" | "AUTHOR" | "TITLE" | "SUBJECT" => {}
+        "PAGE" | "NUMPAGES" => {
+            if !matches!(begin.get("w:fldLock"), Some("true" | "1" | "on")) {
+                return Err("complex PAGE and NUMPAGES require an explicitly locked cache".into());
+            }
+        }
+        _ => {
+            return Err("complex field requires a bare DATE, TIME, AUTHOR, TITLE, SUBJECT, PAGE or NUMPAGES instruction".into());
+        }
     }
     marker(remaining.next().ok_or_else(missing)?, "separate")?;
     let mut text = String::new();
@@ -301,8 +305,6 @@ mod tests {
             "TITLE \\* MERGEFORMAT",
             "SUBJECT Extra",
             "DOCPROPERTY Title",
-            "PAGE",
-            "NUMPAGES",
         ] {
             assert!(
                 qualify(&span(instruction, "0", CACHE))
@@ -333,6 +335,55 @@ mod tests {
             qualify(&rich).unwrap_err(),
             "expected ordinary unformatted stored text"
         );
+    }
+
+    #[test]
+    fn complex_page_fields_require_an_explicit_lock_and_clean_plain_text() {
+        let verify = |code: &str, flags: &str, cache: &str| {
+            let paragraph = Node::parse(
+                format!(
+                    "<w:p xmlns:w='{}'>\
+                     <w:r><w:fldChar w:fldCharType='begin' {flags}/></w:r>\
+                     <w:r><w:instrText> {code} </w:instrText></w:r>\
+                     <w:r><w:fldChar w:fldCharType='separate'/></w:r>\
+                     {cache}<w:r><w:fldChar w:fldCharType='end'/></w:r></w:p>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+            complex(
+                paragraph.elements().next().unwrap(),
+                paragraph.elements().skip(1),
+            )
+        };
+        const CACHE: &str = "<w:r><w:t>Saved value</w:t></w:r>";
+        for code in ["PAGE", "NUMPAGES"] {
+            for flag in ["true", "1", "on"] {
+                assert_eq!(
+                    verify(code, &format!("w:fldLock='{flag}' w:dirty='off'"), CACHE),
+                    Ok((5, "Saved value".into()))
+                );
+            }
+            for flags in ["", "w:fldLock='false'", "w:fldLock='0'", "w:fldLock='off'"] {
+                assert_eq!(
+                    verify(code, flags, CACHE).unwrap_err(),
+                    "complex PAGE and NUMPAGES require an explicitly locked cache"
+                );
+            }
+            for (flags, cache) in [
+                ("w:fldLock='true' w:dirty='1'", CACHE),
+                ("w:fldLock='invalid'", CACHE),
+                ("w:fldLock='true'", ""),
+                (
+                    "w:fldLock='true'",
+                    "<w:r><w:rPr><w:b/></w:rPr><w:t>x</w:t></w:r>",
+                ),
+            ] {
+                assert!(verify(code, flags, cache).is_err());
+            }
+        }
+        assert!(verify("PAGE \\* ROMAN", "w:fldLock='true'", CACHE).is_err());
     }
 
     #[test]

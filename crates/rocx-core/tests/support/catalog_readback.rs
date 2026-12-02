@@ -172,6 +172,15 @@ fn authored(doc: &ImportedDocument) {
         doc.field_at(&field.anchor, 1).unwrap().instruction,
         " PAGE "
     );
+    for instruction in ["TITLE", "PAGE", "NUMPAGES"] {
+        let p = paragraph(doc, &format!("Clean complex {instruction} field"));
+        let field = doc.field_at(&p.anchor, 1).unwrap();
+        assert!(field.complex);
+        assert_eq!(field.instruction, format!(" {instruction} "));
+        assert_eq!(field.dirty_xml.as_deref(), Some("0"));
+        assert_eq!(field.locked_xml.as_deref(), Some("1"));
+        assert_eq!(field.inline_count, 5);
+    }
     assert!(matches!(
         &paragraph(doc, "Inline equation:").inline_structure[1],
         ImportedInlineNode::Fraction { numerator, denominator, .. }
