@@ -37,6 +37,8 @@ an `Error` with a renderer category in `name` (e.g. `PageOutOfRange`,
 `ForeignSnapshot`, `UnsupportedLayer`). Direct RGB body glyph colors and
 solid underlines are included. See the [body-ink profile and native
 example](../../crates/rocx-render/README.md) for the scope.
+Run the [standalone Firefox consumer check](../../docs/RENDERER-LAYERS.md#cross-target-consumer-check-67)
+for native/Wasm geometry, renderer diagnostics, and decoded ink parity.
 
 For example, from a browser module or module worker:
 

@@ -406,6 +406,16 @@ cases, strict TypeScript, native/Wasm Clippy, and the Rust 1.88 renderer
 check passed. Independent librsvg rasters confirmed black ink on white
 paper in the mixed-size and later-section SVGs. Hosted runs are pending.
 
+[#67](http://forgejo.home/reinder/rocx/issues/67) adds a standalone
+[Firefox consumer check](RENDERER-LAYERS.md#cross-target-consumer-check-67)
+for the existing painter. Compare native/Wasm SVG, page metrics, body rows
+and renderer diagnostics, and verify decoded ink against the independent
+DOCX fixtures. Local Firefox 161 qualification covered 13 fixtures, 34
+matching SVGs, 33 raster checks and 27 matching diagnostics. The separate
+60-case native/Node Wasm layout and edit/export suite and strict TypeScript
+check passed. Rerun on the integrated #65/#66 candidate and qualify its
+table and presentation coverage before closing #67.
+
 [Guarded complex-field caches (Forgejo #52)](http://forgejo.home/reinder/rocx/issues/52)
 extend the sectioned profile to display stored plain text for direct clean
 `DATE` or `TIME` fields. Instructions are never evaluated; field paragraphs
