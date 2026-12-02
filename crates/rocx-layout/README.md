@@ -241,8 +241,7 @@ until reopened.
 `open_direct_font_section_pages` (Rust/Python) / `openDirectFontSectionPages`
 (JavaScript) treats direct `w:jc="start"` as physical left only when the same
 paragraph explicitly disables `w:bidi`. Missing, active or malformed direction
-does not establish left-to-right flow. Logical `end` and inline page breaks
-remain outside this opening.
+does not establish left-to-right flow. Logical `end` remains unsupported.
 
 Only the sectioned face opening accepts literal `w:eastAsia` and `w:cs`
 font names alongside the equal `w:ascii`/`w:hAnsi` pair in document defaults
@@ -288,8 +287,9 @@ with that face's units per em. Font declarations remain in the DOCX after
 eligible source-bound preview edits. This opening does not support working
 drafts, margin stories, or tables.
 
-In the sized sectioned opening, a final standalone inline page-break run after
-ordinary text can move the next ordinary paragraph to a fresh sheet.
+In the sized and named-face sectioned openings, a final standalone inline
+page-break run after ordinary text can move the next ordinary paragraph to a
+fresh sheet.
 The break has no glyph or scalar stop; the source paragraph remains
 selectable but read-only. The next paragraph keeps its original body index
 and can still be edited.

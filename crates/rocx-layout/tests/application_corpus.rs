@@ -13,6 +13,8 @@ const WRITER_LATIN_ONLY: &[u8] =
     include_bytes!("fixtures/application-corpus/writer-inherited-fonts-latin-only.docx");
 const WRITER_LOGICAL_START: &[u8] =
     include_bytes!("fixtures/application-corpus/writer-inherited-fonts-logical-start.docx");
+const WRITER_INLINE_BREAK: &[u8] =
+    include_bytes!("fixtures/application-corpus/writer-inherited-fonts-inline-break.docx");
 const ALTERNATE: &[u8] = include_bytes!("fonts/NotoSans-subset.ttf");
 
 fn writer_font_session(primary: &str) -> LayoutSession {
@@ -27,12 +29,12 @@ fn writer_font_session(primary: &str) -> LayoutSession {
 }
 
 #[test]
-fn named_faces_still_reject_untouched_writer_page_break_and_columns() {
+fn named_faces_still_reject_untouched_writer_styles_and_columns() {
     let mut session = writer_font_session("DejaVu Sans");
     for (input, expected) in [
         (
             WRITER_SINGLE,
-            "body block 0: run 1: unsupported inline break; expected an ordinary line break",
+            "styles: unsupported inherited run property w:kern",
         ),
         (WRITER_COLUMNS, "section 0: unsupported columnCount"),
     ] {
@@ -41,6 +43,61 @@ fn named_faces_still_reject_untouched_writer_page_break_and_columns() {
             expected
         );
     }
+}
+
+#[test]
+fn named_faces_reuse_break_before_geometry_without_editing_the_inline_break_paragraph() {
+    let mut session = writer_font_session("DejaVu Sans");
+    let control = session
+        .open_direct_font_section_pages(WRITER_LOGICAL_START)
+        .unwrap();
+    let inline = session
+        .open_direct_font_section_pages(WRITER_INLINE_BREAK)
+        .unwrap();
+    let geometry = inline.geometry();
+    assert_eq!(geometry.rows, control.geometry().rows);
+    assert_eq!(
+        geometry.layout.paragraphs,
+        control.geometry().layout.paragraphs
+    );
+    assert_eq!(geometry.layout.reuse.page_hits, 2);
+    assert_eq!(geometry.rows[0][0].paragraph, 0);
+    assert_eq!(geometry.rows[1][0].paragraph, 1);
+    let caret = |paragraph, offset| {
+        geometry.caret_box(TextPoint { paragraph, offset }, Affinity::Downstream)
+    };
+    let end = "The orchard gate opens at dawn.".len().try_into().unwrap();
+    let last = caret(0, end).unwrap();
+    assert_eq!(
+        geometry.hit_test(last.page, last.x, last.top),
+        Some((0, end))
+    );
+    assert!(caret(0, end + 1).is_none());
+    assert_eq!(
+        inline
+            .preview_insert(last.page, last.x, last.top, "!")
+            .unwrap_err(),
+        "inline page-break paragraphs are read-only in this layout profile"
+    );
+    let initial = caret(1, 0).unwrap();
+    assert_eq!(initial.page, 1);
+    assert_eq!(
+        geometry.hit_test(initial.page, initial.x, initial.top),
+        Some((1, 0))
+    );
+    let edited = inline
+        .preview_insert(initial.page, initial.x, initial.top, "!")
+        .unwrap();
+    let warm = session.open_direct_font_section_pages(&edited).unwrap();
+    let cold = writer_font_session("DejaVu Sans")
+        .open_direct_font_section_pages(&edited)
+        .unwrap();
+    assert_eq!(warm.geometry().layout.reuse.page_hits, 1);
+    assert_eq!(warm.geometry().rows, cold.geometry().rows);
+    assert_eq!(
+        warm.geometry().layout.paragraphs,
+        cold.geometry().layout.paragraphs
+    );
 }
 
 #[test]

@@ -581,6 +581,23 @@ Local verification passed the Rust layout and bridge suites, Clippy, all
 comparisons. The derivative passed Transitional schema and OPC validation;
 both originals matched all ten part payloads of fresh pinned Writer exports.
 
+Building on `9542063`, the named-face section opener composes the existing guarded
+trailing inline page-break contract. The break contributes no scalar or
+glyph; its source paragraph is read-only, and the ordinary successor keeps
+its source index and remains editable on the next sheet. A style-only Writer
+derivative retains the original main part byte for byte and is the admission
+probe, not an untouched export. The untouched single-column file now first
+rejects `styles: unsupported inherited run property w:kern` (`w:val="2"`
+in document run defaults) in this opener;
+the sized opener still rejects `w:rFonts`, and the named-face two-column
+probe still rejects `columnCount`. Do not infer inherited kerning support or
+application layout fidelity from this slice.
+The full Rust layout suite, 112 bridge tests, Clippy, all 73 Node/Wasm parity
+tests, and focused installed CPython 3.15.2 comparisons passed. The derivative
+passed Transitional schema and OPC validation. The successor preview matched
+across hosts byte for byte, changed only the main part, and preserved the
+original XML tree after restoring just the edited text in memory.
+
 [Guarded Latin justification (#41)](http://forgejo.home/reinder/rocx/issues/41)
 expands interior U+0020 gaps on soft-wrapped ordinary body rows in the
 sized sectioned opener. It keeps the natural breaks, page placements,

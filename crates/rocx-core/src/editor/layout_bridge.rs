@@ -729,7 +729,9 @@ fn run_markup(node: &Node, profile: Profile, justified: bool) -> Check {
                         Profile::StoryFontSizes | Profile::StoryPaint => {
                             return Err("only ordinary story line breaks are supported".into());
                         }
-                        Profile::SectionedDirectFontFaces => {
+                        Profile::SectionedDirectFontFaces
+                            if child.get("w:type") != Some("page") =>
+                        {
                             return Err(
                                 "unsupported inline break; expected an ordinary line break".into(),
                             );

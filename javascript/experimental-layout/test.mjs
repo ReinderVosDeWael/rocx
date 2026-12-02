@@ -1714,6 +1714,7 @@ test("Writer inherited font slots keep ASCII geometry and reject other character
       ["-latin-only", native.control, null],
       ["", native.snapshot, native.export],
       ["-logical-start", native.logicalStart, native.logicalStartExport],
+      ["-inline-break", native.inlineBreak, native.inlineBreakExport],
     ];
     for (const [i, [suffix, expected, exported]] of cases.entries()) {
       const source = session.openDirectFontSectionPages(await input(suffix));
@@ -1724,9 +1725,17 @@ test("Writer inherited font slots keep ASCII geometry and reject other character
         if (!i) continue;
         assert.equal(geometry.reuse.pageHits, 2);
         assert.deepEqual([0, 1, 2].map((p) => geometry.paragraphFontSlot(p)), [0, 0, 0]);
-        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        const paragraph = suffix === "-inline-break" ? 1 : 2;
+        const caret = geometry.caretBox({ paragraph, offset: 2 }, "downstream");
         assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
-          { revision: i + 1, paragraph: 2, offset: 2 });
+          { revision: i + 1, paragraph, offset: 2 });
+        if (suffix === "-inline-break") {
+          assert.equal(caret.page, 1);
+          const end = geometry.caretBox({ paragraph: 0, offset: 31 }, "downstream");
+          assert.equal(end.page, 0);
+          assert.throws(() => source.previewInsert(end.page, end.x, end.top, "!"),
+            /inline page-break paragraphs are read-only/);
+        }
         if (!suffix) {
           for (const [index, text] of ["中", "क", "א", "é"].entries()) {
             const preview = source.previewInsert(caret.page, caret.x, caret.top, text);

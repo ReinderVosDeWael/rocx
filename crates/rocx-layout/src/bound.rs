@@ -149,6 +149,7 @@ impl LayoutSession {
             styles,
             sizes,
             face_slots,
+            page_break_paragraphs,
             ..
         } = crate::import::section_direct_font_flow(
             &source, self.size, primary, alternate, sectioned,
@@ -165,7 +166,7 @@ impl LayoutSession {
                 field_paragraphs: Vec::new(),
                 control_paragraphs: Vec::new(),
                 revision_paragraphs: Vec::new(),
-                page_break_paragraphs: Vec::new(),
+                page_break_paragraphs,
             },
             spec,
         ))

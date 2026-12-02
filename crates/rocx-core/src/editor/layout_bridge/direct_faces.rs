@@ -1,6 +1,6 @@
 use super::{
-    ImportedDocument, Profile, ResolvedParagraphSizes, attrs, sectioned, size_resolver,
-    verify_document_profile,
+    ImportedDocument, Profile, ResolvedParagraphSizes, attrs, inline_page_breaks, sectioned,
+    size_resolver, verify_document_profile,
 };
 use crate::{
     Diagnostic, Result, Rule,
@@ -16,6 +16,8 @@ pub struct ResolvedDirectFontParagraph {
     pub face: Option<String>,
     /// Exact direct declarations, one per raw run (including non-text runs).
     pub run_fonts: Vec<Option<String>>,
+    /// Raw inline index of a guarded trailing standalone page break, if any.
+    pub trailing_page_break: Option<usize>,
 }
 
 /// Resolve sizes and one effective face per original direct body paragraph in
@@ -35,7 +37,8 @@ pub fn resolve_direct_font_faces(
 
 /// Resolve the same face and size cascade across original body paragraphs in
 /// a sectioned document. This profile excludes stories, non-paragraph blocks
-/// and non-ordinary inlines. The caller validates typed section geometry and
+/// and non-ordinary inlines except guarded trailing standalone page breaks.
+/// The caller validates typed section geometry and
 /// transitions, catalog membership, and glyph coverage before publishing pages.
 pub fn resolve_sectioned_direct_font_faces(
     doc: &ImportedDocument,
@@ -58,9 +61,13 @@ fn resolve_body_faces(
 ) -> Result<Vec<ResolvedDirectFontParagraph>> {
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
-    if profile.allows_sections() {
-        sectioned::verify_settings(doc, profile, false, false, false)?;
-    }
+    let breaks = if profile.allows_sections() {
+        let breaks = inline_page_breaks::collect(body)?;
+        sectioned::verify_settings(doc, profile, false, !breaks.is_empty(), false)?;
+        breaks
+    } else {
+        Vec::new()
+    };
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut resolver = size_resolver(doc, styles, baseline, profile)?;
@@ -85,6 +92,10 @@ fn resolve_body_faces(
                 sizes,
                 face: (face != primary_name).then(|| face.to_owned()),
                 run_fonts,
+                trailing_page_break: breaks
+                    .binary_search_by_key(&index, |&(body, _)| body)
+                    .ok()
+                    .map(|slot| breaks[slot].1),
             })
         })
         .collect()
@@ -305,6 +316,7 @@ mod tests {
             sizes,
             face,
             run_fonts,
+            ..
         } = resolved.pop().unwrap();
         assert!(resolved.is_empty());
         assert_eq!(face, None);
