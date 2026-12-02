@@ -1020,24 +1020,33 @@ try {
     [region.closest("svg").getAttribute("data-page"), region.getAttribute("data-footnote"), getComputedStyle(region).pointerEvents]));
   assert.deepEqual(stacked, [["0", "9", "none"], ["0", "2", "none"]]);
   console.log("Firefox stacked footnotes: both note bands paint on the first sheet in reference order");
-  const romans = await evaluate(async () => {
+  const [romans, nested] = await evaluate(async () => {
     const wasm = await import(new URL("pkg/rocx.js", location.href));
     await wasm.default();
     const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
     const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
-    const opened = layout.openSizedSectionPages(await bytes("physical-roman-lists.docx"));
-    const geometry = opened.geometry();
     try {
-      return Array.from({ length: geometry.pageCount }, (_, page) => geometry.pageListLabels(page))
-        .flat().map((label) => label.text);
+      const labels = [];
+      for (const fixture of ["physical-roman-lists.docx", "physical-two-level-lists.docx"]) {
+        const opened = layout.openSizedSectionPages(await bytes(fixture));
+        const geometry = opened.geometry();
+        try {
+          labels.push(Array.from({ length: geometry.pageCount }, (_, page) => geometry.pageListLabels(page))
+            .flat().map((label) => label.text));
+        } finally {
+          geometry.free();
+          opened.free();
+        }
+      }
+      return labels;
     } finally {
-      geometry.free();
-      opened.free();
       layout.free();
     }
   });
   assert.deepEqual(romans, ["IV.", "V.", "IV.", "VI.", "V."]);
   console.log("Firefox Roman lists: subtractive and ordinary labels keep independent counters");
+  assert.deepEqual(nested, ["2.", "2.3.", "2.", "2.3.", "2.4.", "3.", "3.3."]);
+  console.log("Firefox two-level lists: child counts restart under a new parent");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

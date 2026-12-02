@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use rocx::editor::ImportedDocument;
 use rocx_layout::{
     Affinity, CaretMove, LayoutSession, PageSpec, PhysicalSnapshot, StoryKind, TextPoint,
@@ -130,6 +132,19 @@ fn main() {
     let notes = footnote_fixture(font.clone(), font_size);
     let stacked_notes = stacked_notes_fixture(font.clone(), font_size);
     let romans = roman_list_fixture(font.clone(), font_size);
+    let nested_lists = {
+        let first = include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-two-level-lists.docx"
+        );
+        let second = include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-two-level-lists-alt.docx"
+        );
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        json!([
+            list_fixture(&mut session, first),
+            list_fixture(&mut session, second)
+        ])
+    };
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -203,6 +218,7 @@ fn main() {
             "notes": notes,
             "stackedNotes": stacked_notes,
             "romans": romans,
+            "nestedLists": nested_lists,
             "keepNext": keep_next,
             "widowControl": widow_control,
             "pageBreaks": { "snapshot": physical_result(breaks.geometry()), "export": break_export },
