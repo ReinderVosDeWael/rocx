@@ -930,6 +930,33 @@ try {
   });
   assert.deepEqual(tabSelection, [[0, 0, 1920, 2], [0, 1, 1920, 6]]);
   console.log("Firefox explicit left tabs: selectable blank advances at the declared stop");
+
+  const fieldResult = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(new URL(name, location.href))).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes("physical-stored-simple-field.docx"));
+    const geometry = opened.geometry();
+    try {
+      const point = { paragraph: 0, offset: 4 };
+      const caret = geometry.caretBox(point, "downstream");
+      const selected = geometry.selectionRects(point, { paragraph: 0, offset: 15 });
+      let refused = false;
+      try {
+        opened.previewInsert(caret.page, caret.x, caret.top, "!");
+      } catch (error) {
+        refused = /simple field paragraphs are read-only/.test(String(error));
+      }
+      return [selected.length, geometry.hitPosition(caret.page, caret.x, caret.top).point.offset, refused];
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  });
+  assert.deepEqual(fieldResult, [2, 4, true]);
+  console.log("Firefox stored fields: wrapped scalar text with no edit preview");
 } finally {
   try {
     if (sessionId) await session("", "DELETE");

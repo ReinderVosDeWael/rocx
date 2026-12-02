@@ -16,12 +16,14 @@ mod hyperlinks;
 mod inline_images;
 mod numbering;
 mod sectioned;
+mod stored_fields;
 mod stories;
 mod tables;
 
 pub use hyperlinks::ResolvedBodyHyperlink;
 pub use inline_images::ResolvedBodyImage;
 pub use numbering::{DecimalListSpec, decimal_list_specs};
+pub use stored_fields::ResolvedStoredField;
 pub use stories::resolve_story_font_sizes;
 pub use tables::{
     FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
@@ -310,6 +312,9 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
             "w:r" => run(child, profile).map_err(|e| format!("run {index}: {e}"))?,
             "w:hyperlink" if matches!(profile, Profile::SectionedTableFlow) => {
                 hyperlinks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            "w:fldSimple" if matches!(profile, Profile::SectionedTableFlow) => {
+                stored_fields::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
             }
             _ => return Err(format!("unsupported {}", child.name)),
         }

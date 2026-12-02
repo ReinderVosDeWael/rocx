@@ -50,6 +50,8 @@ The direct single-underline fixtures compare paint-only revisions with
 the same wraps, pagination, and body scalar geometry.
 The explicit left-tab fixtures compare selectable, glyphless advances
 and shape reuse after moving one declared stop.
+The simple-field fixtures render stored text without evaluating the
+instruction and keep the field paragraph read-only.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

@@ -204,6 +204,11 @@ wrapping or fallback stops is rejected. The three existing sectioned
 openers are `open_sized_section_pages` (Rust and Python) and
 `openSizedSectionPages` (JavaScript).
 
+The same sectioned openers can display unformatted stored result text
+in a direct, clean simple `DATE` or `TIME` field. The layout engine never
+evaluates the instruction. These paragraphs are selectable but not
+editable through layout previews.
+
 The formatted physical openings also honor direct `keepNext`. A chain
 that fits on a fresh sheet moves together when it does not fit where it
 starts. An oversized chain can split; explicit page breaks and section
