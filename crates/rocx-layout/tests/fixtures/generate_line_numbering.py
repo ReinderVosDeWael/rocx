@@ -48,7 +48,9 @@ def generate(mode, later_start):
             paragraph.paragraph_format.line_spacing = Pt(17)
             paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.AT_LEAST
             if number == 2 and mode is not None:
-                paragraph._p.get_or_add_pPr().append(OxmlElement("w:suppressLineNumbers"))
+                paragraph._p.get_or_add_pPr().insert_element_before(
+                    OxmlElement("w:suppressLineNumbers"), "w:spacing"
+                )
             if number == 5:
                 paragraph.paragraph_format.page_break_before = True
 
