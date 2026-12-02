@@ -14,6 +14,8 @@ const MULTILINE: &[u8] = include_bytes!("fixtures/physical-inline-multiline-cont
 const MULTILINE_ALT: &[u8] = include_bytes!("fixtures/physical-inline-multiline-control-alt.docx");
 const MULTILINE_PAGE_BREAK: &[u8] =
     include_bytes!("fixtures/physical-inline-multiline-control-page-break.docx");
+const LOCKED: &[u8] = include_bytes!("fixtures/physical-inline-locked-text-control.docx");
+const LOCKED_BOLD: &[u8] = include_bytes!("fixtures/physical-inline-locked-text-control-bold.docx");
 
 #[test]
 fn stored_control_text_is_read_only_and_ignores_tag_metadata_for_layout() {
@@ -45,6 +47,74 @@ fn stored_control_text_is_read_only_and_ignores_tag_metadata_for_layout() {
             .contains("content control paragraphs are read-only")
     );
     assert!(session.open_sized_pages(ORIGINAL).is_err());
+}
+
+#[test]
+fn direct_bold_cache_rejects_but_the_same_locked_plain_cache_is_read_only() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    assert_eq!(
+        session
+            .open_sized_section_pages(LOCKED_BOLD)
+            .err()
+            .as_deref(),
+        Some("body block 0: inline 1: expected ordinary unformatted stored text")
+    );
+    let source = session.open_sized_section_pages(LOCKED).unwrap();
+    let snapshot = source.geometry();
+    let point = |paragraph, offset| TextPoint { paragraph, offset };
+    // "See " occupies [0, 4), the cache occupies [4, 7), and " now" is [7, 11).
+    for offset in [0, 4, 7, 11] {
+        let caret = snapshot
+            .caret_box(point(0, offset), Affinity::Downstream)
+            .unwrap();
+        assert_eq!(
+            snapshot.hit_test(caret.page, caret.x, caret.top),
+            Some((0, offset))
+        );
+        assert!(
+            source
+                .preview_insert(caret.page, caret.x, caret.top, "!")
+                .unwrap_err()
+                .contains("content control paragraphs are read-only")
+        );
+    }
+    assert!(
+        source
+            .preview_replace(point(0, 4), point(0, 7), "!")
+            .unwrap_err()
+            .contains("content control paragraphs are read-only")
+    );
+    let after = snapshot
+        .caret_box(point(1, 2), Affinity::Downstream)
+        .unwrap();
+    let edited = source
+        .preview_insert(after.page, after.x, after.top, "!")
+        .unwrap();
+    let reopened = session.open_sized_section_pages(&edited).unwrap();
+    assert_eq!(
+        snapshot.layout.paragraphs[0],
+        reopened.geometry().layout.paragraphs[0]
+    );
+
+    // Naming another regular face is not bold resolution, and the existing
+    // named sectioned profile does not admit even an unformatted control.
+    let mut named = LayoutSession::with_direct_fonts(
+        "DejaVu Sans".into(),
+        FONT.to_vec(),
+        "Rocx Layout Fixture Sans".into(),
+        include_bytes!("fonts/NotoSans-subset.ttf").to_vec(),
+        768,
+    )
+    .unwrap();
+    for bytes in [LOCKED, LOCKED_BOLD] {
+        assert!(
+            named
+                .open_direct_font_section_pages(bytes)
+                .err()
+                .unwrap()
+                .ends_with("unsupported w:sdt")
+        );
+    }
 }
 
 #[test]
