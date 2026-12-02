@@ -23,7 +23,7 @@ function element() {
 async function setup(t) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
-    "colored", "linked", "pictured", "underlined", "storyvariants", "oddsection",
+    "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -224,6 +224,31 @@ test("the underline sample paints copied segments without taking pointer input",
     "data-underline": "", "pointer-events": "none", x: "100", y: "450", width: "200", height: "24",
     fill: "rgb(37,60,153)",
   });
+});
+
+test("footnote note and marker outlines paint without taking pointer input", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.footnoted.click();
+  const request = requests.at(-1);
+  assert.equal(request.footnotes, true);
+  const line = { glyphs: [{ id: 0, x: 10, y: 0, font_size: 512 }] };
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-direct-footnote-long.docx", editable: false,
+    pages: [{
+      ...emptyPage,
+      footnote: {
+        source_id: "1",
+        marker: [line],
+        marker_x: 100,
+        marker_baseline: 300,
+        story: { rows: [{ paragraph: 0, line: 0, x: 200, baseline: 650 }], layout: { paragraphs: [[line]] } },
+      },
+    }],
+  });
+  const page = controls.pages.children[0];
+  const note = page.children.find((node) => node.attributes["data-footnote"] === "1");
+  assert.equal(note.attributes["pointer-events"], "none");
+  assert.equal(note.children.length, 2);
 });
 
 test("an image-only sheet paints internal bytes at the placement without a text hit", async (t) => {

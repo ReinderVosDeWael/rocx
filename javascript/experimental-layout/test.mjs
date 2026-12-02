@@ -463,6 +463,34 @@ test("sized opening and draft export match native run sizes and geometry", async
   }
 });
 
+test("note height reflows body while note and marker paint match native", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, suffix] of ["", "-long"].entries()) {
+      const data = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-direct-footnote${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(data);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.notes[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        assert.deepEqual(native.notes.map((_, page) => JSON.parse(geometry.pageFootnoteJson(page) ?? "null")), native.notes);
+        assert.equal(geometry.pageCount, i + 2);
+        const note = native.notes[i];
+        const row = note.story.rows[0];
+        assert.equal(geometry.hitPosition(i, row.x, row.top), undefined);
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 for (const [name, file, key, error] of [
   ["simple fields display stored results", "stored-simple-field", "fields", /simple field paragraphs are read-only/],
   ["tracked revisions display final text", "final-text-revisions", "finalText", /tracked revision paragraphs are read-only/],

@@ -157,6 +157,7 @@ impl LayoutSession {
             revision_paragraphs,
             links,
             images,
+            footnote,
             ..
         } = crate::import::sectioned_flow(&source, self.size)?;
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
@@ -168,6 +169,7 @@ impl LayoutSession {
             &styles,
             &sizes,
             crate::physical::SectionAssets {
+                footnote: footnote.as_ref(),
                 tab_stops: &tab_stops,
                 tables: &tables,
                 images: &images,
@@ -212,6 +214,7 @@ impl LayoutSession {
                 revision_paragraphs: Vec::new(),
                 links: Vec::new(),
                 images: Vec::new(),
+                footnote: None,
             })
         }
     }
@@ -458,6 +461,16 @@ impl SectionedPages {
 
 impl BoundPages {
     fn ensure_editable_paragraph(&self, paragraph: usize) -> Result<(), String> {
+        if self
+            .geometry
+            .footnote
+            .as_ref()
+            .is_some_and(|(_, note)| note.paragraph == paragraph)
+        {
+            return Err(
+                "footnote reference paragraphs are read-only in this layout profile".into(),
+            );
+        }
         if self.geometry.has_hyperlink(paragraph) {
             return Err("hyperlink paragraphs are read-only in this layout profile".into());
         }

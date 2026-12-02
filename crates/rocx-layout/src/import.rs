@@ -47,6 +47,7 @@ pub(crate) struct Projection {
     pub(crate) even_page_stories: bool,
     pub(crate) tables: Vec<TableInput>,
     pub(crate) images: Vec<ImageInput>,
+    pub(crate) footnote: Option<rocx::editor::layout_bridge::ResolvedFootnote>,
 }
 
 /// Project a plain, single-section, single-column DOCX body into prototype
@@ -168,6 +169,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         checked_fields,
         checked_tables,
         checked_images,
+        footnote,
         even_page_stories,
     ) = match profile {
         Profile::Sized(baseline) => {
@@ -181,6 +183,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
+                None,
                 false,
             )
         }
@@ -199,6 +202,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
                 resolved.stored_inlines,
                 resolved.tables,
                 resolved.images,
+                resolved.footnote,
                 resolved.even_page_stories,
             )
         }
@@ -208,6 +212,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             Vec::new(),
             Vec::new(),
             Vec::new(),
+            None,
             false,
         ),
     };
@@ -351,8 +356,24 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
             {
                 revision_paragraphs.push(index);
             }
+            let inlines = if let Some(note) = footnote.as_ref().filter(|note| note.body_index == index) {
+                let Some((ImportedInlineNode::Run(reference), text)) = paragraph.inline_structure.split_last() else {
+                    return Err(contextualize("raw and typed footnote reference differ".into()));
+                };
+                if text.len() != note.inline_index
+                    || !matches!(reference.items.as_slice(), [ImportedInline::NoteReference { kind: rocx::NoteKind::Footnote, id }] if id == &note.source_id)
+                    || style.align != FlowAlign::Left || style.left != 0 || style.right != 0 || style.first_line != 0
+                    || !stops.is_empty()
+                    || doc.paragraph_numbering(&paragraph.anchor).map_err(|e| contextualize(e.to_string()))?.is_some()
+                {
+                    return Err(contextualize("footnote reference requires unnumbered, unindented left-aligned text in the guarded profile".into()));
+                }
+                text
+            } else {
+                &paragraph.inline_structure
+            };
             let projected = project_body_runs(
-                &paragraph.inline_structure,
+                inlines,
                 metrics,
                 Some(&mut spans),
                 Some(&mut underline_spans),
@@ -428,6 +449,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile) -> Result<Projectio
         even_page_stories,
         tables,
         images,
+        footnote,
     })
 }
 

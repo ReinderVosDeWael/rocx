@@ -15,7 +15,8 @@ const colored = document.querySelector("#colored");
 const linked = document.querySelector("#linked");
 const pictured = document.querySelector("#pictured");
 const underlined = document.querySelector("#underlined");
-const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured, underlined];
+const footnoted = document.querySelector("#footnoted");
+const layoutButtons = [change, open, styled, sections, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, colored, linked, pictured, underlined, footnoted];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -157,6 +158,20 @@ function renderPage(page, source, imageUrls) {
     if (rgb) attrs.fill = `rgb(${rgb.join(",")})`;
     ink.append(svg("rect", attrs));
   }
+  if (page.footnote) {
+    const note = page.footnote;
+    const group = svg("g", { "data-footnote": note.source_id, "pointer-events": "none" });
+    const paint = (line, x, baseline) => {
+      for (const glyph of line.glyphs) {
+        paintGlyph(group, outline, glyph.id, x + glyph.x, baseline + glyph.y, glyph.font_size);
+      }
+    };
+    paint(note.marker[0], note.marker_x, note.marker_baseline);
+    for (const row of note.story.rows) {
+      paint(note.story.layout.paragraphs[row.paragraph][row.line], row.x, row.baseline);
+    }
+    root.append(group);
+  }
   for (const kind of ["header", "footer"]) {
     const story = page[kind];
     if (!story) continue;
@@ -240,6 +255,7 @@ function requestLayout({
   hyperlinks = false,
   inlinePng = false,
   runUnderlines = false,
+  footnotes = false,
 } = {}) {
   if (pointer !== undefined && pages.hasPointerCapture(pointer)) {
     pages.releasePointerCapture(pointer);
@@ -250,7 +266,7 @@ function requestLayout({
   syncEditor();
   worker.postMessage({
     ...pending, docx, sized, sectioned, pageStories, decimalLists, fixedGridTables, tableSpan,
-    repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, runUnderlines, alternate,
+    repeatedTableHeaders, verticalTableMerge, runColors, hyperlinks, inlinePng, runUnderlines, footnotes, alternate,
   });
 }
 
@@ -377,6 +393,7 @@ colored.addEventListener("click", () => requestLayout({ docx: true, runColors: t
 linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
 pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
 underlined.addEventListener("click", () => requestLayout({ docx: true, runUnderlines: true }));
+footnoted.addEventListener("click", () => requestLayout({ docx: true, footnotes: true }));
 apply.addEventListener("click", () => {
   pending = { type: "edit", id: ++requestId };
   diagnostic.textContent = "";

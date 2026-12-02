@@ -371,6 +371,9 @@ with a measured plain footnote block on the sheet containing its
 reference. Treat note paint as a separate story and qualify how its
 reservation affects body fit and cached lookahead before adding
 continuations or custom marks.
+The first profile has one trailing reference on one left-aligned body row,
+one ordinary note entry with a plain paragraph, and default numbering.
+Keep and widow rules are refused in these documents during this slice.
 
 ## Delivery order and exit tests
 

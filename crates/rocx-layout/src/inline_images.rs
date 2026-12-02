@@ -175,6 +175,7 @@ mod tests {
                 &styles,
                 &sizes,
                 SectionAssets {
+                    footnote: None,
                     tab_stops: &[],
                     tables: &[],
                     images,

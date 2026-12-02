@@ -24,7 +24,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             offset: 5,
         }),
         Some(mode)
-            if (mode == "--table-edit" || mode == "--image-edit" || mode == "--spacing-edit")
+            if (mode == "--table-edit"
+                || mode == "--image-edit"
+                || mode == "--spacing-edit"
+                || mode == "--footnote-edit")
                 && args.next().is_none() =>
         {
             Some(TextPoint {
@@ -94,6 +97,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "links": geometry.page_links(page),
                     "images": geometry.page_images(page),
                     "underlines": geometry.page_underlines(page),
+                    "footnote": geometry.page_footnote(page),
                 })
             })
             .collect();
