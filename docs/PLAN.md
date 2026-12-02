@@ -878,6 +878,9 @@ only when the begin marker explicitly locks a clean cache. Display the
 stored text even when it disagrees with the physical page or page count;
 layout and neighboring edits do not recalculate it. Unlocked, simple,
 nested, dirty, rich, and switched page fields remain unsupported.
+Local qualification on the named-story baseline passed the native guard and
+layout tests, the installed CPython geometry/diagnostic and exact-export
+checks, all 77 native/Wasm cases, and independent fixture schema/OPC checks.
 
 [Standalone inline ellipse (#56)](http://forgejo.home/reinder/rocx/issues/56):
 the sectioned opener checks the locked-canvas form used by shape authoring
