@@ -35,6 +35,7 @@ mod tables;
 pub use bookmarks::ResolvedBodyBookmark;
 pub use direct_faces::{
     ResolvedDirectFontParagraph, resolve_direct_font_faces, resolve_sectioned_direct_font_faces,
+    resolve_sectioned_direct_font_flow,
 };
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::{ResolvedBodyHyperlink, ResolvedHyperlinkTarget};
@@ -43,7 +44,8 @@ pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
 pub use spacing::{ResolvedLineSpacing, ResolvedParagraphSpacing};
 pub use stored_fields::{ResolvedStoredInline, StoredInlineKind};
 pub use stories::{
-    ResolvedStoryParagraph, StoryAlignment, resolve_story_font_sizes, resolve_story_paragraphs,
+    ResolvedStoryParagraph, StoryAlignment, resolve_primary_face_story_paragraphs,
+    resolve_story_font_sizes, resolve_story_paragraphs,
 };
 pub use tables::{
     FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
@@ -63,6 +65,7 @@ enum Profile {
     SectionedTableFlow,
     StoryFontSizes,
     StoryPaint,
+    StoryPrimaryFace,
     CellFontSizes,
 }
 
@@ -82,6 +85,7 @@ impl Profile {
                 | Self::SectionedTableFlow
                 | Self::StoryFontSizes
                 | Self::StoryPaint
+                | Self::StoryPrimaryFace
                 | Self::CellFontSizes
         )
     }
@@ -94,7 +98,10 @@ impl Profile {
     }
 
     fn allows_faces(self) -> bool {
-        matches!(self, Self::DirectFontFaces | Self::SectionedDirectFontFaces)
+        matches!(
+            self,
+            Self::DirectFontFaces | Self::SectionedDirectFontFaces | Self::StoryPrimaryFace
+        )
     }
 
     fn allows_numbering(self) -> bool {
@@ -102,11 +109,17 @@ impl Profile {
     }
 
     fn allows_story_variants(self) -> bool {
-        matches!(self, Self::SectionedTableFlow)
+        matches!(
+            self,
+            Self::SectionedTableFlow | Self::SectionedDirectFontFaces
+        )
     }
 
     fn is_story(self) -> bool {
-        matches!(self, Self::StoryFontSizes | Self::StoryPaint)
+        matches!(
+            self,
+            Self::StoryFontSizes | Self::StoryPaint | Self::StoryPrimaryFace
+        )
     }
 }
 
@@ -671,7 +684,9 @@ fn run_markup(node: &Node, profile: Profile, justified: bool) -> Check {
                                 if !justified
                                     && matches!(
                                         profile,
-                                        Profile::SectionedTableFlow | Profile::StoryPaint
+                                        Profile::SectionedTableFlow
+                                            | Profile::StoryPaint
+                                            | Profile::StoryPrimaryFace
                                     ) =>
                             {
                                 direct_rgb(prop)?;
@@ -732,7 +747,9 @@ fn run_markup(node: &Node, profile: Profile, justified: bool) -> Check {
                         );
                     }
                     match profile {
-                        Profile::StoryFontSizes | Profile::StoryPaint => {
+                        Profile::StoryFontSizes
+                        | Profile::StoryPaint
+                        | Profile::StoryPrimaryFace => {
                             return Err("only ordinary story line breaks are supported".into());
                         }
                         Profile::SectionedDirectFontFaces
@@ -803,9 +820,6 @@ fn section(props: &Node, profile: Profile) -> Check {
     for prop in props.elements() {
         if profile.allows_sections() {
             if stories::reference_kind(prop).is_some() {
-                if matches!(profile, Profile::SectionedDirectFontFaces) {
-                    return Err(format!("unsupported section property {}", prop.name));
-                }
                 if !profile.allows_story_variants() {
                     stories::verify_reference_shape(prop, profile)?;
                 }

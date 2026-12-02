@@ -1942,12 +1942,18 @@ test("odd section start adds a real blank sheet without authoring positions", as
   }
 });
 
-for (const [name, native] of [["variant", fixture.variants], ["colored", fixture.coloredStories]]) {
+for (const [name, native] of [
+  ["variant", fixture.variants], ["colored", fixture.coloredStories], ["named", fixture.namedStories],
+]) {
   test(`${name} story slots match native geometry, paint and preview bytes`, async () => {
     const docx = await readFile(new URL(
       `../../crates/rocx-layout/tests/fixtures/physical-${name}-page-stories.docx`, import.meta.url));
-    const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
-    const source = session.openSizedSectionPages(docx);
+    const named = name === "named";
+    const session = named ? wasm.ExperimentalLayoutSession.withDirectFonts(
+      "Layout Primary", font, "Layout Alternate", await readFile(new URL(
+        "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url)), fixture.fontSize)
+      : new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+    const source = named ? session.openDirectFontSectionPages(docx) : session.openSizedSectionPages(docx);
     const geometry = source.geometry();
     try {
       checkPhysical(geometry, native.snapshot, 1);
@@ -1955,7 +1961,7 @@ for (const [name, native] of [["variant", fixture.variants], ["colored", fixture
       for (const [index, page] of native.pages.entries()) {
         const svg = session.paintPageSvg(geometry, index);
         assert.equal(svg, page.svg);
-        assert.equal(/<use [^>]+ fill="#[0-9a-f]{6}"/.test(svg), name === "colored");
+        assert.equal(/<use [^>]+ fill="#[0-9a-f]{6}"/.test(svg), name === "colored" || named && index !== 2);
         assert.deepEqual(geometry.pageGlyphColors(index), []);
         for (const kind of ["header", "footer"]) {
           const expected = page[kind];
@@ -1975,7 +1981,17 @@ for (const [name, native] of [["variant", fixture.variants], ["colored", fixture
         }
       }
       assert.equal(geometry.pageStory(0, "header").partName, geometry.pageStory(3, "header").partName);
-      const caret = geometry.caretBox({ paragraph: 7, offset: 0 }, "downstream");
+      if (named) {
+        assert.equal(geometry.paragraphFontSlot(0), 1);
+        assert.equal(geometry.pageStory(1, "footer").partName, geometry.pageStory(3, "footer").partName);
+        const dormant = await readFile(new URL(
+          "../../crates/rocx-layout/tests/fixtures/physical-named-page-stories-dormant-alternate.docx",
+          import.meta.url));
+        assert.throws(() => session.openDirectFontSectionPages(dormant),
+          /story requires primary font "Layout Primary", found "Layout Alternate"/);
+      }
+      const caret = geometry.caretBox(named ? { paragraph: 8, offset: 2 } : { paragraph: 7, offset: 0 },
+        "downstream");
       assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
     } finally {
       geometry.free();

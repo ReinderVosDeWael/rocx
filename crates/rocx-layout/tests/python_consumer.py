@@ -186,6 +186,7 @@ def check(args, target):
         check_direct_fonts(target)
         check_inherited_fonts(target)
         check_inherited_fonts(target, sectioned=True)
+        check_named_page_stories(target)
         check_justification(target)
         check_trailing_inline_break(session, target)
         check_keep_next(session, target)
@@ -1887,6 +1888,42 @@ def check_inherited_fonts(target, sectioned=False):
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
         reopened = op(edited).geometry
         assert [reopened.paragraph_font_slot(p) for p in range(len(slots))] == slots
+
+
+def check_named_page_stories(target):
+    from docx import Document
+
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        "Layout Primary", FONT.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+    path = TESTS / "fixtures" / "physical-named-page-stories.docx"
+    source = path.read_bytes()
+    opened = session.open_direct_font_section_pages(source)
+    snapshot = opened.geometry
+    assert snapshot.paragraph_font_slot(0) == 1
+    native = json.loads(native_output(target, "direct_font_pages", alternate, path, "--sectioned-stories"))
+    assert snapshot.page_count == len(native) == 4
+    for page, result in enumerate(native):
+        for kind in ("header", "footer"):
+            actual = json.loads(snapshot.page_story_json(page, kind))
+            assert actual == result[kind]
+            for row in actual["rows"]:
+                assert snapshot.hit_test(page, row["x"], row["top"]) is None
+    caret = snapshot.caret_box(8, 2, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "direct_font_pages", alternate, path, "--sectioned-story-edit")
+    doc = Document(BytesIO(edited))
+    assert doc.paragraphs[8].text == "Ro!w 9"
+    assert doc.sections[1].first_page_footer.paragraphs[0].text == "Even foot"
+    with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+        assert before.namelist() == after.namelist()
+        assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+    dormant = path.with_name("physical-named-page-stories-dormant-alternate.docx")
+    assert expect_value_error(session.open_direct_font_section_pages, dormant.read_bytes()) == (
+        'section 0 footer word/footer2.xml: word/footer2.xml block 0: '
+        'story requires primary font "Layout Primary", found "Layout Alternate"'
+    )
 
 
 def check_application_corpus(session, target):

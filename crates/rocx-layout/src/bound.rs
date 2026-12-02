@@ -125,6 +125,8 @@ impl LayoutSession {
 
     /// Open ordinary body paragraphs across guarded NextPage sections using
     /// one effective Latin face per paragraph from the session's two-face catalog.
+    /// Read-only header/footer variants use the same effective page selector
+    /// as the sized sectioned profile, but must resolve to the primary face.
     pub fn open_direct_font_section_pages(
         &mut self,
         bytes: &[u8],
@@ -150,12 +152,29 @@ impl LayoutSession {
             sizes,
             face_slots,
             page_break_paragraphs,
+            story_margins,
+            even_page_stories,
             ..
         } = crate::import::section_direct_font_flow(
             &source, self.size, primary, alternate, sectioned,
         )?;
         let geometry = Arc::new(if sectioned {
-            self.layout_sectioned_direct_font_pages(&text, &sections, &styles, &sizes, &face_slots)?
+            let stories = self.prepare_page_stories(
+                &source,
+                &sections,
+                &story_margins,
+                even_page_stories,
+                true,
+            )?;
+            let mut geometry = self.layout_sectioned_direct_font_pages(
+                &text,
+                &sections,
+                &styles,
+                &sizes,
+                &face_slots,
+            )?;
+            geometry.stories = stories;
+            geometry
         } else {
             self.layout_direct_font_pages(&text, spec, &styles, &sizes, &face_slots)?
         });
@@ -236,8 +255,13 @@ impl LayoutSession {
             ..
         } = crate::import::sectioned_flow(&source, self.size)?;
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
-        let stories =
-            self.prepare_page_stories(&source, &sections, &story_margins, even_page_stories)?;
+        let stories = self.prepare_page_stories(
+            &source,
+            &sections,
+            &story_margins,
+            even_page_stories,
+            false,
+        )?;
         if line_numbering.is_some()
             && (!stories.is_empty() || list_labels.iter().any(Option::is_some))
         {

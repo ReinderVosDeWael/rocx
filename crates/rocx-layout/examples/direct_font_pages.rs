@@ -1,26 +1,30 @@
-use rocx_layout::{Affinity, LayoutSession, PhysicalSnapshot, TextPoint};
+use rocx_layout::{Affinity, LayoutSession, PhysicalSnapshot, StoryKind, TextPoint};
 use std::{fs, io, io::Write};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let usage = "usage: direct_font_pages PRIMARY ALTERNATE INPUT \
-        [--edit|--inherited-edit|--sectioned|--sectioned-edit|--writer-sectioned|\
+        [--edit|--inherited-edit|--sectioned|--sectioned-edit|--sectioned-stories|\
+        --sectioned-story-edit|--writer-sectioned|\
         --writer-sectioned-edit|--writer-sectioned-break-edit|--writer-sectioned-diagnostic]";
     let primary = fs::read(args.next().ok_or(usage)?)?;
     let alternate = fs::read(args.next().ok_or(usage)?)?;
     let input = fs::read(args.next().ok_or(usage)?)?;
     let mode = args.next();
     let diagnostic = mode.as_deref() == Some(std::ffi::OsStr::new("--writer-sectioned-diagnostic"));
+    let stories = mode.as_deref() == Some(std::ffi::OsStr::new("--sectioned-stories"));
     let (sectioned, edit, primary_name) = match mode {
         None => (false, None, "Layout Primary"),
         Some(mode) if mode == "--edit" => (false, Some(2), "Layout Primary"),
         Some(mode) if mode == "--inherited-edit" => (false, Some(1), "Layout Primary"),
         Some(mode) if mode == "--sectioned" => (true, None, "Layout Primary"),
         Some(mode) if mode == "--sectioned-edit" => (true, Some(2), "Layout Primary"),
+        Some(mode) if mode == "--sectioned-story-edit" => (true, Some(8), "Layout Primary"),
         Some(mode) if mode == "--writer-sectioned" => (true, None, "DejaVu Sans"),
         Some(mode) if mode == "--writer-sectioned-edit" => (true, Some(2), "DejaVu Sans"),
         Some(mode) if mode == "--writer-sectioned-break-edit" => (true, Some(1), "DejaVu Sans"),
         _ if diagnostic => (true, None, "DejaVu Sans"),
+        _ if stories => (true, None, "Layout Primary"),
         _ => return Err(usage.into()),
     };
     if args.next().is_some() {
@@ -41,6 +45,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         let opened = opened?;
+        if stories {
+            let geometry = opened.geometry();
+            let pages: Vec<_> = (0..geometry.rows.len())
+                .map(|page| {
+                    serde_json::json!({
+                        "header": geometry.page_story(page, StoryKind::Header),
+                        "footer": geometry.page_story(page, StoryKind::Footer),
+                    })
+                })
+                .collect();
+            serde_json::to_writer(io::stdout().lock(), &pages)?;
+            return Ok(());
+        }
         show(opened.geometry(), edit, |page, x, y| {
             opened.preview_insert(page, x, y, "!")
         })

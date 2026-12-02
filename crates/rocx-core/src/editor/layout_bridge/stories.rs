@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use super::{
-    Children, IGNORABLE, Profile, ResolvedParagraphSizes, attrs, content, paragraph, resolve_sizes,
+    Children, IGNORABLE, Profile, ResolvedParagraphSizes, attrs, content, direct_faces, paragraph,
+    resolve_sizes, size_resolver,
 };
 use crate::{
     Diagnostic, HeaderFooterType, Result, Rule,
@@ -145,6 +146,8 @@ pub(super) fn alignment(prop: &Node) -> std::result::Result<StoryAlignment, Stri
 pub struct ResolvedStoryParagraph {
     pub alignment: StoryAlignment,
     pub sizes: ResolvedParagraphSizes,
+    /// Raw direct face declarations for the named-face profile's typed join.
+    pub run_fonts: Option<Vec<Option<String>>>,
 }
 
 /// Resolve only the sizes from the guarded header/footer paragraph projection.
@@ -154,7 +157,7 @@ pub fn resolve_story_font_sizes(
     baseline: i32,
 ) -> Result<Vec<ResolvedParagraphSizes>> {
     Ok(
-        resolve_paragraphs(doc, story, baseline, Profile::StoryFontSizes)?
+        resolve_paragraphs(doc, story, baseline, Profile::StoryFontSizes, None)?
             .into_iter()
             .map(|paragraph| paragraph.sizes)
             .collect(),
@@ -171,7 +174,25 @@ pub fn resolve_story_paragraphs(
     story: &ImportedStory,
     baseline: i32,
 ) -> Result<Vec<ResolvedStoryParagraph>> {
-    resolve_paragraphs(doc, story, baseline, Profile::StoryPaint)
+    resolve_paragraphs(doc, story, baseline, Profile::StoryPaint, None)
+}
+
+/// Resolve a physical story using the named-face section cascade, but require
+/// its effective face (including empty paragraphs) to be the named primary.
+/// Shaping, line metrics and both story painters use that same primary face.
+pub fn resolve_primary_face_story_paragraphs(
+    doc: &ImportedDocument,
+    story: &ImportedStory,
+    baseline: i32,
+    primary_name: &str,
+) -> Result<Vec<ResolvedStoryParagraph>> {
+    resolve_paragraphs(
+        doc,
+        story,
+        baseline,
+        Profile::StoryPrimaryFace,
+        Some(primary_name),
+    )
 }
 
 fn resolve_paragraphs(
@@ -179,6 +200,7 @@ fn resolve_paragraphs(
     story: &ImportedStory,
     baseline: i32,
     profile: Profile,
+    primary_name: Option<&str>,
 ) -> Result<Vec<ResolvedStoryParagraph>> {
     let part = &story.part_name;
     let root = story_part(doc, part, story.kind)?;
@@ -201,6 +223,34 @@ fn resolve_paragraphs(
             .unwrap_or_default();
         alignments.push(align);
     }
+    if let Some(primary_name) = primary_name {
+        let styles = doc.style_part()?;
+        let styles = styles.as_ref().map(|(_, root)| root);
+        let mut resolver = size_resolver(doc, styles, baseline, Profile::SectionedDirectFontFaces)?;
+        resolver.verify_default_character_style(styles)?;
+        return root
+            .elements()
+            .zip(alignments)
+            .enumerate()
+            .map(|(index, (block, alignment))| {
+                let location = format!("{part} block {index}");
+                let resolved =
+                    direct_faces::resolve_paragraph(&mut resolver, block, &location, primary_name)?;
+                if let Some(face) = resolved.face {
+                    return Err(unsupported(
+                        &location,
+                        format!("story requires primary font {primary_name:?}, found {face:?}"),
+                    )
+                    .into());
+                }
+                Ok(ResolvedStoryParagraph {
+                    alignment,
+                    sizes: resolved.sizes,
+                    run_fonts: Some(resolved.run_fonts),
+                })
+            })
+            .collect();
+    }
     let sizes = resolve_sizes(doc, &root, baseline)?;
     if sizes.len() != alignments.len() {
         return Err(unsupported(part, "story paragraph and size projections differ").into());
@@ -208,7 +258,11 @@ fn resolve_paragraphs(
     Ok(alignments
         .into_iter()
         .zip(sizes)
-        .map(|(alignment, sizes)| ResolvedStoryParagraph { alignment, sizes })
+        .map(|(alignment, sizes)| ResolvedStoryParagraph {
+            alignment,
+            sizes,
+            run_fonts: None,
+        })
         .collect())
 }
 

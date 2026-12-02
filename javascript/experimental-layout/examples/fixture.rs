@@ -2,8 +2,8 @@
 
 use rocx::editor::ImportedDocument;
 use rocx_layout::{
-    Affinity, CaretMove, LayoutSession, PageSpec, PhysicalSnapshot, StoryKind, TextPoint,
-    VisualPosition,
+    Affinity, CaretMove, LayoutSession, PageSpec, PhysicalSnapshot, SectionedPages, StoryKind,
+    TextPoint, VisualPosition,
 };
 use serde_json::{Value, json};
 
@@ -367,6 +367,7 @@ fn main() {
     let direct_fonts = direct_font_fixture(font.clone(), font_size, false);
     let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
     let sectioned_fonts = sectioned_font_fixture(font.clone(), font_size);
+    let named_stories = named_story_fixture(font.clone(), font_size);
     let inline_break = trailing_page_break_fixture(font.clone(), font_size);
     let justification = justification_fixture(font.clone(), font_size);
     let borders = {
@@ -492,6 +493,7 @@ fn main() {
             "directFonts": direct_fonts,
             "inheritedFonts": inherited_fonts,
             "sectionedFonts": sectioned_fonts,
+            "namedStories": named_stories,
             "inlineBreak": inline_break,
             "justification": justification,
             "keepNext": keep_next,
@@ -1427,6 +1429,41 @@ fn list_fixture(session: &mut LayoutSession, input: &[u8]) -> Value {
 fn story_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let source = session.open_sized_section_pages(input).unwrap();
+    story_result(
+        &session,
+        &source,
+        TextPoint {
+            paragraph: 7,
+            offset: 0,
+        },
+    )
+}
+
+fn named_story_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::with_direct_fonts(
+        "Layout Primary".into(),
+        font,
+        "Layout Alternate".into(),
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf").to_vec(),
+        font_size,
+    )
+    .unwrap();
+    let source = session
+        .open_direct_font_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-page-stories.docx"
+        ))
+        .unwrap();
+    story_result(
+        &session,
+        &source,
+        TextPoint {
+            paragraph: 8,
+            offset: 2,
+        },
+    )
+}
+
+fn story_result(session: &LayoutSession, source: &SectionedPages, edit: TextPoint) -> Value {
     let geometry = source.geometry();
     let mut painter = rocx_render::PagePainter::default();
     let pages: Vec<_> = (0..geometry.rows.len())
@@ -1434,19 +1471,11 @@ fn story_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
             json!({
                 "header": geometry.page_story(page, StoryKind::Header),
                 "footer": geometry.page_story(page, StoryKind::Footer),
-                "svg": painter.paint_page_svg(&session, geometry, page).unwrap(),
+                "svg": painter.paint_page_svg(session, geometry, page).unwrap(),
             })
         })
         .collect();
-    let caret = geometry
-        .caret_box(
-            TextPoint {
-                paragraph: 7,
-                offset: 0,
-            },
-            Affinity::Downstream,
-        )
-        .unwrap();
+    let caret = geometry.caret_box(edit, Affinity::Downstream).unwrap();
     let export = source
         .preview_insert(caret.page, caret.x, caret.top, "!")
         .unwrap();

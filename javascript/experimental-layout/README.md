@@ -160,9 +160,12 @@ mixed-face lines.
 With the same named session, `openDirectFontSectionPages(bytes)` resolves
 ordinary body paragraphs across single-column `NextPage` sections. It
 returns the sectioned handle below; use both `pageMetrics` and
-`paragraphFontSlot`. This narrower sectioned profile rejects stories,
-tables, lists, rich inlines and odd/even starts. Unknown effective faces and
-missing glyphs never fall back to the primary face.
+`paragraphFontSlot` for body text. Its read-only `pageStory` header and footer
+layers use only the primary face, including for empty paragraphs. They use
+the same first/even/default selector as `openSizedSectionPages`. The named
+profile still rejects tables, lists, rich inlines and odd/even section starts.
+Unknown effective faces and missing glyphs never fall back to the primary
+face.
 The sectioned opening alone allows explicit inherited East Asian and
 complex-script font names alongside the equal Latin pair for paragraphs
 with printable ASCII text and ordinary line breaks. It never selects or

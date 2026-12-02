@@ -603,20 +603,39 @@ fn column_separator_adds_one_vertical_rule_without_moving_text() {
 
 #[test]
 fn selected_margin_stories_paint_with_exact_ink_on_each_sheet() {
-    let mut layout = session();
+    let mut layout = LayoutSession::with_direct_fonts(
+        "Layout Primary".into(),
+        FONT.to_vec(),
+        "Layout Alternate".into(),
+        ALT.to_vec(),
+        768,
+    )
+    .unwrap();
     let mut painter = PagePainter::default();
     let face = ttf_parser::Face::parse(FONT, 0).unwrap();
-    for bytes in [
-        fixture!("physical-default-page-stories").as_slice(),
-        fixture!("physical-variant-page-stories"),
-        fixture!("physical-colored-page-stories"),
-        fixture!("physical-odd-page-section"),
+    for (bytes, named) in [
+        (fixture!("physical-default-page-stories").as_slice(), false),
+        (fixture!("physical-variant-page-stories"), false),
+        (fixture!("physical-colored-page-stories"), false),
+        (fixture!("physical-odd-page-section"), false),
+        (fixture!("physical-named-page-stories"), true),
     ] {
-        let opened = layout.open_sized_section_pages(bytes).unwrap();
+        let opened = if named {
+            layout.open_direct_font_section_pages(bytes)
+        } else {
+            layout.open_sized_section_pages(bytes)
+        }
+        .unwrap();
         let geometry = opened.geometry();
         for page in 0..geometry.rows.len() {
             let svg = painter.paint_page_svg(&layout, geometry, page).unwrap();
             let doc = Document::parse(&svg).unwrap();
+            if named && page == 0 {
+                assert!(
+                    elements(&doc, "use")
+                        .any(|ink| ink.attribute("href").unwrap().starts_with("#f1g"))
+                );
+            }
             let placements = elements(&doc, "g")
                 .filter_map(|g| Some((g.attribute("data-story")?, g)))
                 .collect::<Vec<_>>();

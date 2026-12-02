@@ -240,10 +240,10 @@ the single-section direct-font opening. It supports ordinary body text and
 line breaks across single-column `NextPage` sections, including an empty
 section-boundary paragraph. Query each sheet's metrics and each paragraph's
 face slot; do not use glyph IDs without the slot's font. Unknown effective
-faces and missing glyphs are errors, not substitutions. Stories, tables,
-lists, rich inlines, and odd/even section starts are not admitted by this
-profile. One-shot previews do not validate the edited document's layout
-until reopened.
+faces and missing glyphs are errors, not substitutions. Tables, lists, rich
+inlines, and odd/even section starts are not admitted by this profile.
+One-shot previews do not validate the edited document's layout until
+reopened.
 
 `open_direct_font_section_pages` (Rust/Python) / `openDirectFontSectionPages`
 (JavaScript) treats direct `w:jc="start"` as physical left only when the same
@@ -281,6 +281,15 @@ effective variant stays blank. Objects, fields, and other unsupported
 story formatting are rejected. The profile limits story work
 to 256 effective slots and 32 physical parts, with at most 64 blocks,
 512 runs and 16 KiB of text per part.
+
+The named-face sectioned opener uses those same header/footer slots, bands
+and paint. Each story paragraph, including an empty one, must resolve to
+the primary face (slot zero). Story glyphs never take the font slot of a
+body paragraph with the same index. The named opener checks story markup
+and face declarations even when `titlePg` or `evenAndOddHeaders` disables
+that slot; only enabled slots are laid out. Reusing an internal relationship
+for different slots is allowed; two references for the same kind and
+variant in one section are not.
 
 The direct-font opening is opt-in for the sized, single-section Latin
 profile. Supply two names and their font bytes up front. A paragraph uses

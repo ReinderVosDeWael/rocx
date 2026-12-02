@@ -1,4 +1,4 @@
-use rocx_layout::{Affinity, LayoutSession, TextPoint};
+use rocx_layout::{Affinity, LayoutSession, StoryKind, TextPoint};
 
 const PRIMARY: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const ALTERNATE: &[u8] = include_bytes!("fonts/NotoSans-subset.ttf");
@@ -8,6 +8,9 @@ const INHERITED: &[u8] = include_bytes!("fixtures/physical-inherited-faces.docx"
 const INHERITED_UPDATED: &[u8] = include_bytes!("fixtures/physical-inherited-faces-alt.docx");
 const SECTIONED: &[u8] = include_bytes!("fixtures/physical-sectioned-faces.docx");
 const SECTIONED_UPDATED: &[u8] = include_bytes!("fixtures/physical-sectioned-faces-alt.docx");
+const NAMED_STORIES: &[u8] = include_bytes!("fixtures/physical-named-page-stories.docx");
+const DORMANT_ALTERNATE: &[u8] =
+    include_bytes!("fixtures/physical-named-page-stories-dormant-alternate.docx");
 
 fn catalog() -> LayoutSession {
     LayoutSession::with_direct_fonts(
@@ -18,6 +21,88 @@ fn catalog() -> LayoutSession {
         768,
     )
     .unwrap()
+}
+
+#[test]
+fn sectioned_named_faces_select_and_place_primary_header_and_footer_slots() {
+    let mut engine = catalog();
+    let opened = engine
+        .open_direct_font_section_pages(NAMED_STORIES)
+        .unwrap();
+    let geometry = opened.geometry();
+    assert_eq!(geometry.paragraph_font_slot(0), Some(1));
+    assert_eq!(geometry.rows.len(), 4);
+    for (page, header_part, footer_part) in [
+        (0, "word/header2.xml", "word/footer2.xml"), // First
+        (1, "word/header3.xml", "word/footer3.xml"), // Even
+        (2, "word/header1.xml", "word/footer1.xml"), // Default
+        (3, "word/header2.xml", "word/footer3.xml"), // Inherited first + explicit alias
+    ] {
+        let header = geometry.page_story(page, StoryKind::Header).unwrap();
+        let footer = geometry.page_story(page, StoryKind::Footer).unwrap();
+        assert_eq!(
+            (header.part_name.as_ref(), footer.part_name.as_ref()),
+            (header_part, footer_part)
+        );
+        assert_eq!(header.inherited, page == 3);
+        assert!(!footer.inherited);
+        let spec = geometry.page_metrics(page).unwrap().spec;
+        assert!(header.rows.last().unwrap().bottom <= spec.top);
+        assert!(footer.rows[0].top >= spec.height - spec.bottom);
+        for row in [&header.rows[0], &footer.rows[0]] {
+            assert!(geometry.hit_test(page, row.x, row.top).is_none());
+        }
+        if page != 2 {
+            assert_eq!(footer.glyph_colors[0].rgb, [23, 87, 142]);
+        }
+    }
+    let header = geometry.page_story(0, StoryKind::Header).unwrap();
+    let mut primary = LayoutSession::new(PRIMARY.to_vec(), 768).unwrap();
+    let control = primary.layout(&["Row 1".into()], 3840, 1).unwrap();
+    assert_eq!(header.layout.paragraphs, control.paragraphs);
+    assert_ne!(header.layout.paragraphs[0], geometry.layout.paragraphs[0]);
+    assert_eq!(header.rows[0].bottom - header.rows[0].top, 894);
+
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 8,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let preview = opened
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let warm = engine.open_direct_font_section_pages(&preview).unwrap();
+    let cold = catalog().open_direct_font_section_pages(&preview).unwrap();
+    assert_eq!(warm.geometry().rows, cold.geometry().rows);
+    assert!(warm.geometry().layout.reuse.page_hits >= 3);
+    for page in 0..4 {
+        for kind in [StoryKind::Header, StoryKind::Footer] {
+            let story = geometry.page_story(page, kind).unwrap();
+            for snapshot in [warm.geometry(), cold.geometry()] {
+                let next = snapshot.page_story(page, kind).unwrap();
+                assert_eq!(next.part_name, story.part_name);
+                assert_eq!(next.rows, story.rows);
+                assert_eq!(next.layout.paragraphs, story.layout.paragraphs);
+                assert_eq!(next.glyph_colors, story.glyph_colors);
+            }
+        }
+    }
+}
+
+#[test]
+fn sectioned_named_faces_reject_alternate_font_even_in_dormant_story() {
+    let error = catalog()
+        .open_direct_font_section_pages(DORMANT_ALTERNATE)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error,
+        "section 0 footer word/footer2.xml: word/footer2.xml block 0: story requires primary font \"Layout Primary\", found \"Layout Alternate\""
+    );
 }
 
 #[test]
@@ -248,10 +333,6 @@ fn sectioned_faces_fail_closed_without_substituting_a_face_or_admitting_other_la
         (
             include_bytes!("fixtures/physical-fixed-grid-table.docx").as_slice(),
             "unsupported w:tbl",
-        ),
-        (
-            include_bytes!("fixtures/physical-default-page-stories.docx").as_slice(),
-            "unsupported section property w:headerReference",
         ),
         (
             include_bytes!("fixtures/physical-decimal-lists.docx").as_slice(),

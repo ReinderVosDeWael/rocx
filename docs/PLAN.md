@@ -677,6 +677,24 @@ Cambria bytes and metrics are unqualified, and theme resolution, authored
 automatic spacing and physical stories are not composed with named faces.
 No catalog was altered or admitted.
 
+On exact #149 `a5b6edd`, the [#48/#45 named story checkpoint](CATALOG-LAYOUT-AUDIT.md#named-primary-face-story-checkpoint)
+composes distinct first/even/default header and footer slots with named
+body faces. Different slots can alias one relationship; a repeated slot
+still rejects. The existing selector and story bands keep both stories
+out of body flow and hits. Validate the story face cascade and require
+slot zero for all story paragraphs, even in dormant variants, so
+shaping, line metrics and paint agree. Alternate story faces are still
+rejected. The five unmodified catalogs now first reject
+`styles: unsupported w:spacing in w:pPr` in the named-face opener;
+the sized opener still rejects inherited theme `w:rFonts`. None is
+admitted; keep the catalog's inherited spacing, theme and richer stories
+separate from this slice.
+Local verification passed 134 bridge and 251 layout/renderer tests,
+Clippy, focused Rust 1.88 tests, 76 native/Node Wasm parity cases, and
+installed CPython 3.15.2 story geometry, diagnostics and preview bytes.
+Both independent fixtures and the preview passed Transitional schema and
+OPC validation; the preview changed only `word/document.xml`.
+
 Forgejo [#13](http://forgejo.home/reinder/rocx/issues/13), on the exact
 `dca9f42` integration base: the untouched single-column export first rejects
 inherited `w:rFonts` in the sized section opener and logical `start` alignment

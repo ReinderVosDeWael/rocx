@@ -178,7 +178,8 @@ pub(super) fn on_off_switch(switch: &Node, location: &str) -> std::result::Resul
 #[cfg(test)]
 mod tests {
     use super::super::{
-        resolve_font_sizes, resolve_sectioned_direct_font_faces, resolve_sectioned_font_sizes,
+        resolve_font_sizes, resolve_sectioned_direct_font_faces,
+        resolve_sectioned_direct_font_flow, resolve_sectioned_font_sizes,
         resolve_sectioned_table_flow, resolve_story_font_sizes, verify_direct_flow,
         verify_document_profile, verify_plain_flow,
     };
@@ -659,6 +660,9 @@ mod tests {
         let flow = resolve_sectioned_table_flow(&doc, 640).unwrap();
         assert!(flow.even_page_stories);
         assert_eq!(flow.paragraphs.len(), 2);
+        let (named, even_pages) = resolve_sectioned_direct_font_flow(&doc, 640, "Primary").unwrap();
+        assert_eq!(named.len(), 2);
+        assert!(even_pages);
         assert!(resolve_sectioned_font_sizes(&doc, 640).is_err());
         let sections = doc.sections().unwrap();
         assert_eq!(sections.len(), 2);
@@ -698,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn sectioned_table_flow_keeps_strict_section_story_slots() {
+    fn layered_and_named_flows_keep_strict_section_story_slots() {
         for (property, expected) in [
             (
                 "<w:headerReference w:type='first' r:id='a'/>\
@@ -744,9 +748,14 @@ mod tests {
                 format!("<w:p/><w:sectPr>{property}</w:sectPr>"),
                 format!("<w:p><w:pPr><w:sectPr>{property}</w:sectPr></w:pPr></w:p><w:p/>"),
             ] {
-                let error = resolve_sectioned_table_flow(&document(&body, ""), 640).unwrap_err();
-                assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
-                assert!(error.to_string().contains(expected), "{body}: {error}");
+                let doc = document(&body, "");
+                for error in [
+                    resolve_sectioned_table_flow(&doc, 640).unwrap_err(),
+                    resolve_sectioned_direct_font_flow(&doc, 640, "Primary").unwrap_err(),
+                ] {
+                    assert_eq!(error.rule(), Some(Rule::UnsupportedProfile));
+                    assert!(error.to_string().contains(expected), "{body}: {error}");
+                }
             }
         }
     }

@@ -5,7 +5,9 @@ use rocx::{
     HeaderFooterType,
     editor::{
         ImportedDocument, ImportedStory, ImportedStoryBlock,
-        layout_bridge::{StoryAlignment, resolve_story_paragraphs},
+        layout_bridge::{
+            StoryAlignment, resolve_primary_face_story_paragraphs, resolve_story_paragraphs,
+        },
     },
 };
 use serde::Serialize;
@@ -96,6 +98,7 @@ impl LayoutSession {
         sections: &[SectionPages],
         distances: &[StoryMargins],
         even_pages: bool,
+        named_faces: bool,
     ) -> Result<Vec<PageStories>, String> {
         let stories = doc.stories().map_err(|error| error.to_string())?;
         if stories.is_empty() {
@@ -136,12 +139,40 @@ impl LayoutSession {
             let distance = distances
                 .get(story.section_index)
                 .ok_or("missing story distances")?;
-            if (story.variant == HeaderFooterType::First && !distance.title_page)
-                || (story.variant == HeaderFooterType::Even && !even_pages)
-            {
+            let enabled = match story.variant {
+                HeaderFooterType::Default => true,
+                HeaderFooterType::First => distance.title_page,
+                HeaderFooterType::Even => even_pages,
+            };
+            if !enabled && !named_faces {
                 continue;
             }
-            let band = story_band(page, *distance, kind).map_err(location)?;
+            let band = enabled
+                .then(|| story_band(page, *distance, kind))
+                .transpose()
+                .map_err(location)?;
+            let key = (kind, part);
+            if !contents.contains_key(&key) {
+                if contents.len() >= 32 {
+                    return Err(location("too many physical story parts".into()));
+                }
+                let primary = if named_faces {
+                    Some(
+                        self.direct_font_names()
+                            .ok_or("missing named story catalog")?
+                            .0,
+                    )
+                } else {
+                    None
+                };
+                contents.insert(
+                    key,
+                    project_story(doc, story, self.size, primary).map_err(location)?,
+                );
+            }
+            // Check named-face markup and face authority even for a stored
+            // variant disabled in this section. Only enabled slots get geometry.
+            let Some(band) = band else { continue };
             let geometry = if let Some((_, _, reused)) =
                 placements.iter().find(|(k, spec, existing)| {
                     *k == kind && *spec == band && existing.part_name.as_ref() == part
@@ -151,13 +182,6 @@ impl LayoutSession {
                     ..reused.clone()
                 }
             } else {
-                let key = (kind, part);
-                if !contents.contains_key(&key) {
-                    if contents.len() >= 32 {
-                        return Err(location("too many physical story parts".into()));
-                    }
-                    contents.insert(key, project_story(doc, story, self.size).map_err(location)?);
-                }
                 let content = &contents[&key];
                 let (layout, rows) = self
                     .layout_story_band(
@@ -217,12 +241,16 @@ fn project_story(
     doc: &ImportedDocument,
     story: &ImportedStory,
     baseline: i32,
+    primary_name: Option<&str>,
 ) -> Result<StoryContent, String> {
     if story.blocks.len() > 64 {
         return Err("too many story blocks".into());
     }
-    let resolved =
-        resolve_story_paragraphs(doc, story, baseline).map_err(|error| error.to_string())?;
+    let resolved = match primary_name {
+        Some(primary) => resolve_primary_face_story_paragraphs(doc, story, baseline, primary),
+        None => resolve_story_paragraphs(doc, story, baseline),
+    }
+    .map_err(|error| error.to_string())?;
     if resolved.len() != story.blocks.len() {
         return Err("story paragraph and block projections differ".into());
     }
@@ -244,9 +272,13 @@ fn project_story(
             return Err("too many story runs".into());
         }
         let mut run_colors = Vec::new();
-        let (projected, size) =
-            crate::import::project_runs(inlines, Some(&paragraph.sizes), Some(&mut run_colors))
-                .map_err(|error| format!("story block {index}: {error}"))?;
+        let (projected, size) = crate::import::project_runs_with_fonts(
+            inlines,
+            Some(&paragraph.sizes),
+            Some(&mut run_colors),
+            paragraph.run_fonts.as_deref(),
+        )
+        .map_err(|error| format!("story block {index}: {error}"))?;
         byte_count += projected.len();
         if byte_count > 16 * 1024 {
             return Err("story text exceeds 16 KiB".into());

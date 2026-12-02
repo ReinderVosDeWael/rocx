@@ -1,6 +1,6 @@
 use super::{
-    ImportedDocument, Profile, ResolvedParagraphSizes, attrs, inline_page_breaks, sectioned,
-    size_resolver, verify_document_profile,
+    ImportedDocument, Profile, ResolvedParagraphSizes, SizeResolver, attrs, inline_page_breaks,
+    sectioned, size_resolver, stories, verify_document_profile,
 };
 use crate::{
     Diagnostic, Result, Rule,
@@ -32,19 +32,28 @@ pub fn resolve_direct_font_faces(
     baseline: i32,
     primary_name: &str,
 ) -> Result<Vec<ResolvedDirectFontParagraph>> {
-    resolve_body_faces(doc, baseline, primary_name, Profile::DirectFontFaces)
+    resolve_body_faces(doc, baseline, primary_name, Profile::DirectFontFaces).map(|(body, _)| body)
 }
 
 /// Resolve the same face and size cascade across original body paragraphs in
-/// a sectioned document. This profile excludes stories, non-paragraph blocks
-/// and non-ordinary inlines except guarded trailing standalone page breaks.
-/// The caller validates typed section geometry and
-/// transitions, catalog membership, and glyph coverage before publishing pages.
+/// a sectioned document, with guarded story references. See
+/// [`resolve_sectioned_direct_font_flow`] when composing physical stories.
 pub fn resolve_sectioned_direct_font_faces(
     doc: &ImportedDocument,
     baseline: i32,
     primary_name: &str,
 ) -> Result<Vec<ResolvedDirectFontParagraph>> {
+    resolve_sectioned_direct_font_flow(doc, baseline, primary_name).map(|(body, _)| body)
+}
+
+/// Resolve the guarded sectioned body and the relationship-selected even-page
+/// story switch. The caller must compose eligible effective stories separately
+/// and validate section geometry, transitions and body catalog membership.
+pub fn resolve_sectioned_direct_font_flow(
+    doc: &ImportedDocument,
+    baseline: i32,
+    primary_name: &str,
+) -> Result<(Vec<ResolvedDirectFontParagraph>, bool)> {
     resolve_body_faces(
         doc,
         baseline,
@@ -58,47 +67,60 @@ fn resolve_body_faces(
     baseline: i32,
     primary_name: &str,
     profile: Profile,
-) -> Result<Vec<ResolvedDirectFontParagraph>> {
+) -> Result<(Vec<ResolvedDirectFontParagraph>, bool)> {
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
-    let breaks = if profile.allows_sections() {
+    let (breaks, even_stories) = if profile.allows_sections() {
         let breaks = inline_page_breaks::collect(body)?;
-        sectioned::verify_settings(doc, profile, false, !breaks.is_empty(), false)?;
-        breaks
+        let even_stories =
+            sectioned::verify_settings(doc, profile, false, !breaks.is_empty(), false)?;
+        stories::verify_references(doc, body)?;
+        (breaks, even_stories)
     } else {
-        Vec::new()
+        (Vec::new(), false)
     };
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut resolver = size_resolver(doc, styles, baseline, profile)?;
     resolver.verify_default_character_style(styles)?;
-    body.elements()
+    let paragraphs = body
+        .elements()
         .enumerate()
         .filter(|(_, node)| node.name == "w:p")
         .map(|(index, paragraph)| {
             let location = format!("body block {index}");
-            let (sizes, inherited) =
-                resolver.paragraph_with_inherited_face(paragraph, &location)?;
-            if inherited.has_inactive_slots {
-                verify_ascii_body_text(paragraph).map_err(|message| {
-                    Diagnostic::new(Rule::UnsupportedProfile, message).at(&location)
-                })?;
-            }
-            let (face, run_fonts) =
-                paragraph_faces(paragraph, inherited.latin.unwrap_or(primary_name)).map_err(
-                    |message| Diagnostic::new(Rule::UnsupportedProfile, message).at(&location),
-                )?;
-            Ok(ResolvedDirectFontParagraph {
-                sizes,
-                face: (face != primary_name).then(|| face.to_owned()),
-                run_fonts,
-                trailing_page_break: breaks
-                    .binary_search_by_key(&index, |&(body, _)| body)
-                    .ok()
-                    .map(|slot| breaks[slot].1),
-            })
+            let mut resolved =
+                resolve_paragraph(&mut resolver, paragraph, &location, primary_name)?;
+            resolved.trailing_page_break = breaks
+                .binary_search_by_key(&index, |&(body, _)| body)
+                .ok()
+                .map(|slot| breaks[slot].1);
+            Ok(resolved)
         })
-        .collect()
+        .collect::<Result<_>>()?;
+    Ok((paragraphs, even_stories))
+}
+
+pub(super) fn resolve_paragraph<'a>(
+    resolver: &mut SizeResolver<'a>,
+    paragraph: &'a Node,
+    location: &str,
+    primary_name: &str,
+) -> Result<ResolvedDirectFontParagraph> {
+    let unsupported =
+        |message: String| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);
+    let (sizes, inherited) = resolver.paragraph_with_inherited_face(paragraph, location)?;
+    if inherited.has_inactive_slots {
+        verify_ascii_text(paragraph).map_err(unsupported)?;
+    }
+    let (face, run_fonts) = paragraph_faces(paragraph, inherited.latin.unwrap_or(primary_name))
+        .map_err(|message| unsupported(message.into()))?;
+    Ok(ResolvedDirectFontParagraph {
+        sizes,
+        face: (face != primary_name).then(|| face.to_owned()),
+        run_fonts,
+        trailing_page_break: None,
+    })
 }
 
 pub(super) fn declaration(fonts: &Node) -> std::result::Result<&str, String> {
@@ -133,7 +155,7 @@ fn latin_pair(fonts: &Node) -> std::result::Result<&str, String> {
         .ok_or_else(|| "w:rFonts requires equal, nonempty w:ascii and w:hAnsi names".into())
 }
 
-fn verify_ascii_body_text(paragraph: &Node) -> std::result::Result<(), String> {
+fn verify_ascii_text(paragraph: &Node) -> std::result::Result<(), String> {
     // The raw profile has already excluded run/paragraph switches that can
     // force another slot. Printable ASCII therefore selects the explicit
     // Latin pair. Do not guess the routing for any other text, even if the

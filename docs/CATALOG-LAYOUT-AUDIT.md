@@ -204,6 +204,8 @@ python3 -B tools/probe_catalog_fonts.py /path/to/catalog-downloads
 
 The probe needs `python-docx` and prints the relationship-resolved physical
 story references as well as both native diagnostics. It writes no packages.
+The current version expects the named-face diagnostic from the next
+checkpoint below.
 As separate controls, the checked-in Writer-derived literal DejaVu Sans probe
 (`writer-inherited-fonts.docx`) still opens in the named-face section profile
 on two pages and rejects `w:rFonts` in the sized profile. The existing
@@ -211,15 +213,46 @@ inherited-spacing fixture opens on three pages in the sized profile and
 rejects its direct automatic spacing override (`body block 2: expected
 explicit positive atLeast line spacing`) in the named-face profile.
 
-Do not widen either guard for these artifacts. No original has a literal
-Latin face to admit. Even with exact Cambria bytes, this would require a
-separate theme resolver and qualification for composing the selected face
-with automatic body spacing and physical stories. The `w:szCs` and `w:lang`
+No original has a literal Latin face to admit. Even with exact Cambria
+bytes, this would require a separate theme resolver and qualification for
+composing the selected face with automatic body spacing and the original
+physical stories. The `w:szCs` and `w:lang`
 defaults are also outside the current inherited-run whitelist; they are
 additional source-level gaps, not newly observed first diagnostics. Future
 admission must use the same face for line metrics (including empty rows),
 scalar hits, warm/cold geometry and font-specific HTML/SVG outlines. This
 witness does not publish geometry or paint for any of the five.
+
+## Named primary-face story checkpoint
+
+On exact #149 `a5b6edd`, the raw named-face section guard previously keyed
+uniqueness only by element name. The story-aware guard keys by story kind
+and variant; two different slots can also point to the same relationship.
+A repeated slot is still invalid, whether the two references share an ID
+or use different IDs. The named-face section opener now uses the same
+effective selector and story paint as the sized opener, but admits only
+story paragraphs that resolve to the primary face. Header ink must fit
+above the body top and footer ink below the body bottom; each band is
+validated before publishing geometry. The test package has three physically
+distinct footers in section 0 and an explicit first/even alias in section 1.
+Its four sheets select First / Even / Default / First with both stories
+present. On the first sheet the body uses an alternate face while the
+header uses the primary; an alternate declaration in a dormant footer
+still rejects.
+
+The read-only probe replayed the five archives above after the change
+and reproduced their SHA-256 values. Native Rust, installed CPython
+3.15.2, and Node 26.13.1/Wasm agree: **all five now first reject
+`styles: unsupported w:spacing in w:pPr` in the named-face opener**.
+This is the document-default `w:after="200"`,
+`w:line="276"`, `w:lineRule="auto"` spacing already witnessed in #44. The
+named-face profile does not compose that inherited spacing; it checks the
+paragraph defaults before the run defaults. The sized profile still first
+rejects `styles: unsupported inherited run property w:rFonts`. No font or
+style guard was relaxed, and none of the untouched archives published
+geometry or paint. Alternate story faces, the original story contents,
+inherited automatic spacing in the named-face profile, and theme
+resolution remain outside this result.
 
 ## Reproduce
 

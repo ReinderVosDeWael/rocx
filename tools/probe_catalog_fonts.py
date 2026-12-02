@@ -29,7 +29,7 @@ FONTS = {
     W + "cstheme": "minorBidi",
 }
 SIZED_ERROR = "styles: unsupported inherited run property w:rFonts"
-NAMED_ERROR = "body block 1: duplicate w:footerReference in w:sectPr"
+NAMED_ERROR = "styles: unsupported w:spacing in w:pPr"
 
 
 def inspect(path):

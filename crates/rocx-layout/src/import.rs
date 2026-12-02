@@ -17,7 +17,7 @@ use rocx::editor::{
         ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedHyperlinkTarget,
         ResolvedLineSpacing, ResolvedParagraphSizes, ResolvedParagraphSpacing,
         ResolvedStoredInline, StoredInlineKind, resolve_direct_font_faces, resolve_font_sizes,
-        resolve_sectioned_direct_font_faces, resolve_sectioned_table_flow, verify_direct_flow,
+        resolve_sectioned_direct_font_flow, resolve_sectioned_table_flow, verify_direct_flow,
         verify_plain_flow,
     },
 };
@@ -295,6 +295,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     ) = match profile {
         Profile::Sized(baseline) | Profile::DirectFaces { baseline, .. } => {
             let mut breaks = Vec::new();
+            let mut even_stories = false;
             let resolved = if let Profile::DirectFaces {
                 primary,
                 alternate,
@@ -302,13 +303,16 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 ..
             } = profile
             {
-                let resolve = if sectioned {
-                    resolve_sectioned_direct_font_faces
+                let paragraphs = if sectioned {
+                    let (paragraphs, even) =
+                        resolve_sectioned_direct_font_flow(doc, baseline, primary)
+                            .map_err(|e| e.to_string())?;
+                    even_stories = even;
+                    paragraphs
                 } else {
-                    resolve_direct_font_faces
+                    resolve_direct_font_faces(doc, baseline, primary).map_err(|e| e.to_string())?
                 };
-                resolve(doc, baseline, primary)
-                    .map_err(|e| e.to_string())?
+                paragraphs
                     .into_iter()
                     .enumerate()
                     .map(|(index, resolved)| {
@@ -344,7 +348,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Vec::new(),
                 Vec::new(),
                 breaks,
-                false,
+                even_stories,
                 Vec::new(),
                 Vec::new(),
             )
@@ -1343,6 +1347,15 @@ pub(crate) fn project_runs(
     metrics: Option<&ResolvedParagraphSizes>,
     colors: Option<&mut Vec<ColorSpan>>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
+    project_runs_with_fonts(inlines, metrics, colors, None)
+}
+
+pub(crate) fn project_runs_with_fonts(
+    inlines: &[ImportedInlineNode],
+    metrics: Option<&ResolvedParagraphSizes>,
+    colors: Option<&mut Vec<ColorSpan>>,
+    run_fonts: Option<&[Option<String>]>,
+) -> Result<(String, Option<ParagraphSize>), String> {
     project_body_runs(
         inlines,
         metrics,
@@ -1350,7 +1363,10 @@ pub(crate) fn project_runs(
         None,
         None,
         &[],
-        RunPolicy::default(),
+        RunPolicy {
+            run_fonts,
+            ..RunPolicy::default()
+        },
     )
 }
 
