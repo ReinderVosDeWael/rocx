@@ -232,6 +232,7 @@ impl ExperimentalLayoutSession {
     }
 
     /// Open ordinary body paragraphs across NextPage sections with the session's named faces.
+    /// Guarded inherited spacing applies only to the body.
     /// Read-only header/footer variants must resolve to the primary face.
     #[wasm_bindgen(js_name = openDirectFontSectionPages)]
     pub fn open_direct_font_section_pages(

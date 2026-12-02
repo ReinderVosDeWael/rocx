@@ -695,6 +695,22 @@ installed CPython 3.15.2 story geometry, diagnostics and preview bytes.
 Both independent fixtures and the preview passed Transitional schema and
 OPC validation; the preview changed only `word/document.xml`.
 
+On exact #150 `eeb5568`, the [#44/#48 spacing follow-up](CATALOG-LAYOUT-AUDIT.md#named-inherited-body-spacing-checkpoint-4448)
+reuses #147 effective spacing in the named sectioned body. It keeps the
+two face slots' natural advance separate and preserves scalar hits. Margin
+ink stays out of body hits; active inherited spacing from defaults or
+selected styles rejects even in dormant stories. A neighboring body edit
+preserves the original style, story and relationship payloads. The five
+unchanged catalogs now reach `styles: unsupported inherited run property
+w:szCs` in the named opener; the sized opener still stops at inherited
+`w:rFonts`. Keep theme fonts, richer stories and automatic gaps open.
+Local checks passed: 135 core bridge-enabled tests, 254 layout and renderer
+tests, 12 focused Rust 1.88 tests, Clippy, installed CPython 3.15.2
+geometry and preview parity, and 77 Node 26.13.1/Wasm parity cases.
+Independent fixture readback and
+Transitional schema and OPC validation passed for all four inputs and the
+exact cross-host preview.
+
 Forgejo [#13](http://forgejo.home/reinder/rocx/issues/13), on the exact
 `dca9f42` integration base: the untouched single-column export first rejects
 inherited `w:rFonts` in the sized section opener and logical `start` alignment

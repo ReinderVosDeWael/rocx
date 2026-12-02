@@ -204,7 +204,7 @@ python3 -B tools/probe_catalog_fonts.py /path/to/catalog-downloads
 
 The probe needs `python-docx` and prints the relationship-resolved physical
 story references as well as both native diagnostics. It writes no packages.
-The current version expects the named-face diagnostic from the next
+The current version expects the named-face diagnostic from the latest
 checkpoint below.
 As separate controls, the checked-in Writer-derived literal DejaVu Sans probe
 (`writer-inherited-fonts.docx`) still opens in the named-face section profile
@@ -253,6 +253,28 @@ style guard was relaxed, and none of the untouched archives published
 geometry or paint. Alternate story faces, the original story contents,
 inherited automatic spacing in the named-face profile, and theme
 resolution remain outside this result.
+
+## Named inherited body spacing checkpoint (#44/#48)
+
+On exact #150 `eeb5568`, the named sectioned opener gains the guarded #147
+body spacing cascade. A style-only control verifies natural advances of
+894 (primary) and 1046 (alternate) layout units, different automatic row
+advances, pagination from three to four sheets, and unchanged header and
+footer geometry. A complete direct 1× pair and zero gaps reset the
+alternate empty row without changing its face. Active spacing inherited
+by a story from document defaults, or by a dormant footer from a selected
+style, still rejects. Story tabs and automatic before/after gaps are not
+admitted.
+
+Native Rust, installed CPython 3.15.2, and Node 26.13.1/Wasm agree that
+the five untouched archives now first reject
+`styles: unsupported inherited run property w:szCs` in the named opener.
+The run-property whitelist checks presence of unsupported child elements
+before validating the attributes of an allowed `w:rFonts` element; this
+new first error does not indicate any theme-font support. The sized
+opening still first rejects `styles: unsupported inherited run property
+w:rFonts`. None of the archives published geometry or paint, and the
+five SHA-256 values above are unchanged.
 
 ## Reproduce
 

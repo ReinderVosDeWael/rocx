@@ -115,6 +115,28 @@ fn document_and_based_on_spacing_reserve_rows_without_changing_scalar_hits() {
 }
 
 #[test]
+fn named_primary_geometry_matches_sized_spacing_with_document_defaults() {
+    let mut named = LayoutSession::with_direct_fonts(
+        "Layout Primary".into(),
+        FONT.to_vec(),
+        "Layout Alternate".into(),
+        include_bytes!("fonts/NotoSans-subset.ttf").to_vec(),
+        768,
+    )
+    .unwrap();
+    let mut sized = new_session();
+    for input in [CONTROL, SOURCE] {
+        let a = sized.open_sized_section_pages(input).unwrap();
+        let b = named.open_direct_font_section_pages(input).unwrap();
+        assert_eq!(a.geometry().rows, b.geometry().rows);
+        assert_eq!(
+            a.geometry().layout.paragraphs,
+            b.geometry().layout.paragraphs
+        );
+    }
+}
+
+#[test]
 fn inherited_spacing_does_not_compose_with_keep_or_justification() {
     let doc = ImportedDocument::open(SOURCE).unwrap();
     let BodyBlock::Paragraph(paragraph) = &doc.body()[0] else {
