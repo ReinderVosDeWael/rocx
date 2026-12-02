@@ -204,6 +204,19 @@ pair checks physical placement, body-only hits, and a one-unit clipping
 boundary; a separate one-unit pagination test checks warm/cold equality.
 The native layout suite and independent Transitional schema and OPC
 validation of both fixtures passed locally.
+The next #50 slice admits direct left, center, and right alignment of
+rectangular fixed-grid tables with whole, content-sized rows. Alignment
+translates the row, cell, and text origins within the owning section's body
+width without changing cell wrapping, pagination, or body hits. Alignment
+with spans, repeated headers, split rows, and explicit row heights remains
+guarded. This is a geometry slice; it does not change renderer support.
+The independent fixture set verifies odd-unit centering, asymmetric page
+margins, alignment-only cache invalidation, and rejection of an otherwise
+eligible row with an explicit height. The four packages pass Transitional
+schema and OPC validation. Native tests cover cold/warm equality and the
+61-case Node/Wasm suite and the installed CPython 3.15 consumer match
+native placement, diagnostics, and preview bytes. Independent Python
+readback confirms the preview retains table markup and all non-main parts.
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
