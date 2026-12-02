@@ -7,14 +7,14 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
-/// One trailing body reference and its unformatted note story.
+/// One trailing body reference and its unformatted note paragraphs.
 #[derive(Debug)]
 pub struct ResolvedFootnote {
     pub body_index: usize,
     pub inline_index: usize,
     pub source_id: String,
     pub part_name: String,
-    pub text: String,
+    pub paragraphs: Vec<String>,
     pub number: u32,
     pub format: NoteNumberFormat,
 }
@@ -91,13 +91,13 @@ pub(super) fn resolve(doc: &ImportedDocument, body: &Node) -> Result<Vec<Resolve
             .remove(&source_id.parse::<u32>().expect("checked ID"))
             .filter(|note| note.get("w:id") == Some(source_id))
             .ok_or_else(|| unsupported("missing or repeated guarded footnote reference"))?;
-        let text = note_text(note).map_err(|error| unsupported(&error))?;
+        let paragraphs = note_paragraphs(note).map_err(|error| unsupported(&error))?;
         resolved.push(ResolvedFootnote {
             body_index,
             inline_index,
             source_id: source_id.into(),
             part_name: entry.part_name.clone(),
-            text,
+            paragraphs,
             number: start + index as u32,
             format,
         });
@@ -176,28 +176,42 @@ fn notes_by_id(root: &Node) -> std::result::Result<BTreeMap<u32, &Node>, String>
     Ok(notes)
 }
 
-fn note_text(note: &Node) -> std::result::Result<String, String> {
-    let only = |node: &Node| node.elements().count() == 1;
+fn note_paragraphs(note: &Node) -> std::result::Result<Vec<String>, String> {
     attrs(note, &["w:id", "w:type"])?;
     content(note, Children::Elements)?;
-    let paragraph = note
-        .child("w:p")
-        .filter(|_| only(note))
-        .ok_or("expected a single footnote paragraph")?;
+    let mut paragraphs = Vec::new();
+    for paragraph in note.elements() {
+        if paragraph.name != "w:p" {
+            return Err("expected only direct paragraphs in a footnote".into());
+        }
+        if paragraphs.len() == 8 {
+            return Err("at most eight paragraphs per footnote are supported".into());
+        }
+        paragraphs.push(note_paragraph_text(paragraph, paragraphs.is_empty())?);
+    }
+    if paragraphs.is_empty() {
+        return Err("expected at least one footnote paragraph".into());
+    }
+    Ok(paragraphs)
+}
+
+fn note_paragraph_text(paragraph: &Node, first: bool) -> std::result::Result<String, String> {
     attrs(paragraph, &[])?;
     content(paragraph, Children::Elements)?;
     let mut runs = paragraph.elements();
-    let mark = runs
-        .next()
-        .filter(|node| node.name == "w:r" && only(node))
-        .ok_or("missing leading footnote mark")?;
-    attrs(mark, RUN_IDS)?;
-    content(mark, Children::Elements)?;
-    let mark = mark
-        .child("w:footnoteRef")
-        .ok_or("missing leading footnote mark")?;
-    attrs(mark, &[])?;
-    content(mark, Children::Empty)?;
+    if first {
+        let mark = runs
+            .next()
+            .filter(|node| node.name == "w:r" && node.elements().count() == 1)
+            .ok_or("missing leading footnote mark")?;
+        attrs(mark, RUN_IDS)?;
+        content(mark, Children::Elements)?;
+        let mark = mark
+            .child("w:footnoteRef")
+            .ok_or("missing leading footnote mark")?;
+        attrs(mark, &[])?;
+        content(mark, Children::Empty)?;
+    }
     let mut text = String::new();
     for child in runs {
         if child.name != "w:r" || !child.elements().all(|leaf| leaf.name == "w:t") {
@@ -279,6 +293,51 @@ mod tests {
         assert_eq!(notes_by_id(&ordinary).unwrap().len(), 2);
         assert!(notes_by_id(&parse("<w:footnote w:id='2'/><w:footnote w:id='02'/>")).is_err());
         assert!(notes_by_id(&parse("<w:footnote w:id='2' w:type='separator'/>")).is_err());
+    }
+
+    #[test]
+    fn footnote_paragraphs_allow_only_plain_text_after_the_initial_mark() {
+        let parse = |body: &str| {
+            Node::parse(
+                format!(
+                    "<w:footnote xmlns:w='{}' w:id='1'>{body}</w:footnote>",
+                    crate::xml::W
+                )
+                .as_bytes(),
+            )
+            .unwrap()
+        };
+        let first = "<w:p><w:r><w:footnoteRef/></w:r><w:r><w:t>A</w:t></w:r></w:p>";
+        let second = "<w:p><w:r><w:t>B</w:t></w:r><w:r><w:t>C</w:t></w:r></w:p>";
+        assert_eq!(
+            note_paragraphs(&parse(&format!("{first}{second}"))).unwrap(),
+            ["A", "BC"]
+        );
+        assert!(note_paragraphs(&parse(second)).is_err());
+        for invalid in [
+            first,
+            "<w:p/>",
+            "<w:p><w:pPr/><w:r><w:t>B</w:t></w:r></w:p>",
+            "<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>B</w:t></w:r></w:p>",
+            "<w:p><w:r><w:drawing/></w:r></w:p>",
+            "<w:tbl/>",
+        ] {
+            assert!(
+                note_paragraphs(&parse(&format!("{first}{invalid}"))).is_err(),
+                "{invalid}"
+            );
+        }
+        assert_eq!(
+            note_paragraphs(&parse(&format!("{first}{}", second.repeat(7))))
+                .unwrap()
+                .len(),
+            8
+        );
+        assert!(
+            note_paragraphs(&parse(&format!("{first}{}", second.repeat(8))))
+                .unwrap_err()
+                .contains("at most eight")
+        );
     }
 
     #[test]

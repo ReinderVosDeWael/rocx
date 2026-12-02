@@ -512,7 +512,7 @@ fn section_borders_preserve_the_body_and_paint_on_the_declared_side() {
 }
 
 #[test]
-fn image_only_sheets_embed_the_original_png_or_jpeg_at_its_declared_extent() {
+fn image_only_sheets_embed_the_original_media_at_its_declared_extent() {
     let mut layout = session();
     let mut painter = PagePainter::default();
     for (bytes, mime, name) in [
@@ -525,6 +525,11 @@ fn image_only_sheets_embed_the_original_png_or_jpeg_at_its_declared_extent() {
             fixture!("physical-inline-jpeg").as_slice(),
             "image/jpeg",
             "word/media/image1.jpg",
+        ),
+        (
+            fixture!("physical-inline-gif").as_slice(),
+            "image/gif",
+            "word/media/image1.gif",
         ),
     ] {
         let opened = layout.open_sized_section_pages(bytes).unwrap();
@@ -733,6 +738,7 @@ fn footnote_markers_and_stories_paint_without_becoming_body_hits() {
         fixture!("physical-multiple-footnotes"),
         fixture!("physical-multiple-footnotes-spill"),
         fixture!("physical-footnote-numbering-upper-roman"),
+        fixture!("physical-footnote-paragraphs"),
     ] {
         let opened = layout.open_sized_section_pages(bytes).unwrap();
         let geometry = opened.geometry();

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { matchesPageSnapshot, PagePresentation, viewportToPage } from "./page-presentation.mjs";
+import {
+  matchesPageSnapshot, PAGE_INK_LIMIT, PagePresentation, viewportPages, viewportToPage,
+} from "./page-presentation.mjs";
 
 const original = { layoutId: 8, revision: 3, pageCount: 2 };
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0H8V8Z"/></svg>';
@@ -131,6 +133,27 @@ test("only failures for the current request surface", async () => {
   assert.equal(await presentation.accept(reply(retry)), false);
   assert.deepEqual(prepared, [old, retry]);
   assert.deepEqual(painted, []);
+});
+
+test("the vertical viewport measures only near a jump in a long mixed-size stack", () => {
+  let reads = 0;
+  const offset = 550_050;
+  const rectAt = (index) => {
+    reads++;
+    const top = Math.floor(index / 2) * 220 + (index % 2 ? 80 : 0) - offset;
+    return { top, bottom: top + (index % 2 ? 130 : 70) };
+  };
+  assert.deepEqual(viewportPages(10_000, rectAt, 90), [5000, 5001, 5002, 4999, 5003, 4998]);
+  assert.ok(reads < 20, `read ${reads} page rectangles`);
+  assert.deepEqual(viewportPages(10_000, rectAt, 4000),
+    Array.from({ length: PAGE_INK_LIMIT }, (_, i) => i + 5000));
+});
+
+test("a page exactly outside the viewport is prefetched, not treated as visible", () => {
+  const rectAt = (page) => ({ top: (page - 3) * 110, bottom: (page - 3) * 110 + 100 });
+  assert.deepEqual(viewportPages(10, rectAt, 110), [3, 4, 2, 5, 1]);
+  assert.deepEqual(viewportPages(10, rectAt, 111), [3, 4, 5, 2, 6, 1]);
+  assert.deepEqual(viewportPages(0, () => assert.fail("empty stack was measured"), 500), []);
 });
 
 test("viewport clicks at 100% and 200% map to the same point after scrolling", () => {

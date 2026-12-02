@@ -1019,12 +1019,19 @@ def check_direct_hyperlinks(session, target):
 def check_inline_images(session, target):
     from docx import Document
 
-    for name in ("png", "png-alternate", "jpeg"):
-        if name == "jpeg":
-            for suffix in ("wrong-mime", "truncated"):
-                invalid = TESTS / "fixtures" / f"physical-inline-jpeg-{suffix}.docx"
-                expected = json.loads(native_output(target, "next_page_sections", invalid, "--diagnostic"))
-                assert str(expect_value_error(session.open_sized_section_pages, invalid.read_bytes())) == expected
+    def picture_markup(element):
+        return (element.tag, dict(element.attrib), (element.text or "").strip(),
+                [picture_markup(child) for child in element])
+
+    controls = {
+        "jpeg": ("wrong-mime", "truncated"),
+        "gif": ("animated", "truncated", "wrong-mime"),
+    }
+    for name in ("png", "png-alternate", "jpeg", "gif"):
+        for suffix in controls.get(name, ()):
+            invalid = TESTS / "fixtures" / f"physical-inline-{name}-{suffix}.docx"
+            expected = json.loads(native_output(target, "next_page_sections", invalid, "--diagnostic"))
+            assert str(expect_value_error(session.open_sized_section_pages, invalid.read_bytes())) == expected
         path = TESTS / "fixtures" / f"physical-inline-{name}.docx"
         source = path.read_bytes()
         opened = session.open_sized_section_pages(source)
@@ -1035,7 +1042,7 @@ def check_inline_images(session, target):
             assert json.loads(snapshot.page_images_json(page)) == output["images"]
             assert json.loads(snapshot.page_json(page)) == output["rows"]
         image, = native[1]["images"]
-        assert image["mime_type"] == ("image/jpeg" if name == "jpeg" else "image/png")
+        assert image["mime_type"] == f"image/{name.split('-')[0]}"
         assert snapshot.page_images_json(3) is None
         assert snapshot.image_png("word/media/absent.png") is None
         assert snapshot.image_bytes("word/media/absent.png") is None
@@ -1048,13 +1055,16 @@ def check_inline_images(session, target):
         assert edited == native_output(target, "next_page_sections", path, "--image-edit")
         doc = Document(BytesIO(edited))
         assert doc.paragraphs[2].text == "Af!ter"
-        assert len(doc.inline_shapes) == 1
+        picture, = doc.inline_shapes
+        assert (picture.width.pt, picture.height.pt) == (40, 34)
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert set(before.namelist()) == set(after.namelist())
             media = before.read(image["part_name"])
             assert snapshot.image_bytes(image["part_name"]) == media == after.read(image["part_name"])
-            assert snapshot.image_png(image["part_name"]) == (None if name == "jpeg" else media)
+            assert snapshot.image_png(image["part_name"]) == (media if name.startswith("png") else None)
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+        original_picture, = Document(BytesIO(source)).inline_shapes
+        assert picture_markup(picture._inline) == picture_markup(original_picture._inline)
 
 
 def check_minimum_line_spacing(session, target):
@@ -1434,8 +1444,12 @@ def check_inline_controls(session, target):
 
 
 def check_direct_footnotes(session, target):
-    for page, suffix in enumerate(("", "-long")):
-        path = TESTS / "fixtures" / f"physical-direct-footnote{suffix}.docx"
+    for name, page, paragraphs in (
+        ("direct-footnote", 0, [0]),
+        ("direct-footnote-long", 1, [0, 0]),
+        ("footnote-paragraphs", 1, [0, 1]),
+    ):
+        path = TESTS / "fixtures" / f"physical-{name}.docx"
         source = path.read_bytes()
         opened = session.open_sized_section_pages(source)
         snapshot = opened.geometry
@@ -1446,8 +1460,10 @@ def check_direct_footnotes(session, target):
         del note["story"]["layout"]["reuse"], expected["story"]["layout"]["reuse"]
         assert note == expected
         assert snapshot.page_footnote_json(snapshot.page_count) is None
-        row = note["story"]["rows"][0]
-        assert snapshot.hit_test(page, row["x"], row["top"]) is None
+        assert [row["paragraph"] for row in note["story"]["rows"]] == paragraphs
+        for row in note["story"]["rows"]:
+            assert snapshot.hit_test(page, row["x"], row["top"]) is None
+        assert snapshot.caret_box(1, 4, downstream=False) is None
         caret = snapshot.caret_box(2, 2, downstream=True)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
         assert edited == native_output(target, "next_page_sections", path, "--footnote-edit")

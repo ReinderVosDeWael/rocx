@@ -5,6 +5,11 @@ import { setImmediate as flush } from "node:timers/promises";
 
 function element() {
   const listeners = new Map();
+  const insert = (parent, node, prepend = false) => {
+    node.parent = parent;
+    if (prepend) parent.children.unshift(node);
+    else parent.children.push(node);
+  };
   return {
     dataset: {},
     attributes: {},
@@ -13,10 +18,19 @@ function element() {
     addEventListener(type, listener) { listeners.set(type, listener); },
     emit(type, event) { listeners.get(type)?.(event && { preventDefault() {}, ...event }); },
     click() { if (!this.disabled) this.emit("click"); },
-    append(...nodes) { this.children.push(...nodes); },
-    prepend(...nodes) { this.children.unshift(...nodes); },
-    remove() {},
-    replaceChildren(...nodes) { this.children = nodes; },
+    append(...nodes) { for (const node of nodes) insert(this, node); },
+    prepend(node) { insert(this, node, true); },
+    remove() {
+      if (this.parent) {
+        this.parent.children = this.parent.children.filter((node) => node !== this);
+        this.parent = undefined;
+      }
+    },
+    replaceChildren(...nodes) {
+      for (const node of this.children) node.parent = undefined;
+      this.children = [];
+      this.append(...nodes);
+    },
     setAttribute(name, value) { this.attributes[name] = String(value); },
     hasPointerCapture() { return false; },
     setPointerCapture() {},
@@ -43,6 +57,7 @@ async function setup(t, {
   const requests = [];
   const downloads = [];
   const decodes = [];
+  const window = { ...element(), innerHeight: 320, scrollY: 0 };
   const worker = element();
   worker.postMessage = (message) => requests.push(message);
   worker.terminate = () => onTerminate(controls.status.textContent);
@@ -59,6 +74,10 @@ async function setup(t, {
       }),
       createElement: (tag) => ({
         ...element(), tag,
+        getBoundingClientRect() {
+          const index = frames().indexOf(this);
+          return { top: index * 216 - window.scrollY, bottom: index * 216 + 200 - window.scrollY };
+        },
         click() { downloads.push(this.href); },
         decode() {
           const deferred = Promise.withResolvers();
@@ -67,6 +86,9 @@ async function setup(t, {
         },
       }),
     },
+    window,
+    requestAnimationFrame: (fn) => queueMicrotask(fn),
+    ResizeObserver: class { observe() {} },
     Worker: class { constructor() { return worker; } },
     ResizeObserver: class { observe() {} },
     DOMPoint: class { matrixTransform() { return { x: 643, y: 640 }; } },
@@ -96,14 +118,14 @@ async function setup(t, {
     glyphSizes: new Int32Array(), rows: new Int32Array(), listLabels: [], tableRows: [], glyphColors: [], linkRects: [], underlines: [],
     images: [], spec: { width: 3203, height: 4608 },
   };
-  const layout = (request, docx, requestId, geometry, page = emptyPage) => reply({
+  const layout = (request, docx, requestId, geometry, page = emptyPage, painter = renderer) => reply({
     type: "layout", id: request.id, revision: request.revision ?? request.id, requestId, geometry,
     pages: Array.from({ length: pageCount }, (_, index) => ({ ...emptyPage, ...page, index })),
-    editable: !!docx, renderer,
+    editable: !!docx, renderer: painter,
     source: docx ? "working-text.docx" : undefined, edition: requestId ? 1 : 0,
   });
   reply({ type: "ready", atlas: { unitsPerEm: 2048, paths: ["M0 0L1 1Z"] } });
-  layout(requests.at(-1));
+  layout(requests.at(-1), false, undefined, undefined, emptyPage, "reference");
   controls.open.click();
   const opened = requests.at(-1);
   assert.equal(opened.docx, true);
@@ -118,7 +140,7 @@ async function setup(t, {
     reply({ ...point, focus: { paragraph: 0, offset: 0 } });
     assert.equal(controls.apply.disabled, false);
   };
-  return { controls, downloads, requests, blobs, reply, layout, pick, opened, emptyPage, root, frames, decodes };
+  return { controls, downloads, requests, blobs, reply, layout, pick, opened, emptyPage, root, frames, decodes, window };
 }
 
 const pageSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100"/></svg>';
@@ -303,6 +325,70 @@ test("a current SVG painter error is visible and does not install fallback ink",
     ["Layout demo error: SVG page 1: UnsupportedLayer: unsupported Header on page 0"]);
   assert.deepEqual(decodes, []);
   assert.deepEqual(frames()[0].children.map(({ tag }) => tag), ["svg"]);
+});
+
+test("a scroll jump bounds the ink pipeline and evicts images without moving hit overlays", async (t) => {
+  const { requests, reply, frames, decodes, window } = await setup(t, { renderer: "svg", pageCount: 128 });
+  const renders = () => requests.filter(({ type }) => type === "render-page");
+  const respond = (request) => reply({ ...request, type: "page-svg", svg: pageSvg });
+  const imageAt = (page) => frames()[page].children.find(({ tag }) => tag === "img");
+  const scrollTo = async (page) => {
+    window.scrollY = page * 216;
+    window.emit("scroll");
+    await flush();
+  };
+
+  const initial = renders();
+  assert.deepEqual(initial.map(({ page }) => page), [0, 1, 2, 3]);
+  const overlay = frames()[0].children[0];
+  respond(initial[0]);
+  const abandoned = decodes[0];
+  for (const page of [16, 40, 24]) {
+    await scrollTo(page);
+    assert.deepEqual(renders(), initial, "abandoned worker replies and decodes still occupy their slots");
+  }
+  for (const request of initial.slice(1)) respond(request);
+  await flush();
+  assert.equal(decodes.length, 1, "off-window SVG replies never started decoding");
+  assert.deepEqual(renders().slice(4).map(({ page }) => page), [24, 25, 26]);
+  abandoned.resolve();
+  await flush();
+  assert.equal(imageAt(0), undefined, "abandoned decode did not publish");
+  assert.deepEqual(renders().slice(4).map(({ page }) => page), [24, 25, 26, 23]);
+
+  const paint = async (request) => {
+    const before = decodes.length;
+    respond(request);
+    if (decodes.length > before) decodes.at(-1).resolve();
+    await flush();
+  };
+  for (let i = 4; i < renders().length; i++) await paint(renders()[i]);
+  assert.deepEqual(renders().slice(4).map(({ page }) => page), [24, 25, 26, 23, 27, 22]);
+  const settled = renders().length;
+  const retained = imageAt(25);
+  assert.ok(retained);
+  assert.equal(frames().filter(({ children }) => children.some(({ tag }) => tag === "img")).length, 6);
+  await scrollTo(25);
+  assert.equal(imageAt(25), retained);
+  assert.equal(imageAt(22), undefined);
+
+  // When a tall viewport contains >8 visible pages, the same ceiling applies.
+  window.innerHeight = 5000;
+  window.emit("resize");
+  await flush();
+  for (let i = settled; i < renders().length; i++) await paint(renders()[i]);
+  assert.deepEqual(frames().flatMap((_, page) => imageAt(page) ? [page] : []), [25, 26, 27, 28, 29, 30, 31, 32]);
+
+  await scrollTo(0);
+  assert.equal(imageAt(25), undefined);
+  assert.equal(frames().length, 128);
+  assert.equal(frames()[0].children[0], overlay, "the original hit overlay remains in place");
+  const revisited = renders().findLast(({ page }) => page === 0);
+  assert.notEqual(revisited.id, initial[0].id);
+  respond(initial[0]);
+  assert.equal(imageAt(0), undefined);
+  await paint(revisited);
+  assert.ok(imageAt(0));
 });
 
 test("the same outline is painted at each glyph's resolved size", async (t) => {

@@ -501,6 +501,9 @@ fn footnote_fixture(font: Vec<u8>, font_size: i32) -> Value {
         &include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-direct-footnote-long.docx"
         )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-footnote-paragraphs.docx"
+        )[..],
     ];
     footnote_revisions(font, font_size, &sources)
 }
@@ -762,12 +765,32 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let truncated = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-inline-jpeg-truncated.docx"
     );
+    let gif = include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-inline-gif.docx");
+    let gif_animated = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-gif-animated.docx"
+    );
+    let gif_truncated = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-gif-truncated.docx"
+    );
+    let gif_wrong_mime = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-gif-wrong-mime.docx"
+    );
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let first = session.open_sized_section_pages(original).unwrap();
     let second = session.open_sized_section_pages(alternate).unwrap();
     let jpeg_errors = [wrong_mime.as_slice(), truncated.as_slice()]
         .map(|input| session.open_sized_section_pages(input).err().unwrap());
     let jpeg = session.open_sized_section_pages(jpeg).unwrap();
+    let gif_errors = [
+        gif_animated.as_slice(),
+        gif_truncated.as_slice(),
+        gif_wrong_mime.as_slice(),
+    ]
+    .map(|input| session.open_sized_section_pages(input).err().unwrap());
+    let gif = session.open_sized_section_pages(gif).unwrap();
+    let gif_svg = rocx_render::PagePainter::default()
+        .paint_page_svg(&session, gif.geometry(), 1)
+        .unwrap();
     let describe = |geometry: &PhysicalSnapshot| {
         let pages: Vec<_> = (0..geometry.rows.len())
             .map(|page| geometry.page_images(page).unwrap())
@@ -792,7 +815,8 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
             .unwrap()
     };
     json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": edit(&first),
-        "jpeg": describe(jpeg.geometry()), "jpegErrors": jpeg_errors, "jpegExport": edit(&jpeg)})
+        "jpeg": describe(jpeg.geometry()), "jpegErrors": jpeg_errors, "jpegExport": edit(&jpeg),
+        "gif": describe(gif.geometry()), "gifErrors": gif_errors, "gifExport": edit(&gif), "gifSvg": gif_svg})
 }
 
 fn hyperlink_fixture(font: Vec<u8>, font_size: i32) -> Value {

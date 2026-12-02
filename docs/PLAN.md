@@ -208,6 +208,18 @@ control, and matched revision 4's DOM ink and caret in 20 ms. It recorded
 zero presentation samples; physical-display and OS IME qualification
 remain open.
 
+## Browser viewport scheduling (Forgejo #66)
+
+The [#66](http://forgejo.home/reinder/rocx/issues/66) viewport slice schedules
+Wasm SVG ink for the visible page range plus neighbors, with at most eight
+mounted images and four worker/decode requests. Eviction preserves page
+dimensions and selection overlays. The scheduler drops stale replies and
+decodes across scroll, edit, and reopen; it does not virtualize the
+underlying layout or the reference painter. On the combined #120 base
+(`db8ccf6`), keep the native control tied to the caret even when the page's
+ink is evicted. Keep browser memory measurement and accessible text as
+separate, unevidenced gates.
+
 ## Interactive working text (#98, landed)
 
 The [follow-up](https://github.com/ReinderVosDeWael/rocx/issues/98) separates
@@ -332,7 +344,13 @@ reuses the PNG geometry for a single embedded image in a body paragraph.
 Validate matching MIME and bounded sequential grayscale/RGB JPEGs, publish
 original bytes as separate paint, and preserve media through neighboring
 text edits. Floating positions, progressive/CMYK JPEGs and additional
-formats are outside this slice.
+formats are outside the JPEG slice. The next #55 increment admits static,
+opaque, full-canvas GIFs with a global palette and no extensions, using the
+same atomic geometry and original bytes. Animated and malformed GIFs remain
+diagnosed before geometry or paint; crop, transforms, BMP/TIFF and floating
+objects remain open. Independent package/schema readback, Rust, installed
+Python and Node/Wasm agree on the fixture and diagnostics. Chromium decoded
+the shared SVG at its declared extent and found no picture text hit.
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
 reserves additional row space without rewrapping or enlarging text hit boxes
 ([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).
@@ -390,8 +408,15 @@ parity cases, installed Python, and Firefox passed locally
 starts with authored continuous footnote starts and decimal/Roman labels
 in existing page-bottom bands. Settings-only fixtures cover a changed
 reservation that moves the second note and its reference, and a case
-change that reuses both pages. Endnote flow and other restart modes remain
-open.
+change that reuses both pages. A follow-up admits up to eight plain direct
+paragraphs per ordinary footnote, in one unsplittable band. The independent
+source pair moves the reference with the taller band, and an oversized
+counterpart remains rejected. Focused native layout, bridge and shared SVG
+tests passed, including exact fit and a one-unit spill. The new packages and a
+neighboring edit passed Transitional schema and OPC validation; the edit
+changed only `word/document.xml`. Installed Python and Wasm qualification
+of the new fixture is pending. Rich formatting, continuation, endnote
+flow, placement and other restart modes remain open.
 [Direct Roman list labels (#150)](https://github.com/ReinderVosDeWael/rocx/issues/150)
 extend the fixed-gutter list profile without changing body scalar positions.
 Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed

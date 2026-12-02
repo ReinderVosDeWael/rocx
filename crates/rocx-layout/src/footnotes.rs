@@ -49,11 +49,9 @@ impl LayoutSession {
         spec.space_before = 0;
         spec.space_after = 0;
         let marker_size = ((i64::from(body_size) * 2) / 3).max(1) as i32;
-        let sizes = |default| {
-            [ParagraphSize {
-                default,
-                spans: Vec::new(),
-            }]
+        let size = |default| ParagraphSize {
+            default,
+            spans: Vec::new(),
         };
         let label = match note.format {
             NoteNumberFormat::Decimal => note.number.to_string(),
@@ -79,7 +77,7 @@ impl LayoutSession {
             .layout_story_band(
                 std::slice::from_ref(&label),
                 &style,
-                &sizes(marker_size),
+                &[size(marker_size)],
                 PageSpec {
                     left: marker_left,
                     ..spec
@@ -91,8 +89,13 @@ impl LayoutSession {
         if marker.len() != 1 {
             return Err("footnote marker does not fit the body row".into());
         }
-        let (layout, rows) =
-            self.layout_story_band(&[label + &note.text], &style, &sizes(self.size), spec, true)?;
+        let mut text = note.paragraphs.clone();
+        text.first_mut()
+            .ok_or("footnote must contain a paragraph")?
+            .insert_str(0, &label);
+        let styles = vec![FlowStyle::default(); text.len()];
+        let sizes = vec![size(self.size); text.len()];
+        let (layout, rows) = self.layout_story_band(&text, &styles, &sizes, spec, true)?;
         let reserve = rows.last().unwrap().bottom - rows[0].top;
         // A small gap separates body text and the unadorned note band.
         let reserve = reserve
