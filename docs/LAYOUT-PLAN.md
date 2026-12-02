@@ -486,6 +486,14 @@ direct minimum and the font row's natural height. Retain baseline and
 caret bounds from the font; use the reserved height throughout page fit,
 keep rules, widow/orphan checks, and cache lookahead.
 
+For [Forgejo #44](http://forgejo.home/reinder/rocx/issues/44), admit explicit
+direct `auto` values at or above 240 in the single-section sized profile.
+Scale the pinned natural line advance once, keeping the original hit box
+and line wrapping; the additional height goes into the row reservation.
+Keep the multiplier in physical placement state, not in shape or wrap
+keys, and normalize 240 to the unchanged single-line style. Do not infer
+an omitted rule or admit inherited or clipping line spacing in this slice.
+
 For [#137](https://github.com/ReinderVosDeWael/rocx/issues/137), emit
 solid direct single underlines as separate per-page paint. Use the pinned
 font's underline position and thickness scaled to the run size, and the

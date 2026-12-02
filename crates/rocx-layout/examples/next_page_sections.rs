@@ -1,7 +1,7 @@
 //! Describe a NextPage fixture or export the later-section test insertion.
 use std::io::{self, Write};
 
-use rocx_layout::{Affinity, LayoutSession, StoryKind, TextPoint};
+use rocx_layout::{Affinity, LayoutSession, PhysicalSnapshot, StoryKind, TextPoint};
 use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -9,15 +9,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let usage = concat!(
         "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--bookmark-links",
         "|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit",
-        "|--spacing-edit|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
+        "|--spacing-edit|--auto-spacing|--auto-spacing-edit|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
         "|--bookmark-link-edit|--underline-edit|--tab-edit|--field-edit|--revision-edit",
         "|--control-edit|--inline-break-edit|--justify-edit|--keep-oversized]"
     );
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
     let mut insert = "!";
-    let edit = match args.next() {
+    let mode = args.next();
+    let single_section = mode
+        .as_ref()
+        .is_some_and(|mode| mode == "--auto-spacing" || mode == "--auto-spacing-edit");
+    let edit = match mode {
         None => None,
+        Some(mode) if mode == "--auto-spacing" && args.next().is_none() => None,
         Some(mode) if mode == "--diagnostic" && args.next().is_none() => {
             let error = LayoutSession::new(font, 768)?
                 .open_sized_section_pages(&input)
@@ -67,6 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 || mode == "--image-edit"
                 || mode == "--spacing-edit"
                 || mode == "--bookmark-link-edit"
+                || mode == "--auto-spacing-edit"
                 || mode == "--footnote-edit")
                 && args.next().is_none() =>
         {
@@ -110,15 +116,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => return Err(usage.into()),
     };
-    let source = LayoutSession::new(font, 768)?.open_sized_section_pages(&input)?;
-    let geometry = source.geometry();
+    let mut session = LayoutSession::new(font, 768)?;
+    if single_section {
+        let source = session.open_sized_pages(&input)?;
+        return write_output(source.geometry(), edit, |page, x, y| {
+            source.preview_insert(page, x, y, insert)
+        });
+    }
+    let source = session.open_sized_section_pages(&input)?;
+    write_output(source.geometry(), edit, |page, x, y| {
+        source.preview_insert(page, x, y, insert)
+    })
+}
+
+fn write_output(
+    geometry: &PhysicalSnapshot,
+    edit: Option<TextPoint>,
+    preview: impl FnOnce(usize, i32, i32) -> Result<Vec<u8>, String>,
+) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(point) = edit {
         let caret = geometry
             .caret_box(point, Affinity::Downstream)
-            .ok_or("expected the fixture's later-section caret")?;
+            .ok_or("expected the fixture's edit caret")?;
         io::stdout()
             .lock()
-            .write_all(&source.preview_insert(caret.page, caret.x, caret.top, insert)?)?;
+            .write_all(&preview(caret.page, caret.x, caret.top)?)?;
     } else {
         let pages: Vec<_> = geometry
             .rows

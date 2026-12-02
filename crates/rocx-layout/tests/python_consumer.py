@@ -162,6 +162,7 @@ def check(args, target):
         check_inline_images(session, target)
         check_sectioned_rejection(session, target, TESTS / "fixtures/physical-inline-ellipse.docx")
         check_minimum_line_spacing(session, target)
+        check_auto_line_spacing(target)
         check_direct_underlines(session, target)
         check_direct_left_tabs(session, target)
         check_aligned_tabs(target)
@@ -1121,6 +1122,40 @@ def check_minimum_line_spacing(session, target):
     formatting = Document(BytesIO(edited)).paragraphs[1].paragraph_format
     assert formatting.line_spacing_rule == WD_LINE_SPACING.AT_LEAST
     assert formatting.line_spacing.pt == 20
+
+
+def check_auto_line_spacing(target):
+    from docx import Document
+    from docx.enum.text import WD_LINE_SPACING
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    for suffix, expected in [("single", [3, 1]), ("multiple", [2, 2])]:
+        path = TESTS / "fixtures" / f"physical-auto-line-spacing-{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path, "--auto-spacing"))
+        assert snapshot.page_count == len(native) == 2
+        assert [len(page["rows"]) for page in native] == expected
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+    assert snapshot.reuse[1:] == (3, 0)
+    assert session.open_sized_pages(data).geometry.reuse[2] == 2
+    beta = snapshot.caret_box(1, 6, downstream=True)
+    after = snapshot.caret_box(2, 2, downstream=True)
+    assert (beta.page, beta.bottom - beta.top, after.top - beta.top) == (1, 894, 1118)
+    assert snapshot.hit_test(1, beta.x, beta.top) == (1, 6)
+    assert snapshot.hit_test(1, beta.x, beta.bottom + 1) is None
+    edited = opened.preview_insert(after.page, after.x, after.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--auto-spacing-edit")
+    readback = Document(BytesIO(edited))
+    assert [p.text for p in readback.paragraphs] == ["Before", "Alpha\nBeta", "Af!ter"]
+    assert readback.paragraphs[1].paragraph_format.line_spacing_rule == WD_LINE_SPACING.MULTIPLE
+    assert readback.paragraphs[1].paragraph_format.line_spacing == 1.25
+    with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+        assert set(before.namelist()) == set(after.namelist())
+        assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+    check_sectioned_rejection(session, target, path)
 
 
 def check_direct_underlines(session, target):

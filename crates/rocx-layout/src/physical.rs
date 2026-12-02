@@ -527,10 +527,21 @@ impl RowMetrics {
     }
 
     fn row(&mut self, style: FlowStyle, index: usize, line: &Line) -> Result<Metrics, String> {
-        Ok(Metrics {
-            minimum: i64::from(style.line_minimum),
-            ..self.get(style.row_size(index, line))?
-        })
+        let natural = self.get(style.row_size(index, line))?;
+        let mut minimum = i64::from(style.line_minimum);
+        if let Some(multiplier) = style.line_multiplier {
+            // Scale the single-line advance, including internal font leading.
+            // Keep the original leading between rows; the extra space belongs
+            // to this row's reservation, not its baseline or hit box.
+            let stride = i128::from(natural.height() + natural.gap);
+            let scaled = (stride * i128::from(multiplier) + 120) / 240;
+            let height = scaled - i128::from(natural.gap);
+            minimum = i64::from(
+                i32::try_from(height)
+                    .map_err(|_| "paragraph auto line height exceeds layout range")?,
+            );
+        }
+        Ok(Metrics { minimum, ..natural })
     }
 }
 
@@ -2354,6 +2365,32 @@ mod tests {
         let warm = layout(&mut session);
         assert_eq!(warm.layout.reuse.page_hits, 2);
         assert_eq!(warm.table_rows, cold.table_rows);
+    }
+
+    #[test]
+    fn auto_line_spacing_scales_natural_leading_once_and_respects_exact_fit() {
+        let style = FlowStyle {
+            line_multiplier: Some(300),
+            ..FlowStyle::default()
+        };
+        let mut session = session_with_leading();
+        let text = input(&["A\nB"]);
+        let stride = ((ROW_HEIGHT + LEADING) * 300 + 120) / 240;
+        let height = 2 * stride - LEADING;
+        let exact = session
+            .layout_sized_pages(&text, spec(height), &[style], &[uniform_size(SIZE)])
+            .unwrap();
+        assert_eq!(exact.rows.len(), 1);
+        let [first, second] = exact.rows[0].as_slice() else {
+            panic!("expected two rows on the first page");
+        };
+        assert_eq!(second.top - first.top, stride);
+        assert_eq!(second.bottom - second.top, ROW_HEIGHT);
+        let spill = session
+            .layout_sized_pages(&text, spec(height - 1), &[style], &[uniform_size(SIZE)])
+            .unwrap();
+        assert_eq!(spill.rows.len(), 2);
+        assert_eq!(spill.layout.reuse.line_hits, 1);
     }
 
     #[test]

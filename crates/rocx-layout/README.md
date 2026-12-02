@@ -484,7 +484,15 @@ the rule. Inherited and implicit widow control are not resolved.
 
 An explicit positive `atLeast` paragraph line spacing reserves a
 minimum row height for pagination without enlarging caret or hit boxes.
-Exact and automatic line spacing are not supported by this profile.
+The single-section sized profile also accepts explicit direct `auto` spacing
+with an integer `w:line` of at least 240 (1×). Use Rust and Python
+`open_sized_pages` / `open_sized_working_pages` or JavaScript `openSizedPages`
+/ `openSizedWorkingPages`. The pinned font's natural line advance, including
+leading, is multiplied by `w:line / 240` and rounded to the nearest layout unit.
+Extra height is reserved below the original caret box. Explicit 1× is
+geometry-equivalent to no line-height request. This does not resolve inherited
+spacing, implicit rules, exact spacing, or multipliers below 1×. The plain,
+direct-font, and sectioned profiles do not gain this feature.
 
 The initial profile shapes Latin text, supported combining accents and selected
 punctuation and emoji with face 0 of the supplied font. Unsupported characters

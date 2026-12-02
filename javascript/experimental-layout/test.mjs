@@ -980,6 +980,34 @@ test("minimum line spacing reserves space but not extra caret height", async () 
   }
 });
 
+test("automatic line spacing changes physical flow, reuses wraps, and preserves preview bytes", async () => {
+  const [single, multiple] = await Promise.all(["single", "multiple"].map(suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-auto-line-spacing-${suffix}.docx`, import.meta.url))));
+  const native = fixture.autoLineSpacing;
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [index, data] of [single, multiple, multiple].entries()) {
+      const opened = session.openSizedPages(data);
+      const geometry = opened.geometry();
+      try {
+        checkPhysical(geometry, native.snapshots[index], index + 1);
+        if (index === 1) {
+          const after = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+          assert.deepEqual([...opened.previewInsert(after.page, after.x, after.top, "!")], native.export);
+          assert.equal(geometry.reuse.lineHits, 3);
+          assert.equal(geometry.reuse.pageHits, 0);
+        }
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    assert.throws(() => session.openSizedSectionPages(multiple), { message: native.rejected });
+  } finally {
+    session.free();
+  }
+});
+
 test("inline PNG, JPEG and static GIF paint use original package bytes without invalidating placement", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

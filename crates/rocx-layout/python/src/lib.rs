@@ -163,7 +163,8 @@ impl Session {
             .map(Opened)
             .map_err(PyValueError::new_err)
     }
-    /// Open a DOCX with resolved font sizes.
+    /// Open a DOCX with resolved font sizes and explicit direct automatic
+    /// line spacing of at least one single line.
     fn open_sized_pages(&mut self, docx: &[u8]) -> PyResult<Opened> {
         self.0
             .open_sized_pages(docx)

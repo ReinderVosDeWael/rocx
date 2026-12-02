@@ -100,6 +100,11 @@ uses the same placement and original-byte paint layer. See the [layout API
 spellings](../crates/rocx-layout/README.md) for Rust, Python and JavaScript.
 The minimum-line-spacing fixture reserves more physical row space
 without changing glyph wraps or caret bounds.
+The [direct automatic line-spacing fixtures](../crates/rocx-layout/tests/fixtures/auto-line-spacing.md)
+isolate the multiplier used by the catalog's `Multiple` and legacy
+`line_spacing` examples. Rust and Python `open_sized_pages` and JavaScript
+`openSizedPages` compare wrapping, pagination, caret hits, and preview bytes
+at 1× and 1.25×. This does not admit the full headings or defaults catalog.
 The direct single-underline fixtures compare paint-only revisions with
 the same wraps, pagination, and body scalar geometry.
 The explicit left-tab fixtures compare selectable, glyphless advances
