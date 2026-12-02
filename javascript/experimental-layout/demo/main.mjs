@@ -121,7 +121,7 @@ function paintTableRows(tableRows, paintGlyph) {
 }
 
 function imageDataUrl({ mimeType, bytes }) {
-  if (mimeType !== "image/png" && mimeType !== "image/jpeg") {
+  if (!["image/png", "image/jpeg", "image/gif"].includes(mimeType)) {
     throw new Error("unexpected inline image media type");
   }
   // The worker supplies only validated internal media. Bound each argument list

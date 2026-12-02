@@ -230,7 +230,13 @@ reuses the PNG geometry for a single embedded image in a body paragraph.
 Validate matching MIME and bounded sequential grayscale/RGB JPEGs, publish
 original bytes as separate paint, and preserve media through neighboring
 text edits. Floating positions, progressive/CMYK JPEGs and additional
-formats are outside this slice.
+formats are outside the JPEG slice. The next #55 increment admits static,
+opaque, full-canvas GIFs with a global palette and no extensions, using the
+same atomic geometry and original bytes. Animated and malformed GIFs remain
+diagnosed before geometry or paint; crop, transforms, BMP/TIFF and floating
+objects remain open. Independent package/schema readback, Rust, installed
+Python and Node/Wasm agree on the fixture and diagnostics. Chromium decoded
+the shared SVG at its declared extent and found no picture text hit.
 [Minimum paragraph line spacing (#135)](https://github.com/ReinderVosDeWael/rocx/issues/135)
 reserves additional row space without rewrapping or enlarging text hit boxes
 ([PR #138](https://github.com/ReinderVosDeWael/rocx/pull/138)).

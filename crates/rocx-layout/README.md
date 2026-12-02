@@ -318,17 +318,22 @@ paragraph is read-only, while previews in other paragraphs retain the pair.
 Collapsed, cross-paragraph, nested, column-scoped and ambiguous bookmarks,
 comment ranges, and internal bookmark hyperlinks remain unsupported.
 
-A body paragraph containing exactly one plain embedded inline PNG or JPEG can
+A body paragraph containing exactly one plain embedded inline PNG, JPEG, or GIF can
 occupy its own extent in the sectioned flow. Image-only sheets have no
 text-position rows. The placement reports page-local coordinates, an internal
 part name and canonical `mime_type`. Paint uses the original media bytes;
 changing the pixels or format without changing the declared extent reuses placement.
 JPEG admission requires a decodable sequential grayscale or RGB stream,
 matching `image/jpeg` content type, and no bytes after the end marker.
-The pixel edges must be 1–4096, encoded
-media is limited to 8 MiB per part and 16 MiB total, and distinct JPEG parts
-share a 32 Mi-pixel validation budget. External, floating, cropped, transformed,
-or mixed text/image content remains outside this profile.
+GIF admission requires matching `image/gif` content type and a decodable
+single opaque, non-interlaced frame covering the canvas, with a global
+palette, default pixel aspect ratio, no extensions, and no bytes after
+the trailer. Animated and other GIF variants are unsupported.
+Pixel dimensions are limited to 1–4096 on each edge. Encoded media is
+limited to 8 MiB per part and 16 MiB total. Within each opening, distinct
+JPEG parts and distinct GIF parts have separate 32 Mi-pixel validation
+budgets. External, floating, cropped, transformed, or mixed text/image
+content remains outside this profile.
 
 Direct single underlines on eligible sectioned body runs use the pinned
 font and run size. Each visible line fragment reports a separate paint

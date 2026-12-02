@@ -859,19 +859,19 @@ test("minimum line spacing reserves space but not extra caret height", async () 
   }
 });
 
-test("inline PNG and JPEG paint use original package bytes without invalidating placement", async () => {
+test("inline PNG, JPEG and static GIF paint use original package bytes without invalidating placement", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];
   const snapshots = [];
   try {
     const imageDocx = (name) => readFile(new URL(
       `../../crates/rocx-layout/tests/fixtures/physical-inline-${name}.docx`, import.meta.url));
-    for (const [index, [key, name]] of [["first", "png"], ["second", "png-alternate"], ["jpeg", "jpeg"]].entries()) {
-      if (key === "jpeg") {
-        for (const [i, suffix] of ["wrong-mime", "truncated"].entries()) {
-          const invalid = await imageDocx(`jpeg-${suffix}`);
-          assert.throws(() => session.openSizedSectionPages(invalid), { message: fixture.images.jpegErrors[i] });
-        }
+    const controls = { jpeg: ["wrong-mime", "truncated"], gif: ["animated", "truncated", "wrong-mime"] };
+    const images = [["first", "png"], ["second", "png-alternate"], ["jpeg", "jpeg"], ["gif", "gif"]];
+    for (const [index, [key, name]] of images.entries()) {
+      for (const [i, suffix] of (controls[key] ?? []).entries()) {
+        const invalid = await imageDocx(`${name}-${suffix}`);
+        assert.throws(() => session.openSizedSectionPages(invalid), { message: fixture.images[`${key}Errors`][i] });
       }
       const docx = await imageDocx(name);
       const source = session.openSizedSectionPages(docx);
@@ -883,23 +883,30 @@ test("inline PNG and JPEG paint use original package bytes without invalidating 
       assert.deepEqual(native.pages.map((_, page) => geometry.pageImages(page)), native.pages);
       const [image] = geometry.pageImages(1);
       assert.deepEqual([...geometry.imageBytes(image.part_name)], native.bytes);
-      assert.equal(image.mime_type, key === "jpeg" ? "image/jpeg" : "image/png");
+      assert.equal(image.mime_type, `image/${name.split("-")[0]}`);
       const png = geometry.imagePng(image.part_name);
-      assert.deepEqual(png && [...png], key === "jpeg" ? undefined : native.bytes);
+      assert.deepEqual(png && [...png], name.startsWith("png") ? native.bytes : undefined);
       assert.equal(geometry.imagePng("word/media/absent.png"), undefined);
       assert.equal(geometry.imageBytes("word/media/absent.png"), undefined);
       assert.equal(geometry.pageImages(3), undefined);
       assert.equal(geometry.hitTest(1, image.x + 10, image.top + 10), undefined);
       assert.throws(() => source.previewInsert(1, image.x + 10, image.top + 10, "!"), /no text at page point/);
     }
-    const [before, after, jpeg] = snapshots;
+    const [before, after, jpeg, gif] = snapshots;
     assert.equal(after.reuse.pageHits, 3);
     assert.equal(jpeg.reuse.pageHits, 3);
+    assert.equal(gif.reuse.pageHits, 3);
     assert.deepEqual(after.pageImages(1), before.pageImages(1));
     const caret = before.caretBox({ paragraph: 2, offset: 2 }, "downstream");
     assert.deepEqual([...opened[0].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images.export);
-    const jpegCaret = jpeg.caretBox({ paragraph: 2, offset: 2 }, "downstream");
-    assert.deepEqual([...opened[2].previewInsert(jpegCaret.page, jpegCaret.x, jpegCaret.top, "!")], fixture.images.jpegExport);
+    for (const [index, key] of [[2, "jpeg"], [3, "gif"]]) {
+      const caret = snapshots[index].caretBox({ paragraph: 2, offset: 2 }, "downstream");
+      assert.deepEqual([...opened[index].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images[`${key}Export`]);
+    }
+    const svg = session.paintPageSvg(gif, 1);
+    assert.equal(svg, fixture.images.gifSvg);
+    const [, payload] = svg.match(/href="data:image\/gif;base64,([^"]+)"/);
+    assert.deepEqual([...Buffer.from(payload, "base64")], fixture.images.gif.bytes);
   } finally {
     snapshots.forEach((geometry) => geometry.free());
     opened.forEach((source) => source.free());

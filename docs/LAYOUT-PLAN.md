@@ -436,7 +436,12 @@ image relationship, matching package MIME and a bounded, decodable JPEG.
 Validate each distinct media part once per opening and retain the original
 payload for MIME-specific paint. The declared extent, not pixel dimensions,
 drives placement. Keep format and media bytes out of placement keys.
-This slice does not qualify floating positions or other image formats.
+The next #55 slice also admits GIF87a/GIF89a with a single opaque,
+non-interlaced frame exactly covering the logical screen, a global palette,
+and no extensions. Validate the palette indices, LZW end code, exact pixel
+count, and trailer before exposing the untouched asset. Keep frame offsets,
+local palettes, transparency, animation, other formats, crop, transforms,
+and floating positions outside the profile.
 
 For [#135](https://github.com/ReinderVosDeWael/rocx/issues/135), support an
 explicit `atLeast` paragraph line height. Reserve the greater of the

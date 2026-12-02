@@ -401,6 +401,7 @@ fn write_images<'a>(
         let mime = match image.mime_type {
             "image/png" => "image/png",
             "image/jpeg" => "image/jpeg",
+            "image/gif" => "image/gif",
             _ => {
                 return Err(RenderError::UnsupportedLayer {
                     page,

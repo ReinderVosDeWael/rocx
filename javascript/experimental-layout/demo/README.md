@@ -7,7 +7,7 @@ same session.
 
 The fixed text, working-text, styled, and multi-section fixtures display
 SVG images painted by Wasm in the worker, including direct run colors and
-solid underlines, guarded page borders, and validated inline PNG/JPEG.
+solid underlines, guarded page borders, and validated inline PNG/JPEG/static GIF.
 The other rich fixtures
 explicitly use the JavaScript reference painter so their layers are not
 silently omitted. A Rust painter failure on the image path is reported rather
@@ -304,8 +304,8 @@ in a separate, pointer-inert layer.
 `pageImages(index)` (`page_images` in Rust; `page_images_json` in Python)
 returns `{ body_index, part_name, mime_type, x, top, width, height }` in
 page-local 1/64 pt. `imageBytes(part_name)` (`image_bytes` in Rust and
-Python) looks up the original embedded PNG or JPEG; JavaScript and Python
+Python) looks up the original embedded PNG, JPEG, or static GIF; JavaScript and Python
 receive copies. `imagePng(part_name)` (`image_png` in Rust and Python)
 still returns bytes only for PNGs. The worker transfers one byte buffer per
-part. The renderer constructs an SVG image data URL using only `image/png`
-or `image/jpeg`; it never fetches the part name or uses it as a URL.
+part. The renderer constructs an SVG image data URL using only `image/png`,
+`image/jpeg`, or `image/gif`; it never fetches the part name or uses it as a URL.
