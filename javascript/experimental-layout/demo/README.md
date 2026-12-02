@@ -17,11 +17,11 @@ separate: hit-testing, caret movement, and selection do not repaint the image.
 To try editing, choose **Open or reset DOCX sample**. Click into the first
 paragraph and type directly on the rendered page. Drag or use Shift with
 an arrow key to select text. Typing or plain-text paste replaces the selection;
-Backspace and Delete remove it, or erase one grapheme at a collapsed caret. Arrow keys
-and Home/End move the caret. You can also use the separate text field and
-**Apply edit**. **Discard
-draft edits** restores the original text in the current opening. **Download
-current DOCX** exports the draft for the revision visible at click time.
+Backspace and Delete remove it, or erase one grapheme at a collapsed caret.
+Arrow keys and Home/End move the caret. You can also use the separate text
+field and **Apply edit**. **Discard draft edits** restores the original text
+in the current opening. **Download current DOCX** exports the draft for the
+revision visible at click time.
 Reopening starts from the original fixture. Only the designated paragraph
 in each editable sample can change. Paste ignores HTML and sends the plain text
 unchanged; the draft rejects unsupported text, including paragraph breaks.
@@ -253,6 +253,56 @@ supported by the fixture's pinned font and layout profile. Select text in the
 editable paragraph, start composition, and check candidate position at the
 rendered caret before committing. Verify one replacement in the download;
 repeat with cancellation and verify an unchanged download.
+
+## Keyboard-to-visible evidence (#64)
+
+While the demo server and GeckoDriver are running, run this separate
+headless diagnostic:
+
+```sh
+node javascript/experimental-layout/demo/keyboard-ink-proxy.mjs http://127.0.0.1:8000/
+```
+
+It inserts `X` after the working-text fixture's emoji with a trusted Firefox
+WebDriver keydown and verifies the resulting trusted `beforeinput` on the
+native control at the caret. Starting from the keydown timestamp, it observes
+the first animation callback where the edited revision, decoded page image
+source, and caret coordinates together match a settled control edit made
+through **Apply edit**. The control verifies that both layers differ from the
+original.
+This is a **browser proxy**: the callback can run before paint, the image
+source is not a displayed pixel, and headless Firefox has no physical
+presentation. The JSON report labels the timing `keydownToMatchingDomMs`;
+the revision accountant must report zero presentation samples.
+
+For an actual display run, collect a continuous, lossless frame stream from
+an accessible display path along with trusted edit inputs and the revisions
+they applied. Keep the fixture, viewport, zoom, scale, and capture geometry
+fixed within each run. Capture settled reference frames for the original
+state and every applied revision, including intermediate revisions that may
+be coalesced during the timed run. Derive separate fingerprints from the
+ink and caret pixels (for example, separate the blue caret stroke from
+neutral ink in a fixed crop of this fixture). Fingerprint each layer
+independently from pixels in the **same frame**, never from the DOM revision,
+decoded image, or a later screenshot. Save the raw recording, reference
+frames and crop settings, clock calibration/uncertainty, input log, and any
+capture drop information alongside the report. Before using results for
+acceptance, check that clock uncertainty and capture cadence are sufficient
+for the chosen latency limit.
+
+The offline [capture adapter](ink-capture.mjs) takes a JSON-compatible
+record with `inputs: [{ session, revision, at }]`,
+`references: [{ session, revision, ink, caret }]`, and
+`frames: [{ session, at, ink, caret }]`. Use an opening-specific `session`
+and one calibrated monotonic millisecond clock for `at`. This adapter
+assumes the trial only changes the opening through the listed applied edits.
+Unknown pixels or signatures shared by more than one revision remain
+unclassified; conflicting layer revisions are counted as mismatches, not
+matching frames. The report separates observed exact revisions, coalesced
+inputs, missing input, and unclassified/stale/mismatched frames. The adapter
+does not acquire frames, digest images, validate capture provenance, or
+select a latency budget. Its Node cases use synthetic signatures and
+cannot substitute for a real display run.
 
 ## Geometry flow
 
