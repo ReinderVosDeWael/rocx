@@ -368,6 +368,25 @@ schema and OPC validation. Native tests cover cold/warm equality and the
 61-case Node/Wasm suite and the installed CPython 3.15 consumer match
 native placement, diagnostics, and preview bytes. Independent Python
 readback confirms the preview retains table markup and all non-main parts.
+The next #50 slice accepts direct table-look switches only in the guarded
+fixed-grid profile, with no selected table style beyond the existing inert
+default. Named styles, settings overrides, and any conditional or base
+style on the default remain guarded. An independent pair matches warm/cold
+geometry, exact SVG and inert cell hits with a horizontal span and repeating
+header; the active first-column style counterpart rejects. Native suites,
+Clippy, Wasm compilation and focused installed CPython 3.15.2 parity passed.
+Independent readback and schema/OPC validation confirm that a neighboring
+edit preserves the whole table XML and all non-main payloads. The untouched
+`header-shared` and `header-local` catalogs now reject missing direct
+`w:tblCellMar`. Do not infer inherited margin, row-property, rich cell text,
+or other catalog support.
+On exact #146 base `f7c7b52`, the 74-case Node 26.13.1/Wasm suite compares
+both fixtures' table rows and four sheets of exact SVG against native, matches
+inert cell hits and the neighboring edit bytes, and rejects the conditional
+counterpart with the same diagnostic. The standalone Node/Wasm renderer
+checks, 59 demo tests, strict TypeScript, and Wasm Clippy also passed.
+The combined tree passed 133 core bridge tests and 247 layout/renderer tests,
+the focused installed Python replay, and repeat schema/OPC and raw XML checks.
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).

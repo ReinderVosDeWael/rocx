@@ -904,6 +904,75 @@ fn tables_paint_only_placed_cell_lines_without_adding_body_offsets() {
 }
 
 #[test]
+fn inert_table_look_matches_control_geometry_ink_and_hits() {
+    let mut layout = session();
+    let mut painter = PagePainter::default();
+    let control = layout
+        .open_sized_section_pages(fixture!("physical-table-look-control"))
+        .unwrap();
+    let bytes = fixture!("physical-table-look-inert");
+    let warm = layout.open_sized_section_pages(bytes).unwrap();
+    let mut cold_layout = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0).unwrap();
+    let cold = cold_layout.open_sized_section_pages(bytes).unwrap();
+    let snapshot = warm.geometry();
+    assert_eq!(snapshot.rows, control.geometry().rows);
+    assert_eq!(snapshot.rows, cold.geometry().rows);
+    assert_eq!(snapshot.rows.len(), 4);
+    assert_eq!(snapshot.layout.reuse.page_hits, 4);
+    let [repeated, spanning] = snapshot.page_table_rows(2).unwrap() else {
+        panic!("expected the repeated header above a horizontally spanned data row");
+    };
+    assert!(repeated.repeated_header);
+    assert!(!spanning.repeated_header);
+    let [merged] = spanning.cells.as_slice() else {
+        panic!("expected a single spanned cell");
+    };
+    assert_eq!(merged.width, 5120);
+
+    for page in 0..snapshot.rows.len() {
+        let rows = snapshot.page_table_rows(page).unwrap();
+        assert_eq!(Some(rows), control.geometry().page_table_rows(page));
+        assert_eq!(Some(rows), cold.geometry().page_table_rows(page));
+        let svg = painter.paint_page_svg(&layout, snapshot, page).unwrap();
+        assert_eq!(
+            svg,
+            painter
+                .paint_page_svg(&layout, control.geometry(), page)
+                .unwrap()
+        );
+        for line in rows.iter().flat_map(|r| &r.cells).flat_map(|c| &c.rows) {
+            assert_eq!(snapshot.hit_test(page, line.x, line.top), None);
+        }
+    }
+    let caret = snapshot
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    assert_eq!(
+        snapshot.hit_test(caret.page, caret.x, caret.top),
+        Some((2, 2))
+    );
+    assert_eq!(
+        warm.preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap(),
+        cold.preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap()
+    );
+    assert_eq!(
+        layout
+            .open_sized_section_pages(fixture!("physical-table-look-conditional"))
+            .err()
+            .unwrap(),
+        "styles: unsupported default table style property w:tblStylePr"
+    );
+}
+
+#[test]
 fn table_layer_keeps_zero_height_continuations_and_precedes_image_ink() {
     let mut layout = session();
     let opened = layout

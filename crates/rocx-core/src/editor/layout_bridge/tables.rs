@@ -128,6 +128,9 @@ pub fn resolve_sectioned_table_flow(
     if !images.is_empty() {
         resolver.verify_image_defaults(styles)?;
     }
+    // Direct w:tblStyle and the settings override are rejected above. A
+    // validated w:tblLook can only select conditions of the effective table
+    // style, and this guard excludes both conditional formatting and bases.
     if !tables.is_empty()
         && let Some(style) = resolver.default_table_style()?
     {
@@ -207,8 +210,9 @@ impl<'a> GuardedTable<'a> {
 
 /// Discover guarded tables in the relationship-selected main story.
 ///
-/// This inspects only direct markup, not inherited formatting, cell sizes
-/// or wrapping. Use [`resolve_sectioned_table_flow`] for guarded sized import.
+/// This inspects only direct markup, not inherited formatting (including
+/// whether table look switches have any effect), cell sizes or wrapping.
+/// Use [`resolve_sectioned_table_flow`] for guarded sized import.
 pub fn fixed_grid_tables(doc: &ImportedDocument) -> Result<Vec<FixedGridTable>> {
     let root = doc.package.word(&doc.main)?;
     let body = root.child("w:body").ok_or_else(missing_body)?;
@@ -282,25 +286,34 @@ pub(super) fn table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
     attrs(props, &[])?;
     content(props, Children::Elements)?;
     let mut properties = props.elements().peekable();
-    let expected =
-        "expected only table width, optional alignment, fixed layout, and explicit cell margins";
-    let width = properties.next().ok_or(expected)?;
+    let width = properties
+        .next()
+        .ok_or("expected an explicit table width")?;
     let width = twips(width, "w:tblW")?;
     let alignment = properties
         .next_if(|property| property.name == "w:jc")
         .map(table_alignment)
         .transpose()?;
-    let layout = properties.next().ok_or(expected)?;
-    let margins = properties.next().ok_or(expected)?;
-    if properties.next().is_some() {
-        return Err(expected.into());
-    }
+    let layout = properties.next().ok_or("expected fixed table layout")?;
     attrs(layout, &["w:type"])?;
     content(layout, Children::Empty)?;
     if layout.name != "w:tblLayout" || layout.get("w:type") != Some("fixed") {
         return Err("expected fixed table layout".into());
     }
-    let margins = cell_margins(margins)?;
+    let margins = properties
+        .next_if(|property| property.name == "w:tblCellMar")
+        .map(cell_margins)
+        .transpose()?;
+    if let Some(look) = properties.next_if(|property| property.name == "w:tblLook") {
+        verify_table_look(look)?;
+    }
+    if let Some(property) = properties.next() {
+        return Err(format!(
+            "unsupported or misplaced table property {}",
+            property.name
+        ));
+    }
+    let margins = margins.ok_or("expected explicit table-wide cell margins (w:tblCellMar)")?;
     attrs(grid, &[])?;
     content(grid, Children::Elements)?;
     let mut columns_twips = Vec::new();
@@ -477,6 +490,60 @@ fn table_alignment(node: &Node) -> Check<TableAlignment> {
         Some("right") => Ok(TableAlignment::Right),
         _ => Err("expected direct w:jc table alignment left, center, or right".into()),
     }
+}
+
+fn verify_table_look(node: &Node) -> Check<()> {
+    const FLAGS: [(&str, u16); 6] = [
+        ("w:firstRow", 0x0020),
+        ("w:lastRow", 0x0040),
+        ("w:firstColumn", 0x0080),
+        ("w:lastColumn", 0x0100),
+        ("w:noHBand", 0x0200),
+        ("w:noVBand", 0x0400),
+    ];
+    let [
+        first_row,
+        last_row,
+        first_col,
+        last_col,
+        no_h_band,
+        no_v_band,
+    ] = FLAGS.map(|(name, _)| name);
+    attrs(
+        node,
+        &[
+            first_row, last_row, first_col, last_col, no_h_band, no_v_band, "w:val",
+        ],
+    )?;
+    content(node, Children::Empty)?;
+    let mask = node
+        .get("w:val")
+        .map(|value| {
+            if value.len() != 4 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("invalid w:tblLook mask");
+            }
+            let mask = u16::from_str_radix(value, 16).map_err(|_| "invalid w:tblLook mask")?;
+            let known = FLAGS.iter().fold(0, |bits, (_, bit)| bits | bit);
+            if mask & !known != 0 {
+                return Err("unsupported bits in w:tblLook mask");
+            }
+            Ok(mask)
+        })
+        .transpose()?;
+    // Only accept unambiguous encodings. Never project the switches as
+    // geometry (in particular, firstRow does not mean tblHeader).
+    for (name, bit) in FLAGS {
+        let enabled = match node.get(name) {
+            None => continue,
+            Some("1" | "true" | "on") => true,
+            Some("0" | "false" | "off") => false,
+            Some(_) => return Err(format!("invalid w:tblLook attribute {name}")),
+        };
+        if mask.is_some_and(|mask| (mask & bit != 0) != enabled) {
+            return Err(format!("w:tblLook mask disagrees with {name}"));
+        }
+    }
+    Ok(())
 }
 
 fn verify_inert_table_style(style: &Node) -> Check<()> {
@@ -776,6 +843,93 @@ mod tests {
 
     const INPUT: &[u8] =
         include_bytes!("../../../../rocx-layout/tests/fixtures/physical-fixed-grid-table.docx");
+
+    #[test]
+    fn table_look_rejects_unknown_conflicting_and_nonempty_forms() {
+        let look = || Node::new("w:tblLook");
+        for allowed in [
+            look().attr("w:val", "04a0"),
+            look().attr("w:firstColumn", "true"),
+            look().attr("w:firstColumn", "off").attr("w:val", "0000"),
+        ] {
+            verify_table_look(&allowed).unwrap();
+        }
+        for (node, expected) in [
+            (look().attr("w:val", "+020"), "invalid w:tblLook mask"),
+            (look().attr("w:val", "002"), "invalid w:tblLook mask"),
+            (look().attr("w:val", "8020"), "unsupported bits"),
+            (
+                look().attr("w:val", "0420").attr("w:firstColumn", "on"),
+                "mask disagrees with w:firstColumn",
+            ),
+            (
+                look().attr("w:firstColumn", "maybe"),
+                "invalid w:tblLook attribute w:firstColumn",
+            ),
+            (
+                look().attr("w:band", "1"),
+                "unsupported w:tblLook attribute",
+            ),
+            (look().with(Node::new("w:rPr")), "unsupported content"),
+        ] {
+            assert!(verify_table_look(&node).unwrap_err().contains(expected));
+        }
+    }
+
+    #[test]
+    fn table_look_uses_only_the_effective_guarded_default() {
+        let mut doc = ImportedDocument::open(include_bytes!(
+            "../../../../rocx-layout/tests/fixtures/physical-table-look-conditional.docx"
+        ))
+        .unwrap();
+        let (path, mut styles) = doc.style_part().unwrap().unwrap();
+        assert!(resolve_sectioned_table_flow(&doc, 768).is_err());
+        let style = styles
+            .elements_mut()
+            .find(|style| style.get("w:styleId") == Some("TableNormal"))
+            .unwrap();
+        style.set("w:default", "0");
+        doc.package.put(&path, styles).unwrap();
+        // The same conditional formatting is harmless once the style is unused.
+        assert!(resolve_sectioned_table_flow(&doc, 768).is_ok());
+
+        let mut main = doc.package.word(&doc.main).unwrap();
+        let props = main
+            .child_mut("w:body")
+            .unwrap()
+            .child_mut("w:tbl")
+            .unwrap()
+            .child_mut("w:tblPr")
+            .unwrap();
+        let named_style = Node::new("w:tblStyle").attr("w:val", "TableNormal");
+        props.children.insert(0, Content::Element(named_style));
+        doc.package.put(&doc.main, main).unwrap();
+        let error = resolve_sectioned_table_flow(&doc, 768).unwrap_err();
+        assert!(
+            error.to_string().contains("unsupported w:tblStyle"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn first_row_look_does_not_create_a_repeating_header() {
+        let doc = ImportedDocument::open(INPUT).unwrap();
+        let mut main = doc.package.word(&doc.main).unwrap();
+        let raw = main
+            .child_mut("w:body")
+            .unwrap()
+            .child_mut("w:tbl")
+            .unwrap();
+        let look = Node::new("w:tblLook").attr("w:firstRow", "1");
+        raw.child_mut("w:tblPr").unwrap().push(look.clone());
+        assert_eq!(table(raw, 1).unwrap().geometry.header_rows, 0);
+        raw.child_mut("w:tblPr").unwrap().push(look);
+        assert!(
+            table(raw, 1)
+                .unwrap_err()
+                .contains("unsupported or misplaced table property w:tblLook")
+        );
+    }
 
     #[test]
     fn table_alignment_requires_one_direct_physical_value_and_ordinary_rows() {

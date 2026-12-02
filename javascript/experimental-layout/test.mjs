@@ -1455,6 +1455,44 @@ test("repeated table headers use the original row identity on every sheet", asyn
   }
 });
 
+test("inert table look preserves fixed-grid paint and export without admitting conditional styles", async () => {
+  const bytes = (variant) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-table-look-${variant}.docx`, import.meta.url));
+  const [control, inert, conditional] = await Promise.all(["control", "inert", "conditional"].map(bytes));
+  const native = fixture.tableLook;
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [index, docx] of [control, inert].entries()) {
+      const source = session.openSizedSectionPages(docx);
+      const geometry = source.geometry();
+      try {
+        assert.equal(geometry.pageCount, 4);
+        for (const [page, rows] of native.inert.pages.entries()) {
+          assert.deepEqual(geometry.pageTableRows(page), rows);
+          assert.equal(session.paintPageSvg(geometry, page), native.svg[page]);
+          for (const row of rows) for (const cell of row.cells) for (const line of cell.rows) {
+            assert.equal(geometry.hitTest(page, line.x, line.top), undefined);
+          }
+        }
+        if (index === 1) {
+          checkPhysical(geometry, native.inert.snapshot, 2);
+          assert.equal(geometry.reuse.pageHits, 4);
+          const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+          assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.inert.export);
+        }
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    assert.throws(() => session.openSizedSectionPages(conditional),
+      (error) => error.message === native.diagnostic
+        && error.message === "styles: unsupported default table style property w:tblStylePr");
+  } finally {
+    session.free();
+  }
+});
+
 test("horizontal spans occupy their full grid and match native paint and export", async () => {
   const docx = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-horizontal-table-span.docx", import.meta.url));

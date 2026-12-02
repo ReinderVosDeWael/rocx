@@ -147,6 +147,7 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-repeated-table-headers.docx"
         ),
     );
+    let table_look = table_look_fixture(font.clone(), font_size);
     let vertical_table = table_fixture(
         font.clone(),
         font_size,
@@ -451,6 +452,7 @@ fn main() {
             "tables": tables,
             "tableSpan": table_span,
             "tableHeaders": table_headers,
+            "tableLook": table_look,
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
             "exactTableRow": exact_table_row,
@@ -1053,6 +1055,34 @@ fn table_revision(session: &mut LayoutSession, input: &[u8]) -> Value {
         .preview_insert(caret.page, caret.x, caret.top, "!")
         .unwrap();
     json!({"snapshot": physical_result(geometry), "pages": pages, "export": export})
+}
+
+fn table_look_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let control = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-table-look-control.docx"
+        ))
+        .unwrap();
+    let mut painter = rocx_render::PagePainter::default();
+    let svg: Vec<_> = (0..control.geometry().rows.len())
+        .map(|page| {
+            painter
+                .paint_page_svg(&session, control.geometry(), page)
+                .unwrap()
+        })
+        .collect();
+    let inert = table_revision(
+        &mut session,
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-table-look-inert.docx"),
+    );
+    let diagnostic = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-table-look-conditional.docx"
+        ))
+        .err()
+        .expect("a conditional default table style must reject");
+    json!({"inert": inert, "svg": svg, "diagnostic": diagnostic})
 }
 
 fn keep_next_fixture(font: Vec<u8>, font_size: i32) -> Value {
