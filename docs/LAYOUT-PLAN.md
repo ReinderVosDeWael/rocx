@@ -555,7 +555,10 @@ plain-text form separately: one unformatted run of text and ordinary
 `w:br` leaves. Count each break as one displayed scalar. Preserve explicit
 lock values without affecting layout or making unlocked controls editable.
 Do not flatten formatted runs, nest other inlines, or reinterpret
-page/column breaks inside a control.
+page/column breaks inside a control. The
+[formatted-cache record](FORMATTED-CONTROL-CACHE-RECORD.md) captures the
+catalog's bold cache rejection and the face authority, mixed-face metrics,
+and source/painter checks required before admitting it.
 
 For [#147](https://github.com/ReinderVosDeWael/rocx/issues/147), start
 with a measured plain footnote block on the sheet containing its
