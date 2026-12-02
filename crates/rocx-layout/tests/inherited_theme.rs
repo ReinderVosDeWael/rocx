@@ -188,10 +188,8 @@ fn symbol_cmap_cannot_stand_in_for_latin_even_with_exact_family_metadata() {
     // Retag one of the synthetic face's cmap encodings as Windows Symbol.
     // Its ordinary Unicode mapping and all family records remain present.
     let count = u16::from_be_bytes(symbol[4..6].try_into().unwrap());
-    let entry = symbol[12..12 + usize::from(count) * 16]
-        .chunks_exact(16)
-        .find(|entry| &entry[..4] == b"cmap")
-        .unwrap();
+    let (entries, _) = symbol[12..12 + usize::from(count) * 16].as_chunks::<16>();
+    let entry = entries.iter().find(|entry| &entry[..4] == b"cmap").unwrap();
     let cmap = u32::from_be_bytes(entry[8..12].try_into().unwrap()) as usize;
     symbol[cmap + 4..cmap + 8].copy_from_slice(&[0, 3, 0, 0]);
     let error = catalog(FAMILY, &symbol, false)
