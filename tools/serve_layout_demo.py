@@ -44,6 +44,7 @@ def stage(dest):
         "physical-repeated-table-headers.docx",
         "physical-vertical-table-merge.docx",
         "physical-minimum-table-row-height.docx",
+        "physical-table-row-fragments.docx",
         "physical-direct-run-colors.docx",
         "physical-direct-hyperlink.docx",
         "physical-inline-png.docx",

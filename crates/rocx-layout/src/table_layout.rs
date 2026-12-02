@@ -20,7 +20,12 @@ pub struct TableCell {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TableRow {
     pub body_index: usize,
+    /// Logical source row, unchanged across sheets.
     pub row: usize,
+    /// Inclusive first visual band of this fragment.
+    pub fragment_start: usize,
+    /// Exclusive last visual band; indivisible rows use `[0, 1)`.
+    pub fragment_end: usize,
     pub x: i32,
     pub top: i32,
     pub bottom: i32,
@@ -34,6 +39,7 @@ pub(crate) struct TableInput {
     pub(crate) width: i32,
     pub(crate) header_rows: usize,
     pub(crate) row_minimum: Vec<i32>,
+    pub(crate) row_splittable: Vec<bool>,
     pub(crate) margins: [i32; 4],
     pub(crate) rows: Vec<Vec<CellInput>>,
 }
@@ -53,10 +59,32 @@ pub(crate) struct PreparedTable {
     pub header_rows: usize,
     header_height: i64,
     minimum: Vec<i64>,
+    // Empty band lists represent indivisible rows. Otherwise the list holds
+    // consecutive band boundaries, including the initial zero.
+    bands: Vec<Vec<i32>>,
+    // Only split tables need a cursor-to-logical-row map.
+    units: Option<Vec<usize>>,
 }
 
 impl PreparedTable {
-    pub fn start_height(&self, row: usize) -> i64 {
+    pub fn unit_count(&self) -> usize {
+        self.units
+            .as_ref()
+            .map_or(self.rows.len(), |units| units[self.rows.len()])
+    }
+
+    pub(crate) fn locate(&self, unit: usize) -> (usize, usize) {
+        self.units.as_ref().map_or((unit, 0), |units| {
+            let row = units.partition_point(|&start| start <= unit) - 1;
+            (row, unit - units[row])
+        })
+    }
+
+    pub fn start_height(&self, unit: usize) -> i64 {
+        let (row, band) = self.locate(unit);
+        if let Some(bounds) = self.bands[row].get(band..band + 2) {
+            return i64::from(bounds[1] - bounds[0]);
+        }
         let body = if row == 0 { self.header_rows } else { row };
         let height = self.minimum[body];
         if row == 0 {
@@ -65,6 +93,127 @@ impl PreparedTable {
             height
         }
     }
+
+    /// Consume the maximal contiguous range of this row that fits. The
+    /// caller tests `start_height` first (including any atomic row group).
+    pub fn place(&self, unit: usize, x: i32, top: i32, limit: i32) -> (TableRow, usize) {
+        let (row, begin) = self.locate(unit);
+        let bounds = &self.bands[row];
+        if bounds.is_empty() {
+            return (self.rows[row].placed(x, top), unit + 1);
+        }
+        let max_end = i64::from(limit) - i64::from(top) + i64::from(bounds[begin]);
+        let end = begin + bounds[begin + 1..].partition_point(|&b| i64::from(b) <= max_end);
+        debug_assert!(end > begin);
+        let mut placed = TableRow {
+            body_index: self.rows[row].body_index,
+            row,
+            fragment_start: begin,
+            fragment_end: end,
+            x,
+            top,
+            bottom: top + (bounds[end] - bounds[begin]),
+            repeated_header: false,
+            cells: Vec::with_capacity(self.rows[row].cells.len()),
+        };
+        let dy = top - bounds[begin];
+        for cell in &self.rows[row].cells {
+            let range = cell_range(cell, begin, end);
+            let lines = if range.len() == cell.lines.len() {
+                Arc::clone(&cell.lines)
+            } else {
+                Arc::new(cell.lines[range.clone()].to_vec())
+            };
+            let rows = cell.rows[range]
+                .iter()
+                .enumerate()
+                .map(|(line, row)| Row {
+                    line,
+                    x: row.x + x,
+                    top: row.top + dy,
+                    baseline: row.baseline + dy,
+                    bottom: row.bottom + dy,
+                    ..*row
+                })
+                .collect();
+            placed.cells.push(TableCell {
+                x: cell.x + x,
+                width: cell.width,
+                row_span: cell.row_span,
+                rows,
+                lines,
+            });
+        }
+        (placed, unit + end - begin)
+    }
+
+    pub fn matches_range(&self, old: &Self, begin: usize, end: usize) -> bool {
+        if self.header_rows != old.header_rows || end > self.unit_count().min(old.unit_count()) {
+            return false;
+        }
+        if begin > 0 && self.rows[..self.header_rows] != old.rows[..old.header_rows] {
+            return false;
+        }
+        let mut unit = begin;
+        while unit < end {
+            let (row, start) = self.locate(unit);
+            if (row, start) != old.locate(unit) {
+                return false;
+            }
+            let current = &self.rows[row];
+            let previous = &old.rows[row];
+            let bounds = &self.bands[row];
+            let old_bounds = &old.bands[row];
+            if bounds.is_empty() && old_bounds.is_empty() {
+                if current != previous {
+                    return false;
+                }
+                unit += 1;
+                continue;
+            }
+            if bounds.is_empty() || old_bounds.is_empty() {
+                return false;
+            }
+            let available = start + (end - unit);
+            let stop = available.min(bounds.len() - 1);
+            if stop != available.min(old_bounds.len() - 1)
+                || bounds[stop] - bounds[start] != old_bounds[stop] - old_bounds[start]
+                || current.cells.len() != previous.cells.len()
+                || !current
+                    .cells
+                    .iter()
+                    .zip(&previous.cells)
+                    .all(|(cell, old)| {
+                        let range = cell_range(cell, start, stop);
+                        let old_range = cell_range(old, start, stop);
+                        cell.x == old.x
+                            && cell.width == old.width
+                            && range.len() == old_range.len()
+                            && cell.rows[range.clone()]
+                                .iter()
+                                .zip(&old.rows[old_range.clone()])
+                                .all(|(line, prev)| {
+                                    line.x == prev.x
+                                        && line.top - bounds[start] == prev.top - old_bounds[start]
+                                        && line.baseline - bounds[start]
+                                            == prev.baseline - old_bounds[start]
+                                        && line.bottom - bounds[start]
+                                            == prev.bottom - old_bounds[start]
+                                })
+                            && ((range == old_range && Arc::ptr_eq(&cell.lines, &old.lines))
+                                || cell.lines[range] == old.lines[old_range])
+                    })
+            {
+                return false;
+            }
+            unit += stop - start;
+        }
+        true
+    }
+}
+
+fn cell_range(cell: &TableCell, begin: usize, end: usize) -> std::ops::Range<usize> {
+    begin.min(cell.rows.len())..end.min(cell.rows.len())
 }
 
 impl LayoutSession {
@@ -77,20 +226,32 @@ impl LayoutSession {
         let mut total_cells = 0;
         let mut total_text = 0;
         let mut repeated_glyphs = 0;
+        let mut fragment_cells = 0usize;
         for input in inputs {
             let block = input.body_index;
             let page = sections
                 .get(sections.partition_point(|section| section.end <= block))
                 .ok_or("table has no owning section")?
                 .spec;
-            let height = page.height - page.top - page.bottom;
-            let width = page.width - page.left - page.right;
+            let content_extent = |extent, before, after| {
+                i32::try_from(i64::from(extent) - i64::from(before) - i64::from(after))
+                    .ok()
+                    .filter(|&value| value > 0 && before >= 0 && after >= 0)
+                    .ok_or("expected positive page content area and nonnegative margins")
+            };
+            let height = content_extent(page.height, page.top, page.bottom)?;
+            let width = content_extent(page.width, page.left, page.right)?;
             if input.width > width {
                 return Err(format!(
                     "body block {block}: table exceeds the page body width"
                 ));
             }
             let [top, right, bottom, left] = input.margins;
+            if input.margins.iter().any(|&margin| margin < 0) {
+                return Err(format!(
+                    "body block {block}: expected nonnegative cell margins"
+                ));
+            }
             let mut rows = Vec::with_capacity(input.rows.len());
             let mut spans = Vec::new();
             if input.rows.len() != input.row_minimum.len() {
@@ -98,15 +259,38 @@ impl LayoutSession {
                     "body block {block}: table row height count differs from rows"
                 ));
             }
-            for (row, (cell_inputs, &minimum)) in
-                input.rows.iter().zip(&input.row_minimum).enumerate()
+            if input.rows.len() != input.row_splittable.len() {
+                return Err(format!(
+                    "body block {block}: table row split count differs from rows"
+                ));
+            }
+            let split = input.row_splittable.contains(&true);
+            if split
+                && (input.header_rows != 0
+                    || input.row_minimum.iter().any(|&minimum| minimum != 0)
+                    || input.rows.iter().flatten().any(|cell| cell.row_span != 1))
+            {
+                return Err(format!(
+                    "body block {block}: split table rows cannot combine with repeated headers, vertical merges, or nonzero row minimums"
+                ));
+            }
+            let mut bands = Vec::with_capacity(input.rows.len());
+            for (row, ((cell_inputs, &minimum), &splittable)) in input
+                .rows
+                .iter()
+                .zip(&input.row_minimum)
+                .zip(&input.row_splittable)
+                .enumerate()
             {
                 total_cells += cell_inputs.len();
                 if total_cells > 8192 {
                     return Err("too many table cells for this layout profile".into());
                 }
                 let total_width: i64 = cell_inputs.iter().map(|cell| i64::from(cell.width)).sum();
-                if total_width != i64::from(input.width) || cell_inputs.is_empty() {
+                if total_width != i64::from(input.width)
+                    || cell_inputs.is_empty()
+                    || cell_inputs.iter().any(|cell| cell.width <= 0)
+                {
                     return Err(format!(
                         "body block {block}, row {row}: cells do not cover the grid"
                     ));
@@ -144,38 +328,43 @@ impl LayoutSession {
                     }
                     let band = PageSpec {
                         width,
-                        height,
+                        height: if splittable { i32::MAX } else { height },
                         left,
                         right,
-                        top,
-                        bottom,
+                        top: if splittable { 0 } else { top },
+                        bottom: if splittable { 0 } else { bottom },
                         space_before: 0,
                         space_after: 0,
                     };
-                    let (layout, lines) = self
-                        .layout_story_band(
+                    let (layout, lines) = if splittable {
+                        self.layout_split_cell(text, size, band)
+                    } else {
+                        self.layout_story_band(
                             std::slice::from_ref(text),
                             &[FlowStyle::default()],
                             std::slice::from_ref(size),
                             band,
                             false,
                         )
-                        .map_err(|error| {
-                            format!("body block {block}, table row {row}, cell {index}: {error}")
-                        })?;
-                    let cell_height = lines.last().unwrap().bottom + bottom;
-                    if row_span == 1 {
-                        deepest = deepest.max(cell_height);
-                    } else {
-                        let end = row.checked_add(row_span)
-                            .filter(|&end| end <= input.rows.len())
-                            .ok_or_else(|| format!("body block {block}, table row {row}: vertical span crosses table end"))?;
-                        if row < input.header_rows && end > input.header_rows {
-                            return Err(format!(
-                                "body block {block}, table row {row}: vertical span crosses header boundary"
-                            ));
+                    }
+                    .map_err(|error| {
+                        format!("body block {block}, table row {row}, cell {index}: {error}")
+                    })?;
+                    if !splittable {
+                        let cell_height = lines.last().unwrap().bottom + bottom;
+                        if row_span == 1 {
+                            deepest = deepest.max(cell_height);
+                        } else {
+                            let end = row.checked_add(row_span)
+                                .filter(|&end| end <= input.rows.len())
+                                .ok_or_else(|| format!("body block {block}, table row {row}: vertical span crosses table end"))?;
+                            if row < input.header_rows && end > input.header_rows {
+                                return Err(format!(
+                                    "body block {block}, table row {row}: vertical span crosses header boundary"
+                                ));
+                            }
+                            spans.push((end, row, cell_height));
                         }
-                        spans.push((end, row, cell_height));
                     }
                     cells.push(TableCell {
                         x,
@@ -192,9 +381,28 @@ impl LayoutSession {
                     });
                     x += width;
                 }
+                let bounds = if splittable {
+                    let count = cells.iter().map(|cell| cell.rows.len()).max().unwrap();
+                    // Bound projected cell outlines even if a sheet takes
+                    // only one band and many of its cells are already empty.
+                    fragment_cells =
+                        fragment_cells.saturating_add(count.saturating_mul(cells.len()));
+                    if fragment_cells > 1_000_000 {
+                        return Err("too many table fragment cells for this layout profile".into());
+                    }
+                    let bounds = align_bands(&mut cells, count, top, bottom, height)
+                        .map_err(|error| format!("body block {block}, table row {row}: {error}"))?;
+                    deepest = bounds[count];
+                    bounds
+                } else {
+                    Vec::new()
+                };
+                bands.push(bounds);
                 rows.push(TableRow {
                     body_index: block,
                     row,
+                    fragment_start: 0,
+                    fragment_end: bands[row].len().saturating_sub(1).max(1),
                     x: 0,
                     top: 0,
                     bottom: deepest,
@@ -209,11 +417,14 @@ impl LayoutSession {
                 .map_err(|error| format!("body block {block}: {error}"))?;
             let (headers, body) = rows.split_at(input.header_rows);
             let header_height = headers.iter().map(|r| i64::from(r.bottom)).sum::<i64>();
-            if let Some((row, _)) = minimum
-                .iter()
-                .enumerate()
-                .skip(input.header_rows)
-                .find(|(_, needed)| header_height + **needed > i64::from(height))
+            if let Some((row, _)) =
+                minimum
+                    .iter()
+                    .enumerate()
+                    .skip(input.header_rows)
+                    .find(|(row, needed)| {
+                        bands[*row].is_empty() && header_height + **needed > i64::from(height)
+                    })
             {
                 let message = if headers.is_empty() && spans.is_empty() {
                     "row does not fit on a page"
@@ -238,11 +449,21 @@ impl LayoutSession {
                     );
                 }
             }
+            let units = split.then(|| {
+                let mut offsets = Vec::with_capacity(rows.len() + 1);
+                offsets.push(0);
+                for row in &rows {
+                    offsets.push(offsets.last().unwrap() + row.fragment_end);
+                }
+                offsets
+            });
             let prepared_table = PreparedTable {
                 rows,
                 header_rows: input.header_rows,
                 header_height,
                 minimum,
+                bands,
+                units,
             };
             if prepared.insert(block, Arc::new(prepared_table)).is_some() {
                 return Err(format!("body block {block}: duplicate table geometry"));
@@ -250,6 +471,53 @@ impl LayoutSession {
         }
         Ok(prepared)
     }
+}
+
+/// A band's height is the largest cell line box, including any leading
+/// immediately preceding it. Shorter cells stop contributing when exhausted.
+fn align_bands(
+    cells: &mut [TableCell],
+    count: usize,
+    top: i32,
+    bottom: i32,
+    page_height: i32,
+) -> Result<Vec<i32>, &'static str> {
+    let mut heights = vec![0; count];
+    for cell in &*cells {
+        let mut previous_bottom = 0;
+        for (height, line) in heights.iter_mut().zip(&cell.rows) {
+            *height = (*height).max(line.bottom - previous_bottom);
+            previous_bottom = line.bottom;
+        }
+    }
+    let mut bounds = Vec::with_capacity(count + 1);
+    bounds.push(0);
+    let mut y = 0i64;
+    for (band, height) in heights.into_iter().enumerate() {
+        let height = i64::from(height)
+            + if band == 0 { i64::from(top) } else { 0 }
+            + if band + 1 == count {
+                i64::from(bottom)
+            } else {
+                0
+            };
+        if !(1..=i64::from(page_height)).contains(&height) {
+            return Err("row band does not fit on a page");
+        }
+        y += height;
+        bounds.push(i32::try_from(y).map_err(|_| "table row height exceeds layout range")?);
+    }
+    for cell in cells {
+        let mut previous_bottom = 0;
+        for (band, line) in cell.rows.iter_mut().enumerate() {
+            let dy = bounds[band] - previous_bottom + if band == 0 { top } else { 0 };
+            previous_bottom = line.bottom;
+            line.top += dy;
+            line.baseline += dy;
+            line.bottom += dy;
+        }
+    }
+    Ok(bounds)
 }
 
 /// Allocate each merged cell's remaining height at its last row, then
@@ -329,6 +597,8 @@ mod tests {
             .map(|row| TableRow {
                 body_index: 0,
                 row,
+                fragment_start: 0,
+                fragment_end: 1,
                 x: 0,
                 top: 0,
                 bottom: 10,
@@ -370,6 +640,7 @@ mod tests {
             width: 2560,
             header_rows: 1,
             row_minimum: vec![0; 3],
+            row_splittable: vec![false; 3],
             margins: [128; 4],
             rows: ["Head", "First", "Last"]
                 .map(|s| {
@@ -463,6 +734,7 @@ mod tests {
             width: 2560,
             header_rows: 0,
             row_minimum: vec![0; 2],
+            row_splittable: vec![false; 2],
             margins: [128; 4],
             rows: vec![
                 vec![CellInput {
@@ -506,5 +778,227 @@ mod tests {
         assert_eq!(shrunk.rows, cold.rows);
         assert_eq!(shrunk.table_rows, cold.table_rows);
         assert_eq!(shrunk.page_table_rows(0).unwrap().len(), 1);
+    }
+
+    fn split_input() -> TableInput {
+        let cell = |text: &str| CellInput {
+            text: text.into(),
+            size: ParagraphSize {
+                default: 768,
+                spans: Vec::new(),
+            },
+            width: 3000,
+            row_span: 1,
+        };
+        TableInput {
+            body_index: 1,
+            width: 6000,
+            header_rows: 0,
+            row_minimum: vec![0, 0],
+            row_splittable: vec![true, false],
+            margins: [64, 64, 128, 64],
+            rows: vec![
+                vec![cell("AAAA BBBB"), cell("Z")],
+                vec![cell("X"), cell("A")],
+            ],
+        }
+    }
+
+    #[test]
+    fn row_fragments_fill_leftover_space_and_recheck_exact_fit_when_last_band_changes() {
+        const ROW_HEIGHT: i32 = 894;
+        let page = PageSpec {
+            width: 8000,
+            height: 2 * 640 + 3 * ROW_HEIGHT + 64,
+            left: 640,
+            right: 640,
+            top: 640,
+            bottom: 640,
+            space_before: 0,
+            space_after: 0,
+        };
+        let sections = [SectionPages::next(3, page)];
+        let size = ParagraphSize {
+            default: 768,
+            spans: Vec::new(),
+        };
+        let sizes = [size.clone(), size.clone(), size];
+        let styles = [FlowStyle::default(); 3];
+        let text = ["Before", "", "After"].map(str::to_string);
+        let layout = |session: &mut LayoutSession, input: &TableInput| {
+            session
+                .layout_sectioned_table_pages(
+                    &text,
+                    &sections,
+                    &styles,
+                    &sizes,
+                    std::slice::from_ref(input),
+                )
+                .unwrap()
+        };
+        let fragment = |row: &TableRow| {
+            (
+                row.body_index,
+                row.row,
+                row.fragment_start,
+                row.fragment_end,
+            )
+        };
+        let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+        let mut input = split_input();
+        let first = layout(&mut session, &input);
+        let head = &first.table_rows[0][0];
+        let tail = &first.table_rows[1][0];
+        assert_eq!(first.table_rows[0].len(), 1);
+        assert_eq!(fragment(head), (1, 0, 0, 1));
+        assert_eq!(fragment(tail), (1, 0, 1, 2));
+        assert_eq!(fragment(&first.table_rows[1][1]), (1, 1, 0, 1));
+        assert_eq!(head.top, first.rows[0][0].bottom);
+        assert_eq!(head.cells[0].rows[0].top, head.top + 64);
+        assert_eq!(head.cells[0].rows[0].bottom, head.bottom);
+        assert_eq!(
+            first.hit_test(0, head.cells[0].rows[0].x, head.cells[0].rows[0].top),
+            None
+        );
+        assert_eq!(tail.cells[0].rows[0].top, tail.top);
+        assert_eq!(tail.cells[0].rows[0].bottom + 128, tail.bottom);
+        assert_eq!(tail.cells[0].rows[0].line, 0);
+        assert_eq!(tail.cells[0].lines.len(), 1);
+        assert!(tail.cells[1].rows.is_empty() && tail.cells[1].lines.is_empty());
+        assert_eq!(tail.cells[1].x, head.cells[1].x);
+        assert_eq!(
+            head.bottom - head.top + tail.bottom - tail.top,
+            2 * ROW_HEIGHT + 192
+        );
+        assert!(2 * ROW_HEIGHT + 192 <= page.height - page.top - page.bottom);
+        assert_eq!(
+            first
+                .rows
+                .iter()
+                .flat_map(|rows| rows.iter())
+                .map(|row| row.paragraph)
+                .collect::<Vec<_>>(),
+            [0, 2]
+        );
+
+        input.rows[0][0].text = "AAAA CCCC".into();
+        let tail_edit = layout(&mut session, &input);
+        assert!(Arc::ptr_eq(&first.table_rows[0], &tail_edit.table_rows[0]));
+        assert_ne!(first.table_rows[1], tail_edit.table_rows[1]);
+
+        // Appending makes band 1 interior. Without the bottom margin it
+        // now fits exactly; the cached break before it is no longer valid.
+        input.rows[0][0].text.push_str(" DDDD");
+        let appended = layout(&mut session, &input);
+        let cold = layout(
+            &mut LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0).unwrap(),
+            &input,
+        );
+        assert_eq!(appended.table_rows, cold.table_rows);
+        assert_eq!(appended.rows, cold.rows);
+        assert_eq!(appended.table_rows[0].len(), 1);
+        let head = &appended.table_rows[0][0];
+        assert_eq!(fragment(head), (1, 0, 0, 2));
+        assert_eq!(head.bottom, page.height - page.bottom);
+        assert_eq!(head.cells[0].lines.len(), 2);
+        assert_eq!(
+            head.cells[0]
+                .rows
+                .iter()
+                .map(|row| row.line)
+                .collect::<Vec<_>>(),
+            [0, 1]
+        );
+        assert_eq!(fragment(&appended.table_rows[1][0]), (1, 0, 2, 3));
+        assert_eq!(
+            layout(&mut session, &input).layout.reuse.page_hits,
+            appended.rows.len()
+        );
+
+        input.rows[0][0].text = "AAAA CCCC".into();
+        assert_eq!(
+            layout(&mut session, &input).table_rows,
+            tail_edit.table_rows
+        );
+    }
+
+    #[test]
+    fn largest_cell_line_box_controls_each_band_and_keeps_its_leading() {
+        let cell = |boxes: &[(i32, i32)]| TableCell {
+            x: 0,
+            width: 100,
+            row_span: 1,
+            rows: boxes
+                .iter()
+                .enumerate()
+                .map(|(line, &(top, bottom))| Row {
+                    paragraph: 0,
+                    line,
+                    x: 0,
+                    top,
+                    baseline: bottom - 1,
+                    bottom,
+                })
+                .collect(),
+            lines: Arc::new(Vec::new()),
+        };
+        let mut cells = [
+            cell(&[(0, 6), (8, 28)]),
+            cell(&[(0, 12), (17, 24), (25, 34)]),
+        ];
+        assert_eq!(
+            align_bands(&mut cells, 3, 2, 3, 22).unwrap(),
+            [0, 14, 36, 49]
+        );
+        assert_eq!(
+            cells.map(|cell| cell
+                .rows
+                .iter()
+                .map(|row| (row.top, row.bottom))
+                .collect::<Vec<_>>()),
+            [vec![(2, 8), (16, 36)], vec![(2, 14), (19, 26), (37, 46)]]
+        );
+    }
+
+    #[test]
+    fn split_table_guards_reject_combinations_and_an_oversized_band() {
+        let mut input = split_input();
+        let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+        let page = PageSpec {
+            width: 8000,
+            height: 3000,
+            left: 640,
+            right: 640,
+            top: 640,
+            bottom: 640,
+            space_before: 0,
+            space_after: 0,
+        };
+        let mut reject = |input: &TableInput, page| {
+            session
+                .prepare_tables(std::slice::from_ref(input), &[SectionPages::next(2, page)])
+                .unwrap_err()
+        };
+        input.header_rows = 1;
+        assert!(reject(&input, page).contains("cannot combine"));
+        input.header_rows = 0;
+        input.rows[0][0].row_span = 2;
+        assert!(reject(&input, page).contains("cannot combine"));
+        input.rows[0][0].row_span = 1;
+        input.row_minimum[1] = 1;
+        assert!(reject(&input, page).contains("cannot combine"));
+        input.row_minimum[1] = 0;
+        assert!(
+            reject(
+                &input,
+                PageSpec {
+                    height: 2200,
+                    ..page
+                }
+            )
+            .contains("row band does not fit")
+        );
+        input.row_splittable.pop();
+        assert!(reject(&input, page).contains("table row split count differs"));
     }
 }

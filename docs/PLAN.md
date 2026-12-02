@@ -175,7 +175,7 @@ add a blank sheet only when a later section requests it
 ([PR #132](https://github.com/ReinderVosDeWael/rocx/pull/132), landed).
 [Inline hyperlinks (#131)](https://github.com/ReinderVosDeWael/rocx/issues/131)
 add source-mapped regions without changing shape keys
-([PR #134](https://github.com/ReinderVosDeWael/rocx/pull/134)).
+([PR #134](https://github.com/ReinderVosDeWael/rocx/pull/134), landed).
 [Inline PNG images (#133)](https://github.com/ReinderVosDeWael/rocx/issues/133)
 are the first atomic drawing layout slice
 ([PR #136](https://github.com/ReinderVosDeWael/rocx/pull/136)).
@@ -212,7 +212,11 @@ parity cases, installed Python, and Firefox passed locally
 extend the fixed-gutter list profile without changing body scalar positions.
 Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed
 locally ([PR #151](https://github.com/ReinderVosDeWael/rocx/pull/151)).
-General table row fragmentation remains separate.
+[Table row fragmentation (#154)](https://github.com/ReinderVosDeWael/rocx/issues/154)
+splits explicitly enabled fixed-grid rows at whole cell-line bands, without
+mixed vertical merges, repeated headers, or explicit minimum row heights.
+Warm/cold layout, 39 native/Wasm parity cases, installed Python, and Firefox
+passed locally ([PR #155](https://github.com/ReinderVosDeWael/rocx/pull/155)).
 
 ## Active interface milestone: local MCP server (#52)
 

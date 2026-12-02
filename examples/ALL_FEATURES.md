@@ -61,6 +61,8 @@ The reference moves when the larger note no longer fits on its old sheet.
 The multiple-footnote fixtures stack two note bands, reuse placement on a
 same-height text change, and move the second note with its reference on spill.
 Roman numbering fixtures preserve body positions when only label case changes.
+The split-row fixtures preserve the original table row identity on
+two sheets while exposing only the cell lines painted in each fragment.
 
 The catalog's block control is also inspected in all three languages: Rust
 `BodyBlock::ContentControl`, Python `BodyContentControl`, and JavaScript

@@ -395,7 +395,8 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&labels)
     }
 
-    /// Copy table rows for a zero-based sheet: [] if empty, undefined if missing.
+    /// Copy table row fragments for a zero-based sheet: [] if empty, undefined if missing.
+    /// Rust's serialized row records expose `fragment_start` and `fragment_end`.
     #[wasm_bindgen(js_name = pageTableRows, unchecked_return_type = "readonly ExperimentalLayoutTableRow[] | undefined")]
     pub fn page_table_rows(
         &self,

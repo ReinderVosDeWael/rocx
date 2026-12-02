@@ -23,7 +23,7 @@ function element() {
 async function setup(t) {
   const controls = Object.fromEntries([
     "pages", "change", "open", "styled", "sections", "stories", "numbered", "tabled", "spanned", "tableheaders", "verticalmerge",
-    "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection",
+    "tablefragments", "colored", "linked", "pictured", "underlined", "footnoted", "storyvariants", "oddsection",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic",
   ].map((id) => [id, element()]));
   const root = {
@@ -144,7 +144,7 @@ test("row-local glyph colors affect only body uses, not shared paths or selectio
         glyphs: [{ id: 0, x: 0, y: 0, fontSize: 512 }],
       }],
       tableRows: [{
-        body_index: 1, row: 0, cells: [{
+         body_index: 1, row: 0, fragment_start: 0, fragment_end: 1, cells: [{
           rows: [{ line: 0, x: 100, baseline: 2300 }],
           lines: [{ glyphs: [{ id: 0, x: 0, y: 0, font_size: 512 }] }],
         }],
@@ -179,6 +179,49 @@ test("row-local glyph colors affect only body uses, not shared paths or selectio
   assert.equal(highlight.children[0].attributes.class, "selection");
   assert.equal(body.children[2].attributes.fill, "rgb(15,100,200)");
   assert.match(controls.status.textContent, /read-only.*scalar offset 2$/);
+});
+
+test("each table row fragment paints only its own cell placements", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.tablefragments.click();
+  const request = requests.at(-1);
+  assert.equal(request.tableRowFragments, true);
+  const cell = (x, baselines) => ({
+    rows: baselines.map((baseline, line) => ({ line, x, baseline })),
+    lines: baselines.map(() => ({ glyphs: [{ id: 0, x: 0, y: 0, font_size: 512 }] })),
+  });
+  const page = (index, start, end, cells) => ({
+    ...emptyPage, index,
+    tableRows: [{ body_index: 1, row: 0, fragment_start: start, fragment_end: end, cells }],
+  });
+  reply({
+    type: "layout", id: request.id, revision: 4, source: "physical-table-row-fragments.docx",
+    editable: false,
+    pages: [
+      page(0, 0, 2, [cell(100, [1600, 2400]), cell(800, [1600, 2400])]),
+      page(1, 2, 4, [cell(100, [800, 1600]), cell(800, [])]),
+    ],
+  });
+  const painted = controls.pages.children.map(({ children }) => {
+    const table = children.find(({ children }) => children.some((node) => "data-table-row" in node.attributes));
+    const [row] = table.children;
+    assert.equal(table.children.length, 1);
+    assert.equal(table.attributes["pointer-events"], "none");
+    return [row.attributes, row.children.map(({ children }) => children.map(({ attributes }) =>
+      [attributes.href, attributes.transform]))];
+  });
+  const row = (start, end) => ({
+    "data-table-row": "0", "data-body-index": "1",
+    "data-fragment-start": String(start), "data-fragment-end": String(end),
+  });
+  const uses = (page, x, ...baselines) => baselines.map((baseline) => [
+    `#page-${page}-glyph-0`, `translate(${x} ${baseline}) scale(0.25 -0.25)`,
+  ]);
+  assert.deepEqual(painted, [
+    [row(0, 2), [uses(0, 100, 1600, 2400), uses(0, 800, 1600, 2400)]],
+    [row(2, 4), [uses(1, 100, 800, 1600), []]],
+  ]);
+  assert.equal(controls.editor.hidden, true);
 });
 
 test("link rectangles are inert paint beneath ordinary body selection", async (t) => {
@@ -386,7 +429,8 @@ test("fixed-grid cells paint page-local outlines on a sheet without body rows", 
     editable: false,
     pages: [emptyPage, {
       ...emptyPage, index: 1, tableRows: [{
-        body_index: 1, row: 0, x: 500, top: 500, bottom: 1900,
+        body_index: 1, row: 0, fragment_start: 0, fragment_end: 1,
+        x: 500, top: 500, bottom: 1900,
         cells: [{
           x: 500, width: 1000,
           rows: [{ line: 1, x: 618, baseline: 800 }, { line: 0, x: 620, baseline: 1600 }],
@@ -407,7 +451,9 @@ test("fixed-grid cells paint page-local outlines on a sheet without body rows", 
   assert.equal(body.children.length, 0, "cell glyphs do not create body ink");
   assert.equal(tableInk.attributes["pointer-events"], "none");
   const [row] = tableInk.children;
-  assert.deepEqual(row.attributes, { "data-table-row": "0", "data-body-index": "1" });
+  assert.deepEqual(row.attributes, {
+    "data-table-row": "0", "data-body-index": "1", "data-fragment-start": "0", "data-fragment-end": "1",
+  });
   assert.deepEqual(row.children.map((cell) => cell.attributes["data-table-cell"]), ["0", "1"]);
   assert.deepEqual(row.children.flatMap((cell) => cell.children.map(({ attributes }) => attributes)), [
     { href: "#page-1-glyph-0", transform: "translate(611 789) scale(0.25 -0.25)" },

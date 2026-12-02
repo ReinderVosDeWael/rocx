@@ -159,11 +159,16 @@ hit a text caret, and do not change the source paragraph's scalar offsets.
 
 Sectioned openings accept inline fixed-grid tables with matching explicit
 cell widths, table-wide cell margins, and direct `cantSplit` on each row.
-A cell contains one plain size-aware paragraph. A row advances body flow
-by the height of its tallest cell including margins, and starts a fresh
-sheet if it cannot fit in the remaining space. Unsupported table styles,
-auto-fit, nested tables, and rows too tall for a fresh sheet
-are rejected. Direct horizontal spans are accepted when the row covers
+A cell contains one plain size-aware paragraph. An atomic row advances
+body flow by the height of its tallest cell including margins, and starts
+a fresh sheet if it cannot fit in the remaining space. A direct
+`cantSplit=false` row can instead split at complete cell-line bands.
+Fragments have the same source `row` and expose a half-open
+`fragment_start`/`fragment_end` band range. Atomic rows report `[0, 1)`.
+Split tables cannot contain repeating headers, vertical merges, or an
+explicit row minimum. Unsupported table styles, auto-fit, nested tables,
+and indivisible geometry too tall for a fresh sheet are rejected.
+Direct horizontal spans are accepted when the row covers
 its grid exactly and each cell declares the width of the columns it covers.
 An explicitly marked leading header group stays with the first data row
 and paints again on continuation sheets. Each copy has the original
