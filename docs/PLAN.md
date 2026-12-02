@@ -650,6 +650,14 @@ diagnostics, and complete preview bytes; only the main OPC payload changed.
 The untouched Writer exports, script routing, and broader #45 acceptance
 remain open.
 
+On exact #147 `4417bc36`, the [read-only catalog font checkpoint](CATALOG-LAYOUT-AUDIT.md#catalog-font-checkpoint-45)
+found that all five spacing-advanced catalogs select the minor Latin theme
+face Cambria, not a literal face. The named-face opener stops earlier at the
+three distinct footer slots on the first section. Keep both guards: exact
+Cambria bytes and metrics are unqualified, and theme resolution, authored
+automatic spacing and physical stories are not composed with named faces.
+No catalog was altered or admitted.
+
 Forgejo [#13](http://forgejo.home/reinder/rocx/issues/13), on the exact
 `dca9f42` integration base: the untouched single-column export first rejects
 inherited `w:rFonts` in the sized section opener and logical `start` alignment

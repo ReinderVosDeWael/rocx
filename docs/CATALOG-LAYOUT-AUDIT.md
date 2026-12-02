@@ -107,6 +107,92 @@ formatting, theme fonts, or the remaining default run properties are supported.
 The separate repository branded-report template probe also advances to the
 same rejection and remains outside the guarded profile.
 
+## Catalog font checkpoint (#45)
+
+On exact #147 `4417bc36`, fresh native sessions rejected each of the same five
+unchanged DOCX outputs. These are different first guards, not different font
+choices by two engines:
+
+| Rust opener | Cold first rejection for all five |
+| --- | --- |
+| `open_sized_section_pages` | `styles: unsupported inherited run property w:rFonts` |
+| `open_direct_font_section_pages` | `body block 1: duplicate w:footerReference in w:sectPr` |
+
+The second message is a restriction of the named-face profile, not a
+duplicate logical slot in the document. The first section carries three
+distinct footer slots (`default`, `first`, `even`) and the corresponding
+header slots. The named-face bridge checks section markup before styles and
+does not admit story variants. All five packages enable even/odd stories
+in settings; neither section has `w:titlePg`.
+
+In all five packages, the main-part `styles` relationship selects
+`word/styles.xml`. Its `w:docDefaults/w:rPrDefault/w:rPr` contains:
+
+```xml
+<w:rFonts w:asciiTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi"
+          w:eastAsiaTheme="minorEastAsia" w:cstheme="minorBidi"/>
+<w:sz w:val="22"/>
+<w:szCs w:val="22"/>
+<w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/>
+```
+
+The styles-with-effects companion repeats those defaults. `Normal` and
+`DefaultParagraphFont` add no font. The same defaults reach both body text
+paragraphs, the empty section-boundary paragraph and the physical stories:
+`Header` and `Footer` are based on `Normal` and mark only empty starter
+paragraphs in these files, while the story text is unstyled. None of these
+body or story parts has a direct face or character-style override. The
+verified `w:t` content is printable ASCII, including the linked text; no
+explicit script-routing switches are present. The unused built-in style
+declarations are not authority for the rendered text.
+
+The main-part `theme` relationship selects `word/theme/theme1.xml`. Its
+minor font's `a:latin/@typeface` is **Cambria**. Its base `a:ea` and `a:cs`
+typefaces are empty, and `w:themeFontLang` specifies `en-US` and `ja-JP`.
+This identifies the Latin request; it does not qualify routing the other
+theme slots. None of the five carries an embedded font. The pinned DejaVu
+and Noto-derived test bytes are not Cambria. On the witness host Fontconfig
+listed no installed Cambria face and matched Caladea instead. A font-table
+entry, caller-supplied name or host substitution is not exact face
+identity or run/line metrics evidence.
+
+| Unchanged Rust archive | SHA-256 |
+| --- | --- |
+| `header-source` | `5c4a6bb8c592e97ca33dac39fa19868cf64934448288dfd618f3cd634a2dec35` |
+| `header-first-shared` | `5fcb4917ce81c39b7457903360a11acd2222c1536278ca66ba080b5a231f8bf6` |
+| `header-first-local` | `8635f3e0f3bb0635639787acc37ba4b27e6f32b2355fc90eb27c7bf8328fb38b` |
+| `footer-even` | `568dfdb8853ed85b9c67537263db4a0d8c9db9d4c9a6fe939bf68781f9f36b74` |
+| `story-blocks` | `2d655a4aed5b1c27731c225639fcf42e65ea34bce1b00806050516db0ee2c7ff` |
+
+The five existing docs-download archives matched their Python download
+counterparts byte for byte; the catalog was not rebuilt. To replay the
+read-only witness against those existing `all_features-rust.*.docx` outputs:
+
+```sh
+CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 \
+  cargo build --locked -p rocx-layout --example catalog_admission --example direct_font_pages
+python3 -B tools/probe_catalog_fonts.py /path/to/catalog-downloads
+```
+
+The probe needs `python-docx` and prints the relationship-resolved physical
+story references as well as both native diagnostics. It writes no packages.
+As separate controls, the checked-in Writer-derived literal DejaVu Sans probe
+(`writer-inherited-fonts.docx`) still opens in the named-face section profile
+on two pages and rejects `w:rFonts` in the sized profile. The existing
+inherited-spacing fixture opens on three pages in the sized profile and
+rejects its direct automatic spacing override (`body block 2: expected
+explicit positive atLeast line spacing`) in the named-face profile.
+
+Do not widen either guard for these artifacts. No original has a literal
+Latin face to admit. Even with exact Cambria bytes, this would require a
+separate theme resolver and qualification for composing the selected face
+with automatic body spacing and physical stories. The `w:szCs` and `w:lang`
+defaults are also outside the current inherited-run whitelist; they are
+additional source-level gaps, not newly observed first diagnostics. Future
+admission must use the same face for line metrics (including empty rows),
+scalar hits, warm/cold geometry and font-specific HTML/SVG outlines. This
+witness does not publish geometry or paint for any of the five.
+
 ## Reproduce
 
 Use the versions in `.python-version` and `.nvmrc`, stable Rust with
