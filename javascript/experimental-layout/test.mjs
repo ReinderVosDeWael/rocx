@@ -2035,6 +2035,56 @@ for (const [name, native] of [
   });
 }
 
+test("named inherited spacing matches native geometry, story paint and preview bytes", async () => {
+  const readVariant = suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-named-inherited-spacing-${suffix}.docx`, import.meta.url));
+  const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", font, "Layout Alternate", await readFile(new URL(
+      "../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf", import.meta.url)), fixture.fontSize);
+  try {
+    for (const [suffix, native, count] of [
+      ["control", fixture.namedSpacingControl, 3], ["inherited", fixture.namedSpacing, 4],
+    ]) {
+      session.clearCaches(); // The native fixture snapshots each cold open.
+      const revision = suffix === "control" ? 1 : 2;
+      const source = session.openDirectFontSectionPages(await readVariant(suffix));
+      const geometry = source.geometry();
+      try {
+        checkPhysical(geometry, native.snapshot, revision);
+        assert.equal(geometry.pageCount, count);
+        assert.deepEqual([0, 1, 2, 3, 4].map(p => geometry.paragraphFontSlot(p)), [0, 1, 0, 1, 0]);
+        for (const [page, expected] of native.pages.entries()) {
+          assert.equal(session.paintPageSvg(geometry, page), expected.svg);
+          for (const kind of ["header", "footer"]) {
+            const story = geometry.pageStory(page, kind);
+            assert.equal(story.partName, expected[kind].part_name);
+            const [, , x, top] = story.geometry.rows;
+            assert.equal(geometry.hitTest(page, x, top), undefined);
+            assert.throws(() => source.previewInsert(page, x, top, "!"), /^Error: no text at page point$/);
+          }
+        }
+        const caret = geometry.caretBox({ paragraph: 4, offset: 2 }, "downstream");
+        assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
+          { revision, paragraph: 4, offset: 2 });
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    for (const [suffix, kind, part] of [
+      ["story-default", "header", "header1"], ["story-style", "footer", "footer2"],
+    ]) {
+      const bytes = await readVariant(suffix);
+      assert.throws(() => session.openDirectFontSectionPages(bytes), {
+        message: `section 0 ${kind} word/${part}.xml: word/${part}.xml block 0: inherited spacing is only supported in body flow`,
+      });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("a margin-story color boundary cannot cut a shaped cluster", async () => {
   const input = await readFile(new URL(
     "../../crates/rocx-layout/tests/fixtures/physical-story-color-cluster-cut.docx", import.meta.url));

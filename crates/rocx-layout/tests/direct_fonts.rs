@@ -1,4 +1,4 @@
-use rocx_layout::{Affinity, LayoutSession, StoryKind, TextPoint};
+use rocx_layout::{Affinity, LayoutSession, PhysicalSnapshot, StoryKind, TextPoint};
 
 const PRIMARY: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const ALTERNATE: &[u8] = include_bytes!("fonts/NotoSans-subset.ttf");
@@ -11,6 +11,13 @@ const SECTIONED_UPDATED: &[u8] = include_bytes!("fixtures/physical-sectioned-fac
 const NAMED_STORIES: &[u8] = include_bytes!("fixtures/physical-named-page-stories.docx");
 const DORMANT_ALTERNATE: &[u8] =
     include_bytes!("fixtures/physical-named-page-stories-dormant-alternate.docx");
+const SPACING: &[u8] = include_bytes!("fixtures/physical-named-inherited-spacing-inherited.docx");
+const SPACING_CONTROL: &[u8] =
+    include_bytes!("fixtures/physical-named-inherited-spacing-control.docx");
+const SPACING_STORY_DEFAULT: &[u8] =
+    include_bytes!("fixtures/physical-named-inherited-spacing-story-default.docx");
+const SPACING_STORY_STYLE: &[u8] =
+    include_bytes!("fixtures/physical-named-inherited-spacing-story-style.docx");
 
 fn catalog() -> LayoutSession {
     LayoutSession::with_direct_fonts(
@@ -21,6 +28,127 @@ fn catalog() -> LayoutSession {
         768,
     )
     .unwrap()
+}
+
+#[test]
+fn named_body_spacing_scales_the_selected_faces_and_leaves_story_bands_unchanged() {
+    let mut engine = catalog();
+    let control = engine
+        .open_direct_font_section_pages(SPACING_CONTROL)
+        .unwrap();
+    let opened = engine.open_direct_font_section_pages(SPACING).unwrap();
+    let a = control.geometry();
+    let b = opened.geometry();
+    assert_eq!((a.rows.len(), b.rows.len()), (3, 4));
+    assert_eq!(a.layout.paragraphs, b.layout.paragraphs);
+    assert_eq!(b.layout.reuse.line_hits, 5);
+    assert_eq!(b.layout.reuse.page_hits, 1); // Only the section boundary row.
+    let caret = |g: &PhysicalSnapshot, paragraph, offset| {
+        g.caret_box(TextPoint { paragraph, offset }, Affinity::Downstream)
+            .unwrap()
+    };
+    for (p, natural, multiplier, before, slot) in [(0, 894, 276, 320, 0), (1, 1046, 300, 800, 1)] {
+        let plain = caret(a, p, 0);
+        let spaced = caret(b, p, 0);
+        let second = caret(b, p, 6);
+        assert_eq!(b.paragraph_font_slot(p), Some(slot));
+        assert_eq!(spaced.page, p);
+        assert_eq!(spaced.top, b.page_metrics(p).unwrap().spec.top + before);
+        assert_eq!(caret(a, p, 6).top - plain.top, natural);
+        assert_eq!(spaced.bottom - spaced.top, natural);
+        assert_eq!(second.top - spaced.top, (natural * multiplier + 120) / 240);
+        assert_eq!(b.hit_test(p, spaced.x, spaced.bottom + 1), None);
+        for offset in [0, 2, 6, 8] {
+            let plain = caret(a, p, offset);
+            let spaced = caret(b, p, offset);
+            assert_eq!(plain.x, spaced.x);
+            assert_eq!(
+                b.hit_test(spaced.page, spaced.x, spaced.top),
+                Some((p, offset))
+            );
+        }
+    }
+    // An empty alternate row keeps the alternate metrics; a complete direct
+    // pair and zero gaps reset the selected style rather than defaulting the font.
+    let empty = caret(b, 3, 0);
+    assert_eq!(b.paragraph_font_slot(3), Some(1));
+    assert_eq!(empty.top, b.page_metrics(empty.page).unwrap().spec.top);
+    assert_eq!(empty.bottom - empty.top, 1046);
+    assert_eq!(caret(b, 4, 0).top - empty.top, 1046 + 320);
+    for page in 0..b.rows.len() {
+        let section = b.page_metrics(page).unwrap().section;
+        let control_page = if section == 0 { 0 } else { 2 };
+        for kind in [StoryKind::Header, StoryKind::Footer] {
+            let actual = b.page_story(page, kind).unwrap();
+            let expected = a.page_story(control_page, kind).unwrap();
+            assert_eq!(actual.part_name, expected.part_name);
+            assert_eq!(actual.inherited, section == 1);
+            assert_eq!(actual.rows, expected.rows);
+            assert_eq!(actual.layout.paragraphs, expected.layout.paragraphs);
+            let row = &actual.rows[0];
+            assert_eq!(row.bottom - row.top, 894);
+            assert_eq!(b.hit_test(page, row.x, row.top), None);
+            assert_eq!(
+                opened
+                    .preview_insert(page, row.x, row.top, "!")
+                    .unwrap_err(),
+                "no text at page point"
+            );
+        }
+    }
+    let point = caret(b, 4, 2);
+    let edited = opened
+        .preview_insert(point.page, point.x, point.top, "!")
+        .unwrap();
+    let doc = rocx::editor::ImportedDocument::open(SPACING).unwrap();
+    let rocx::editor::BodyBlock::Paragraph(target) = &doc.body()[4] else {
+        panic!("expected neighboring paragraph");
+    };
+    assert_eq!(
+        edited,
+        doc.preview_edits(rocx::editor::EditBatch {
+            text_insertions: &[rocx::editor::TextInsertion {
+                target: target.anchor.clone(),
+                position: 2,
+                text: "!".into(),
+            }],
+            ..Default::default()
+        })
+        .unwrap()
+        .to_docx()
+        .unwrap()
+    );
+    let warm = engine.open_direct_font_section_pages(&edited).unwrap();
+    let cold = catalog().open_direct_font_section_pages(&edited).unwrap();
+    assert_eq!(warm.geometry().rows, cold.geometry().rows);
+    assert_eq!(
+        warm.geometry().layout.paragraphs,
+        cold.geometry().layout.paragraphs
+    );
+    assert_eq!(warm.geometry().layout.reuse.page_hits, 3);
+    assert_eq!(b.rows[..3], warm.geometry().rows[..3]);
+}
+
+#[test]
+fn named_faces_reject_inherited_spacing_in_default_and_dormant_margin_stories() {
+    for (input, location) in [
+        (
+            SPACING_STORY_DEFAULT,
+            "header word/header1.xml: word/header1.xml block 0",
+        ),
+        (
+            SPACING_STORY_STYLE,
+            "footer word/footer2.xml: word/footer2.xml block 0",
+        ),
+    ] {
+        assert_eq!(
+            catalog()
+                .open_direct_font_section_pages(input)
+                .err()
+                .unwrap(),
+            format!("section 0 {location}: inherited spacing is only supported in body flow")
+        );
+    }
 }
 
 #[test]

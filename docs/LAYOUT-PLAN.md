@@ -494,6 +494,15 @@ Keep the multiplier in physical placement state, not in shape or wrap
 keys, and normalize 240 to the unchanged single-line style. Do not infer
 an omitted rule or admit inherited or clipping line spacing in this slice.
 
+The sectioned #44 follow-ups reuse the same placement for inherited body
+spacing. Resolve explicit nonnegative twip gaps and complete line pairs
+through the selected style ancestry and direct overrides. In the named
+opener, take the natural advance from each paragraph's effective face,
+including empty paragraphs. Physical header/footer parts remain separate:
+reject effective inherited spacing rather than applying body spacing to a
+story or ignoring its defaults. Keep automatic gaps, rich style geometry
+and spacing with trailing inline page breaks outside this slice.
+
 For [#137](https://github.com/ReinderVosDeWael/rocx/issues/137), emit
 solid direct single underlines as separate per-page paint. Use the pinned
 font's underline position and thickness scaled to the run size, and the

@@ -234,8 +234,13 @@ fn resolve_paragraphs(
             .enumerate()
             .map(|(index, (block, alignment))| {
                 let location = format!("{part} block {index}");
-                let resolved =
-                    direct_faces::resolve_paragraph(&mut resolver, block, &location, primary_name)?;
+                let resolved = direct_faces::resolve_paragraph(
+                    &mut resolver,
+                    block,
+                    &location,
+                    primary_name,
+                    profile,
+                )?;
                 if let Some(face) = resolved.face {
                     return Err(unsupported(
                         &location,

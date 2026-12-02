@@ -45,7 +45,7 @@ impl<'a> SizeResolver<'a> {
         let (sizes, defaults) = self.paragraph_with_links(paragraph, location, true)?;
         let spacing = defaults
             .spacing
-            .for_body(paragraph)
+            .for_body(paragraph, false)
             .map_err(|message| unsupported(location, message))?;
         Ok((sizes, spacing))
     }
@@ -162,6 +162,23 @@ impl<'a> SizeResolver<'a> {
             );
         }
         Ok((sizes, defaults.face))
+    }
+
+    pub(super) fn sectioned_named_body_paragraph(
+        &mut self,
+        paragraph: &'a Node,
+        location: &str,
+    ) -> Result<(
+        ResolvedParagraphSizes,
+        InheritedFace<'a>,
+        Option<ResolvedParagraphSpacing>,
+    )> {
+        let (sizes, defaults) = self.paragraph_with_links(paragraph, location, false)?;
+        let spacing = defaults
+            .spacing
+            .for_body(paragraph, true)
+            .map_err(|message| unsupported(location, message))?;
+        Ok((sizes, defaults.face, spacing))
     }
 
     fn paragraph_with_links(
@@ -294,7 +311,10 @@ impl<'a> Catalog<'a> {
         };
         let mut catalog = Self {
             inherited_faces,
-            allow_spacing: matches!(profile, Profile::SectionedTableFlow),
+            allow_spacing: matches!(
+                profile,
+                Profile::SectionedTableFlow | Profile::SectionedDirectFontFaces
+            ),
             ..Self::default()
         };
         let baseline = StyleDefaults {

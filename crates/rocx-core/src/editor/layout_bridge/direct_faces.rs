@@ -1,6 +1,6 @@
 use super::{
-    ImportedDocument, Profile, ResolvedParagraphSizes, SizeResolver, attrs, inline_page_breaks,
-    sectioned, size_resolver, stories, verify_document_profile,
+    ImportedDocument, Profile, ResolvedParagraphSizes, ResolvedParagraphSpacing, SizeResolver,
+    attrs, inline_page_breaks, sectioned, size_resolver, stories, verify_document_profile,
 };
 use crate::{
     Diagnostic, Result, Rule,
@@ -16,6 +16,8 @@ pub struct ResolvedDirectFontParagraph {
     pub face: Option<String>,
     /// Exact direct declarations, one per raw run (including non-text runs).
     pub run_fonts: Vec<Option<String>>,
+    /// Effective spacing when using the inherited sectioned body profile.
+    pub spacing: Option<ResolvedParagraphSpacing>,
     /// Raw inline index of a guarded trailing standalone page break, if any.
     pub trailing_page_break: Option<usize>,
 }
@@ -49,6 +51,7 @@ pub fn resolve_sectioned_direct_font_faces(
 /// Resolve the guarded sectioned body and the relationship-selected even-page
 /// story switch. The caller must compose eligible effective stories separately
 /// and validate section geometry, transitions and body catalog membership.
+/// Apply each paragraph's effective spacing, if present, only to body flow.
 pub fn resolve_sectioned_direct_font_flow(
     doc: &ImportedDocument,
     baseline: i32,
@@ -83,14 +86,14 @@ fn resolve_body_faces(
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut resolver = size_resolver(doc, styles, baseline, profile)?;
     resolver.verify_default_character_style(styles)?;
-    let paragraphs = body
+    let paragraphs: Vec<_> = body
         .elements()
         .enumerate()
         .filter(|(_, node)| node.name == "w:p")
         .map(|(index, paragraph)| {
             let location = format!("body block {index}");
             let mut resolved =
-                resolve_paragraph(&mut resolver, paragraph, &location, primary_name)?;
+                resolve_paragraph(&mut resolver, paragraph, &location, primary_name, profile)?;
             resolved.trailing_page_break = breaks
                 .binary_search_by_key(&index, |&(body, _)| body)
                 .ok()
@@ -98,6 +101,13 @@ fn resolve_body_faces(
             Ok(resolved)
         })
         .collect::<Result<_>>()?;
+    if !breaks.is_empty() && paragraphs.iter().any(|p| p.spacing.is_some()) {
+        return Err(Diagnostic::new(
+            Rule::UnsupportedProfile,
+            "unsupported inherited spacing interaction with trailing page breaks",
+        )
+        .into());
+    }
     Ok((paragraphs, even_stories))
 }
 
@@ -106,10 +116,17 @@ pub(super) fn resolve_paragraph<'a>(
     paragraph: &'a Node,
     location: &str,
     primary_name: &str,
+    profile: Profile,
 ) -> Result<ResolvedDirectFontParagraph> {
     let unsupported =
         |message: String| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);
-    let (sizes, inherited) = resolver.paragraph_with_inherited_face(paragraph, location)?;
+    let (sizes, inherited, spacing) = if matches!(profile, Profile::SectionedDirectFontFaces) {
+        resolver.sectioned_named_body_paragraph(paragraph, location)?
+    } else {
+        // Primary-face stories share the catalog, but not body spacing geometry.
+        let (sizes, inherited) = resolver.paragraph_with_inherited_face(paragraph, location)?;
+        (sizes, inherited, None)
+    };
     if inherited.has_inactive_slots {
         verify_ascii_text(paragraph).map_err(unsupported)?;
     }
@@ -119,6 +136,7 @@ pub(super) fn resolve_paragraph<'a>(
         sizes,
         face: (face != primary_name).then(|| face.to_owned()),
         run_fonts,
+        spacing,
         trailing_page_break: None,
     })
 }
@@ -603,6 +621,39 @@ mod tests {
                 "{error}"
             );
         }
+    }
+
+    #[test]
+    fn named_inherited_spacing_does_not_enable_theme_fonts_or_trailing_break_combinations() {
+        let inherited = "<w:pPrDefault><w:pPr><w:spacing w:after='200' w:line='276' w:lineRule='auto'/>\
+                         </w:pPr></w:pPrDefault>";
+        let defaults = format!(
+            "<w:docDefaults>{inherited}<w:rPrDefault><w:rPr>\
+                <w:rFonts w:asciiTheme='minorHAnsi' w:hAnsiTheme='minorHAnsi'/>\
+                </w:rPr></w:rPrDefault></w:docDefaults>"
+        );
+        let error = resolve_sectioned_direct_font_faces(
+            &document("<w:p><w:r><w:t>A</w:t></w:r></w:p><w:sectPr/>", &defaults),
+            768,
+            "Primary",
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("attribute w:asciiTheme"),
+            "{error}"
+        );
+
+        let styles =
+            "<w:style w:styleId='Spaced'><w:pPr><w:spacing w:after='10'/></w:pPr></w:style>";
+        let body = "<w:p><w:pPr><w:pStyle w:val='Spaced'/></w:pPr><w:r><w:t>A</w:t></w:r></w:p>\
+                    <w:p><w:r><w:t>B</w:t></w:r><w:r><w:br w:type='page'/></w:r></w:p>\
+                    <w:p><w:r><w:t>C</w:t></w:r></w:p><w:sectPr/>";
+        let error = resolve_sectioned_direct_font_faces(&document(body, styles), 768, "Primary")
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "unsupported inherited spacing interaction with trailing page breaks"
+        );
     }
 
     #[test]

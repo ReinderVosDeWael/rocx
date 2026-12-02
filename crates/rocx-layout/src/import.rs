@@ -295,6 +295,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     ) = match profile {
         Profile::Sized(baseline) | Profile::DirectFaces { baseline, .. } => {
             let mut breaks = Vec::new();
+            let mut spacing = Vec::new();
             let mut even_stories = false;
             let resolved = if let Profile::DirectFaces {
                 primary,
@@ -326,6 +327,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                             }
                         });
                         direct_run_fonts.push(resolved.run_fonts);
+                        spacing.push(resolved.spacing);
                         if let Some(inline) = resolved.trailing_page_break {
                             breaks.push((index, inline));
                         }
@@ -340,7 +342,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             }
             (
                 resolved,
-                Vec::new(),
+                spacing,
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
