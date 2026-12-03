@@ -52,6 +52,11 @@ precursor without relaxing the legacy openers.
   guarded at first. Ordinary neighboring body paragraphs stay regular and
   retain the existing source-bound preview path, not a new working draft.
 
+The [fixed-grid cell witness](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md)
+isolates direct bold in one cell. In Writer it changes the wrap and the
+following body paragraph's placement, while the sibling cell stays put.
+It supplies an independent test input, not an admission change.
+
 ## Code seams to change together
 
 1. **Raw bridge and projection.** `crates/rocx-core/src/editor/layout_bridge/direct_faces.rs`

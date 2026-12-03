@@ -22,10 +22,16 @@ The wave adds guarded implicit row splitting, inherited language and
 theme faces, a mixed-weight kernel and locked control caches, and a
 decimal-tab locale witness. It does not close the associated coverage issues.
 
-Continue qualifying the open Forgejo layout and renderer issues. In parallel,
-develop the [AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md). Independent
-critical review is required before presenting it. Planning does not authorize
-implementation or delay layout qualification.
+Continue qualifying the open Forgejo layout and renderer issues. The
+independently reviewed [AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md)
+landed in #164; implementation is not authorized by this layout assignment.
+
+For [rich table cells (#50)](http://forgejo.home/reinder/rocx/issues/50), the
+[mixed-weight cell witness](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md)
+isolates a wrap change and the resulting row growth in Writer. It is a test
+input for the next guarded weight-pair increment, not rocx admission or Word
+qualification. Keep the bold-cell catalog rejections until that separate
+increment passes native, installed Python, and browser Wasm qualification.
 
 ## Core crate directory move
 
