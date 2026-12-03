@@ -16,11 +16,16 @@ the Writer kerning witness in #142 did not change admission; keep the
 inherited `w:kern` guard until effective threshold behavior is qualified.
 Historical GitHub PRs are unchanged.
 
-Continue the open Forgejo layout and renderer issues from this wave until
-their acceptance criteria are met. Then draft the AI-first DOCX web editor
-plan, covering data connectors (including databases and Microsoft Graph),
-asynchronous AI edits, and SSO. Get independent critical reviews, resolve
-their material findings, and present only the revised plan.
+Forgejo #157–#163 landed in order, ending at `62b584b`. Fresh PR runs
+requalified the unchanged #158 and #159 heads after interrupted attempts.
+The wave adds guarded implicit row splitting, inherited language and
+theme faces, a mixed-weight kernel and locked control caches, and a
+decimal-tab locale witness. It does not close the associated coverage issues.
+
+Continue qualifying the open Forgejo layout and renderer issues. In parallel,
+develop the [AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md). Independent
+critical review is required before presenting it. Planning does not authorize
+implementation or delay layout qualification.
 
 ## Core crate directory move
 

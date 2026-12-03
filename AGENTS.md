@@ -7,6 +7,10 @@ Resume building the DOCX layout engine after the Forgejo cutover. Keep
 advancing ready slices and their qualification toward the completion gates
 in `docs/PLAN.md` and `docs/LAYOUT-PLAN.md`; pending hosted checks and open
 PRs are not stopping points. Preserve ongoing work across sessions.
+In parallel, prepare the AI-first DOCX web-editor plan described in
+`docs/PLAN.md`. Present it only after independent critical reviews and
+material revisions. This is planning, not authorization to build or deploy
+the web editor.
 Honor later user direction and report genuine blockers rather than guessing
 or bypassing a gate.
 
