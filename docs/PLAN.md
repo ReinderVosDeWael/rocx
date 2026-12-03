@@ -16,6 +16,10 @@ Require fresh hosted checks for each exact base/head
 pair before merging. Desktop Word and physical-display IME qualification
 are separate from these gates.
 
+The first #169 packed consumer (run 1399) failed after build output stopped;
+it did not reach the qualification aggregate. Retry the unchanged
+`5acdc9b8..45072742` pair before advancing the stack.
+
 The 19-PR wave from [#124](http://forgejo.home/reinder/rocx/pulls/124)
 through [#142](http://forgejo.home/reinder/rocx/pulls/142) landed in order
 on `main`, ending at `ecb2cf8`. PR #124 unblocked when the
@@ -65,7 +69,8 @@ native Rust, installed Python and Wasm with the
 [nine-level controls](../crates/rocx-layout/tests/fixtures/deep-decimal-lists.md).
 
 For [bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51),
-the [point controls](../crates/rocx-layout/tests/fixtures/bookmark-links.md)
+the [point controls](../crates/rocx-layout/tests/fixtures/bookmark-links.md) in
+[#172](http://forgejo.home/reinder/rocx/pulls/172)
 qualify same-paragraph collapsed destinations without changing body geometry
 or navigation state. Keep overlapping and cross-paragraph bookmarks and
 comment stories guarded.
@@ -1073,7 +1078,8 @@ checks, all 77 native/Wasm cases, and independent fixture schema/OPC checks.
 For #52, clean direct simple `AUTHOR`, `TITLE`, and `SUBJECT` now use
 the same saved-result policy as their complex forms. Displayed text
 comes from the cache, not current core metadata. Keep simple page fields
-guarded; this is not field evaluation or rich-cache support.
+without an explicitly locked cache guarded; this is not field evaluation
+or rich-cache support.
 
 [Standalone inline ellipse (#56)](http://forgejo.home/reinder/rocx/issues/56):
 the sectioned opener checks the locked-canvas form used by shape authoring

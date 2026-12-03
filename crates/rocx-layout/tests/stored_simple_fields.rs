@@ -71,7 +71,7 @@ fn stored_result_wraps_as_text_but_does_not_offer_paragraph_edits() {
 }
 
 #[test]
-fn locked_page_count_fields_keep_the_stored_text_even_when_it_spans_sheets() {
+fn locked_page_count_fields_keep_the_stored_text_in_a_paginated_document() {
     let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
     let baseline = session.open_sized_section_pages(ORIGINAL).unwrap();
     assert_eq!(
@@ -81,6 +81,7 @@ fn locked_page_count_fields_keep_the_stored_text_even_when_it_spans_sheets() {
     for data in [PAGE, NUMPAGES] {
         let opened = session.open_sized_section_pages(data).unwrap();
         let g = opened.geometry();
+        assert_eq!(g.rows.len(), 2);
         assert_eq!(g.layout.paragraphs, baseline.geometry().layout.paragraphs);
         assert_eq!(g.layout.reuse.page_hits, 2);
         let point = |offset| TextPoint {
@@ -89,7 +90,7 @@ fn locked_page_count_fields_keep_the_stored_text_even_when_it_spans_sheets() {
         };
         let selection = g.selection_rects(point(4), point(15)).unwrap();
         assert_eq!(selection.len(), 2);
-        assert_ne!(selection[0].page, selection[1].page);
+        assert_ne!(selection[0].row, selection[1].row);
         assert!(
             opened
                 .preview_replace(point(4), point(15), "!")
