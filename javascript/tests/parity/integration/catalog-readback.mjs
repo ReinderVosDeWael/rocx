@@ -78,6 +78,9 @@ async function authored(doc) {
     equal([stored.complex, stored.instruction, stored.dirtyXml, stored.lockedXml, stored.inlineCount],
       [true, ` ${instruction} `, "0", "1", 5], "clean locked field");
   }
+  const simple = doc.fieldAt({target: paragraph(doc, "Clean simple TITLE field").anchor, inlineIndex: 1});
+  equal([simple.complex, simple.instruction, simple.dirtyXml, simple.lockedXml, simple.inlineCount],
+    [false, " TITLE ", "0", "1", 1], "clean simple title field");
   const fraction = paragraph(doc, "Inline equation:").inlineStructure[1];
   equal([fraction.kind, fraction.numerator, fraction.denominator], ["fraction", "1", "2"], "source fraction");
   const caption = one(doc.controls(), c => c.id === "5001", "locked caption");

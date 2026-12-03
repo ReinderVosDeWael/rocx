@@ -90,6 +90,11 @@ def authored(doc):
         assert (field.complex, field.instruction, field.dirty_xml, field.locked_xml, field.inline_count) == (
             True, f" {instruction} ", "0", "1", 5,
         )
+    anchor = paragraph(doc, "Clean simple TITLE field").anchor
+    field = doc.field_at(anchor, 1)
+    assert (field.complex, field.instruction, field.dirty_xml, field.locked_xml, field.inline_count) == (
+        False, " TITLE ", "0", "1", 1,
+    )
     fraction = paragraph(doc, "Inline equation:").inline_structure[1]
     assert isinstance(fraction, e.ImportedFraction)
     assert (fraction.numerator, fraction.denominator) == ("1", "2")

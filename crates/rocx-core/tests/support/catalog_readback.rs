@@ -181,6 +181,13 @@ fn authored(doc: &ImportedDocument) {
         assert_eq!(field.locked_xml.as_deref(), Some("1"));
         assert_eq!(field.inline_count, 5);
     }
+    let p = paragraph(doc, "Clean simple TITLE field");
+    let field = doc.field_at(&p.anchor, 1).unwrap();
+    assert!(!field.complex);
+    assert_eq!(field.instruction, " TITLE ");
+    assert_eq!(field.dirty_xml.as_deref(), Some("0"));
+    assert_eq!(field.locked_xml.as_deref(), Some("1"));
+    assert_eq!(field.inline_count, 1);
     assert!(matches!(
         &paragraph(doc, "Inline equation:").inline_structure[1],
         ImportedInlineNode::Fraction { numerator, denominator, .. }

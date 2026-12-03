@@ -23,13 +23,26 @@ pub enum StoredInlineKind {
 pub(super) fn verify_shape(field: &Node) -> Check {
     attrs(field, &["w:instr", "w:dirty", "w:fldLock"])?;
     content(field, Children::Elements)?;
-    if !matches!(field.get("w:instr").map(str::trim), Some("DATE" | "TIME")) {
-        return Err("w:fldSimple requires a bare DATE or TIME instruction".into());
+    if !field
+        .get("w:instr")
+        .map(str::trim)
+        .is_some_and(is_static_instruction)
+    {
+        return Err(
+            "w:fldSimple requires a bare DATE, TIME, AUTHOR, TITLE or SUBJECT instruction".into(),
+        );
     }
     if !clean_flags(field) {
         return Err("w:fldSimple requires a clean stored result".into());
     }
     verify_plain_text(field)
+}
+
+fn is_static_instruction(instruction: &str) -> bool {
+    matches!(
+        instruction,
+        "DATE" | "TIME" | "AUTHOR" | "TITLE" | "SUBJECT"
+    )
 }
 
 fn clean_flags(field: &Node) -> bool {
@@ -96,7 +109,7 @@ pub(super) fn complex<'a>(
         return Err("complex field instruction has unsupported xml:space".into());
     }
     match instruction.trim() {
-        "DATE" | "TIME" | "AUTHOR" | "TITLE" | "SUBJECT" => {}
+        code if is_static_instruction(code) => {}
         "PAGE" | "NUMPAGES" => {
             if !matches!(begin.get("w:fldLock"), Some("true" | "1" | "on")) {
                 return Err("complex PAGE and NUMPAGES require an explicitly locked cache".into());
@@ -195,7 +208,7 @@ mod tests {
 
     #[test]
     fn reject_fields_that_would_require_more_than_rendering_stored_plain_text() {
-        let field = |attrs, cached| {
+        let field = |attrs: &str, cached: &str| {
             Node::parse(
                 format!(
                     "<w:fldSimple xmlns:w='{}' {attrs}>{cached}</w:fldSimple>",
@@ -207,11 +220,19 @@ mod tests {
         };
         let text = "<w:r><w:t>stored</w:t></w:r>";
         assert!(verify_shape(&field("w:instr=' DATE ' w:dirty='0'", text)).is_ok());
+        for instruction in ["AUTHOR", "TITLE", "SUBJECT"] {
+            assert!(verify_shape(&field(&format!("w:instr=' {instruction} '"), text)).is_ok());
+        }
         for attrs in [
             "",
             "w:instr='DATE' w:dirty='1'",
             "w:instr='INCLUDETEXT'",
             "w:instr='TIME switch'",
+            "w:instr='TITLE \\* MERGEFORMAT'",
+            "w:instr='TITLE' w:dirty='true'",
+            "w:instr='AUTHOR' w:fldLock='invalid'",
+            "w:instr='PAGE' w:fldLock='true'",
+            "w:instr='NUMPAGES' w:fldLock='true'",
         ] {
             assert!(verify_shape(&field(attrs, text)).is_err(), "{attrs}");
         }
@@ -387,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn authored_locked_complex_metadata_field_uses_the_declared_cache() {
+    fn authored_metadata_fields_use_the_declared_cache_in_both_forms() {
         use crate::editor::ImportedDocument;
         use crate::ooxml::WordParts;
         use crate::{
@@ -417,23 +438,25 @@ mod tests {
             let doc = ImportedDocument::open(&docx).unwrap();
             doc.package.word(&doc.main).unwrap()
         };
-        let compiled = render(FieldForm::Complex);
-        let body =
-            super::super::verify_document_profile(&compiled, Profile::SectionedTableFlow).unwrap();
-        let stored = collect(body);
-        assert_eq!(stored.len(), 1);
-        let [field] = stored[0].as_slice() else {
-            panic!("expected one stored field");
-        };
-        assert_eq!(field.inline_index, 1);
-        assert_eq!(field.kind, StoredInlineKind::ComplexField { run_count: 5 });
-        assert_eq!(field.text, "[saved title cache]");
-        assert!(
-            super::super::verify_document_profile(
-                &render(FieldForm::Simple),
-                Profile::SectionedTableFlow
-            )
-            .is_err()
-        );
+        for (form, kind) in [
+            (FieldForm::Simple, StoredInlineKind::SimpleField),
+            (
+                FieldForm::Complex,
+                StoredInlineKind::ComplexField { run_count: 5 },
+            ),
+        ] {
+            let compiled = render(form);
+            let body =
+                super::super::verify_document_profile(&compiled, Profile::SectionedTableFlow)
+                    .unwrap();
+            let stored = collect(body);
+            assert_eq!(stored.len(), 1);
+            let [field] = stored[0].as_slice() else {
+                panic!("expected one stored field");
+            };
+            assert_eq!(field.inline_index, 1);
+            assert_eq!(field.kind, kind);
+            assert_eq!(field.text, "[saved title cache]");
+        }
     }
 }

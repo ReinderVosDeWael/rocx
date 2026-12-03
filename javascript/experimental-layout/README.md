@@ -196,6 +196,8 @@ evaluate `PAGE` fields; parity blanks have no label.
 Bare complex `PAGE` and `NUMPAGES` in this opener can display clean, explicitly
 locked plain caches as read-only body text. The label and page count do not
 replace saved cache text.
+Direct clean simple and complex `AUTHOR`, `TITLE`, and `SUBJECT` likewise
+display their saved text without consulting the package's core properties.
 `geometry.pageLineNumbers(index)` returns separate decimal gutter ink for
 eligible single-column `NextPage` openings. Labels have page-local origins
 and baselines and have no body hits or edit offsets. An unpainted sheet

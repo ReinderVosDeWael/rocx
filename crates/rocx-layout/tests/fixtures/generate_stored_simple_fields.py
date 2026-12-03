@@ -13,6 +13,7 @@ from generate_keep_next import base_document, deterministic_docx
 FIXTURES = {
     "physical-stored-simple-field.docx": "DATE",
     "physical-stored-simple-field-alt.docx": "TIME",
+    "physical-stored-simple-field-title.docx": "TITLE",
 }
 
 
@@ -37,12 +38,16 @@ def verify():
         field, = paragraph._p.xpath("./w:fldSimple")
         assert field.get(qn("w:instr")) == instruction
         assert [node.text for node in field.findall(f"{qn('w:r')}/{qn('w:t')}")] == ["Alpha Delta"]
-    original, alternate = fixtures.values()
+        assert doc.core_properties.title != "Alpha Delta"
     main = "word/document.xml"
-    with ZipFile(BytesIO(original)) as old, ZipFile(BytesIO(alternate)) as new:
-        assert old.namelist() == new.namelist()
-        assert {part for part in old.namelist() if old.read(part) != new.read(part)} == {main}
-        assert old.read(main).replace(b'w:instr="DATE"', b'w:instr="TIME"', 1) == new.read(main)
+    with ZipFile(BytesIO(fixtures["physical-stored-simple-field.docx"])) as old:
+        for name, instruction in FIXTURES.items():
+            if instruction == "DATE":
+                continue
+            with ZipFile(BytesIO(fixtures[name])) as new:
+                assert old.namelist() == new.namelist()
+                assert {part for part in old.namelist() if old.read(part) != new.read(part)} == {main}
+                assert old.read(main).replace(b'w:instr="DATE"', f'w:instr="{instruction}"'.encode(), 1) == new.read(main)
     return fixtures
 
 
