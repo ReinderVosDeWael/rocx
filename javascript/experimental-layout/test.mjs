@@ -1331,7 +1331,11 @@ for (const point of [false, true]) test(`${point ? "point" : "range"} bookmark l
       assert.deepEqual(geometry.hitTest(caret.page, caret.x, caret.top),
         { ...anchor, revision: geometry.revision });
       assert.deepEqual(geometry.selectionRects(anchor, focus), unmarked.selectionRects(anchor, focus));
-      assert.throws(() => source.previewReplace(anchor, focus, "X"), /read-only/);
+      if (start === end) {
+        assert.throws(() => source.previewInsert(caret.page, caret.x, caret.top, "X"), /read-only/);
+      } else {
+        assert.throws(() => source.previewReplace(anchor, focus, "X"), /read-only/);
+      }
     }
     invalid.forEach((bytes, i) => {
       assert.throws(() => session.openSizedSectionPages(bytes), { message: native.rejected[i] });
