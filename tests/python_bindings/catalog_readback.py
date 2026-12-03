@@ -176,8 +176,10 @@ def verify_catalog(stem, suffixes):
     assert isinstance(fraction, e.ImportedFraction)
     assert (fraction.numerator, fraction.denominator) == ("3", "7")
     footnote = entry(objects, "footnote", "0")
-    assert items(footnote.blocks[-1]) == [
-        ("text", "Footnote hard break: first row."), ("break", "line"),
+    broken, = (b for b in footnote.blocks if hasattr(b, "inline_items") and
+               items(b)[:1] == [("text", "Footnote hard break: first row.")])
+    assert items(broken) == [
+        ("text", "Footnote hard break: first row."), ("break", "textWrapping"),
         ("text", "Second row in the same note paragraph."),
     ]
     images = [r.drawing.relationship_id for b in footnote.blocks

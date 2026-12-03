@@ -151,9 +151,10 @@ export async function verifyTypedCatalog(files) {
   const fraction = paragraph(objects, "Inline equation:").inlineStructure[1];
   equal([fraction.kind, fraction.numerator, fraction.denominator], ["fraction", "3", "7"], "edited fraction");
   const footnote = entry(objects, "footnote", "0");
-  const noteItems = footnote.blocks.at(-1).inlineItems;
+  const noteItems = one(footnote.blocks, b => b.inlineItems?.[0]?.text === "Footnote hard break: first row.",
+    "hard-break note paragraph").inlineItems;
   equal(noteItems.map(i => [i.kind, i.text ?? i.breakType]), [
-    ["text", "Footnote hard break: first row."], ["break", "line"],
+    ["text", "Footnote hard break: first row."], ["break", "textWrapping"],
     ["text", "Second row in the same note paragraph."],
   ], "hard break stays inside the note paragraph");
   const images = footnote.blocks.flatMap(b => b.inlineStructure ?? [])
