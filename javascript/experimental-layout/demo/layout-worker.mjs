@@ -20,6 +20,7 @@ const verticalmerge = "physical-vertical-table-merge.docx";
 const tablefragments = "physical-table-row-fragments.docx";
 const colored = "physical-direct-run-colors.docx";
 const linked = "physical-direct-hyperlink.docx";
+const bookmarked = "physical-bookmark-link.docx";
 const pictured = "physical-inline-png.docx";
 const jpeg = "physical-inline-jpeg.docx";
 const underlined = "physical-direct-underlines.docx";
@@ -32,7 +33,7 @@ const directFaces = "physical-direct-faces-alt.docx";
 const svgSources = new Set([
   undefined, sample, styled, sections, columns, stories, storyvariants, oddsection,
   numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments,
-  colored, linked, underlined, bordered, pictured, jpeg, footnoted, stackedNotes,
+  colored, linked, bookmarked, underlined, bordered, pictured, jpeg, footnoted, stackedNotes,
 ]);
 const lineStride = 9;
 const spec = {
@@ -57,7 +58,7 @@ async function loadAsset(name, method) {
 function layoutSource({
   docx, sized, sectioned, equalColumns, pageStories, decimalLists, fixedGridTables,
   tableSpan, repeatedTableHeaders, verticalTableMerge, tableRowFragments,
-  runColors, hyperlinks, inlinePng, inlineJpeg, runUnderlines, footnotes, directFonts, pageBorders,
+  runColors, hyperlinks, bookmarkLinks, inlinePng, inlineJpeg, runUnderlines, footnotes, directFonts, pageBorders,
 }) {
   if (pageBorders) return bordered;
   if (directFonts) return directFaces;
@@ -67,6 +68,7 @@ function layoutSource({
   if (inlinePng) return pictured;
   if (inlineJpeg) return jpeg;
   if (hyperlinks) return linked;
+  if (bookmarkLinks) return bookmarked;
   if (runColors) return colored;
   if (tableRowFragments) return tablefragments;
   if (verticalTableMerge) return verticalmerge;
@@ -124,6 +126,18 @@ async function start() {
     // Fixed text and working drafts do not admit hyperlinks.
     const linkPages = opened ? Array.from({ length: snapshot.pageCount }, (_, i) =>
       snapshot.pageLinks(i)?.map(({ rect }) => rect) ?? []) : [];
+    // Bookmark navigation is explicit and separate from external link paint.
+    // Export only unique, guarded destinations and their current page offsets.
+    const bookmarkTargets = new Map();
+    if (source === bookmarked) {
+      for (const { target } of snapshot.bookmarkLinks()) {
+        const { name, paragraph, start: offset } = target;
+        if (bookmarkTargets.has(name)) continue;
+        const caret = snapshot.caretBox({ paragraph, offset }, "downstream");
+        if (!caret) throw new Error(`missing guarded bookmark destination ${name}`);
+        bookmarkTargets.set(name, { name, page: caret.page, top: caret.top });
+      }
+    }
     // Only the direct-link sample has qualified the shared ink + link backdrop
     // combination. Don't drop markings if another rich source gains links.
     const renderer = svgSources.has(source) &&
@@ -191,6 +205,7 @@ async function start() {
     self.postMessage({
       type: "layout", id: layoutId, requestId, revision: snapshot.revision, pages, source,
       editable: !!draft, edition, geometry, imageParts, renderer, sourceParagraphs,
+      bookmarkTargets: [...bookmarkTargets.values()],
       ...(source === directFaces && { alternateAtlas }),
     }, transfer);
     return renderer;
@@ -219,7 +234,7 @@ async function start() {
       } else {
         docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
         next.session = docxSession;
-        if ([sections, columns, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, jpeg, underlined, footnoted, stackedNotes, bordered].includes(source)) {
+        if ([sections, columns, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, bookmarked, pictured, jpeg, underlined, footnoted, stackedNotes, bordered].includes(source)) {
           next.opened = docxSession.openSizedSectionPages(sourceBytes);
           next.snapshot = next.opened.geometry();
         } else {

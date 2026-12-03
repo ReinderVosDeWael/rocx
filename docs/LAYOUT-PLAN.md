@@ -566,10 +566,9 @@ fields. Instruction and marker runs add no scalar offsets. A preview edit
 to an ordinary neighboring paragraph preserves the field markup.
 
 A separate #52 increment admits bare `AUTHOR`, `TITLE`, and `SUBJECT`
-instructions in that same complex form. Display the saved cache even when
-the package's current core property differs. Keep simple metadata fields,
-arguments and switches, and nested, dirty, or rich caches outside this
-increment. Bare complex `PAGE` and `NUMPAGES` use the same stored-text rule
+in both guarded forms. Display the saved cache even when the package's
+current core property differs. Reject arguments, switches, and nested,
+dirty, or rich caches. Bare complex `PAGE` and `NUMPAGES` use the same stored-text rule
 only with an explicitly locked clean cache. Neither pagination nor
 editing a neighboring paragraph updates that cache.
 
@@ -629,8 +628,10 @@ paragraphs in one ordinary footnote. Only the first paragraph has the leading
 note mark; later paragraphs start unmarked in the same band. The entire band
 reserves space and moves with its body reference; an oversized note is
 rejected rather than split or partially painted. Paragraph formatting and
-rich inline content remain unsupported. Story paragraph indexes are local to
-the note; they add no body scalar offsets.
+rich inline content remain unsupported. Ordinary `w:br` and `w:cr` between
+nonempty text runs or leaves advance a note-local hard row without creating
+a new paragraph or a body scalar offset. Reject page/column breaks, active
+clear, and empty hard rows. The note band remains unsplittable.
 
 For [#150](https://github.com/ReinderVosDeWael/rocx/issues/150), direct
 single-level `upperRoman` and `lowerRoman` reuse the decimal fixed

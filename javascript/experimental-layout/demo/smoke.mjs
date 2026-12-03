@@ -270,8 +270,13 @@ try {
       images[0].getBoundingClientRect().width > 0 && !document.querySelector("svg.page use, #pages canvas");
   }), "decoded SVG image contains ink; there are no inline glyphs");
 
+  // The sample controls can wrap differently across Firefox builds. Position
+  // the first sheet before measuring both ends of the cross-sheet drag.
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "start" }));
   const start = await evaluate(pagePoint, 0, 31, 30);
   const end = await evaluate(pagePoint, 1, 130, 30);
+  assert.ok(await evaluate((points) => points.every(({ x, y }) => x >= 0 && x < innerWidth && y >= 0 && y < innerHeight),
+    [start, end]), "both drag points are visible in the narrow viewport");
   await mouse(move(start), down, up);
   await waitFor(() => document.querySelector(".caret")?.getAttribute("x1") === "1920", "caret");
   assert.match(await evaluate(() => document.querySelector("#status").textContent),
@@ -1345,6 +1350,61 @@ try {
     return retained;
   }, page), "hit and selection retain the displayed image");
   console.log("Firefox SVG hyperlinks: composited wrap markings, real scalar hit and selection, no navigation");
+
+  await click("#bookmarked");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-bookmark-link.docx · read-only"),
+    "opened bookmark-link DOCX");
+  const bookmark = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(name)).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes("physical-bookmark-link.docx"));
+    const geometry = opened.geometry();
+    try {
+      const [link] = geometry.bookmarkLinks();
+      return {
+        source: geometry.caretBox({ paragraph: link.paragraph, offset: link.start + 1 }, "downstream"),
+        target: geometry.caretBox({ paragraph: link.target.paragraph, offset: link.target.start }, "downstream"),
+      };
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  });
+  assert.ok(bookmark.target.page > bookmark.source.page);
+  assert.deepEqual(await evaluate(() => Array.from(document.querySelectorAll("#bookmark-targets button"),
+    (button) => button.textContent)), ["Go to Destination"], "two links share one destination control");
+  await evaluate((index) => document.querySelector(`svg[data-page="${index}"]`).scrollIntoView({ block: "center" }),
+    bookmark.source.page);
+  const sourcePoint = await evaluate(pagePoint, bookmark.source.page, bookmark.source.x / 64,
+    (bookmark.source.top + bookmark.source.bottom) / 128);
+  await mouse(move(sourcePoint), down, up);
+  await waitFor(() => /paragraph 1 · scalar offset 4$/.test(document.querySelector("#status").textContent),
+    "ordinary click in the source link still places a caret");
+  assert.equal(await evaluate(() => document.querySelector("#bookmark-status").textContent), "");
+  // Firefox ESR may deliver synthetic key events to the selected element
+  // without performing native activation when its content window is inactive.
+  await session("/window", "POST", { handle: await session("/window") });
+  await evaluate(() => document.querySelector("#bookmark-targets button").focus());
+  await waitFor(() => document.hasFocus() && document.activeElement === document.querySelector("#bookmark-targets button"),
+    "bookmark button is focused in the active document");
+  await keyboard(...tap(" "));
+  await waitFor((page, top) => {
+    const root = document.querySelector(`svg[data-page="${page}"]`);
+    const { y } = new DOMPoint(0, top).matrixTransform(root.getScreenCTM());
+    return document.activeElement === root && y >= 0 && y < innerHeight &&
+      document.querySelector("#bookmark-status").textContent === `Destination · page ${page + 1}`;
+  }, "keyboard jump focuses the destination sheet and brings its row into view", bookmark.target.page, bookmark.target.top);
+  assert.ok(await evaluate((page) => document.querySelector(`svg[data-page="${page}"] .caret`) &&
+    !document.querySelector("svg.docx a"), bookmark.source.page), "jump preserves document selection and does not add links to SVG");
+  assert.equal(await session("/url"), pageUrl);
+  assert.deepEqual(await session("/window/handles"), windows);
+  await click("#linked");
+  await waitFor(() => document.querySelector("#bookmark-navigation").hidden &&
+    document.querySelector("#bookmark-targets").childElementCount === 0, "another document clears bookmark controls");
+  console.log("Firefox bookmark jump: guarded destination, keyboard focus, unchanged source caret and URL");
 
   const pngFixture = "physical-inline-png.docx";
   const pngSource = new URL(`../../../crates/rocx-layout/tests/fixtures/${pngFixture}`, import.meta.url);

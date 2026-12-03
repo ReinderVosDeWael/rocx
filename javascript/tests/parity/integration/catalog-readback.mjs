@@ -78,6 +78,9 @@ async function authored(doc) {
     equal([stored.complex, stored.instruction, stored.dirtyXml, stored.lockedXml, stored.inlineCount],
       [true, ` ${instruction} `, "0", "1", 5], "clean locked field");
   }
+  const simple = doc.fieldAt({target: paragraph(doc, "Clean simple TITLE field").anchor, inlineIndex: 1});
+  equal([simple.complex, simple.instruction, simple.dirtyXml, simple.lockedXml, simple.inlineCount],
+    [false, " TITLE ", "0", "1", 1], "clean simple title field");
   const fraction = paragraph(doc, "Inline equation:").inlineStructure[1];
   equal([fraction.kind, fraction.numerator, fraction.denominator], ["fraction", "1", "2"], "source fraction");
   const caption = one(doc.controls(), c => c.id === "5001", "locked caption");
@@ -147,7 +150,14 @@ export async function verifyTypedCatalog(files) {
   equal([series.categories, series.values], [["Final", "Revised"], [12, 8]], "chart data");
   const fraction = paragraph(objects, "Inline equation:").inlineStructure[1];
   equal([fraction.kind, fraction.numerator, fraction.denominator], ["fraction", "3", "7"], "edited fraction");
-  const images = entry(objects, "footnote", "0").blocks.flatMap(b => b.inlineStructure ?? [])
+  const footnote = entry(objects, "footnote", "0");
+  const noteItems = one(footnote.blocks, b => b.inlineItems?.[0]?.text === "Footnote hard break: first row.",
+    "hard-break note paragraph").inlineItems;
+  equal(noteItems.map(i => [i.kind, i.text ?? i.breakType]), [
+    ["text", "Footnote hard break: first row."], ["break", "textWrapping"],
+    ["text", "Second row in the same note paragraph."],
+  ], "hard break stays inside the note paragraph");
+  const images = footnote.blocks.flatMap(b => b.inlineStructure ?? [])
     .filter(r => r.drawing?.kind === "image");
   equal(images.length, 2, "entry image count");
   equal([Boolean(images[0].drawing.relationshipId), images[0].drawing.relationshipId],

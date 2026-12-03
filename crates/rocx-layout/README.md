@@ -177,7 +177,8 @@ The footnote profile accepts distinct ordinary notes with one trailing
 reference per single-row left-aligned body paragraph. Notes stack in
 reference order and move with their reference rows. Markers and note paint
 are separate from body scalar stops; reference paragraphs are read-only.
-Each note can contain up to eight nonempty unformatted direct paragraphs.
+Each note can contain up to eight nonempty unformatted direct paragraphs
+with ordinary hard breaks between nonempty text rows.
 Only the first paragraph carries the leading note mark. All paragraphs must
 fit in one band on the reference sheet; the layout never paints a partial note.
 The singular queries return the first note. The document settings may
@@ -532,10 +533,9 @@ widths. Inherited justification, margin stories, cells, two-column flow,
 lists, gutter line numbering, tabs, and rich inlines are outside this
 justification slice.
 
-The same sized sectioned opener can display unformatted stored result text
-in a direct, clean simple or complex `DATE` or `TIME` field. They also admit
-bare `AUTHOR`, `TITLE`, and `SUBJECT` instructions in the complex form only,
-plus bare complex `PAGE` and `NUMPAGES` with an explicit lock.
+The same sized sectioned opener displays unformatted stored result text
+for clean direct simple or complex `DATE`, `TIME`, `AUTHOR`, `TITLE`, and
+`SUBJECT`, plus bare complex `PAGE` and `NUMPAGES` with an explicit lock.
 A complex field must fit in one body paragraph and use standalone begin,
 instruction, separator, and end runs, with a nonempty plain-text cache.
 Nested, dirty, rich, and malformed fields, instructions with arguments or

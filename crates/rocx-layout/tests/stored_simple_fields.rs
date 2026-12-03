@@ -5,17 +5,21 @@ use rocx_layout::{Affinity, LayoutSession, TextPoint};
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const ORIGINAL: &[u8] = include_bytes!("fixtures/physical-stored-simple-field.docx");
 const ALTERNATE: &[u8] = include_bytes!("fixtures/physical-stored-simple-field-alt.docx");
+const TITLE: &[u8] = include_bytes!("fixtures/physical-stored-simple-field-title.docx");
 
 #[test]
 fn stored_result_wraps_as_text_but_does_not_offer_paragraph_edits() {
     let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
-    let source = session.open_sized_section_pages(ORIGINAL).unwrap();
+    let original = session.open_sized_section_pages(ORIGINAL).unwrap();
     let alternate = session.open_sized_section_pages(ALTERNATE).unwrap();
+    let source = session.open_sized_section_pages(TITLE).unwrap();
     let geometry = source.geometry();
     let revised = alternate.geometry();
     assert_eq!(revised.layout.reuse.line_hits, 2);
     assert_eq!(revised.layout.reuse.page_hits, 2);
     assert!(Arc::ptr_eq(&geometry.rows[0], &revised.rows[0]));
+    assert!(Arc::ptr_eq(&geometry.rows[0], &original.geometry().rows[0]));
+    assert_eq!(geometry.layout.reuse.page_hits, 2);
     let point = |offset| TextPoint {
         paragraph: 0,
         offset,

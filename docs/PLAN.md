@@ -2,6 +2,18 @@
 
 ## Forgejo layout merge queue
 
+[#165](http://forgejo.home/reinder/rocx/pulls/165) (bookmark navigation)
+landed at `8421278` after the four hosted gates passed. The first packed
+gates failed when headless Firefox
+ESR sent key events to an inactive document without activating the bookmark
+button. The full local smoke passes on ESR 153.8 after WebDriver reactivates
+the existing window. The remaining stack includes [#166](http://forgejo.home/reinder/rocx/pulls/166)
+(stored metadata caches), [#167](http://forgejo.home/reinder/rocx/pulls/167)
+(note-local hard breaks), and [#168](http://forgejo.home/reinder/rocx/pulls/168)
+(a Writer cell witness). Require fresh hosted checks for each exact base/head
+pair before merging. Desktop Word and physical-display IME qualification
+are separate from these gates.
+
 The 19-PR wave from [#124](http://forgejo.home/reinder/rocx/pulls/124)
 through [#142](http://forgejo.home/reinder/rocx/pulls/142) landed in order
 on `main`, ending at `ecb2cf8`. PR #124 unblocked when the
@@ -22,9 +34,10 @@ The wave adds guarded implicit row splitting, inherited language and
 theme faces, a mixed-weight kernel and locked control caches, and a
 decimal-tab locale witness. It does not close the associated coverage issues.
 
-Continue qualifying the open Forgejo layout and renderer issues. The
-independently reviewed [AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md)
-landed in #164; implementation is not authorized by this layout assignment.
+Resolve all open Forgejo layout and renderer issues against their acceptance
+criteria and the [layout completion gates](LAYOUT-PLAN.md#completion-gates).
+The [reviewed AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md) is separate
+and does not authorize implementation or deployment.
 
 For [rich table cells (#50)](http://forgejo.home/reinder/rocx/issues/50), the
 [mixed-weight cell witness](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md)
@@ -629,6 +642,11 @@ neighboring edit passed Transitional schema and OPC validation; the edit
 changed only `word/document.xml`. Installed Python and Wasm qualification
 of the new fixture is pending. Rich formatting, continuation, endnote
 flow, placement and other restart modes remain open.
+
+The next #53 slice admits ordinary hard breaks between nonempty text in
+plain footnote paragraphs. A fixture with one paragraph and a hard break
+reserves the same band as its two-paragraph control without changing body
+source offsets. Active clear and page/column breaks remain rejected.
 [Direct Roman list labels (#150)](https://github.com/ReinderVosDeWael/rocx/issues/150)
 extend the fixed-gutter list profile without changing body scalar positions.
 Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed
@@ -916,7 +934,9 @@ The next guarded slice adds direct body bookmark hyperlinks with a bare
 and destination scalar ranges remain metadata only; reject unresolved
 targets, cluster cuts, mixed relationship/anchor links, additional internal
 link attributes, and story links. Source and destination paragraphs stay
-read-only. The native layout suite, core link guards, SVG renderer tests,
+read-only. The demo's explicit bookmark controls use the guarded destination
+metadata to scroll and focus its sheet without moving the document selection.
+The native layout suite, core link guards, SVG renderer tests,
 Clippy, the installed Python 3.15 consumer, all 61 Node/Wasm parity cases,
 and strict TypeScript passed.
 Four independent fixtures and the native preview passed schema and OPC
@@ -1019,6 +1039,11 @@ nested, dirty, rich, and switched page fields remain unsupported.
 Local qualification on the named-story baseline passed the native guard and
 layout tests, the installed CPython geometry/diagnostic and exact-export
 checks, all 77 native/Wasm cases, and independent fixture schema/OPC checks.
+
+For #52, clean direct simple `AUTHOR`, `TITLE`, and `SUBJECT` now use
+the same saved-result policy as their complex forms. Displayed text
+comes from the cache, not current core metadata. Keep simple page fields
+guarded; this is not field evaluation or rich-cache support.
 
 [Standalone inline ellipse (#56)](http://forgejo.home/reinder/rocx/issues/56):
 the sectioned opener checks the locked-canvas form used by shape authoring

@@ -181,6 +181,13 @@ fn authored(doc: &ImportedDocument) {
         assert_eq!(field.locked_xml.as_deref(), Some("1"));
         assert_eq!(field.inline_count, 5);
     }
+    let p = paragraph(doc, "Clean simple TITLE field");
+    let field = doc.field_at(&p.anchor, 1).unwrap();
+    assert!(!field.complex);
+    assert_eq!(field.instruction, " TITLE ");
+    assert_eq!(field.dirty_xml.as_deref(), Some("0"));
+    assert_eq!(field.locked_xml.as_deref(), Some("1"));
+    assert_eq!(field.inline_count, 1);
     assert!(matches!(
         &paragraph(doc, "Inline equation:").inline_structure[1],
         ImportedInlineNode::Fraction { numerator, denominator, .. }
@@ -238,6 +245,26 @@ fn rich_artifacts(path: &Path) {
         Fraction { numerator, denominator, .. } if numerator == "3" && denominator == "7"
     ));
     let footnote = entry(&objects, EntryKind::Footnote, "0");
+    let hard_break: Vec<_> = footnote
+        .blocks()
+        .iter()
+        .filter_map(|block| match block {
+            ImportedStoryBlock::Paragraph(items)
+                if matches!(items.first(), Some(ImportedInline::Text(a)) if a == "Footnote hard break: first row.") =>
+            {
+                Some(items.as_slice())
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(
+            hard_break.as_slice(),
+        [[ImportedInline::Text(_), ImportedInline::Break(rocx::BreakType::TextWrapping), ImportedInline::Text(b)]]
+                if b == "Second row in the same note paragraph."
+        ),
+        "{hard_break:?}"
+    );
     let images: Vec<_> = (0..footnote.blocks().len())
         .filter_map(|i| footnote.inline_structure(i))
         .flatten()

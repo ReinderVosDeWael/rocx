@@ -19,6 +19,7 @@ FIXTURES = {
     "physical-direct-footnote.docx": ("Note",),
     "physical-direct-footnote-long.docx": ("Alpha Delta",),
     "physical-footnote-paragraphs.docx": ("Note", "Delta"),
+    "physical-footnote-hard-break.docx": ("Note\nDelta",),
     "physical-footnote-paragraphs-overflow.docx": ("Note", "Alpha", "Beta", "Delta", "End"),
 }
 PART = "word/footnotes.xml"
@@ -51,11 +52,15 @@ def note_element(id_, text):
             marker.append(OxmlElement("w:footnoteRef"))
             paragraph.append(marker)
         run = OxmlElement("w:r")
-        label = OxmlElement("w:t")
-        if index == 0:
-            label.set(qn("xml:space"), "preserve")
-        label.text = f" {value}" if index == 0 else value
-        run.append(label)
+        for row, text in enumerate(value.split("\n")):
+            if row:
+                run.append(OxmlElement("w:br"))
+            label = OxmlElement("w:t")
+            if index == row == 0:
+                label.set(qn("xml:space"), "preserve")
+                text = f" {text}"
+            label.text = text
+            run.append(label)
         paragraph.append(run)
         note.append(paragraph)
     return note
@@ -85,7 +90,8 @@ def verify():
         assert [child.tag for child in entry] == [qn("w:p")] * len(paragraphs)
         expected = (" " + paragraphs[0], *paragraphs[1:])
         for index, (p, text) in enumerate(zip(entry, expected, strict=True)):
-            assert [node.text for node in p.iter(qn("w:t"))] == [text]
+            assert [node.text for node in p.iter(qn("w:t"))] == text.split("\n")
+            assert len(list(p.iter(qn("w:br")))) == text.count("\n")
             assert len(list(p.iter(qn("w:footnoteRef")))) == (1 if index == 0 else 0)
         with ZipFile(BytesIO(fixtures[baseline])) as old, ZipFile(BytesIO(fixtures[name])) as new:
             assert old.namelist() == new.namelist()

@@ -15,4 +15,7 @@ The #53 `physical-footnote-paragraphs.docx` variant appends an unmarked
 the entire band to sheet two, without changing source body markup. The
 `-overflow` variant has five plain paragraphs and exceeds the available
 story band, so the layout rejects it rather than omitting the remaining ink.
-All variants differ from the short package only in `word/footnotes.xml`.
+The `physical-footnote-hard-break.docx` variant keeps `Delta` in the
+marked paragraph after a `w:br`. It occupies the same two-row band on
+sheet two, with both rows belonging to the same note paragraph. All
+variants differ from the short package only in `word/footnotes.xml`.
