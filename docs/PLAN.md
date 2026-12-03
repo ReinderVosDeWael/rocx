@@ -1021,6 +1021,11 @@ Local qualification on the named-story baseline passed the native guard and
 layout tests, the installed CPython geometry/diagnostic and exact-export
 checks, all 77 native/Wasm cases, and independent fixture schema/OPC checks.
 
+For #52, clean direct simple `AUTHOR`, `TITLE`, and `SUBJECT` now use
+the same saved-result policy as their complex forms. Displayed text
+comes from the cache, not current core metadata. Keep simple page fields
+guarded; this is not field evaluation or rich-cache support.
+
 [Standalone inline ellipse (#56)](http://forgejo.home/reinder/rocx/issues/56):
 the sectioned opener checks the locked-canvas form used by shape authoring
 and measures its intrinsic extent and solid RGB fill. It still rejects the

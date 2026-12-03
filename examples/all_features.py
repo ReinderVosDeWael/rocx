@@ -278,6 +278,9 @@ def story_blocks() -> list:
     ]:
         blocks.append(d.Paragraph(children=[d.TextRun(f"Clean complex {label} field (stored text only): "),
             d.Field(instruction, [d.TextRun(cache)], form="complex", dirty=False, locked=True)]))
+    blocks.append(d.Paragraph(children=[d.TextRun("Clean simple TITLE field (stored text only): "),
+        d.Field(d.FieldInstruction.raw(" TITLE "), [d.TextRun("[saved simple title cache]")],
+            form="simple", dirty=False, locked=True)]))
     blocks.append(d.Paragraph(children=[d.TextRun("Nested cached field (outer complex locked=true): "),
         d.Field(d.FieldInstruction.raw(" IF 1 = 1 "), [d.Field(d.FieldInstruction.page(), [d.TextRun("[nested PAGE cache]")])],
             form="complex", dirty=False, locked=True)]))

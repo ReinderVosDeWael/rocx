@@ -123,7 +123,7 @@ They reject a dirty cache and compare neighbor-edit bytes across hosts.
 The [complex metadata field fixtures](../crates/rocx-layout/tests/fixtures/stored-metadata-fields.md)
 also exercise clean bare `AUTHOR` and `TITLE` caches in these openers
 (`SUBJECT` is covered by the native guard tests).
-The authoring catalogs include a clean locked `TITLE` example,
+The authoring catalogs include clean locked simple and complex `TITLE` examples,
 using `FieldInstruction::raw` (Rust), `FieldInstruction.raw` (Python), and
 `{ kind: "raw", text: " TITLE " }` (JavaScript).
 They also include labeled, clean locked complex `PAGE` and `NUMPAGES`

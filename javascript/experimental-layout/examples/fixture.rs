@@ -699,6 +699,9 @@ fn field_fixture(font: Vec<u8>, font_size: i32) -> Value {
         &include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field-alt.docx"
         )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field-title.docx"
+        )[..],
     ];
     read_only_inline_fixture(font, font_size, sources)
 }
@@ -747,7 +750,11 @@ fn control_fixtures(font: Vec<u8>, font_size: i32) -> (Value, Value, Value) {
     )
 }
 
-fn read_only_inline_fixture(font: Vec<u8>, font_size: i32, sources: [&[u8]; 2]) -> Value {
+fn read_only_inline_fixture<const N: usize>(
+    font: Vec<u8>,
+    font_size: i32,
+    sources: [&[u8]; N],
+) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let revisions: Vec<_> = sources
         .into_iter()

@@ -533,10 +533,9 @@ widths. Inherited justification, margin stories, cells, two-column flow,
 lists, gutter line numbering, tabs, and rich inlines are outside this
 justification slice.
 
-The same sized sectioned opener can display unformatted stored result text
-in a direct, clean simple or complex `DATE` or `TIME` field. They also admit
-bare `AUTHOR`, `TITLE`, and `SUBJECT` instructions in the complex form only,
-plus bare complex `PAGE` and `NUMPAGES` with an explicit lock.
+The same sized sectioned opener displays unformatted stored result text
+for clean direct simple or complex `DATE`, `TIME`, `AUTHOR`, `TITLE`, and
+`SUBJECT`, plus bare complex `PAGE` and `NUMPAGES` with an explicit lock.
 A complex field must fit in one body paragraph and use standalone begin,
 instruction, separator, and end runs, with a nonempty plain-text cache.
 Nested, dirty, rich, and malformed fields, instructions with arguments or
