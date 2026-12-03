@@ -22,13 +22,17 @@ const verticalmerge = document.querySelector("#verticalmerge");
 const tablefragments = document.querySelector("#tablefragments");
 const colored = document.querySelector("#colored");
 const linked = document.querySelector("#linked");
+const bookmarked = document.querySelector("#bookmarked");
+const bookmarkNavigation = document.querySelector("#bookmark-navigation");
+const bookmarkTargets = document.querySelector("#bookmark-targets");
+const bookmarkStatus = document.querySelector("#bookmark-status");
 const pictured = document.querySelector("#pictured");
 const jpeg = document.querySelector("#jpeg");
 const underlined = document.querySelector("#underlined");
 const footnoted = document.querySelector("#footnoted");
 const bordered = document.querySelector("#bordered");
 const directfonts = document.querySelector("#directfonts");
-const layoutButtons = [change, open, styled, sections, columns, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, pictured, jpeg, underlined, footnoted, bordered, directfonts];
+const layoutButtons = [change, open, styled, sections, columns, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, bookmarked, pictured, jpeg, underlined, footnoted, bordered, directfonts];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -330,6 +334,7 @@ function syncEditor() {
   apply.disabled = editor.hidden || !!pending || pointer !== undefined || !picked || composing;
   cancel.disabled = editor.hidden || !!pending || pointer !== undefined;
   download.disabled = editor.hidden || !!pending || !!pendingDownload;
+  bookmarkNavigation.disabled = !current || !!pending;
 }
 
 function positionInput() {
@@ -380,6 +385,7 @@ function requestLayout({
   tableRowFragments = false,
   runColors = false,
   hyperlinks = false,
+  bookmarkLinks = false,
   inlinePng = false,
   inlineJpeg = false,
   runUnderlines = false,
@@ -402,7 +408,7 @@ function requestLayout({
   worker.postMessage({
     ...pending, docx, sized, sectioned, equalColumns, pageStories, decimalLists, fixedGridTables, tableSpan,
     repeatedTableHeaders, verticalTableMerge, tableRowFragments,
-    runColors, hyperlinks, inlinePng, inlineJpeg, runUnderlines, footnotes, directFonts, pageBorders, alternate,
+    runColors, hyperlinks, bookmarkLinks, inlinePng, inlineJpeg, runUnderlines, footnotes, directFonts, pageBorders, alternate,
   });
 }
 
@@ -414,6 +420,7 @@ function fail(message) {
   resetNativeInput();
   presentation.setSnapshot();
   showSourceText();
+  showBookmarkTargets();
   unpaintedLayout = pendingDownload = undefined;
   syncEditor();
   worker.terminate();
@@ -440,6 +447,26 @@ function showSourceText(paragraphs) {
   }));
 }
 
+function showBookmarkTargets(targets = [], layoutId, revision) {
+  bookmarkStatus.textContent = "";
+  bookmarkNavigation.hidden = targets.length === 0;
+  bookmarkTargets.replaceChildren(...targets.map(({ name, page, top }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `Go to ${name}`;
+    button.addEventListener("click", () => {
+      if (pending || !isCurrent({ layoutId, revision })) return;
+      const { root } = views[page];
+      root.setAttribute("tabindex", "-1");
+      root.focus({ preventScroll: true });
+      const { y } = new DOMPoint(0, top).matrixTransform(root.getScreenCTM());
+      window.scrollBy(0, y - window.innerHeight / 2);
+      bookmarkStatus.textContent = `${name} · page ${page + 1}`;
+    });
+    return button;
+  }));
+}
+
 function paintLayout(data) {
   if (data.renderer === "svg") {
     views = data.pages.map((page) => imagePage(page, data.source));
@@ -454,6 +481,7 @@ function paintLayout(data) {
   showSourceText(data.sourceParagraphs);
   const { id, revision, source, editable, edition } = data;
   current = { id, revision, source, editable, edition };
+  showBookmarkTargets(data.bookmarkTargets, id, revision);
   pages.dataset.revision = revision;
   status.textContent = `${sourceStatus()} · ${views.length} pages`;
   unpaintedLayout = pending = picked = selectedText = undefined;
@@ -586,6 +614,7 @@ verticalmerge.addEventListener("click", () => requestLayout({ docx: true, vertic
 tablefragments.addEventListener("click", () => requestLayout({ docx: true, tableRowFragments: true }));
 colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
 linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
+bookmarked.addEventListener("click", () => requestLayout({ docx: true, bookmarkLinks: true }));
 pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
 jpeg.addEventListener("click", () => requestLayout({ docx: true, inlineJpeg: true }));
 underlined.addEventListener("click", () => requestLayout({ docx: true, runUnderlines: true }));

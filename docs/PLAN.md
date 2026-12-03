@@ -22,10 +22,10 @@ The wave adds guarded implicit row splitting, inherited language and
 theme faces, a mixed-weight kernel and locked control caches, and a
 decimal-tab locale witness. It does not close the associated coverage issues.
 
-Continue qualifying the open Forgejo layout and renderer issues. In parallel,
-develop the [AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md). Independent
-critical review is required before presenting it. Planning does not authorize
-implementation or delay layout qualification.
+Resolve all open Forgejo layout and renderer issues against their acceptance
+criteria and the [layout completion gates](LAYOUT-PLAN.md#completion-gates).
+The [reviewed AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md) is separate
+and does not authorize implementation or deployment.
 
 ## Core crate directory move
 
@@ -910,7 +910,9 @@ The next guarded slice adds direct body bookmark hyperlinks with a bare
 and destination scalar ranges remain metadata only; reject unresolved
 targets, cluster cuts, mixed relationship/anchor links, additional internal
 link attributes, and story links. Source and destination paragraphs stay
-read-only. The native layout suite, core link guards, SVG renderer tests,
+read-only. The demo's explicit bookmark controls use the guarded destination
+metadata to scroll and focus its sheet without moving the document selection.
+The native layout suite, core link guards, SVG renderer tests,
 Clippy, the installed Python 3.15 consumer, all 61 Node/Wasm parity cases,
 and strict TypeScript passed.
 Four independent fixtures and the native preview passed schema and OPC
