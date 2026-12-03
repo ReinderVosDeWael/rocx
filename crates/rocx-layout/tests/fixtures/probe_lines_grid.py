@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+from itertools import groupby
 import json
 import os
 from pathlib import Path
@@ -30,6 +31,14 @@ ROW_VARIANTS = ("grid-off", "lines-360", "lines-480", "lines-180", "lines-explic
 SECTION_VARIANTS = ("section-next-page", "section-next-column", "section-continuous",
                     "section-next-column-no-grid")
 COLUMN_CONTROL = "inline-column-break"
+SOFT_WORDS = (*WORDS, "Hawthorn", "Hickory", "Laurel", "Linden", "Spruce",
+              "Sycamore", "Tamarack", "Hemlock", "Chestnut", "Redwood", "Alder")
+SOFT_VARIANTS = {
+    f"soft-{size}-{label}": (size, mode, pitch)
+    for size in (12, 18)
+    for label, mode, pitch in (("off", "default", 360), ("lines", "lines", 360),
+                               ("lines-half", "lines", 180))
+}
 CATALOG_SUFFIXES = (".docx", ".edited.docx", ".run-text.docx", ".entry-text.docx",
                     ".entry-edits.docx", ".objects.docx", ".controls.docx")
 
@@ -53,6 +62,7 @@ def grid(section, mode, pitch=360, char_delta=-4096):
 
 def document():
     doc = Document()
+    prop(doc.settings.element, "zoom", percent=100)
     section = doc.sections[0]
     section.page_width = Inches(6)
     section.page_height = Inches(4)
@@ -69,13 +79,13 @@ def document():
     return doc
 
 
-def rows(doc, words):
+def rows(doc, words, *, separator="\n"):
     p = doc.add_paragraph()
     f = p.paragraph_format
     f.space_before = f.space_after = Pt(0)
     f.line_spacing = 1.0
     f.widow_control = f.keep_with_next = f.keep_together = False
-    r = p.add_run("\n".join(words))
+    r = p.add_run(separator.join(words))
     return p, r
 
 
@@ -170,6 +180,29 @@ def build(out):
     rows(doc, WORDS[:3])
     doc.save(out / f"{COLUMN_CONTROL}.docx")
 
+    for name, (size, mode, pitch) in SOFT_VARIANTS.items():
+        doc = document()
+        doc.sections[0].page_width = Inches(4)
+        grid(doc.sections[0]._sectPr, mode, pitch)
+        _, run = rows(doc, SOFT_WORDS, separator=" ")
+        if size != 12:
+            run.font.size = Pt(size)
+        path = out / f"{name}.docx"
+        doc.save(path)
+        p, = Document(path).paragraphs
+        assert p.text == " ".join(SOFT_WORDS), name
+        run, = p.runs
+        assert len(run._r.findall(qn("w:t"))) == 1 and run._r.find(qn("w:br")) is None, name
+        assert run.font.size == (Pt(size) if size != 12 else None)
+
+    def undo_soft(name, doc):
+        grid(doc.sections[0]._sectPr, "default")
+        if SOFT_VARIANTS[name][0] != 12:
+            r = doc.paragraphs[0].runs[0]._r
+            r.remove(r.rPr)
+
+    check_variants(out, tuple(SOFT_VARIANTS), undo_soft)
+
 
 def pdf_words(pdf, words):
     tree = ET.fromstring(subprocess.check_output(["pdftotext", "-bbox", pdf, "-"], env=ENV))
@@ -185,10 +218,12 @@ def pdf_words(pdf, words):
     return {"pages": len(pages), "boxes": {word: positions[word] for word in words}}
 
 
-def measure(pdf_dir):
-    return {name: pdf_words(pdf_dir / f"{name}.pdf",
-                            WORDS if name in ROW_VARIANTS else ("Before", *WORDS[:3]))
-            for name in (*ROW_VARIANTS, *SECTION_VARIANTS, COLUMN_CONTROL)}
+def measure(pdf_dir, *, allow_original_set=False):
+    controls = {name: WORDS for name in ROW_VARIANTS}
+    controls.update({name: ("Before", *WORDS[:3]) for name in (*SECTION_VARIANTS, COLUMN_CONTROL)})
+    if not allow_original_set or any((pdf_dir / f"{name}.pdf").is_file() for name in SOFT_VARIANTS):
+        controls.update({name: SOFT_WORDS for name in SOFT_VARIANTS})
+    return {name: pdf_words(pdf_dir / f"{name}.pdf", words) for name, words in controls.items()}
 
 
 def check_writer(result):
@@ -217,6 +252,31 @@ def check_writer(result):
         assert advance(name) == step
     assert row(COLUMN_CONTROL, "Orchard")[1] > row(COLUMN_CONTROL, "Before")[1] + 100
     assert row("section-next-column", "Orchard")[1] == row("section-next-column", "Before")[1]
+
+    # All line boundaries in these samples are ordinary soft wraps.
+    def wrapped(name):
+        boxes = result[name]["boxes"]
+        key = lambda word: (boxes[word][0], boxes[word][2])
+        return [(page, top, tuple(words)) for (page, top), words in groupby(SOFT_WORDS, key)]
+
+    for size, step, first, page_counts, row_counts in (
+        (12, (14, 18, 18), (72.014, 74.014, 74.014), (1, 1, 1), ((7,), (7,), (7,))),
+        (18, (20.95, 36, 27), (71.996, 79.496, 74.996), (2, 3, 3), ((6, 5), (4, 4, 3), (5, 5, 1))),
+    ):
+        names = tuple(f"soft-{size}-{label}" for label in ("off", "lines", "lines-half"))
+        assert tuple(result[name]["pages"] for name in names) == page_counts
+        regular = wrapped(names[0])
+        for name, pitch, top, counts in zip(names, step, first, row_counts, strict=True):
+            rows = wrapped(name)
+            assert [words for _, _, words in rows] == [words for _, _, words in regular], name
+            assert tuple(sum(row[0] == page for row in rows) for page in range(1, len(counts) + 1)) == counts
+            for _, sheet_rows in groupby(rows, key=lambda row: row[0]):
+                positions = [y for _, y, _ in sheet_rows]
+                assert positions[0] == top, name
+                assert all(round(b - a, 3) == pitch for a, b in zip(positions, positions[1:])), name
+            for word in SOFT_WORDS:
+                a, b = row(names[0], word), row(name, word)
+                assert (a[1], a[3]) == (b[1], b[3]), (name, word)
 
 
 def catalog_inputs(stem):
@@ -276,7 +336,7 @@ def main():
         build(args.generate)
         return
     if args.measure:
-        print(json.dumps(measure(args.measure), indent=2))
+        print(json.dumps(measure(args.measure, allow_original_set=True), indent=2))
         return
 
     assert subprocess.check_output(["soffice", "--version"], env=ENV, text=True).strip() == WRITER
@@ -287,7 +347,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rocx-lines-grid.", dir=preferred if preferred.is_dir() else None) as tmp:
         out = Path(tmp)
         build(out)
-        paths = [out / f"{name}.docx" for name in (*ROW_VARIANTS, *SECTION_VARIANTS, COLUMN_CONTROL)]
+        paths = [out / f"{name}.docx" for name in
+                 (*ROW_VARIANTS, *SECTION_VARIANTS, COLUMN_CONTROL, *SOFT_VARIANTS)]
         result = measure(writer_pdf(out, paths))
         check_writer(result)
         print(json.dumps(result, indent=2))

@@ -44,6 +44,31 @@ not using pitch directly as line height. The exact-spacing pair has equal
 advance but different first-row positions. Do not infer a generic rounding
 or baseline formula from this face and size.
 
+### Natural wrapping at two sizes
+
+Six additional controls use one paragraph with 18 space-separated words,
+no authored breaks, and a 144 pt text width. The 12 pt controls inherit size
+from Normal; the 18 pt controls add only a direct run size. For each size,
+the disabled grid, 360-twip `lines` grid, and 180-twip `lines` grid keep
+identical word groups per row and the same horizontal word boxes in Writer.
+The following word tops are PDF text bounds, not baselines:
+
+| Size | Grid | First word `yMin` on each sheet | Within-sheet row advance | Rows per sheet |
+| --- | --- | ---: | ---: | --- |
+| 12 pt | Off | 72.014 | 14 | 7 |
+| 12 pt | 360 twips | 74.014 | 18 | 7 |
+| 12 pt | 180 twips | 74.014 | 18 | 7 |
+| 18 pt | Off | 71.996 | 20.95 | 6, 5 |
+| 18 pt | 360 twips | 79.496 | 36 | 4, 4, 3 |
+| 18 pt | 180 twips | 74.996 | 27 | 5, 5, 1 |
+
+At 18 pt the grid does not force every row to one pitch: Writer uses two
+18 pt pitches or three 9 pt pitches for these controls. Reducing the pitch
+changes the first row position and which words move to the next sheet, but
+not the wrap opportunities. These controls distinguish pitch expansion from
+fixed line height in Writer. They do not establish Word's expansion or
+baseline policy.
+
 The section controls use equal two-column sections and isolate the second
 section kind. The second section authors paragraph snapping on and run
 snapping off. Its grid is `lines` at 360 except in the `nextColumn` negative
@@ -82,7 +107,9 @@ uv run --no-project --python 3.15.2 --with python-docx==1.2.0 python "$probe"
 With the same invocation, `--generate NEW_DIRECTORY` writes only the DOCX
 controls. Open them unchanged in desktop Word, export named PDFs without
 resaving the DOCX, then use `--measure PDF_DIRECTORY` for the same box
-summary (without asserting Writer's results). Record the Word build,
+summary (without asserting Writer's results). The original PDF set without
+any `soft-*` controls can still be measured; if any of those six are present,
+provide all six. Record the Word build,
 available fonts and export environment. No desktop Word reference was
 available for this checkpoint.
 
@@ -112,9 +139,8 @@ diagnostic:
 The smallest next implementation candidate is a single-section,
 single-column, plain body `lines` grid with pinned size and ordinary line
 spacing, after desktop Word anchors the first-row offset, row advance and
-page rollover for the existing on/off and pitch pairs. Add a naturally
-wrapped paragraph and a second size to distinguish whole-pitch expansion
-from a fixed height; then check row placement, caret/hits and reflow across
+page rollover for the on/off and pitch pairs, including the naturally
+wrapped paragraphs at both sizes. Then check row placement, caret/hits and reflow across
 the existing Rust/Python/Wasm APIs. Keep exact spacing, same-page section
 transitions, non-top alignment, numbering and other grid modes out of that
 first slice. The seven catalogs combine several of these exclusions; their

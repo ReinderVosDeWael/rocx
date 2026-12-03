@@ -42,11 +42,18 @@ and does not authorize implementation or deployment.
 For [rich table cells (#50)](http://forgejo.home/reinder/rocx/issues/50),
 [#168](http://forgejo.home/reinder/rocx/pulls/168) records a Writer
 [mixed-weight cell witness](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md).
-The follow-up admits the same guarded direct weight independently of locked
+[#169](http://forgejo.home/reinder/rocx/pulls/169) admits the same guarded direct weight independently of locked
 controls. It checks native geometry, installed Python and Wasm preview bytes,
 and Firefox SVG and decoded ink, without changing the sized sectioned
 catalog's bold-cell rejections or claiming Word fidelity. Autofit, rich
 cells, and the broader table interactions in #50 remain open.
+
+For [active document grids (#47)](http://forgejo.home/reinder/rocx/issues/47),
+the [Writer grid probe](LINES-GRID-RECORD.md) now includes natural wrapping
+at 12 pt and 18 pt. Explicit 360/180-twip pitches change row advances and
+rollover without changing Writer's horizontal wrap groups. The next
+qualification step is desktop Word export of those same files; keep the
+seven catalog first rejections and the section interaction guards unchanged.
 
 ## Core crate directory move
 
