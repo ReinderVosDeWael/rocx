@@ -1102,6 +1102,10 @@ Writer paints it between the neighboring text lines; rocx still rejects the
 `mc:AlternateContent` run. Its WPS choice is not a locked canvas and its
 declared and transform heights differ by one layout unit. Keep admission
 closed until choice/extent handling and the separate paint path are qualified.
+The locked-canvas fixture group now includes an exact intrinsic fit, one-unit
+spill and fill-only revision for the shared atomic placement work. Measure
+those boxes without opening the shape; the equivalent browser paint and
+zero-hit checks remain required.
 
 ## Active interface milestone: local MCP server (#52)
 

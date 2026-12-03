@@ -128,6 +128,57 @@ mod tests {
     }
 
     #[test]
+    fn measures_one_unit_spill_and_recolor_controls_without_admitting_paint() {
+        for (bytes, height, rgb) in [
+            (
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../rocx-layout/tests/fixtures/physical-inline-ellipse-fit.docx"
+                ))
+                .as_slice(),
+                1538,
+                0x209050,
+            ),
+            (
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../rocx-layout/tests/fixtures/physical-inline-ellipse-spill.docx"
+                ))
+                .as_slice(),
+                1539,
+                0x209050,
+            ),
+            (
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../rocx-layout/tests/fixtures/physical-inline-ellipse-recolor.docx"
+                ))
+                .as_slice(),
+                1538,
+                0xB04070,
+            ),
+        ] {
+            let doc = ImportedDocument::open(bytes).unwrap();
+            let root = doc.package.word(&doc.main).unwrap();
+            let block = root.child("w:body").unwrap().elements().nth(1).unwrap();
+            let raw = inline_data(block).unwrap();
+            let ellipse = measure(raw.graphic_data, raw.extent).unwrap();
+            assert_eq!(
+                ellipse,
+                MeasuredEllipse {
+                    width: 2560,
+                    height,
+                    rgb
+                }
+            );
+            assert_eq!(
+                verify_shape(block, 1).err().unwrap(),
+                ellipse.unsupported_paint()
+            );
+        }
+    }
+
+    #[test]
     fn rejects_other_geometry_layout_formatting_and_unpaintable_extents() {
         let doc = ImportedDocument::open(include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
