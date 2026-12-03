@@ -1384,8 +1384,13 @@ try {
   await waitFor(() => /paragraph 1 · scalar offset 4$/.test(document.querySelector("#status").textContent),
     "ordinary click in the source link still places a caret");
   assert.equal(await evaluate(() => document.querySelector("#bookmark-status").textContent), "");
+  // Firefox ESR may deliver synthetic key events to the selected element
+  // without performing native activation when its content window is inactive.
+  await session("/window", "POST", { handle: await session("/window") });
   await evaluate(() => document.querySelector("#bookmark-targets button").focus());
-  await keyboard(...tap("\uE007"));
+  await waitFor(() => document.hasFocus() && document.activeElement === document.querySelector("#bookmark-targets button"),
+    "bookmark button is focused in the active document");
+  await keyboard(...tap(" "));
   await waitFor((page, top) => {
     const root = document.querySelector(`svg[data-page="${page}"]`);
     const { y } = new DOMPoint(0, top).matrixTransform(root.getScreenCTM());
