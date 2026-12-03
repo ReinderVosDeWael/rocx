@@ -1346,6 +1346,56 @@ try {
   }, page), "hit and selection retain the displayed image");
   console.log("Firefox SVG hyperlinks: composited wrap markings, real scalar hit and selection, no navigation");
 
+  await click("#bookmarked");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-bookmark-link.docx · read-only"),
+    "opened bookmark-link DOCX");
+  const bookmark = await evaluate(async () => {
+    const wasm = await import(new URL("pkg/rocx.js", location.href));
+    await wasm.default();
+    const bytes = async (name) => new Uint8Array(await (await fetch(name)).arrayBuffer());
+    const layout = new wasm.ExperimentalLayoutSession(await bytes("font.ttf"), 768);
+    const opened = layout.openSizedSectionPages(await bytes("physical-bookmark-link.docx"));
+    const geometry = opened.geometry();
+    try {
+      const [link] = geometry.bookmarkLinks();
+      return {
+        source: geometry.caretBox({ paragraph: link.paragraph, offset: link.start + 1 }, "downstream"),
+        target: geometry.caretBox({ paragraph: link.target.paragraph, offset: link.target.start }, "downstream"),
+      };
+    } finally {
+      geometry.free();
+      opened.free();
+      layout.free();
+    }
+  });
+  assert.ok(bookmark.target.page > bookmark.source.page);
+  assert.deepEqual(await evaluate(() => Array.from(document.querySelectorAll("#bookmark-targets button"),
+    (button) => button.textContent)), ["Go to Destination"], "two links share one destination control");
+  await evaluate((index) => document.querySelector(`svg[data-page="${index}"]`).scrollIntoView({ block: "center" }),
+    bookmark.source.page);
+  const sourcePoint = await evaluate(pagePoint, bookmark.source.page, bookmark.source.x / 64,
+    (bookmark.source.top + bookmark.source.bottom) / 128);
+  await mouse(move(sourcePoint), down, up);
+  await waitFor(() => /paragraph 1 · scalar offset 4$/.test(document.querySelector("#status").textContent),
+    "ordinary click in the source link still places a caret");
+  assert.equal(await evaluate(() => document.querySelector("#bookmark-status").textContent), "");
+  await evaluate(() => document.querySelector("#bookmark-targets button").focus());
+  await keyboard(...tap("\uE007"));
+  await waitFor((page, top) => {
+    const root = document.querySelector(`svg[data-page="${page}"]`);
+    const { y } = new DOMPoint(0, top).matrixTransform(root.getScreenCTM());
+    return document.activeElement === root && y >= 0 && y < innerHeight &&
+      document.querySelector("#bookmark-status").textContent === `Destination · page ${page + 1}`;
+  }, "keyboard jump focuses the destination sheet and brings its row into view", bookmark.target.page, bookmark.target.top);
+  assert.ok(await evaluate((page) => document.querySelector(`svg[data-page="${page}"] .caret`) &&
+    !document.querySelector("svg.docx a"), bookmark.source.page), "jump preserves document selection and does not add links to SVG");
+  assert.equal(await session("/url"), pageUrl);
+  assert.deepEqual(await session("/window/handles"), windows);
+  await click("#linked");
+  await waitFor(() => document.querySelector("#bookmark-navigation").hidden &&
+    document.querySelector("#bookmark-targets").childElementCount === 0, "another document clears bookmark controls");
+  console.log("Firefox bookmark jump: guarded destination, keyboard focus, unchanged source caret and URL");
+
   const pngFixture = "physical-inline-png.docx";
   const pngSource = new URL(`../../../crates/rocx-layout/tests/fixtures/${pngFixture}`, import.meta.url);
   const pngResponse = await fetch(new URL(pngFixture, url));

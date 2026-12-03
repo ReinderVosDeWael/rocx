@@ -448,6 +448,13 @@ each painted glyph sets its own SVG fill without changing its shared outline.
 full link's half-open body scalar range; its rectangle uses page-local
 1/64 pt. The worker sends only rectangles to the painter, which marks them
 in a separate, pointer-inert layer.
+The bookmark-link sample separately uses `bookmarkLinks()` (`bookmark_links`
+in Rust; `bookmark_links_json` in Python) to offer one keyboard-operable
+button per resolved destination. It jumps to the bookmark's starting row
+and focuses the sheet, without moving the text selection, changing the URL,
+or treating an ordinary click on linked text as navigation. Switching
+documents clears the destination controls. External link targets remain
+inert and are not sent to the demo's view.
 `pageImages(index)` (`page_images` in Rust; `page_images_json` in Python)
 returns `{ body_index, part_name, mime_type, x, top, width, height }` in
 page-local 1/64 pt. `imageBytes(part_name)` (`image_bytes` in Rust and
