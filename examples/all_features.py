@@ -4,6 +4,8 @@ Run: uv run --no-sync python examples/all_features.py [output.docx]
 See ALL_FEATURES.md for coverage, viewer caveats and parity verification.
 Bold table cells remain authoring examples; the pinned layout profile has
 separate fixed-grid fixtures in crates/rocx-layout/tests.
+The direct nine-level decimal layout controls are separate from the authored
+mixed-format and style-linked lists.
 The point bookmark layout fixtures are separate from the overlapping ranges
 authored here.
 The catalog includes the native counterpart of the named JavaScript report,

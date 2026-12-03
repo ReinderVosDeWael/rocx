@@ -2,15 +2,17 @@
 
 ## Forgejo layout merge queue
 
-[#165](http://forgejo.home/reinder/rocx/pulls/165) (bookmark navigation)
-landed at `8421278` after the four hosted gates passed. The first packed
+[#165](http://forgejo.home/reinder/rocx/pulls/165) (bookmark navigation),
+[#166](http://forgejo.home/reinder/rocx/pulls/166) (stored metadata caches),
+and [#167](http://forgejo.home/reinder/rocx/pulls/167) (note-local hard breaks)
+landed in order, ending at `b932333`. The first packed
 gates failed when headless Firefox
 ESR sent key events to an inactive document without activating the bookmark
 button. The full local smoke passes on ESR 153.8 after WebDriver reactivates
-the existing window. The remaining stack includes [#166](http://forgejo.home/reinder/rocx/pulls/166)
-(stored metadata caches), [#167](http://forgejo.home/reinder/rocx/pulls/167)
-(note-local hard breaks), and [#168](http://forgejo.home/reinder/rocx/pulls/168)
-(a Writer cell witness). Require fresh hosted checks for each exact base/head
+the existing window. [#168](http://forgejo.home/reinder/rocx/pulls/168)
+(a Writer cell witness) then landed at `5acdc9b`. The remaining stack
+starts at [#169](http://forgejo.home/reinder/rocx/pulls/169).
+Require fresh hosted checks for each exact base/head
 pair before merging. Desktop Word and physical-display IME qualification
 are separate from these gates.
 
@@ -54,6 +56,13 @@ at 12 pt and 18 pt. Explicit 360/180-twip pitches change row advances and
 rollover without changing Writer's horizontal wrap groups. The next
 qualification step is desktop Word export of those same files; keep the
 seven catalog first rejections and the section interaction guards unchanged.
+
+For [#49](http://forgejo.home/reinder/rocx/issues/49), [#171](http://forgejo.home/reinder/rocx/pulls/171) extends the direct
+decimal profile to nine contiguous levels with cumulative label templates.
+Keep mixed formats, style links, overrides and explicit restarts guarded.
+Compare body placement, generated labels and neighbor edit bytes across
+native Rust, installed Python and Wasm with the
+[nine-level controls](../crates/rocx-layout/tests/fixtures/deep-decimal-lists.md).
 
 For [bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51),
 the [point controls](../crates/rocx-layout/tests/fixtures/bookmark-links.md)

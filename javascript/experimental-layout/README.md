@@ -266,6 +266,9 @@ body hit testing and edits do not target them.
 with page-local origins and label-relative glyphs. Existing sheets with
 no labels return `[]`; a missing sheet returns `undefined`. These labels
 are separate from body hit testing, selections, and text previews.
+`openSizedSectionPages` accepts cumulative direct decimal templates with up
+to nine levels when each nested item follows its current ancestors. Rust
+and Python use `open_sized_section_pages`.
 A single-level decimal instance can start at its positive level-0
 override without changing labels from other instances or body placement.
 

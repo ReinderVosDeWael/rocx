@@ -8,6 +8,8 @@ import { hyperlink } from "./catalog/stories.mjs";
 
 // The authored bold cells are distinct from the pinned fixed-grid fixtures
 // exercised by the experimental openWeightPairTablePages consumer.
+// The direct decimal layout controls likewise do not cover this catalog's
+// mixed-format and style-linked lists.
 // The point bookmark layout fixtures do not qualify the catalog's overlapping ranges.
 export const catalogNames = Object.freeze({
   final: "all_features-javascript.docx",

@@ -350,6 +350,23 @@ fn main() {
             list_fixture(&mut session, second)
         ])
     };
+    let deep_lists = {
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        json!([
+            list_fixture(
+                &mut session,
+                include_bytes!(
+                    "../../../crates/rocx-layout/tests/fixtures/physical-deep-decimal.docx"
+                )
+            ),
+            list_fixture(
+                &mut session,
+                include_bytes!(
+                    "../../../crates/rocx-layout/tests/fixtures/physical-deep-decimal-alt.docx"
+                )
+            ),
+        ])
+    };
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
@@ -562,6 +579,7 @@ fn main() {
             "letters": letters,
             "bullets": bullets,
             "nestedLists": nested_lists,
+            "deepLists": deep_lists,
         }),
         json!({
             "writerCorpus": writer_corpus,

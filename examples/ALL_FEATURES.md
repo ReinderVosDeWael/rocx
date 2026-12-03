@@ -162,6 +162,10 @@ Roman prefix can move its reference and band to another sheet.
 Roman numbering fixtures preserve body positions when only label case changes.
 The two-level decimal fixtures show independent parent and child counters,
 default child restarts, and page reuse after a numbering-only edit.
+The [direct nine-level decimal controls](../crates/rocx-layout/tests/fixtures/deep-decimal-lists.md)
+exercise the same cumulative template policy in Rust/Python
+`open_sized_section_pages` and JavaScript `openSizedSectionPages`.
+They do not qualify the catalog's style-linked and mixed-format lists.
 The [literal bullet fixture](../crates/rocx-layout/tests/fixtures/bullet-lists.md)
 reuses body placement and scalar offsets when a direct decimal level changes
 to the catalogs' `•`. The guarded layout fixture is separate from the

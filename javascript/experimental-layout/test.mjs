@@ -2041,6 +2041,49 @@ test("two-level lists restart per parent and repaint without repaginating", asyn
   }
 });
 
+test("nine-level decimal lists preserve body pages and repaint deepest labels", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, suffix] of ["", "-alt"].entries()) {
+      const docx = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-deep-decimal${suffix}.docx`, import.meta.url));
+      const source = session.openSizedSectionPages(docx);
+      const geometry = source.geometry();
+      try {
+        const native = fixture.deepLists[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        if (i) assert.equal(geometry.reuse.pageHits, geometry.pageCount);
+        const texts = new Map();
+        for (const [page, labels] of native.labels.entries()) {
+          const actual = geometry.pageListLabels(page);
+          assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
+            ...label,
+            glyphs: glyphs.map(({ font_size, font_slot, ...g }) => ({
+              ...g, fontSize: font_size, fontSlot: font_slot,
+            })),
+          })));
+          for (const label of actual) {
+            texts.set(label.paragraph, label.text);
+            const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+            assert.equal(geometry.hitTest(page, label.x, caret.top), undefined);
+          }
+        }
+        assert.equal(texts.get(8), `2.1.1.1.1.1.1.1.${i ? 7 : 3}.`);
+        assert.equal(texts.get(14), `2.1.1.1.1.1.1.2.${i ? 7 : 3}.`);
+        assert.equal(texts.get(15), "2.2.");
+        assert.equal(texts.has(11), false);
+        const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 for (const [format, files, nativeRevisions, expected] of [
   ["roman", ["roman-lists", "roman-lists-lower"], fixture.romans,
     [["IV.", "V.", "IV.", "VI.", "V."], ["iv.", "v.", "iv.", "vi.", "v."]]],
