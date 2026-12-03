@@ -1286,12 +1286,13 @@ test("direct bookmarks preserve Unicode scalar hits, selection and export bytes"
   }
 });
 
-test("bookmark links keep body endpoints independent of hits and export exact bytes", async () => {
+for (const point of [false, true]) test(`${point ? "point" : "range"} bookmark links keep body endpoints independent of hits and export exact bytes`, async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const file = (suffix = "") => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-bookmark-link${suffix}.docx`, import.meta.url));
   const [marked, plain, ...invalid] = await Promise.all([
-    file(), file("-plain"), file("-unresolved"), file("-cluster"),
+    file(point ? "-point" : ""), file("-plain"), file("-unresolved"),
+    file(point ? "-point-cluster" : "-cluster"),
   ]);
   const opened = [];
   const snapshots = [];
@@ -1304,13 +1305,14 @@ test("bookmark links keep body endpoints independent of hits and export exact by
   };
   try {
     const [source, geometry] = open(marked);
-    const native = fixture.bookmarkLinks;
+    const native = point ? fixture.pointBookmarkLinks : fixture.bookmarkLinks;
     checkPhysical(geometry, native.snapshot, 1);
     const links = geometry.bookmarkLinks();
     assert.deepEqual(links, native.links);
     assert.deepEqual(links.map(({ paragraph, start, end }) => [paragraph, start, end]),
       [[0, 3, 14], [0, 15, 18]]);
     assert.deepEqual(links.map(({ target }) => target), [...geometry.bookmarks(), ...geometry.bookmarks()]);
+    assert.deepEqual(geometry.bookmarks(), [{ name: "Destination", paragraph: 1, start: 2, end: point ? 2 : 8 }]);
     const [, unmarked] = open(plain);
     assert.deepEqual(unmarked.bookmarkLinks(), []);
     assert.equal(unmarked.reuse.pageHits, geometry.pageCount);

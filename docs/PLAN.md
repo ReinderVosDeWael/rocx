@@ -55,6 +55,12 @@ rollover without changing Writer's horizontal wrap groups. The next
 qualification step is desktop Word export of those same files; keep the
 seven catalog first rejections and the section interaction guards unchanged.
 
+For [bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51),
+the [point controls](../crates/rocx-layout/tests/fixtures/bookmark-links.md)
+qualify same-paragraph collapsed destinations without changing body geometry
+or navigation state. Keep overlapping and cross-paragraph bookmarks and
+comment stories guarded.
+
 ## Core crate directory move
 
 Track the [crate move (#58)](http://forgejo.home/reinder/rocx/issues/58)

@@ -7,6 +7,8 @@ const SOURCE: &[u8] = include_bytes!("fixtures/physical-bookmark-link.docx");
 const PLAIN: &[u8] = include_bytes!("fixtures/physical-bookmark-link-plain.docx");
 const UNRESOLVED: &[u8] = include_bytes!("fixtures/physical-bookmark-link-unresolved.docx");
 const CLUSTER: &[u8] = include_bytes!("fixtures/physical-bookmark-link-cluster.docx");
+const POINT: &[u8] = include_bytes!("fixtures/physical-bookmark-link-point.docx");
+const POINT_CLUSTER: &[u8] = include_bytes!("fixtures/physical-bookmark-link-point-cluster.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 
 fn point(paragraph: usize, offset: u32) -> TextPoint {
@@ -131,5 +133,52 @@ fn bookmark_links_reject_unresolved_destinations_and_cluster_cuts() {
             .bookmark_links()
             .len(),
         2
+    );
+}
+
+#[test]
+fn collapsed_bookmark_retains_its_later_page_destination_without_selecting_text() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let range = session.open_sized_section_pages(SOURCE).unwrap();
+    let opened = session.open_sized_section_pages(POINT).unwrap();
+    let g = opened.geometry();
+    let [target] = g.bookmarks() else {
+        panic!("expected one point bookmark");
+    };
+    assert_eq!((target.paragraph, target.start, target.end), (1, 2, 2));
+    assert_eq!(g.bookmark_links().len(), 2);
+    assert!(g.bookmark_links().iter().all(|link| link.target == *target));
+    assert_eq!(g.rows, range.geometry().rows);
+    assert_eq!(g.layout.paragraphs, range.geometry().layout.paragraphs);
+    assert_eq!(g.layout.reuse.page_hits, g.rows.len());
+    let destination = point(target.paragraph, target.start);
+    let caret = g.caret_box(destination, Affinity::Downstream).unwrap();
+    assert!(caret.page > 0);
+    assert_eq!(g.hit_test(caret.page, caret.x, caret.top), Some((1, 2)));
+    assert!(
+        g.selection_rects(destination, destination)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        opened
+            .preview_insert(caret.page, caret.x, caret.top, "!")
+            .unwrap_err(),
+        "bookmark paragraphs are read-only in this layout profile"
+    );
+    let editable = g.caret_box(point(2, 2), Affinity::Downstream).unwrap();
+    let preview = opened
+        .preview_insert(editable.page, editable.x, editable.top, "!")
+        .unwrap();
+    let reopened = session.open_sized_section_pages(&preview).unwrap();
+    assert_eq!(reopened.geometry().bookmarks(), g.bookmarks());
+    assert_eq!(reopened.geometry().bookmark_links(), g.bookmark_links());
+    let error = session
+        .open_sized_section_pages(POINT_CLUSTER)
+        .err()
+        .unwrap();
+    assert!(
+        error.contains("body block 1: bookmark at scalar 2 is not a shaped caret boundary"),
+        "{error}"
     );
 }

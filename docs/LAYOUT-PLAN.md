@@ -474,8 +474,8 @@ page regions separately. Reject unsupported link structures and
 cluster-cutting boundaries; never follow or fetch a target as part of
 layout. Link target changes should not invalidate positioning.
 
-For [#51](http://forgejo.home/reinder/rocx/issues/51), start with direct,
-nonempty, nonoverlapping same-paragraph bookmark pairs in the sectioned
+For [#51](http://forgejo.home/reinder/rocx/issues/51), allow direct,
+nonoverlapping same-paragraph bookmark pairs in the sectioned
 body profile. Require unambiguous IDs and names, ordinary text runs, and
 valid shaped caret boundaries. Expose half-open body scalar ranges separately
 from paint and cache keys. Block previews in bookmark paragraphs and verify
@@ -484,8 +484,12 @@ direct `w:anchor` text hyperlinks whose exact destination is one of those
 guarded body bookmarks. Expose the source and destination endpoints separately
 from external regions, hits and paint. Reject unresolved links, mixed
 relationship/anchor targets and story links. Verify that previews protect
-both paragraphs and preserve their markup across unrelated edits. Defer
-collapsed and cross-paragraph bookmarks, comments, and navigation.
+both paragraphs and preserve their markup across unrelated edits. A
+collapsed bookmark is a point with equal scalar endpoints and no selected
+text. It can be a direct link destination without moving the source caret.
+The demo's explicit keyboard jump focuses and scrolls the destination;
+it does not follow or fetch a URL. Defer cross-paragraph bookmarks,
+overlapping ranges and comment stories.
 
 For [#133](https://github.com/ReinderVosDeWael/rocx/issues/133), begin with
 paragraphs containing just one plain embedded inline PNG. Reserve its

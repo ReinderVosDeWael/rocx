@@ -7,8 +7,9 @@ use serde::Serialize;
 
 use crate::{Affinity, PhysicalSnapshot, TextPoint};
 
-/// A nonempty bookmark range in one original body paragraph, measured in
-/// Unicode scalars. The start is inclusive; the end is exclusive.
+/// A bookmark range in one original body paragraph, measured in Unicode
+/// scalars. Equal endpoints represent a point; otherwise the start is
+/// inclusive and the end is exclusive.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct BookmarkRange {
     pub name: String,
@@ -151,9 +152,6 @@ impl<'a> BookmarkProjection<'a> {
                 self.start = Some(offset);
             }
             ("w:bookmarkEnd", Some(start)) if index == range.end_inline => {
-                if start == offset {
-                    return Err("bookmark requires nonempty text".into());
-                }
                 self.projected.push(BookmarkRange {
                     name: range.name.clone(),
                     paragraph: range.body_index,
@@ -182,7 +180,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn collapsed_and_mismatched_markers_do_not_project() {
+    fn matched_point_bookmark_projects_equal_endpoints() {
         let checked = [ResolvedBodyBookmark {
             body_index: 0,
             start_inline: 0,
@@ -193,12 +191,17 @@ mod tests {
         let mut projection = BookmarkProjection::new(&checked, &mut ranges);
         assert!(projection.marker(0, "w:bookmarkEnd", 0).is_err());
         projection.marker(0, "w:bookmarkStart", 0).unwrap();
+        projection.marker(1, "w:bookmarkEnd", 0).unwrap();
+        projection.finish().unwrap();
         assert_eq!(
-            projection.marker(1, "w:bookmarkEnd", 0).unwrap_err(),
-            "bookmark requires nonempty text"
+            ranges,
+            [BookmarkRange {
+                name: "Point".into(),
+                paragraph: 0,
+                start: 0,
+                end: 0
+            }]
         );
-        assert!(projection.finish().is_err());
-        assert!(ranges.is_empty());
     }
 
     #[test]

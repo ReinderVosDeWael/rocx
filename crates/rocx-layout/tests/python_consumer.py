@@ -165,6 +165,7 @@ def check(args, target):
         check_direct_hyperlinks(session, target)
         check_direct_bookmarks(session, target)
         check_bookmark_links(session, target)
+        check_bookmark_links(session, target, point=True)
         check_inline_images(session, target)
         check_sectioned_rejection(session, target, TESTS / "fixtures/physical-inline-ellipse.docx")
         check_minimum_line_spacing(session, target)
@@ -260,35 +261,40 @@ def check_direct_bookmarks(session, target):
     assert session.open_sized_section_pages(export).geometry.bookmarks_json() == geometry.bookmarks_json()
 
 
-def check_bookmark_links(session, target):
+def check_bookmark_links(session, target, *, point=False):
     from fixtures.generate_bookmark_links import verify_preview
 
     def path(suffix=""):
         return TESTS / f"fixtures/physical-bookmark-link{suffix}.docx"
 
-    data = path().read_bytes()
+    source = path("-point" if point else "")
+    data = source.read_bytes()
     plain = session.open_sized_section_pages(path("-plain").read_bytes()).geometry
     opened = session.open_sized_section_pages(data)
     geometry = opened.geometry
     links = json.loads(geometry.bookmark_links_json())
-    assert links == json.loads(native_output(target, "next_page_sections", path(), "--bookmark-links"))
+    assert links == json.loads(native_output(target, "next_page_sections", source, "--bookmark-links"))
     assert [(link["paragraph"], link["start"], link["end"]) for link in links] == [(0, 3, 14), (0, 15, 18)]
+    end = 2 if point else 8
+    assert json.loads(geometry.bookmarks_json()) == [{"name": "Destination", "paragraph": 1, "start": 2, "end": end}]
     assert [link["target"] for link in links] == json.loads(geometry.bookmarks_json()) * 2
     assert plain.bookmark_links_json() == "[]"
     assert geometry.reuse[2] == geometry.page_count == plain.page_count
     for page in range(geometry.page_count):
         assert geometry.page_json(page) == plain.page_json(page)
         assert geometry.page_links_json(page) == "[]"
-    for start, end in [((0, 3), (0, 14)), ((1, 2), (1, 8))]:
+    for start, stop in [((0, 3), (0, 14)), ((1, 2), (1, end))]:
         caret = geometry.caret_box(*start, downstream=True)
         assert geometry.hit_test(caret.page, caret.x, caret.top) == start
-        assert "read-only" in expect_value_error(opened.preview_replace, start, end, "X")
-    for suffix in ("-unresolved", "-cluster"):
+        assert "read-only" in expect_value_error(opened.preview_replace, start, stop, "X")
+    if point:
+        assert geometry.selection_rects((1, 2), (1, 2)) == []
+    for suffix in ("-unresolved", "-point-cluster" if point else "-cluster"):
         error = expect_value_error(session.open_sized_section_pages, path(suffix).read_bytes())
         assert error == json.loads(native_output(target, "next_page_sections", path(suffix), "--diagnostic"))
     caret = geometry.caret_box(2, 2, downstream=True)
     exported = opened.preview_insert(caret.page, caret.x, caret.top, "!")
-    assert exported == native_output(target, "next_page_sections", path(), "--bookmark-link-edit")
+    assert exported == native_output(target, "next_page_sections", source, "--bookmark-link-edit")
     verify_preview(data, exported)
     assert session.open_sized_section_pages(exported).geometry.bookmark_links_json() == geometry.bookmark_links_json()
 

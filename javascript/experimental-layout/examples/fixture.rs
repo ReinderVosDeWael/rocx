@@ -229,7 +229,8 @@ fn main() {
     let colors = color_fixture(font.clone(), font_size);
     let hyperlinks = hyperlink_fixture(font.clone(), font_size);
     let bookmarks = bookmark_fixture(font.clone(), font_size);
-    let bookmark_links = bookmark_links_fixture(font.clone(), font_size);
+    let bookmark_links = bookmark_links_fixture(font.clone(), font_size, false);
+    let point_bookmark_links = bookmark_links_fixture(font.clone(), font_size, true);
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let auto_line_spacing = auto_line_spacing_fixture(font.clone(), font_size);
@@ -533,6 +534,7 @@ fn main() {
             "hyperlinks": hyperlinks,
             "bookmarks": bookmarks,
             "bookmarkLinks": bookmark_links,
+            "pointBookmarkLinks": point_bookmark_links,
             "images": images,
             "lineSpacing": line_spacing,
             "autoLineSpacing": auto_line_spacing,
@@ -1068,20 +1070,37 @@ fn bookmark_fixture(font: Vec<u8>, font_size: i32) -> Value {
     })
 }
 
-fn bookmark_links_fixture(font: Vec<u8>, font_size: i32) -> Value {
-    let input =
-        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link.docx");
+fn bookmark_links_fixture(font: Vec<u8>, font_size: i32, point: bool) -> Value {
+    let input = if point {
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link-point.docx"
+        )
+        .as_slice()
+    } else {
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link.docx")
+            .as_slice()
+    };
     let unresolved = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link-unresolved.docx"
     );
     let cluster = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link-cluster.docx"
     );
+    let point_cluster = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-bookmark-link-point-cluster.docx"
+    );
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let source = session.open_sized_section_pages(input).unwrap();
     let geometry = source.geometry();
-    let rejected = [unresolved.as_slice(), cluster.as_slice()]
-        .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    let rejected = [
+        unresolved.as_slice(),
+        if point {
+            point_cluster.as_slice()
+        } else {
+            cluster.as_slice()
+        },
+    ]
+    .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
     let caret = geometry
         .caret_box(
             TextPoint {

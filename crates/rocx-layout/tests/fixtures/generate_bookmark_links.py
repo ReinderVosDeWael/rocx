@@ -19,7 +19,7 @@ else:
     from generate_direct_bookmarks import MAIN, W, marker
     from generate_keep_next import base_document, deterministic_docx
 
-MODES = ("", "-plain", "-unresolved", "-cluster")
+MODES = ("", "-plain", "-unresolved", "-cluster", "-point", "-point-cluster")
 
 
 def append_link(paragraph, name, *texts):
@@ -48,11 +48,17 @@ def generate(mode):
                 append_link(source, name, *fragments)
             if following:
                 source.add_run(following)
-    target = doc.add_paragraph("Go")
+    target = doc.add_paragraph("of" if mode == "-point-cluster" else "Go")
     marker(target, "bookmarkStart", "7", "Destination")
-    target.add_run("Target")
+    if not mode.startswith("-point"):
+        target.add_run("Target")
     marker(target, "bookmarkEnd", "7")
-    target.add_run(" here")
+    if mode == "-point-cluster":
+        target.add_run("fice")
+    else:
+        if mode == "-point":
+            target.add_run("Target")
+        target.add_run(" here")
     doc.add_paragraph("After")
     return deterministic_docx(doc)
 
@@ -100,6 +106,20 @@ def verify_pair(source, plain):
             assert ET.tostring(root) == ET.tostring(ET.fromstring(unmarked.read(name)))
 
 
+def verify_point(source, point):
+    original, actual = [Document(BytesIO(data)) for data in (source, point)]
+    assert [p.text for p in original.paragraphs] == [p.text for p in actual.paragraphs]
+    with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(point)) as b:
+        assert a.namelist() == b.namelist()
+        assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [MAIN]
+        original_body, point_body = (ET.fromstring(z.read(MAIN)).find(f"{W}body") for z in (a, b))
+        expected = original_body[1]
+        end = expected.find(f"{W}bookmarkEnd")
+        expected.remove(end)
+        expected.insert(2, end)
+        assert ET.tostring(original_body) == ET.tostring(point_body)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--generate", action="store_true")
@@ -107,6 +127,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     generated = {mode: generate(mode) for mode in MODES}
     verify_pair(generated[""], generated["-plain"])
+    verify_point(generated[""], generated["-point"])
     for mode, data in generated.items():
         path = Path(__file__).with_name(f"physical-bookmark-link{mode}.docx")
         if args.generate:

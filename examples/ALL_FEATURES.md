@@ -95,7 +95,8 @@ read-only bookmark paragraph and preserve its markers when exporting an edit
 in a different paragraph.
 The [direct bookmark-link fixtures](../crates/rocx-layout/tests/fixtures/bookmark-links.md)
 check that `bookmark_links()` (Rust), `bookmark_links_json()` (Python), and
-`bookmarkLinks()` (JavaScript) expose source and destination ranges without
+`bookmarkLinks()` (JavaScript) expose source and destination ranges or a
+collapsed destination point without
 altering hits, paint or placement. An unrelated preview preserves the links
 and the destination markers.
 The inline PNG fixtures paint an image-only sheet and reuse its position

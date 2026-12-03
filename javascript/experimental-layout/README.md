@@ -305,6 +305,8 @@ the [Rust and Python spellings](../../crates/rocx-layout/README.md).
 
 `geometry.bookmarkLinks()` returns direct same-document body links as
 `{paragraph, start, end, target}`, with a bookmark-range record in `target`.
+When `target.start === target.end`, use that point as the destination caret;
+there is no destination selection to paint.
 Use ordinary caret and selection queries for the source or destination
 endpoints. The links add no rectangles to `pageLinks`, link paint, or
 navigation, and their source paragraphs are read-only.
