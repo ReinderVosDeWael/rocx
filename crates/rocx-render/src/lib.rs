@@ -333,7 +333,7 @@ impl PagePainter {
             .page_table_rows(page)
             .ok_or_else(|| invalid.clone())?;
         let table_ink = write_tables(table_rows, page, |ink, row, line| {
-            // Guarded table cells always use the primary face with no run color.
+            // Cell glyphs retain their own face slots. No run color is projected here.
             write_glyphs(ink, (row.x, row.baseline), &line.glyphs, &[])
         })?;
         // Match the reference painter: decoration goes over the body glyphs.

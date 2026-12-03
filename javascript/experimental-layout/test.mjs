@@ -123,6 +123,44 @@ test("pinned locked control matches native geometry, switches and preview bytes"
   }
 });
 
+test("pinned weighted table matches native cell geometry, body hits and preview bytes", async () => {
+  const read = path => readFile(new URL(`../../crates/rocx-layout/tests/${path}`, import.meta.url));
+  const book = await read("fonts/DejaVuSans-subset.ttf");
+  const bold = await read("fonts/DejaVuSans-Bold-subset.ttf");
+  const open = name => read(`fixtures/physical-weight-cell-${name}.docx`);
+  const expected = fixture.weightedTable;
+  const session = wasm.ExperimentalLayoutSession.withWeightPair(book, bold);
+  const plain = new wasm.ExperimentalLayoutSession(book, 768);
+  try {
+    for (const [i, name] of ["regular", "off", "bold"].entries()) {
+      const bytes = await open(name);
+      const ref = expected.cases[i];
+      const source = session.openWeightPairTablePages(bytes);
+      const g = source.geometry();
+      try {
+        assert.equal(g.pageCount, ref.tables.length);
+        assert.deepEqual(ref.tables.map((_, page) => g.pageTableRows(page)), ref.tables);
+        assert.deepEqual(g.reuse, {
+          shapedHits: ref.reuse.shaped_hits, lineHits: ref.reuse.line_hits, pageHits: ref.reuse.page_hits,
+        });
+        assert.equal(g.hitTest(...ref.cellProbe), undefined);
+        const caret = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual(caret, ref.neighbor);
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], ref.preview);
+      } finally {
+        g.free();
+        source.free();
+      }
+    }
+    const bytes = await open("bold");
+    assert.throws(() => plain.openWeightPairTablePages(bytes), { message: expected.plainError });
+    assert.throws(() => session.openSizedSectionPages(bytes), { message: expected.legacyError });
+  } finally {
+    session.free();
+    plain.free();
+  }
+});
+
 function unpack(page) {
   assert.ok(page.lines instanceof Uint32Array);
   assert.ok(page.glyphs instanceof Uint32Array);

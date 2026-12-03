@@ -33,6 +33,7 @@ mod stored_fields;
 mod stories;
 mod tables;
 mod theme;
+mod weighted_table;
 
 pub use bookmarks::ResolvedBodyBookmark;
 pub use direct_faces::{
@@ -56,6 +57,9 @@ pub use tables::{
     FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
     TableRowSplit, fixed_grid_tables, resolve_sectioned_table_flow,
 };
+pub use weighted_table::{
+    ResolvedWeightedCell, ResolvedWeightedTableFlow, resolve_weighted_table_flow,
+};
 
 const IGNORABLE: &str = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";
 
@@ -73,6 +77,7 @@ enum Profile {
     StoryPrimaryFace,
     CellFontSizes,
     LockedWeightControl,
+    WeightedTable,
 }
 
 impl Profile {
@@ -333,8 +338,12 @@ fn verify_document_markup<'a>(
             "w:tbl" if tables.is_some() => {
                 let tables = tables.as_deref_mut().unwrap();
                 tables.push(
-                    tables::discover_table(block, index, false)
-                        .map_err(|e| error_at(&format!("body block {index}"), e))?,
+                    if matches!(profile, Profile::WeightedTable) {
+                        tables::discover_weighted_table(block, index)
+                    } else {
+                        tables::discover_table(block, index, false)
+                    }
+                    .map_err(|e| error_at(&format!("body block {index}"), e))?,
                 );
             }
             _ => {
@@ -411,6 +420,9 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
     content(node, Children::Elements)?;
     if matches!(profile, Profile::LockedWeightControl) {
         return locked_weight_control::verify_paragraph(node);
+    }
+    if matches!(profile, Profile::WeightedTable) {
+        return weighted_table::verify_text_runs(node, false);
     }
     let mut children = node.elements().peekable();
     let mut justified = false;

@@ -2,6 +2,7 @@
 import json
 import argparse
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -179,6 +180,7 @@ def check(args, target):
         check_final_text_revisions(session, target)
         check_inline_controls(session, target)
         check_locked_weight_control(target)
+        check_weighted_table(target)
         check_direct_footnotes(session, target)
         check_multiple_footnotes(session, target)
         check_footnote_numbering(session, target)
@@ -1641,6 +1643,41 @@ def check_locked_weight_control(target, keep_preview=None):
             keep_preview.write_bytes(preview)
     missing = (TESTS / "fixtures/physical-inline-locked-text-control-bold.docx").read_bytes()
     assert expect_value_error(session.open_weight_pair_section_pages, missing) == expected["missingFamily"]
+
+
+def check_weighted_table(target):
+    from docx import Document
+
+    expected = json.loads(native_output(target, "weighted_table"))
+    book = FONT.read_bytes()
+    bold = (TESTS / "fonts/DejaVuSans-Bold-subset.ttf").read_bytes()
+    session = LayoutSession.with_weight_pair(book, bold)
+    plain = LayoutSession(book, 768)
+    for name, ref in zip(("regular", "off", "bold"), expected["cases"], strict=True):
+        source = (TESTS / "fixtures" / f"physical-weight-cell-{name}.docx").read_bytes()
+        opened = session.open_weight_pair_table_pages(source)
+        g = opened.geometry
+        assert [json.loads(g.page_table_rows_json(i)) for i in range(g.page_count)] == ref["tables"]
+        reuse = ref["reuse"]
+        assert g.reuse == (reuse["shaped_hits"], reuse["line_hits"], reuse["page_hits"])
+        assert g.hit_test(*ref["cellProbe"]) is None
+        caret = g.caret_box(2, 2, downstream=True)
+        assert {k: getattr(caret, k) for k in ref["neighbor"]} == ref["neighbor"]
+        preview = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert preview == bytes(ref["preview"])
+        doc = Document(BytesIO(preview))
+        assert doc.paragraphs[1].text == "Af!ter"
+        assert doc.tables[0].cell(0, 0).paragraphs[0].runs[1].bold == {
+            "regular": None, "off": False, "bold": True
+        }[name]
+        with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(preview)) as b:
+            main = "word/document.xml"
+            assert a.namelist() == b.namelist()
+            assert [n for n in a.namelist() if a.read(n) != b.read(n)] == [main]
+            pattern = re.compile(rb"<w:body>.*?</w:body>", re.S)
+            assert pattern.search(a.read(main))[0] == pattern.search(b.read(main))[0].replace(b"Af!ter", b"After")
+    assert expect_value_error(plain.open_weight_pair_table_pages, source) == expected["plainError"]
+    assert expect_value_error(session.open_sized_section_pages, source) == expected["legacyError"]
 
 
 def check_inline_controls(session, target):

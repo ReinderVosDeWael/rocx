@@ -123,6 +123,7 @@ reading-order or accessibility API.
 | Open ordinary NextPage sections with paragraph-uniform faces | `open_direct_font_section_pages` | `open_direct_font_section_pages` | `openDirectFontSectionPages` |
 | Set up the pinned 12 pt Book/Bold pair | `LayoutSession::with_weight_pair` | `LayoutSession.with_weight_pair` | `ExperimentalLayoutSession.withWeightPair` |
 | Open one locked single-line text control with a regular or bold cache | `open_weight_pair_section_pages` | `open_weight_pair_section_pages` | `openWeightPairSectionPages` |
+| Open a fixed-grid table with regular and bold cell text | `open_weight_pair_table_pages` | `open_weight_pair_table_pages` | `openWeightPairTablePages` |
 | Query the paragraph's face slot | `paragraph_font_slot` | `paragraph_font_slot` | `paragraphFontSlot` |
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
@@ -651,6 +652,25 @@ still supports a source-bound preview. No activation, evaluation,
 control editing, or working draft is supported. The
 [independent fixtures](tests/fixtures/locked-weight-controls.md)
 exercise the three experimental hosts, not the published authoring API.
+
+## Pinned regular/bold table profile
+
+Use the same pinned pair through `with_weight_pair` (Rust/Python) or
+`withWeightPair` (JavaScript). Call `open_weight_pair_table_pages` in Rust
+or Python, or `openWeightPairTablePages` in JavaScript. The locked-control
+opener and the sized sectioned opener keep their existing restrictions.
+
+This profile requires one table in one basic physical section. The table
+has a fixed rectangular grid, direct table-wide cell margins, default
+alignment and explicit unsplittable, content-sized rows. Each cell has one
+ordinary paragraph with printable ASCII runs; only cells can select direct
+regular or bold with `w:b`. The effective font is 12 pt DejaVu Sans without
+explicit shaping language. Reject merges, explicit row heights, split rows,
+header rows, active table styles, rich inlines, controls and margin stories.
+
+Cell geometry exposes face slots per glyph, but cell scalars never become
+body caret, selection or edit positions. Adjacent body paragraphs still
+support source-bound previews. See the [regular/off/bold cell fixtures](tests/fixtures/weight-pair-cells.md).
 
 ## Run the consumers
 

@@ -565,6 +565,13 @@ impl BodyMetrics<'_> {
     }
 }
 
+enum StoryBand<'a> {
+    Top,
+    Bottom,
+    IndependentLines,
+    WeightedCell(crate::FacePlan<'a>),
+}
+
 impl LayoutSession {
     pub(super) fn shape_fonts<'a>(
         &'a self,
@@ -885,7 +892,12 @@ impl LayoutSession {
         spec: PageSpec,
         bottom_anchor: bool,
     ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
-        self.layout_bounded_story(text, styles, sizes, spec, bottom_anchor, false)
+        let anchor = if bottom_anchor {
+            StoryBand::Bottom
+        } else {
+            StoryBand::Top
+        };
+        self.layout_bounded_story(text, styles, sizes, spec, anchor)
     }
 
     /// Use the story's cached wrapping and physical line geometry, but
@@ -901,8 +913,26 @@ impl LayoutSession {
             &[FlowStyle::default()],
             std::slice::from_ref(size),
             spec,
-            false,
-            true,
+            StoryBand::IndependentLines,
+        )
+    }
+
+    pub(crate) fn layout_weighted_cell(
+        &mut self,
+        text: &String,
+        size: &ParagraphSize,
+        spec: PageSpec,
+        spans: &[crate::FaceSpan],
+    ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
+        if self.weight_pair_bold.is_none() {
+            return Err("weighted cells require the pinned weight-pair session".into());
+        }
+        self.layout_bounded_story(
+            std::slice::from_ref(text),
+            &[FlowStyle::default()],
+            std::slice::from_ref(size),
+            spec,
+            StoryBand::WeightedCell(crate::FacePlan { default: 0, spans }),
         )
     }
 
@@ -912,8 +942,7 @@ impl LayoutSession {
         styles: &[FlowStyle],
         sizes: &[ParagraphSize],
         spec: PageSpec,
-        bottom_anchor: bool,
-        independent_lines: bool,
+        mode: StoryBand<'_>,
     ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
         if styles.len() != text.len() {
             return Err("expected one flow style per paragraph".into());
@@ -921,10 +950,22 @@ impl LayoutSession {
         let styles = Styles::Explicit(styles);
         styles.validate()?;
         let band = PageGeometry::try_from(spec)?;
-        let (paragraphs, reuse) = self.paragraph_geometry_sized(
+        let face_plans = match &mode {
+            StoryBand::WeightedCell(plan) => std::slice::from_ref(plan),
+            _ => &[],
+        };
+        let (paragraphs, reuse) = self.paragraph_geometry_filtered(
             text,
-            |index| band.paragraph_widths(styles.get(index), index),
+            |index| {
+                Ok(crate::Wrap {
+                    widths: band.paragraph_widths(styles.get(index), index)?,
+                    justify: false,
+                })
+            },
             sizes,
+            &[],
+            face_plans,
+            |_| crate::ParagraphInput::Text,
         )?;
         let flow = FlowLines {
             footnotes: &[],
@@ -942,7 +983,7 @@ impl LayoutSession {
         if page.next.is_some() {
             return Err("story rows do not fit on one page within the band".into());
         }
-        if bottom_anchor {
+        if matches!(mode, StoryBand::Bottom) {
             let offset = band.limit - page.rows.last().unwrap().bottom;
             for row in Arc::make_mut(&mut page.rows) {
                 row.top += offset;
@@ -952,13 +993,23 @@ impl LayoutSession {
         }
         let face =
             rustybuzz::Face::from_slice(&self.font, 0).ok_or("invalid font face at index 0")?;
+        let alt = if matches!(mode, StoryBand::WeightedCell(_)) {
+            Some(
+                self.weight_pair_bold
+                    .as_ref()
+                    .and_then(|font| rustybuzz::Face::from_slice(font, 0))
+                    .ok_or("invalid bold cell face at index 0")?,
+            )
+        } else {
+            None
+        };
         validate_story_bounds(
             &paragraphs,
             &page.rows,
             styles,
             band,
-            &face,
-            independent_lines,
+            [Some(&face), alt.as_ref()],
+            matches!(mode, StoryBand::IndependentLines),
         )?;
         Ok((
             LayoutSnapshot {
@@ -1982,19 +2033,15 @@ fn validate_story_bounds(
     rows: &[Row],
     styles: Styles<'_>,
     band: PageGeometry,
-    face: &rustybuzz::Face<'_>,
+    faces: [Option<&rustybuzz::Face<'_>>; 2],
     independent_lines: bool,
 ) -> Result<(), String> {
-    let em = i64::from(face.units_per_em());
-    let left = i64::from(band.left) * em;
-    let right = left + i64::from(band.width) * em;
     for row in rows {
         let (top, bottom) = if independent_lines {
             (row.top, row.bottom)
         } else {
             (band.top, band.limit)
         };
-        let (top, bottom) = (i64::from(top) * em, i64::from(bottom) * em);
         let line = &paragraphs[row.paragraph][row.line];
         if i64::from(line.width)
             > band
@@ -2007,6 +2054,11 @@ fn validate_story_bounds(
             ));
         }
         for glyph in &line.glyphs {
+            let face = faces
+                .get(usize::from(glyph.font_slot))
+                .copied()
+                .flatten()
+                .ok_or("unavailable story glyph face")?;
             let id = rustybuzz::ttf_parser::GlyphId(glyph.id as u16);
             let Some(bounds) = face.glyph_bounding_box(id) else {
                 // A space and other glyphs without outlines have no ink.
@@ -2014,6 +2066,10 @@ fn validate_story_bounds(
             };
             // Compare without rounding fractional ink edges inward. Glyph
             // positions are y-down, but outline coordinates are y-up.
+            let em = i64::from(face.units_per_em());
+            let left = i64::from(band.left) * em;
+            let right = left + i64::from(band.width) * em;
+            let (top, bottom) = (i64::from(top) * em, i64::from(bottom) * em);
             let x = (i64::from(row.x) + i64::from(glyph.x)) * em;
             let y = (i64::from(row.baseline) + i64::from(glyph.y)) * em;
             let size = i64::from(glyph.font_size);
@@ -2669,6 +2725,7 @@ mod tests {
             rows: vec![vec![CellInput {
                 text: "A\nB\nC".into(),
                 size: uniform_size(SIZE),
+                face_spans: Vec::new(),
                 has_other_run_sizes: false,
                 width: 3000,
                 row_span: 1,

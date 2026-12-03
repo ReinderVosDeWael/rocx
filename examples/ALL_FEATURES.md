@@ -142,6 +142,11 @@ Rust/Python `with_weight_pair` then `open_weight_pair_section_pages`, and
 JavaScript `withWeightPair` then `openWeightPairSectionPages`, keep the
 control paragraph read-only and replay the same neighboring preview bytes.
 The published `.template.docx` and its theme font remain outside this profile.
+The [pinned weighted-cell controls](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md)
+qualify direct regular and bold in a read-only table using
+`open_weight_pair_table_pages` (Rust/Python) or `openWeightPairTablePages`
+(JavaScript). The authored catalog packages are unchanged and are still
+audited through the sized sectioned opener, not this separate pinned profile.
 The direct footnote fixtures compare a one-row and two-row note band.
 The reference moves when the larger note no longer fits on its old sheet.
 The multiple-footnote fixtures stack two note bands, reuse placement on a

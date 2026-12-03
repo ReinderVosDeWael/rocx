@@ -5,8 +5,8 @@ use rocx::editor::{BodyBlock, EditBatch, ImportedDocument, TextInsertion, TextRa
 use std::sync::Arc;
 
 use crate::{
-    Affinity, FlowStyle, LayoutSession, PageSpec, ParagraphSize, PhysicalSnapshot, SizeSpan,
-    TextPoint, VisualPosition, import::Projection,
+    Affinity, FlowStyle, LayoutSession, PageSpec, ParagraphSize, PhysicalSnapshot, SectionPages,
+    SizeSpan, TextPoint, VisualPosition, import::Projection,
 };
 
 mod working_text;
@@ -215,13 +215,43 @@ impl LayoutSession {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
         let flow = layout_bridge::resolve_locked_weight_control_flow(&source)
             .map_err(|e| e.to_string())?;
-        let page = crate::import::locked_weight_page(&source)?;
+        let page = crate::import::weight_pair_page(&source, "locked control")?;
         let geometry = Arc::new(self.layout_locked_weight_control(&flow, page)?);
         Ok(SectionedPages(BoundPages {
             source,
             geometry,
             field_paragraphs: Vec::new(),
             control_paragraphs: vec![flow.control_paragraph],
+            revision_paragraphs: Vec::new(),
+            page_break_paragraphs: Vec::new(),
+        }))
+    }
+
+    /// Open one fixed-grid, read-only table with optional direct bold text in
+    /// its cells. Cell text is not addressable as a body caret or edit range.
+    /// Requires `with_weight_pair`; ordinary body paragraphs remain regular.
+    pub fn open_weight_pair_table_pages(&mut self, bytes: &[u8]) -> Result<SectionedPages, String> {
+        if self.weight_pair_bold.is_none() {
+            return Err("weighted table opening requires the pinned weight-pair session".into());
+        }
+        let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
+        let flow =
+            layout_bridge::resolve_weighted_table_flow(&source).map_err(|e| e.to_string())?;
+        let page = crate::import::weight_pair_page(&source, "weighted table")?;
+        let table = crate::import::project_weighted_table(flow.table, flow.cells)?;
+        let count = flow.text.len();
+        let geometry = Arc::new(self.layout_sectioned_table_pages(
+            &flow.text,
+            &[SectionPages::next(count, page)],
+            &vec![FlowStyle::default(); count],
+            &vec![ParagraphSize::uniform(12 * 64); count],
+            &[table],
+        )?);
+        Ok(SectionedPages(BoundPages {
+            source,
+            geometry,
+            field_paragraphs: Vec::new(),
+            control_paragraphs: Vec::new(),
             revision_paragraphs: Vec::new(),
             page_break_paragraphs: Vec::new(),
         }))

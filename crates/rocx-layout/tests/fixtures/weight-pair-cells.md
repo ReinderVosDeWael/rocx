@@ -22,8 +22,14 @@ The bold word is 38.784 pt wide in the PDF text boxes versus 34.968 pt for
 regular (34.956 pt for off). Regular and off match row placement, not exact
 coordinates. Bold moves the third word to a second line without moving the
 sibling cell's first line, and moves the following body paragraph down.
-This is a Writer observation, not desktop Word fidelity or current rocx
-admission. The existing rocx weight-pair opener is still for locked controls.
+This is a Writer observation, not desktop Word fidelity. In the separate
+rocx weight-pair table profile, regular and off have identical geometry;
+the first cell measures 5380 units on one line. Bold wraps `now` to the
+second line (widths 4039 and 1585 layout units). The sibling cell's first
+line stays put and the following body paragraph moves down. Cell scalars
+have no body caret or hit; editing `After` to `Af!ter` preserves the table.
+The cross-host consumer checks compare exact preview bytes, and the separate
+Firefox renderer checks compare SVG and decoded cell ink.
 
 To regenerate (omit `--generate` to check the committed bytes):
 

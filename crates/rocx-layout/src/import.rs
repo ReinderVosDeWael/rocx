@@ -14,11 +14,11 @@ use rocx::editor::{
     BodyBlock, ImportedDocument, ImportedInline, ImportedInlineNode, ImportedParagraph,
     ImportedRowChild, ImportedSection, ImportedTable, ImportedTableChild, LayoutField, LayoutValue,
     layout_bridge::{
-        ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedHyperlinkTarget,
+        FixedGridTable, ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedHyperlinkTarget,
         ResolvedLineSpacing, ResolvedParagraphSizes, ResolvedParagraphSpacing,
-        ResolvedStoredInline, StoredInlineKind, resolve_direct_font_faces, resolve_font_sizes,
-        resolve_sectioned_direct_font_flow, resolve_sectioned_table_flow, verify_direct_flow,
-        verify_plain_flow,
+        ResolvedStoredInline, ResolvedWeightedCell, StoredInlineKind, resolve_direct_font_faces,
+        resolve_font_sizes, resolve_sectioned_direct_font_flow, resolve_sectioned_table_flow,
+        verify_direct_flow, verify_plain_flow,
     },
 };
 use rocx::{BreakType, Color, RunFormat, TableAlignment, Underline};
@@ -106,7 +106,7 @@ pub fn plain_section(doc: &ImportedDocument) -> Result<(Vec<String>, PageSpec), 
     Ok((projection.text, projection.page))
 }
 
-pub(crate) fn locked_weight_page(doc: &ImportedDocument) -> Result<PageSpec, String> {
+pub(crate) fn weight_pair_page(doc: &ImportedDocument, profile: &str) -> Result<PageSpec, String> {
     let sections = doc.sections().map_err(|e| e.to_string())?;
     let [section] = sections.as_slice() else {
         return Err("expected exactly one section".into());
@@ -117,7 +117,9 @@ pub(crate) fn locked_weight_page(doc: &ImportedDocument) -> Result<PageSpec, Str
         .map_err(|e| format!("section 0: {e}"))?
         .is_empty()
     {
-        return Err("section 0: unsupported margin stories in locked control profile".into());
+        return Err(format!(
+            "section 0: unsupported margin stories in {profile} profile"
+        ));
     }
     page_spec(section, 0, false)
 }
@@ -893,19 +895,6 @@ fn project_table(
         row_spans,
     } = checked;
     let widths = grid_widths(&geometry.columns_twips)?;
-    let align = match geometry.alignment {
-        None | Some(TableAlignment::Left) => FlowAlign::Left,
-        Some(TableAlignment::Center) => FlowAlign::Center,
-        Some(TableAlignment::Right) => FlowAlign::Right,
-        Some(_) => return Err("unsupported fixed-grid table alignment".into()),
-    };
-    let margins = geometry.margins;
-    let margins = [
-        unsigned_layout_measure(margins.top, "top cell margin")?,
-        unsigned_layout_measure(margins.right, "right cell margin")?,
-        unsigned_layout_measure(margins.bottom, "bottom cell margin")?,
-        unsigned_layout_measure(margins.left, "left cell margin")?,
-    ];
     if table.children.len() != rows.len()
         || rows.len() != row_spans.len()
         || rows.len() != geometry.row_split.len()
@@ -964,6 +953,7 @@ fn project_table(
                     Ok(CellInput {
                         text,
                         size: size.ok_or_else(|| context("missing resolved cell size".into()))?,
+                        face_spans: Vec::new(),
                         has_other_run_sizes: metrics
                             .run_sizes
                             .iter()
@@ -981,6 +971,79 @@ fn project_table(
             Ok(cells)
         })
         .collect::<Result<_, _>>()?;
+    table_input(geometry, &widths, rows)
+}
+
+pub(crate) fn project_weighted_table(
+    geometry: FixedGridTable,
+    cells: Vec<Vec<ResolvedWeightedCell>>,
+) -> Result<TableInput, String> {
+    let widths = grid_widths(&geometry.columns_twips)?;
+    let rows = cells
+        .into_iter()
+        .map(|cells| {
+            if cells.len() != widths.len() {
+                return Err("weighted row does not cover its fixed grid".into());
+            }
+            cells
+                .into_iter()
+                .zip(&widths)
+                .map(|(cell, &width)| {
+                    let mut face_spans = Vec::new();
+                    if !cell.bold_ranges.is_empty() {
+                        let end =
+                            u32::try_from(cell.text.len()).map_err(|_| "too many cell scalars")?;
+                        let mut offset = 0;
+                        for range in cell.bold_ranges {
+                            if range.start > offset {
+                                face_spans.push(crate::FaceSpan {
+                                    end: range.start,
+                                    slot: 0,
+                                });
+                            }
+                            face_spans.push(crate::FaceSpan {
+                                end: range.end,
+                                slot: 1,
+                            });
+                            offset = range.end;
+                        }
+                        if offset < end {
+                            face_spans.push(crate::FaceSpan { end, slot: 0 });
+                        }
+                    }
+                    Ok(CellInput {
+                        text: cell.text,
+                        size: ParagraphSize::uniform(12 * 64),
+                        face_spans,
+                        has_other_run_sizes: false,
+                        width,
+                        row_span: 1,
+                    })
+                })
+                .collect()
+        })
+        .collect::<Result<_, String>>()?;
+    table_input(geometry, &widths, rows)
+}
+
+fn table_input(
+    geometry: FixedGridTable,
+    widths: &[i32],
+    rows: Vec<Vec<CellInput>>,
+) -> Result<TableInput, String> {
+    let align = match geometry.alignment {
+        None | Some(TableAlignment::Left) => FlowAlign::Left,
+        Some(TableAlignment::Center) => FlowAlign::Center,
+        Some(TableAlignment::Right) => FlowAlign::Right,
+        Some(_) => return Err("unsupported fixed-grid table alignment".into()),
+    };
+    let margins = geometry.margins;
+    let margins = [
+        unsigned_layout_measure(margins.top, "top cell margin")?,
+        unsigned_layout_measure(margins.right, "right cell margin")?,
+        unsigned_layout_measure(margins.bottom, "bottom cell margin")?,
+        unsigned_layout_measure(margins.left, "left cell margin")?,
+    ];
     Ok(TableInput {
         body_index: geometry.body_index,
         width: widths.iter().sum(),

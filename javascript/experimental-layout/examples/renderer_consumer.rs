@@ -38,7 +38,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|name| name.to_str())
             .ok_or("expected a UTF-8 DOCX file name")?;
         let bytes = std::fs::read(&file)?;
-        let (session, opened) = if name.starts_with("physical-locked-weight-") {
+        let weighted_table = name.starts_with("physical-weight-cell-");
+        let (session, opened) = if weighted_table || name.starts_with("physical-locked-weight-") {
             let bold = include_bytes!(
                 "../../../crates/rocx-layout/tests/fonts/DejaVuSans-Bold-subset.ttf"
             );
@@ -51,7 +52,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 )?);
             }
             let session = weighted.as_mut().unwrap();
-            let opened = session.open_weight_pair_section_pages(&bytes)?;
+            let opened = if weighted_table {
+                session.open_weight_pair_table_pages(&bytes)?
+            } else {
+                session.open_weight_pair_section_pages(&bytes)?
+            };
             (session, opened)
         } else {
             let opened = session.open_sized_section_pages(&bytes)?;

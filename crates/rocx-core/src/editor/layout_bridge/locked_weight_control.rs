@@ -67,7 +67,7 @@ pub fn resolve_locked_weight_control_flow(
             let at = |message| error(format!("inline {i}: {message}"));
             if node.name == "w:sdt" {
                 let cached = inline_controls::locked_single_line_cache(node).map_err(at)?;
-                let (stored, bold) = literal_run(cached, true).map_err(at)?;
+                let (stored, bold) = literal_run(cached, Some("cached weight")).map_err(at)?;
                 let (format, hidden, opaque) = run_format::inspect(cached);
                 let mut items = Vec::new();
                 read_run(cached, &mut items, false);
@@ -97,7 +97,7 @@ pub fn resolve_locked_weight_control_flow(
                     );
                 }
             } else {
-                let (stored, _) = literal_run(node, false).map_err(at)?;
+                let (stored, _) = literal_run(node, None).map_err(at)?;
                 if !matches!(typed, ImportedInlineNode::Run(run)
                     if run.format == RunFormat::default()
                         && !run.has_opaque_formatting
@@ -144,7 +144,10 @@ pub(super) fn verify_paragraph(paragraph: &Node) -> Check {
     Ok(())
 }
 
-fn literal_run(node: &Node, cache: bool) -> std::result::Result<(String, Option<bool>), String> {
+pub(super) fn literal_run(
+    node: &Node,
+    weight_label: Option<&str>,
+) -> std::result::Result<(String, Option<bool>), String> {
     attrs(node, RUN_IDS)?;
     content(node, Children::Elements)?;
     let mut children = node.elements().peekable();
@@ -154,11 +157,13 @@ fn literal_run(node: &Node, cache: bool) -> std::result::Result<(String, Option<
         content(props, Children::Elements)?;
         let mut properties = props.elements();
         match (properties.next(), properties.next()) {
-            (Some(weight), None) if cache && weight.name == "w:b" => {
-                bold = Some(sectioned::on_off_switch(weight, "cached weight")?);
+            (Some(weight), None) if weight_label.is_some() && weight.name == "w:b" => {
+                bold = Some(sectioned::on_off_switch(weight, weight_label.unwrap())?);
             }
             (None, None) => (),
-            _ if cache => return Err("cached run properties may contain only one w:b".into()),
+            _ if weight_label.is_some() => {
+                return Err("weighted run properties may contain only one w:b".into());
+            }
             _ => return Err("unsupported regular run formatting in locked control profile".into()),
         }
     }

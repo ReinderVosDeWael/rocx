@@ -210,6 +210,14 @@ impl Session {
             .map(Sectioned)
             .map_err(PyValueError::new_err)
     }
+    /// Display regular and bold text in one guarded read-only fixed-grid table.
+    fn open_weight_pair_table_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
+        self.0
+            .open_weight_pair_table_pages(docx)
+            .map(Mutex::new)
+            .map(Sectioned)
+            .map_err(PyValueError::new_err)
+    }
     fn open_working_pages(&mut self, docx: &[u8], paragraph: usize) -> PyResult<Working> {
         self.0
             .open_working_pages(docx, paragraph)

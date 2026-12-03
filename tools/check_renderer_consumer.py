@@ -29,6 +29,7 @@ SCENES = (
     "fixed-grid-table", "horizontal-table-span", "vertical-table-merge",
     "repeated-table-headers", "table-row-fragments", "renderer-table-layers",
     "locked-weight-regular", "locked-weight-off", "locked-weight-bold", "locked-weight-narrow",
+    "weight-cell-regular", "weight-cell-off", "weight-cell-bold",
 )
 
 

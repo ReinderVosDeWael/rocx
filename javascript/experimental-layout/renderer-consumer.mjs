@@ -219,6 +219,20 @@ async function witness(name, geometry, page, metrics, svg) {
         "missing decoded regular A");
     }
     return name;
+  } else if (name.startsWith("weight-cell-")) {
+    const [row] = geometry.pageTableRows(page);
+    const [cell] = row.cells;
+    const bold = name.endsWith("-bold");
+    equal(cell.lines.length, bold ? 2 : 1, "weighted cell wrap");
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const tableUses = [...doc.querySelectorAll("[data-table-cell] use")];
+    equal(tableUses.some(use => use.getAttribute("href").startsWith("#f1g")), bold, "weighted table outline slot");
+    for (const line of cell.rows) {
+      equal(geometry.hitTest(page, line.x, line.top), undefined, "cell has no body hit");
+      check(count(dark, [pt(line.x), pt(line.top), pt(cell.x + cell.width), pt(line.bottom)]) > 0,
+        "missing decoded cell row");
+    }
+    return name;
   } else if (Object.hasOwn(tableScenes, name)) {
     return tableWitness(name, geometry, page, image);
   } else if (name === "default-page-stories" || name === "colored-page-stories") {
@@ -329,9 +343,11 @@ window.rendererQualification = (async () => {
   try {
     for (const ref of reports) {
       const locked = ref.file.startsWith("physical-locked-weight-");
-      const engine = locked ? weightPair : session;
+      const weightedTable = ref.file.startsWith("physical-weight-cell-");
+      const engine = locked || weightedTable ? weightPair : session;
       const bytes = new Uint8Array(await (await fetchFile(ref.file)).arrayBuffer());
-      const source = locked ? engine.openWeightPairSectionPages(bytes) : engine.openSizedSectionPages(bytes);
+      const source = weightedTable ? engine.openWeightPairTablePages(bytes) :
+        locked ? engine.openWeightPairSectionPages(bytes) : engine.openSizedSectionPages(bytes);
       const geometry = source.geometry();
       const name = ref.file.replace(/^physical-/, "").replace(/\.docx$/, "");
       try {
@@ -399,7 +415,8 @@ window.rendererQualification = (async () => {
   for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg",
     "default-page-stories", "colored-page-stories", "decimal-lists",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
-    "locked-weight-bold", "locked-weight-narrow", ...Object.keys(tableScenes)]) {
+    "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",
+    "weight-cell-bold", ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);
   }
   return { fixtures: reports.length, painted, rasters, diagnostics: errors };

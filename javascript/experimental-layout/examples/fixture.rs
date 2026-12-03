@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 
 #[path = "../../../crates/rocx-layout/examples/locked_weight_control/oracle.rs"]
 mod locked_weight_control;
+#[path = "../../../crates/rocx-layout/examples/weighted_table/oracle.rs"]
+mod weighted_table;
 
 fn main() {
     let font_path = std::env::args_os().nth(1).expect("expected font path");
@@ -548,6 +550,7 @@ fn main() {
             "finalText": final_text,
             "controls": controls,
             "lockedWeight": locked_weight_control::report(),
+            "weightedTable": weighted_table::report(),
             "dropdowns": dropdowns,
             "multilineControls": multiline_controls,
             "notes": notes,

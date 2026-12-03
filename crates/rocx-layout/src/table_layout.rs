@@ -51,6 +51,7 @@ pub(crate) struct TableInput {
 pub(crate) struct CellInput {
     pub(crate) text: String,
     pub(crate) size: ParagraphSize,
+    pub(crate) face_spans: Vec<crate::FaceSpan>,
     // The projection drops empty runs from size spans; keep their size
     // uniformity available to the omitted-row guard.
     pub(crate) has_other_run_sizes: bool,
@@ -405,7 +406,14 @@ impl LayoutSession {
                         space_before: 0,
                         space_after: 0,
                     };
-                    let (layout, lines) = if splittable {
+                    let (layout, lines) = if !cell.face_spans.is_empty() {
+                        if splittable || exact.is_some() || row_span != 1 {
+                            return Err(format!(
+                                "body block {block}, table row {row}, cell {index}: weighted text requires a whole content-sized cell"
+                            ));
+                        }
+                        self.layout_weighted_cell(text, size, band, &cell.face_spans)
+                    } else if splittable {
                         self.layout_split_cell(text, size, band)
                     } else {
                         self.layout_story_band(
@@ -750,6 +758,7 @@ mod tests {
                     vec![CellInput {
                         text: s.into(),
                         size: size.clone(),
+                        face_spans: Vec::new(),
                         has_other_run_sizes: false,
                         width: 2560,
                         row_span: 1,
@@ -843,6 +852,7 @@ mod tests {
                 vec![CellInput {
                     text: "Alpha Delta".into(),
                     size: size.clone(),
+                    face_spans: Vec::new(),
                     has_other_run_sizes: false,
                     width: 2560,
                     row_span: 1,
@@ -850,6 +860,7 @@ mod tests {
                 vec![CellInput {
                     text: "Left".into(),
                     size,
+                    face_spans: Vec::new(),
                     has_other_run_sizes: false,
                     width: 2560,
                     row_span: 1,
@@ -953,6 +964,7 @@ mod tests {
         let cell = |text: &str| CellInput {
             text: text.into(),
             size: ParagraphSize::uniform(768),
+            face_spans: Vec::new(),
             has_other_run_sizes: false,
             width: 3000,
             row_span: 1,

@@ -1,0 +1,41 @@
+use rocx_layout::{Affinity, LayoutSession, TextPoint};
+use serde_json::{Value, json};
+
+pub fn report() -> Value {
+    let book = include_bytes!("../../tests/fonts/DejaVuSans-subset.ttf");
+    let heavy = include_bytes!("../../tests/fonts/DejaVuSans-Bold-subset.ttf");
+    let mut session = LayoutSession::with_weight_pair(book.to_vec(), heavy.to_vec()).unwrap();
+    let sources = [
+        include_bytes!("../../tests/fixtures/physical-weight-cell-regular.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-off.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-bold.docx").as_slice(),
+    ];
+    let cases: Vec<_> = sources
+        .into_iter()
+        .map(|source| {
+            let opened = session.open_weight_pair_table_pages(source).unwrap();
+            let g = opened.geometry();
+            let tables: Vec<_> = (0..g.rows.len())
+                .map(|page| g.page_table_rows(page).unwrap())
+                .collect();
+            let neighbor = g.caret_box(TextPoint { paragraph: 2, offset: 2 }, Affinity::Downstream).unwrap();
+            let line = &tables[0][0].cells[0].rows[0];
+            let cell_probe = (0, line.x, line.top);
+            assert_eq!(g.hit_test(cell_probe.0, cell_probe.1, cell_probe.2), None);
+            json!({
+                "tables": tables,
+                "reuse": g.layout.reuse,
+                "neighbor": neighbor,
+                "cellProbe": cell_probe,
+                "preview": opened.preview_insert(neighbor.page, neighbor.x, neighbor.top, "!").unwrap(),
+            })
+        })
+        .collect();
+    let plain_error = LayoutSession::new(book.to_vec(), 768)
+        .unwrap()
+        .open_weight_pair_table_pages(sources[2])
+        .err()
+        .unwrap();
+    let legacy_error = session.open_sized_section_pages(sources[2]).err().unwrap();
+    json!({"cases": cases, "plainError": plain_error, "legacyError": legacy_error})
+}

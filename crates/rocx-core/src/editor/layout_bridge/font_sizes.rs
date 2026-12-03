@@ -328,7 +328,9 @@ impl<'a> Catalog<'a> {
         profile: Profile,
     ) -> Check<(Self, StyleDefaults<'a>, bool)> {
         let inherited_faces = match profile {
-            Profile::DirectFontFaces | Profile::LockedWeightControl => InheritedFaces::LatinOnly,
+            Profile::DirectFontFaces | Profile::LockedWeightControl | Profile::WeightedTable => {
+                InheritedFaces::LatinOnly
+            }
             Profile::SectionedDirectFontFaces => InheritedFaces::WithInactiveSlots,
             _ => InheritedFaces::Disallowed,
         };

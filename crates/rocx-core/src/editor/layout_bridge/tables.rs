@@ -217,6 +217,11 @@ pub(super) struct GuardedTable<'a> {
 }
 
 impl<'a> GuardedTable<'a> {
+    pub(super) fn with_direct_margins(self) -> Check<(FixedGridTable, Vec<Vec<&'a Node>>)> {
+        let table = self.with_margins(None)?;
+        Ok((table.geometry, table.paragraphs))
+    }
+
     fn with_margins(self, default_margins: Option<TableMarginsTwips>) -> Check<CheckedTable<'a>> {
         let margins = match self.direct_margins {
             Some(margins) => margins,
@@ -360,6 +365,19 @@ pub(super) fn discover_table(
     body_index: usize,
     direct_only: bool,
 ) -> Check<GuardedTable<'_>> {
+    discover_table_with_cells(node, body_index, direct_only, false)
+}
+
+pub(super) fn discover_weighted_table(node: &Node, body_index: usize) -> Check<GuardedTable<'_>> {
+    discover_table_with_cells(node, body_index, true, true)
+}
+
+fn discover_table_with_cells(
+    node: &Node,
+    body_index: usize,
+    direct_only: bool,
+    weighted: bool,
+) -> Check<GuardedTable<'_>> {
     attrs(node, &[])?;
     content(node, Children::Elements)?;
     let mut parts = node.elements();
@@ -393,6 +411,9 @@ pub(super) fn discover_table(
         .map(cell_margins)
         .transpose()?;
     if let Some(look) = properties.next_if(|property| property.name == "w:tblLook") {
+        if weighted {
+            return Err("unsupported table look in weighted cell profile".into());
+        }
         verify_table_look(look)?;
     }
     if let Some(property) = properties.next() {
@@ -445,8 +466,23 @@ pub(super) fn discover_table(
             minimum,
             exact,
             split,
-        } = table_row(row, &columns_twips, !direct_only)
+        } = table_row(row, &columns_twips, !direct_only, weighted)
             .map_err(|error| format!("table row {index}: {error}"))?;
+        if weighted
+            && (alignment.is_some()
+                || header
+                || minimum != 0
+                || exact.is_some()
+                || split != TableRowSplit::Keep
+                || cells.len() != columns_twips.len()
+                || cells
+                    .iter()
+                    .any(|cell| !matches!(cell.merge, VerticalMerge::Ordinary)))
+        {
+            return Err(format!(
+                "table row {index}: weighted cells require unmerged, content-sized rows with explicit w:cantSplit and default table alignment"
+            ));
+        }
         if alignment.is_some()
             && (header
                 || minimum != 0
@@ -639,7 +675,7 @@ fn verify_table_look(node: &Node) -> Check<()> {
     Ok(())
 }
 
-fn verify_inert_table_style(style: &Node) -> Check<Option<TableMarginsTwips>> {
+pub(super) fn verify_inert_table_style(style: &Node) -> Check<Option<TableMarginsTwips>> {
     attrs(
         style,
         &["w:type", "w:styleId", "w:default", "w:customStyle"],
@@ -730,6 +766,7 @@ fn table_row<'a>(
     node: &'a Node,
     widths: &[u32],
     allow_omitted_properties: bool,
+    weighted: bool,
 ) -> Check<GuardedRow<'a>> {
     if node.name != "w:tr" {
         return Err("expected only direct table rows".into());
@@ -750,8 +787,8 @@ fn table_row<'a>(
     let mut cells = Vec::with_capacity(widths.len());
     let mut column = 0;
     for (index, cell) in elements.enumerate() {
-        let cell =
-            table_cell(cell, widths, column).map_err(|error| format!("cell {index}: {error}"))?;
+        let cell = table_cell(cell, widths, column, weighted)
+            .map_err(|error| format!("cell {index}: {error}"))?;
         column = cell.columns.end;
         cells.push(cell);
     }
@@ -819,7 +856,12 @@ fn row_properties(props: &Node) -> Check<(TableRowSplit, bool, u32, Option<u32>)
     Ok((split, header, minimum, exact))
 }
 
-fn table_cell<'a>(node: &'a Node, widths: &[u32], column: usize) -> Check<GuardedCell<'a>> {
+fn table_cell<'a>(
+    node: &'a Node,
+    widths: &[u32],
+    column: usize,
+    weighted: bool,
+) -> Check<GuardedCell<'a>> {
     if node.name != "w:tc" {
         return Err("expected a direct table cell".into());
     }
@@ -836,6 +878,9 @@ fn table_cell<'a>(node: &'a Node, widths: &[u32], column: usize) -> Check<Guarde
     let mut properties = props.elements().peekable();
     let cell_width = properties.next().ok_or("missing w:tcW")?;
     let span = if let Some(span) = properties.next_if(|p| p.name == "w:gridSpan") {
+        if weighted {
+            return Err("unsupported grid span in weighted cell profile".into());
+        }
         attrs(span, &["w:val"])?;
         content(span, Children::Empty)?;
         span.get("w:val")
@@ -871,7 +916,13 @@ fn table_cell<'a>(node: &'a Node, widths: &[u32], column: usize) -> Check<Guarde
     if u64::from(twips(cell_width, "w:tcW")?) != expected {
         return Err("cell width differs from its covered grid columns".into());
     }
-    paragraph(text, Profile::CellFontSizes)?;
+    if weighted {
+        attrs(text, super::PARAGRAPH_IDS)?;
+        content(text, Children::Elements)?;
+        super::weighted_table::verify_text_runs(text, true)?;
+    } else {
+        paragraph(text, Profile::CellFontSizes)?;
+    }
     if matches!(merge, VerticalMerge::Continue) && content(text, Children::Empty).is_err() {
         return Err("w:vMerge continuation requires a physically empty plain paragraph".into());
     }

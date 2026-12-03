@@ -26,12 +26,14 @@ Continue qualifying the open Forgejo layout and renderer issues. The
 independently reviewed [AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md)
 landed in #164; implementation is not authorized by this layout assignment.
 
-For [rich table cells (#50)](http://forgejo.home/reinder/rocx/issues/50), the
-[mixed-weight cell witness](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md)
-isolates a wrap change and the resulting row growth in Writer. It is a test
-input for the next guarded weight-pair increment, not rocx admission or Word
-qualification. Keep the bold-cell catalog rejections until that separate
-increment passes native, installed Python, and browser Wasm qualification.
+For [rich table cells (#50)](http://forgejo.home/reinder/rocx/issues/50),
+[#168](http://forgejo.home/reinder/rocx/pulls/168) records a Writer
+[mixed-weight cell witness](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md).
+The follow-up admits the same guarded direct weight independently of locked
+controls. It checks native geometry, installed Python and Wasm preview bytes,
+and Firefox SVG and decoded ink, without changing the sized sectioned
+catalog's bold-cell rejections or claiming Word fidelity. Autofit, rich
+cells, and the broader table interactions in #50 remain open.
 
 ## Core crate directory move
 

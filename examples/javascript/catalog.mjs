@@ -6,6 +6,8 @@ import {
 import { EDIT_LABEL, INLINE_LABEL, INLINE_LINK_RUNS, para, row, run, table, tableCell, text } from "./catalog/blocks.mjs";
 import { hyperlink } from "./catalog/stories.mjs";
 
+// The authored bold cells are distinct from the pinned fixed-grid fixtures
+// exercised by the experimental openWeightPairTablePages consumer.
 export const catalogNames = Object.freeze({
   final: "all_features-javascript.docx",
   objects: "all_features-javascript.objects.docx",
