@@ -14,8 +14,13 @@ the existing window. [#168](http://forgejo.home/reinder/rocx/pulls/168)
 [#169](http://forgejo.home/reinder/rocx/pulls/169) through
 [#172](http://forgejo.home/reinder/rocx/pulls/172) subsequently landed in order,
 ending at `d14830f`. This adds guarded weighted cells, natural-wrap grid
-controls, nine-level decimal lists, and point bookmarks. The remaining
-stack starts with [#173](http://forgejo.home/reinder/rocx/pulls/173).
+controls, nine-level decimal lists, and point bookmarks.
+[#173](http://forgejo.home/reinder/rocx/pulls/173) and
+[#174](http://forgejo.home/reinder/rocx/pulls/174) then landed at `e0b80c26`
+and `ff6adeac` after all four exact-pair gates passed. The remaining stack
+starts with [#175](http://forgejo.home/reinder/rocx/pulls/175), followed by
+[#176](http://forgejo.home/reinder/rocx/pulls/176) and
+[#177](http://forgejo.home/reinder/rocx/pulls/177).
 Require fresh hosted checks for each exact base/head
 pair before merging. Desktop Word and physical-display IME qualification
 are separate from these gates.
@@ -645,6 +650,10 @@ On the exact #131 base `d66c6c0`, the focused bridge and layout tests
 passed and the native parity example retained both the metadata-field
 and multiline-control witnesses.
 Rich/block and row/cell controls and further revision types remain open.
+The [direct-bold revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
+pair each tracked run with its untracked current-weight counterpart.
+Keep format revisions guarded until pinned regular/bold final-view paint,
+source selection, and neighboring preview preservation are qualified.
 The [formatted-cache witness](FORMATTED-CONTROL-CACHE-RECORD.md) on
 `3d412d9` keeps the actual template's direct bold stored run rejected.
 The locked regular/bold pair isolates the guard, and a neighboring core
