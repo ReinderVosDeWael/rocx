@@ -143,6 +143,10 @@ JavaScript `withWeightPair` then `openWeightPairSectionPages`, keep the
 control paragraph read-only and replay the same neighboring preview bytes.
 The published `.template.docx` and its theme font remain outside this profile.
 The direct footnote fixtures compare a one-row and two-row note band.
+An independent hard-break variant keeps both note rows in one paragraph
+without adding a body text stop. The catalogs author the same break type
+using `Break::new(BreakType::Line)` (Rust), `Break()` (Python), and
+`declarative.Break({ breakType: "line" })` (JavaScript).
 The reference moves when the larger note no longer fits on its old sheet.
 The multiple-footnote fixtures stack two note bands, reuse placement on a
 same-height text change, and move the second note with its reference on spill.

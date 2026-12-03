@@ -754,6 +754,7 @@ test("note height reflows body while note and marker paint match native", async 
     for (const [i, [name, page, paragraphs]] of [
       ["direct-footnote", 0, [0]], ["direct-footnote-long", 1, [0, 0]],
       ["footnote-paragraphs", 1, [0, 1]],
+      ["footnote-hard-break", 1, [0, 0]],
     ].entries()) {
       const data = await readFile(new URL(
         `../../crates/rocx-layout/tests/fixtures/physical-${name}.docx`, import.meta.url));

@@ -623,6 +623,11 @@ neighboring edit passed Transitional schema and OPC validation; the edit
 changed only `word/document.xml`. Installed Python and Wasm qualification
 of the new fixture is pending. Rich formatting, continuation, endnote
 flow, placement and other restart modes remain open.
+
+The next #53 slice admits ordinary hard breaks between nonempty text in
+plain footnote paragraphs. A fixture with one paragraph and a hard break
+reserves the same band as its two-paragraph control without changing body
+source offsets. Active clear and page/column breaks remain rejected.
 [Direct Roman list labels (#150)](https://github.com/ReinderVosDeWael/rocx/issues/150)
 extend the fixed-gutter list profile without changing body scalar positions.
 Rust, 37 native/Wasm parity cases, installed Python, and Firefox passed

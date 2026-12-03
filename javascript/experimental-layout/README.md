@@ -312,7 +312,8 @@ uses the renderer's ordinary text color.
 
 `geometry.pageFootnoteJson(index)` returns JSON for the note band and its
 separately positioned body marker, or `undefined` if the sheet has no
-note. Neither the band nor the marker introduces editable body scalars.
+note. Ordinary hard breaks add note-local rows, not editable body scalars.
+Neither the band nor the marker introduces body caret stops.
 `geometry.pageFootnotesJson(index)` returns all note bands in body
 reference order (`"[]"` on a sheet with no notes).
 

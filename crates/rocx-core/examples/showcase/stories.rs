@@ -824,6 +824,12 @@ pub fn notes() -> Vec<Value<Note>> {
                     link("Footnote external link").unwrap(),
                 ])
                 .into(),
+                Paragraph::from_children(vec![
+                    TextRun::new("Footnote hard break: first row.").into(),
+                    Break::new(BreakType::Line).into(),
+                    TextRun::new("Second row in the same note paragraph.").into(),
+                ])
+                .into(),
             ],
         )
         .into(),

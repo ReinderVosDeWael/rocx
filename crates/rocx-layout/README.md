@@ -177,7 +177,8 @@ The footnote profile accepts distinct ordinary notes with one trailing
 reference per single-row left-aligned body paragraph. Notes stack in
 reference order and move with their reference rows. Markers and note paint
 are separate from body scalar stops; reference paragraphs are read-only.
-Each note can contain up to eight nonempty unformatted direct paragraphs.
+Each note can contain up to eight nonempty unformatted direct paragraphs
+with ordinary hard breaks between nonempty text rows.
 Only the first paragraph carries the leading note mark. All paragraphs must
 fit in one band on the reference sheet; the layout never paints a partial note.
 The singular queries return the first note. The document settings may

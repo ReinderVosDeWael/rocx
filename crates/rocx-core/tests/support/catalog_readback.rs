@@ -238,6 +238,12 @@ fn rich_artifacts(path: &Path) {
         Fraction { numerator, denominator, .. } if numerator == "3" && denominator == "7"
     ));
     let footnote = entry(&objects, EntryKind::Footnote, "0");
+    assert!(matches!(
+        footnote.blocks().last(),
+        Some(ImportedStoryBlock::Paragraph(items))
+            if matches!(items.as_slice(), [ImportedInline::Text(a), ImportedInline::Break(rocx::BreakType::Line), ImportedInline::Text(b)]
+                if a == "Footnote hard break: first row." && b == "Second row in the same note paragraph.")
+    ));
     let images: Vec<_> = (0..footnote.blocks().len())
         .filter_map(|i| footnote.inline_structure(i))
         .flatten()

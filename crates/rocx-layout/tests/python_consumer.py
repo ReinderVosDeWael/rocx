@@ -1728,6 +1728,7 @@ def check_direct_footnotes(session, target):
         ("direct-footnote", 0, [0]),
         ("direct-footnote-long", 1, [0, 0]),
         ("footnote-paragraphs", 1, [0, 1]),
+        ("footnote-hard-break", 1, [0, 0]),
     ):
         path = TESTS / "fixtures" / f"physical-{name}.docx"
         source = path.read_bytes()

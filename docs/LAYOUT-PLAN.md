@@ -629,8 +629,10 @@ paragraphs in one ordinary footnote. Only the first paragraph has the leading
 note mark; later paragraphs start unmarked in the same band. The entire band
 reserves space and moves with its body reference; an oversized note is
 rejected rather than split or partially painted. Paragraph formatting and
-rich inline content remain unsupported. Story paragraph indexes are local to
-the note; they add no body scalar offsets.
+rich inline content remain unsupported. Ordinary `w:br` and `w:cr` between
+nonempty text runs or leaves advance a note-local hard row without creating
+a new paragraph or a body scalar offset. Reject page/column breaks, active
+clear, and empty hard rows. The note band remains unsplittable.
 
 For [#150](https://github.com/ReinderVosDeWael/rocx/issues/150), direct
 single-level `upperRoman` and `lowerRoman` reuse the decimal fixed
