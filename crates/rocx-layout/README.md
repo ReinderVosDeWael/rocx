@@ -121,6 +121,8 @@ reading-order or accessibility API.
 | Set up two caller-supplied named faces | `LayoutSession::with_direct_fonts` | `LayoutSession.with_direct_fonts` | `ExperimentalLayoutSession.withDirectFonts` |
 | Open with direct paragraph-uniform faces | `open_direct_font_pages` | `open_direct_font_pages` | `openDirectFontPages` |
 | Open ordinary NextPage sections with paragraph-uniform faces | `open_direct_font_section_pages` | `open_direct_font_section_pages` | `openDirectFontSectionPages` |
+| Set up the pinned 12 pt Book/Bold pair | `LayoutSession::with_weight_pair` | `LayoutSession.with_weight_pair` | `ExperimentalLayoutSession.withWeightPair` |
+| Open one locked single-line text control with a regular or bold cache | `open_weight_pair_section_pages` | `open_weight_pair_section_pages` | `openWeightPairSectionPages` |
 | Query the paragraph's face slot | `paragraph_font_slot` | `paragraph_font_slot` | `paragraphFontSlot` |
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |
@@ -238,8 +240,11 @@ The separate direct-font sectioned opening requires the two-face catalog. It
 uses the same document-default, paragraph-style and direct-run face cascade as
 the single-section direct-font opening. It supports ordinary body text and
 line breaks across single-column `NextPage` sections, including an empty
-section-boundary paragraph. Query each sheet's metrics and each paragraph's
-face slot; do not use glyph IDs without the slot's font. Unknown effective
+section-boundary paragraph. Query each sheet's metrics and use the face
+slot carried by each glyph for painting: Rust `Glyph::font_slot`, Python
+`font_slot` in geometry JSON, Wasm `glyphSlots` in packed pages and
+`font_slot` in cell JSON. The paragraph slot is a homogeneous-paragraph
+query, not an outline key. Unknown effective
 faces and missing glyphs are errors, not substitutions. Tables, lists, rich
 inlines, and odd/even section starts are not admitted by this profile.
 One-shot previews do not validate the edited document's layout until
@@ -267,8 +272,8 @@ Only the sectioned face opening accepts literal `w:eastAsia` and `w:cs`
 font names alongside the equal `w:ascii`/`w:hAnsi` pair in document defaults
 or selected paragraph-style ancestry. Affected paragraphs must contain only
 printable ASCII text and ordinary line breaks, so the other font slots are
-not used or looked up. Theme fonts, font hints, direct non-Latin slot
-declarations, and script routing remain unsupported. The
+not used or looked up. Mixing literal and theme slots, font hints, direct
+non-Latin slot declarations, and script routing remain unsupported. The
 [Writer-derived probe](tests/fixtures/application-corpus/writer-provenance.md#inherited-font-probe-45)
 isolates this case; it is not an admission result for the untouched export.
 
@@ -276,10 +281,32 @@ The same sectioned named-face opening can retain inherited `w:szCs` from
 document defaults or selected paragraph-style ancestry when every affected
 body or referenced story paragraph stays within that printable-ASCII guard.
 Only the Latin size (`w:sz`) contributes to geometry and ink. This also
-checks dormant story variants. Direct `w:szCs`, complex-script text,
-run language (`w:lang`), theme fonts and forced-script formatting do not
-gain support. Source-bound previews preserve the inherited declarations;
-reopening the edited document checks eligibility again.
+checks dormant story variants. Direct `w:szCs`, complex-script text and
+forced-script formatting remain unsupported.
+
+`open_direct_font_section_pages` (Rust and Python) /
+`openDirectFontSectionPages` (JavaScript) also accepts the exact inherited
+`w:lang` tuple `w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"` from
+document defaults or selected paragraph-style ancestry under that same
+script guard. The body and primary-face story shaper use explicit English,
+so a face's OpenType localization can change glyphs, widths and wrapping.
+There is no proofing or dictionary hyphenation; unsuppressed automatic
+hyphenation, other language declarations and direct `w:lang` reject.
+Source-bound previews preserve inherited declarations; reopening the
+edited document checks eligibility again.
+
+Under the same printable-ASCII guard, the named sectioned opening also
+accepts just the inherited tuple `asciiTheme=minorHAnsi`,
+`hAnsiTheme=minorHAnsi`, `eastAsiaTheme=minorEastAsia`,
+`cstheme=minorBidi`. It reads the literal minor Latin typeface from the
+main part's unique internal theme relationship. The exact, case-sensitive
+family must match both a slot name and the index-zero font's Unicode family
+metadata in the caller's bytes (static regular face). Body paragraphs can
+use either slot; referenced margin stories, even dormant ones, still
+require the primary slot. No font is loaded from the host or substituted.
+Direct theme fonts, mixed literal/theme cascades, theme overrides,
+embedded font declarations, and general theme and script routing remain
+unsupported.
 
 Text headers and footers are separate paint layers for sectioned openings.
 Paragraphs wrap at the effective section's content width, and each line
@@ -353,17 +380,23 @@ positive `w:startOverride`. It does not change shared abstract numbering
 or the start of any other instance. Other start overrides stay guarded.
 
 Sectioned openings accept inline fixed-grid tables with matching explicit
-table, grid and cell widths, table-wide cell margins, and direct `cantSplit`
-on each row. Four direct `w:tblCellMar` sides in twips take precedence. If
-the direct element is absent, unsplittable rows may use all four explicitly
-authored twip margins on the relationship-selected default `TableNormal`
-style. Named table styles, settings overrides, base or conditional table
-styles, and partial margin sets are not resolved. The effective margins
-must leave text width in each grid column.
+table, grid and cell widths and table-wide cell margins. Four direct
+`w:tblCellMar` sides in twips take precedence. If the direct element is
+absent, rows may use all four explicitly authored twip margins on the
+relationship-selected default `TableNormal` style, except for rows with
+explicit `cantSplit=false`. Named table styles, settings overrides, base
+or conditional table styles, and partial margin sets are not resolved.
+The effective margins must leave text width in each grid column.
 A cell contains one plain size-aware paragraph. An atomic row advances
 body flow by the height of its tallest cell including margins, and starts
 a fresh sheet if it cannot fit in the remaining space. A direct
 `cantSplit=false` row can instead split at complete cell-line bands.
+A row with no `w:trPr` also permits splitting when there is no style row
+rule. It is supported only with zero top/bottom cell margins, one size
+for all cell defaults and runs, and individually measured, contiguous
+line boxes that agree at every shared band index. Cells may finish on
+different bands; no cell's line box is stretched. If `w:trPr` exists,
+direct `w:cantSplit` is still required in this profile.
 Fragments have the same source `row` and expose a half-open
 `fragment_start`/`fragment_end` band range. Atomic rows report `[0, 1)`.
 Split tables cannot contain repeating headers, vertical merges, or an
@@ -591,6 +624,33 @@ With the Python layout consumer and `python-docx` installed, run
 `python tools/benchmark_layout.py` from the repository root. It reports
 opening, edit reflow, and export separately and compares every page of the
 warm draft to a fresh layout of the exported document.
+
+## Pinned locked-control profile
+
+In Rust and Python use `with_weight_pair(book, bold)` and
+`open_weight_pair_section_pages(docx)`; in JavaScript use
+`withWeightPair(book, bold)` and `openWeightPairSectionPages(docx)`.
+Supply the exact [DejaVu Sans Book and Bold subsets](tests/fonts/README.md)
+in that order. The constructor verifies their digests and equal vertical
+metrics and scale. The session uses 12 pt; there is no host font lookup,
+substitution, or synthesized bold.
+
+The opt-in opener requires a basic single-column section with explicit
+page geometry and literal `DejaVu Sans` in both Latin document run-default
+font slots at an effective 12 pt. It displays one direct, unbound
+`sdtLocked` inline plain-text control between ordinary regular runs.
+Each run contains one nonempty printable-ASCII text leaf; only the cache
+may contain direct `w:b`, whose on/off value selects bold or regular.
+Only soft wrapping is supported. Tables, stories, fields, lists, bindings,
+placeholders, other control types, other font routing, and bold ordinary
+body runs stay guarded.
+
+The cache participates in body hits and selection, but the entire
+containing paragraph remains read-only. A neighboring ordinary paragraph
+still supports a source-bound preview. No activation, evaluation,
+control editing, or working draft is supported. The
+[independent fixtures](tests/fixtures/locked-weight-controls.md)
+exercise the three experimental hosts, not the published authoring API.
 
 ## Run the consumers
 

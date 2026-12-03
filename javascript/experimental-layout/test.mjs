@@ -75,10 +75,59 @@ test("native parity for physical page border paint, guards and bound preview byt
   }
 });
 
+test("pinned locked control matches native geometry, switches and preview bytes", async () => {
+  const fixtures = "../../crates/rocx-layout/tests/fixtures/";
+  const book = await readFile(new URL("../../crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf", import.meta.url));
+  const bold = await readFile(new URL("../../crates/rocx-layout/tests/fonts/DejaVuSans-Bold-subset.ttf", import.meta.url));
+  const read = name => readFile(new URL(`${fixtures}physical-${name}.docx`, import.meta.url));
+  const expected = fixture.lockedWeight;
+  assert.throws(() => wasm.ExperimentalLayoutSession.withWeightPair(bold, book), { message: expected.badPair });
+  const session = wasm.ExperimentalLayoutSession.withWeightPair(book, bold);
+  try {
+    for (const [i, name] of ["regular", "off", "bold", "narrow"].entries()) {
+      const ref = expected.cases[i];
+      const source = session.openWeightPairSectionPages(await read(`locked-weight-${name}`));
+      const g = source.geometry();
+      try {
+        assert.equal(g.paragraphFontSlot(0), ref.slot ?? undefined);
+        assert.equal(g.pageCount, ref.rows.length);
+        assert.deepEqual(g.reuse, {
+          shapedHits: ref.reuse.shaped_hits, lineHits: ref.reuse.line_hits, pageHits: ref.reuse.page_hits,
+        });
+        for (const [page, rows] of ref.rows.entries()) {
+          const packed = g.page(page);
+          assert.deepEqual([...packed.rows], rows.flatMap(([r]) =>
+            [r.paragraph, r.line, r.x, r.top, r.baseline, r.bottom]));
+          assert.deepEqual(unpack(packed), rows.map(([r, geometry]) =>
+            ({ paragraph: r.paragraph, line: r.line, geometry })));
+        }
+        const p = offset => ({ paragraph: 0, offset });
+        for (const [offset, affinity, caret, hit] of ref.probes) {
+          assert.deepEqual(g.caretBox(p(offset), affinity), caret);
+          const { paragraph, offset: actual } = g.hitTest(caret.page, caret.x, caret.top);
+          assert.deepEqual([paragraph, actual], hit);
+        }
+        assert.deepEqual(g.selectionRects(p(9), p(2)), ref.regions);
+        assert.throws(() => source.previewReplace(p(2), p(9), "!"), { message: ref.readOnly });
+        const c = g.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(c.page, c.x, c.top, "!")], ref.preview);
+      } finally {
+        g.free();
+        source.free();
+      }
+    }
+    const missing = await read("inline-locked-text-control-bold");
+    assert.throws(() => session.openWeightPairSectionPages(missing), { message: expected.missingFamily });
+  } finally {
+    session.free();
+  }
+});
+
 function unpack(page) {
   assert.ok(page.lines instanceof Uint32Array);
   assert.ok(page.glyphs instanceof Uint32Array);
   assert.ok(page.glyphSizes instanceof Int32Array);
+  assert.ok(page.glyphSlots instanceof Uint8Array);
   assert.ok(page.lineSizes instanceof Int32Array);
   assert.ok(page.carets instanceof Uint32Array);
   let expectedGlyph = 0;
@@ -95,7 +144,8 @@ function unpack(page) {
     for (let index = glyphStart; index < expectedGlyph; index++) {
       const [id, x, y, advance, cluster] = page.glyphs.subarray(index * 5, index * 5 + 5);
       glyphs.push({
-        id, x: x | 0, y: y | 0, advance: advance | 0, cluster, font_size: page.glyphSizes[index],
+        id, x: x | 0, y: y | 0, advance: advance | 0, cluster,
+        font_size: page.glyphSizes[index], font_slot: page.glyphSlots[index],
       });
     }
     const carets = [];
@@ -110,6 +160,7 @@ function unpack(page) {
   }
   assert.equal(page.glyphs.length, expectedGlyph * 5);
   assert.equal(page.glyphSizes.length, expectedGlyph);
+  assert.equal(page.glyphSlots.length, expectedGlyph);
   assert.equal(page.lineSizes.length, rows.length);
   assert.equal(page.carets.length, expectedCaret * 2);
   return rows;
@@ -1494,6 +1545,42 @@ test("inert table look preserves fixed-grid paint and export without admitting c
   }
 });
 
+test("omitted table row properties match native split geometry, inert hits and preview bytes", async () => {
+  const bytes = (variant) => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-default-row-split-${variant}.docx`, import.meta.url));
+  const native = fixture.defaultRowSplit;
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, variant] of ["split-direct", "implicit-direct", "implicit", "inert-look"].entries()) {
+      const opened = session.openSizedSectionPages(await bytes(variant));
+      const geometry = opened.geometry();
+      try {
+        checkPhysical(geometry, native.accepted[i].snapshot, i + 1);
+        if (i > 0) assert.equal(geometry.reuse.pageHits, 2);
+        assert.equal(geometry.pageCount, 2);
+        for (const [page, [row]] of native.accepted[0].pages.entries()) {
+          assert.deepEqual(geometry.pageTableRows(page), [row]);
+          assert.equal(geometry.hitTest(page, row.x, row.top), undefined);
+          for (const cell of row.cells) for (const line of cell.rows) {
+            assert.equal(geometry.hitTest(page, line.x, line.baseline), undefined);
+          }
+        }
+        const caret = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.accepted[i].export);
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    for (const [i, variant] of ["mixed-implicit", "conditional"].entries()) {
+      const rejected = await bytes(variant);
+      assert.throws(() => session.openSizedSectionPages(rejected), { message: native.rejected[i] });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("default table margins match equivalent direct margins, native hits and preview bytes", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const variants = ["direct", "inherited", "override"];
@@ -1595,7 +1682,9 @@ for (const [file, expected, counters] of [
       const actual = geometry.pageListLabels(page);
       assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
         ...label,
-        glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
+        glyphs: glyphs.map(({ font_size, font_slot, ...glyph }) => ({
+          ...glyph, fontSize: font_size, fontSlot: font_slot,
+        })),
       })));
       for (const label of actual) {
         numbered.push([label.paragraph, label.text]);
@@ -1890,7 +1979,9 @@ test("two-level lists restart per parent and repaint without repaginating", asyn
           const actual = geometry.pageListLabels(page);
           assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
             ...label,
-            glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
+            glyphs: glyphs.map(({ font_size, font_slot, ...glyph }) => ({
+              ...glyph, fontSize: font_size, fontSlot: font_slot,
+            })),
           })));
           return actual.map(({ text }) => text);
         });
@@ -1932,7 +2023,9 @@ for (const [format, files, nativeRevisions, expected] of [
           const actual = geometry.pageListLabels(page);
           assert.deepEqual(actual, labels.map(({ glyphs, ...label }) => ({
             ...label,
-            glyphs: glyphs.map(({ font_size, ...glyph }) => ({ ...glyph, fontSize: font_size })),
+            glyphs: glyphs.map(({ font_size, font_slot, ...glyph }) => ({
+              ...glyph, fontSize: font_size, fontSlot: font_slot,
+            })),
           })));
           for (const label of actual) {
             assert.equal(geometry.hitTest(page, label.x, label.baseline), undefined);
@@ -2133,6 +2226,96 @@ test("unused inherited complex sizes match native geometry, hits, ink and export
     }
   } finally {
     session.free();
+  }
+});
+
+test("inherited English reaches cached shaping, body and header ink, and exact export", async () => {
+  const readVariant = suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-named-language-${suffix}.docx`, import.meta.url));
+  const readFont = name => readFile(new URL(`../../crates/rocx-layout/tests/fonts/${name}.ttf`, import.meta.url));
+  const session = wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout Primary", await readFont("EnglishWitness"),
+    "Layout Alternate", await readFont("NotoSans-subset"), fixture.fontSize);
+  try {
+    for (const [index, suffix] of ["control", "defaults", "style", "control"].entries()) {
+      const source = session.openDirectFontSectionPages(await readVariant(suffix));
+      const geometry = source.geometry();
+      const native = fixture.namedLanguage[index];
+      try {
+        checkPhysical(geometry, native.snapshot, index + 1);
+        for (const [page, expected] of native.pages.entries()) {
+          assert.equal(session.paintPageSvg(geometry, page), expected.svg);
+          const { geometry: layer } = geometry.pageStory(page, "header");
+          assert.deepEqual(unpack(layer), expected.header.rows.map(({ paragraph, line }) => ({
+            paragraph, line, geometry: expected.header.layout.paragraphs[paragraph][line],
+          })));
+          const [, , x, top] = layer.rows;
+          assert.equal(geometry.hitTest(page, x, top), undefined);
+          assert.equal(geometry.pageStory(page, "footer"), undefined);
+        }
+        const caret = geometry.caretBox({ paragraph: 0, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    for (const [suffix, diagnostic] of [
+      ["dormant-language", /section 0 footer word\/footer1\.xml: .*inherited w:lang requires exactly/],
+      ["dormant-script", /section 0 footer word\/footer1\.xml: .*U\+05D0: inherited w:lang requires printable ASCII/],
+      ["hyphenation", /unsupported active setting w:autoHyphenation/],
+    ]) {
+      const bytes = await readVariant(suffix);
+      assert.throws(() => session.openDirectFontSectionPages(bytes), diagnostic);
+    }
+  } finally {
+    session.free();
+  }
+});
+
+test("relationship-selected Latin theme matches native geometry, ink and exact export", async () => {
+  const readVariant = suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-named-theme-${suffix}.docx`, import.meta.url));
+  const readFont = name => readFile(new URL(`../../crates/rocx-layout/tests/fonts/${name}.ttf`, import.meta.url));
+  const exact = await readFont("EnglishWitness");
+  const other = await readFont("NotoSans-subset");
+  const create = primary => wasm.ExperimentalLayoutSession.withDirectFonts(
+    "Layout English Witness", primary, "Layout Alternate", other, fixture.fontSize);
+  const session = create(exact);
+  const relabeled = create(other);
+  try {
+    for (const [index, suffix] of ["literal", "defaults", "style", "defaults"].entries()) {
+      const source = session.openDirectFontSectionPages(await readVariant(suffix));
+      const geometry = source.geometry();
+      const native = fixture.namedTheme.opened[index];
+      try {
+        checkPhysical(geometry, native.snapshot, index + 1);
+        for (const [page, expected] of native.pages.entries()) {
+          assert.equal(session.paintPageSvg(geometry, page), expected.svg);
+          const { geometry: header } = geometry.pageStory(page, "header");
+          assert.deepEqual(unpack(header), expected.header.rows.map(({ paragraph, line }) => ({
+            paragraph, line, geometry: expected.header.layout.paragraphs[paragraph][line],
+          })));
+          const [, , x, top] = header.rows;
+          assert.equal(geometry.hitTest(page, x, top), undefined);
+        }
+        const caret = geometry.caretBox({ paragraph: 0, offset: 2 }, "downstream");
+        assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        source.free();
+      }
+    }
+    for (const [suffix, message] of fixture.namedTheme.rejected) {
+      const input = await readVariant(suffix);
+      assert.throws(() => session.openDirectFontSectionPages(input), { message });
+    }
+    const input = await readVariant("dormant-only");
+    assert.throws(() => relabeled.openDirectFontSectionPages(input),
+      /section 0 footer .* supplied font bytes do not verify theme family "Layout English Witness"/);
+  } finally {
+    session.free();
+    relabeled.free();
   }
 });
 
@@ -2391,10 +2574,11 @@ test("physical inputs are checked and transferred pages outlive their handles", 
       transferred = structuredClone(page, {
         transfer: [
           page.rows.buffer, page.lines.buffer, page.glyphs.buffer, page.carets.buffer,
-          page.glyphSizes.buffer, page.lineSizes.buffer,
+          page.glyphSizes.buffer, page.glyphSlots.buffer, page.lineSizes.buffer,
         ],
       });
       assert.equal(page.rows.byteLength, 0);
+      assert.equal(page.glyphSlots.byteLength, 0);
       assert.deepEqual(transferred, snapshot.page(0));
     } finally {
       snapshot.free();

@@ -99,8 +99,8 @@ impl PhysicalSnapshot {
         self.column_sheets.get(page)?.as_ref()?.separator
     }
 
-    /// Return the face slot for a zero-based body paragraph. Tables and
-    /// out-of-range indices have no slot; legacy paragraphs use slot 0.
+    /// Return a homogeneous body paragraph's face slot. Tables, mixed-face
+    /// paragraphs, and out-of-range indices have no slot. Legacy text uses 0.
     pub fn paragraph_font_slot(&self, paragraph: usize) -> Option<u8> {
         self.layout.paragraphs.get(paragraph)?;
         self.paragraph_font_slots
@@ -338,7 +338,7 @@ struct Layers<'a> {
     images: Option<&'a PreparedImages<'a>>,
     paint: BodyPaint<'a>,
     tab_stops: &'a [Vec<crate::text::TabStop>],
-    face_slots: &'a [u8],
+    face_plans: &'a [crate::FacePlan<'a>],
     draft_wraps: Option<DraftWraps<'a>>,
 }
 
@@ -455,7 +455,7 @@ impl ComposedSheet {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Metrics {
     ascent: i64,
     descent: i64,
@@ -469,7 +469,7 @@ impl Metrics {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct FontMetrics {
     units: Metrics,
     em: i64,
@@ -548,12 +548,16 @@ impl RowMetrics {
 struct BodyMetrics<'a> {
     primary: RowMetrics,
     alternate: Option<RowMetrics>,
-    face_slots: &'a [u8],
+    face_plans: &'a [crate::FacePlan<'a>],
 }
 
 impl BodyMetrics<'_> {
     fn for_paragraph(&mut self, paragraph: usize) -> &mut RowMetrics {
-        if self.face_slots.get(paragraph) == Some(&1) {
+        if self
+            .face_plans
+            .get(paragraph)
+            .is_some_and(|plan| plan.default == 1)
+        {
             self.alternate.as_mut().expect("validated alternate face")
         } else {
             &mut self.primary
@@ -562,6 +566,71 @@ impl BodyMetrics<'_> {
 }
 
 impl LayoutSession {
+    pub(super) fn shape_fonts<'a>(
+        &'a self,
+        plan: crate::FacePlan<'a>,
+    ) -> Result<crate::text::ShapeFonts<'a>, String> {
+        let mut bytes = [None; 2];
+        for slot in std::iter::once(plan.default).chain(plan.spans.iter().map(|span| span.slot)) {
+            let font = self
+                .font_for_slot(slot)
+                .ok_or_else(|| format!("unavailable font slot {slot}"))?;
+            bytes[usize::from(slot)] = Some(font);
+        }
+        if bytes.iter().all(Option::is_some) {
+            self.verify_equal_face_metrics()?;
+        }
+        Ok(crate::text::ShapeFonts { bytes, plan })
+    }
+
+    pub(super) fn verify_equal_face_metrics(&self) -> Result<(), String> {
+        let regular = self.physical_font_metrics(0)?;
+        let alternate = self.physical_font_metrics(1)?;
+        if regular.em != alternate.em {
+            return Err("mixed font faces require equal units per em".into());
+        }
+        if regular != alternate {
+            return Err("mixed font faces require equal vertical metrics".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn layout_locked_weight_control(
+        &mut self,
+        flow: &rocx::editor::layout_bridge::ResolvedLockedWeightFlow,
+        spec: PageSpec,
+    ) -> Result<PhysicalSnapshot, String> {
+        let mut spans = Vec::new();
+        let mut plans = vec![crate::FacePlan::default(); flow.text.len()];
+        if let Some(range) = &flow.bold_range {
+            let end = u32::try_from(flow.text[flow.control_paragraph].len())
+                .map_err(|_| "too many scalars")?;
+            spans.extend([
+                crate::FaceSpan {
+                    end: range.start,
+                    slot: 0,
+                },
+                crate::FaceSpan {
+                    end: range.end,
+                    slot: 1,
+                },
+                crate::FaceSpan { end, slot: 0 },
+            ]);
+            plans[flow.control_paragraph].spans = &spans;
+        }
+        self.layout_page_plan(
+            &flow.text,
+            &[crate::SectionPages::next(flow.text.len(), spec)],
+            Styles::Uniform(FlowStyle::default()),
+            None,
+            false,
+            Layers {
+                face_plans: &plans,
+                ..Layers::default()
+            },
+        )
+    }
+
     fn physical_font_metrics(&self, slot: u8) -> Result<FontMetrics, String> {
         let font = self.font_for_slot(slot).ok_or("unavailable font slot")?;
         self.physical.font_metrics[usize::from(slot)]
@@ -666,6 +735,13 @@ impl LayoutSession {
         if let Some((index, slot)) = face_slots.iter().enumerate().find(|&(_, &slot)| slot > 1) {
             return Err(format!("paragraph {index}: unavailable font slot {slot}"));
         }
+        let face_plans: Vec<_> = face_slots
+            .iter()
+            .map(|&default| crate::FacePlan {
+                default,
+                spans: &[],
+            })
+            .collect();
         self.layout_page_plan(
             text,
             sections,
@@ -673,7 +749,7 @@ impl LayoutSession {
             Some(sizes),
             sectioned,
             Layers {
-                face_slots,
+                face_plans: &face_plans,
                 ..Layers::default()
             },
         )
@@ -860,7 +936,7 @@ impl LayoutSession {
         let mut metrics = BodyMetrics {
             primary: RowMetrics::new(self.physical_font_metrics(0)?),
             alternate: None,
-            face_slots: &[],
+            face_plans: &[],
         };
         let mut page = compose_page(flow, styles, band, &mut metrics, start, 0)?;
         if page.next.is_some() {
@@ -951,12 +1027,15 @@ impl LayoutSession {
             images,
             paint,
             tab_stops,
-            face_slots,
+            face_plans,
             draft_wraps,
         }: Layers<'_>,
     ) -> Result<PhysicalSnapshot, String> {
         if matches!(styles, Styles::Explicit(styles) if styles.len() != paragraphs.len()) {
             return Err("expected one flow style per paragraph".into());
+        }
+        if !face_plans.is_empty() && face_plans.len() != paragraphs.len() {
+            return Err("expected one font face plan per paragraph".into());
         }
         if sections.last().map(|s| s.end) != Some(paragraphs.len()) {
             return Err("expected sections covering all paragraphs".into());
@@ -1029,11 +1108,12 @@ impl LayoutSession {
         styles.validate()?;
         let mut metrics = BodyMetrics {
             primary: RowMetrics::new(self.physical_font_metrics(0)?),
-            alternate: face_slots
-                .contains(&1)
+            alternate: face_plans
+                .iter()
+                .any(|plan| plan.default == 1)
                 .then(|| self.physical_font_metrics(1).map(RowMetrics::new))
                 .transpose()?,
-            face_slots,
+            face_plans,
         };
         let width_for = |index| {
             let section = &plan[plan.partition_point(|section| section.end <= index)];
@@ -1053,35 +1133,36 @@ impl LayoutSession {
             // Legacy validation also applies to a document with no rows.
             metrics.primary.get(self.size)?;
         }
-        let (geometry, mut reuse) = if sizes.is_none() && draft_wraps.is_none() {
-            self.paragraph_geometry_for(paragraphs, width_for)?
-        } else {
-            self.paragraph_geometry_filtered(
-                paragraphs,
-                |index| {
-                    Ok(Wrap {
-                        widths: width_for(index)?,
-                        justify: styles.get(index).align == FlowAlign::Justify,
-                    })
-                },
-                sizes.unwrap_or_default(),
-                tab_stops,
-                face_slots,
-                |index| {
-                    if tables.is_some_and(|t| t.contains_key(&index))
-                        || images.is_some_and(|i| i.contains_key(&index))
-                    {
-                        ParagraphInput::NonText
-                    } else if let Some(draft) = &draft_wraps
-                        && index != draft.edited
-                    {
-                        ParagraphInput::PriorWrap(&draft.prior[index])
-                    } else {
-                        ParagraphInput::Text
-                    }
-                },
-            )?
-        };
+        let (geometry, mut reuse) =
+            if sizes.is_none() && draft_wraps.is_none() && face_plans.is_empty() {
+                self.paragraph_geometry_for(paragraphs, width_for)?
+            } else {
+                self.paragraph_geometry_filtered(
+                    paragraphs,
+                    |index| {
+                        Ok(Wrap {
+                            widths: width_for(index)?,
+                            justify: styles.get(index).align == FlowAlign::Justify,
+                        })
+                    },
+                    sizes.unwrap_or_default(),
+                    tab_stops,
+                    face_plans,
+                    |index| {
+                        if tables.is_some_and(|t| t.contains_key(&index))
+                            || images.is_some_and(|i| i.contains_key(&index))
+                        {
+                            ParagraphInput::NonText
+                        } else if let Some(draft) = &draft_wraps
+                            && index != draft.edited
+                        {
+                            ParagraphInput::PriorWrap(&draft.prior[index])
+                        } else {
+                            ParagraphInput::Text
+                        }
+                    },
+                )?
+            };
         glyph_colors::validate(&geometry, paint.colors, "body block")?;
         hyperlinks::validate(&geometry, paint.links)?;
         let underline_metrics = underlines::validate(&self.font, &geometry, paint.underlines)?;
@@ -1236,11 +1317,21 @@ impl LayoutSession {
         });
         let glyph_colors = glyph_colors::paint(&rows, &geometry, paint.colors);
         let footnotes = crate::footnotes::place(prepared_notes, &rows, &geometry);
-        let paragraph_font_slots = (!face_slots.is_empty() || tables.is_some()).then(|| {
+        let paragraph_font_slots = (!face_plans.is_empty() || tables.is_some()).then(|| {
             (0..paragraphs.len())
                 .map(|index| {
-                    (!tables.is_some_and(|tables| tables.contains_key(&index)))
-                        .then(|| face_slots.get(index).copied().unwrap_or(0))
+                    if tables.is_some_and(|tables| tables.contains_key(&index)) {
+                        return None;
+                    }
+                    let plan = face_plans.get(index).copied().unwrap_or_default();
+                    if plan.spans.is_empty() {
+                        return Some(plan.default);
+                    }
+                    let mut slots = geometry[index]
+                        .iter()
+                        .flat_map(|line| line.glyphs.iter().map(|glyph| glyph.font_slot));
+                    let first = slots.next().unwrap_or(plan.default);
+                    slots.all(|slot| slot == first).then_some(first)
                 })
                 .collect()
         });
@@ -1954,9 +2045,10 @@ fn following_top(previous: FlowTail, paragraph: usize, styles: Styles<'_>, gap: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SizeSpan;
+    use crate::{Affinity, CaretMove, FacePlan, FaceSpan, SizeSpan, TextPoint};
 
     const FONT: &[u8] = include_bytes!("../tests/fonts/DejaVuSans-subset.ttf");
+    const BOLD: &[u8] = include_bytes!("../tests/fonts/DejaVuSans-Bold-subset.ttf");
     const ALTERNATE_FONT: &[u8] = include_bytes!("../tests/fonts/NotoSans-subset.ttf");
     const SIZE: i32 = 12 * 64;
     // The fixture's hhea ascent/descent (1901/-483 design units, 2048 UPEM).
@@ -1985,6 +2077,257 @@ mod tests {
         .unwrap()
     }
 
+    fn weight_session(bold: &[u8]) -> LayoutSession {
+        // Register real immutable resources. These internal test names are
+        // not OOXML family/weight authority; the openers do not use spans.
+        LayoutSession::with_direct_fonts(
+            "Book".into(),
+            FONT.to_vec(),
+            "Bold".into(),
+            bold.to_vec(),
+            SIZE,
+        )
+        .unwrap()
+    }
+
+    fn mixed_layout(
+        session: &mut LayoutSession,
+        text: &[String],
+        width: i32,
+        height: i32,
+        spans: &[FaceSpan],
+    ) -> Result<PhysicalSnapshot, String> {
+        let mut sheet = spec(height);
+        sheet.width = sheet.left + width + sheet.right;
+        let mut plans = vec![FacePlan::default(); text.len()];
+        plans[0].spans = spans;
+        session.layout_page_plan(
+            text,
+            &[crate::SectionPages::next(text.len(), sheet)],
+            Styles::Uniform(FlowStyle::default()),
+            None,
+            false,
+            Layers {
+                face_plans: &plans,
+                ..Layers::default()
+            },
+        )
+    }
+
+    const MIXED: [FaceSpan; 3] = [
+        FaceSpan { end: 4, slot: 0 },
+        FaceSpan { end: 7, slot: 1 },
+        FaceSpan { end: 11, slot: 0 },
+    ];
+
+    #[test]
+    fn mixed_weight_oracle_keeps_one_pen_and_source_stops() {
+        let text = input(&["See Afi now", "After"]);
+        let mut engine = weight_session(BOLD);
+        assert_eq!(
+            engine.physical_font_metrics(0),
+            engine.physical_font_metrics(1)
+        );
+        let regular = mixed_layout(&mut engine, &text, 4669, ROW_HEIGHT * 2, &[]).unwrap();
+        let mixed = mixed_layout(&mut engine, &text, 4669, ROW_HEIGHT * 2, &MIXED).unwrap();
+        assert_eq!(mixed.rows, regular.rows);
+        assert_eq!(mixed.layout.reuse.line_hits, 1); // Only "After" is unchanged.
+        assert_eq!(mixed.layout.reuse.page_hits, 0);
+        assert_eq!(mixed.paragraph_font_slot(0), None);
+        assert_eq!(mixed.paragraph_font_slot(1), Some(0));
+        assert_eq!(regular.layout.paragraphs[0][0].width, 4515);
+        let line = &mixed.layout.paragraphs[0][0];
+        assert_eq!((line.start, line.end, line.width), (0, 11, 4669));
+        assert_eq!(
+            line.glyphs
+                .iter()
+                .filter(|g| g.font_slot == 1)
+                .map(|g| (g.id, g.cluster))
+                .collect::<Vec<_>>(),
+            [(34, 4), (326, 5)],
+        );
+        let row = &mixed.rows[0][0];
+        assert_eq!((row.baseline - row.top, row.bottom - row.top), (713, 894));
+        for (offset, x) in [(4, 1677), (5, 2271), (6, 2556), (7, 2840)] {
+            let point = TextPoint {
+                paragraph: 0,
+                offset,
+            };
+            let caret = mixed.caret_box(point, Affinity::Upstream).unwrap();
+            assert_eq!(
+                (caret.x, caret.top, caret.bottom),
+                (row.x + x, row.top, row.bottom)
+            );
+            assert_eq!(mixed.hit_test(0, caret.x, caret.top), Some((0, offset)));
+        }
+        let start = TextPoint {
+            paragraph: 0,
+            offset: 3,
+        };
+        let end = TextPoint {
+            paragraph: 0,
+            offset: 8,
+        };
+        let selection = mixed.selection_rects(start, end).unwrap();
+        assert_eq!(selection.len(), 1);
+        assert_eq!(mixed.selection_rects(end, start), Some(selection));
+        let mut visual = mixed
+            .visual_position(start, Affinity::Upstream, None)
+            .unwrap();
+        for offset in 4..=8 {
+            visual = mixed.move_caret(&visual, CaretMove::Right).unwrap();
+            assert_eq!(visual.point.offset, offset);
+        }
+        for offset in (3..8).rev() {
+            visual = mixed.move_caret(&visual, CaretMove::Left).unwrap();
+            assert_eq!(visual.point.offset, offset);
+        }
+        let narrow = mixed_layout(&mut engine, &text, 4668, ROW_HEIGHT * 2, &MIXED).unwrap();
+        assert_eq!(
+            narrow.layout.paragraphs[0]
+                .iter()
+                .map(|line| (line.start, line.end))
+                .collect::<Vec<_>>(),
+            [(0, 8), (8, 11)]
+        );
+        assert_eq!(narrow.rows.len(), 2);
+        assert_eq!(narrow.layout.reuse.shaped_hits, 2);
+        for (affinity, row, expected_x) in [
+            (Affinity::Upstream, 0, narrow.layout.paragraphs[0][0].width),
+            (Affinity::Downstream, 1, 0),
+        ] {
+            let caret = narrow.caret_box(end, affinity).unwrap();
+            assert_eq!(
+                (caret.page, caret.row, caret.x),
+                (0, row, spec(0).left + expected_x)
+            );
+            let hit = narrow.hit_position(caret.page, caret.x, caret.top).unwrap();
+            assert_eq!((hit.point, hit.affinity), (end, affinity));
+        }
+        let spill = mixed_layout(&mut engine, &text, 4668, ROW_HEIGHT * 2 - 1, &MIXED).unwrap();
+        assert_eq!(spill.rows[0].len(), 1);
+        let cold = mixed_layout(
+            &mut weight_session(BOLD),
+            &text,
+            4668,
+            ROW_HEIGHT * 2 - 1,
+            &MIXED,
+        )
+        .unwrap();
+        assert_eq!(spill.rows, cold.rows);
+        assert_eq!(spill.layout.paragraphs, cold.layout.paragraphs);
+        let back = mixed_layout(&mut engine, &text, 4669, ROW_HEIGHT * 2, &[]).unwrap();
+        assert_eq!(back.rows, regular.rows);
+        assert_eq!(back.layout.paragraphs, regular.layout.paragraphs);
+    }
+
+    #[test]
+    fn font_seams_split_only_different_roles_and_canonical_runs_share_cache() {
+        let mut engine = weight_session(BOLD);
+        let text = input(&["fi", "AV"]);
+        let same = mixed_layout(&mut engine, &text, 5000, 2000, &[]).unwrap();
+        let regular = |end| FaceSpan { end, slot: 0 };
+        let bold = |end| FaceSpan { end, slot: 1 };
+        let coalesced =
+            mixed_layout(&mut engine, &text, 5000, 2000, &[regular(1), regular(2)]).unwrap();
+        assert_eq!(coalesced.layout.reuse.line_hits, 2);
+        assert_eq!(coalesced.layout.reuse.page_hits, 1);
+        assert_eq!(same.layout.paragraphs[0][0].glyphs[0].id, 347);
+        assert_eq!(same.layout.paragraphs[0][0].glyphs.len(), 1);
+        let split = mixed_layout(&mut engine, &text, 5000, 2000, &[regular(1), bold(2)]).unwrap();
+        assert_eq!(
+            split.layout.paragraphs[0][0]
+                .glyphs
+                .iter()
+                .map(|g| (g.font_slot, g.id, g.cluster))
+                .collect::<Vec<_>>(),
+            [(0, 71, 0), (1, 74, 1)]
+        );
+        let kern =
+            mixed_layout(&mut engine, &text[1..], 5000, 2000, &[regular(1), bold(2)]).unwrap();
+        assert_eq!(same.layout.paragraphs[1][0].width, 1002);
+        assert_eq!(kern.layout.paragraphs[0][0].width, 1120);
+        let wrap = mixed_layout(
+            &mut engine,
+            &input(&["W WWW"]),
+            1800,
+            4000,
+            &[regular(3), bold(5)],
+        )
+        .unwrap();
+        assert_eq!(wrap.layout.paragraphs[0][0].end, 2); // Space, not the face seam.
+        // Both plans render the same text with the same slot sequence, even
+        // if the authored bold range consists of two separate runs.
+        let text = input(&["See Afi now"]);
+        let a = mixed_layout(&mut engine, &text, 4669, 2000, &MIXED).unwrap();
+        let b = mixed_layout(
+            &mut engine,
+            &text,
+            4669,
+            2000,
+            &[regular(4), bold(5), bold(7), regular(11)],
+        )
+        .unwrap();
+        assert_eq!((b.layout.reuse.line_hits, b.layout.reuse.page_hits), (1, 1));
+        assert!(Arc::ptr_eq(
+            &a.layout.paragraphs[0],
+            &b.layout.paragraphs[0]
+        ));
+        assert!(Arc::ptr_eq(&a.rows[0], &b.rows[0]));
+    }
+
+    #[test]
+    fn face_spans_and_resources_fail_closed_before_geometry() {
+        let mut engine = weight_session(BOLD);
+        let text = input(&["e\u{301}"]);
+        let cut = [FaceSpan { end: 1, slot: 0 }, FaceSpan { end: 2, slot: 1 }];
+        assert_eq!(
+            mixed_layout(&mut engine, &text, 5000, 2000, &cut).unwrap_err(),
+            "paragraph 0: font face changes inside a grapheme at scalar offset 1"
+        );
+        let text = input(&["See Afi now"]);
+        for (spans, diagnostic) in [
+            (&MIXED[..2], "do not cover all text scalars"),
+            (
+                &[FaceSpan { end: 12, slot: 0 }][..],
+                "invalid font face span end",
+            ),
+            (
+                &[FaceSpan { end: 11, slot: 2 }][..],
+                "unavailable font slot 2",
+            ),
+        ] {
+            assert!(
+                mixed_layout(&mut engine, &text, 5000, 2000, spans)
+                    .unwrap_err()
+                    .contains(diagnostic)
+            );
+        }
+        assert!(
+            mixed_layout(&mut session(), &text, 5000, 2000, &MIXED)
+                .unwrap_err()
+                .contains("unavailable font slot 1")
+        );
+        assert!(
+            mixed_layout(&mut direct_session(), &text, 5000, 2000, &MIXED)
+                .unwrap_err()
+                .contains("equal units per em")
+        );
+        let changed = session_with_leading();
+        assert!(
+            mixed_layout(
+                &mut weight_session(&changed.font),
+                &text,
+                5000,
+                2000,
+                &MIXED
+            )
+            .unwrap_err()
+            .contains("equal vertical metrics")
+        );
+        assert_eq!(engine.cache_stats().paragraphs, 0);
+    }
+
     fn session_with_leading() -> LayoutSession {
         // The fixture has zero line gap. Set hhea.lineGap to 24 design
         // units (9 layout units at SIZE), leaving shaping data intact.
@@ -2006,10 +2349,7 @@ mod tests {
     }
 
     fn uniform_size(size: i32) -> ParagraphSize {
-        ParagraphSize {
-            default: size,
-            spans: Vec::new(),
-        }
+        ParagraphSize::uniform(size)
     }
 
     fn spec(content_height: i32) -> PageSpec {
@@ -2042,12 +2382,7 @@ mod tests {
             ..crate::SectionPages::next(text.len(), page)
         }];
         let styles = [FlowStyle::default(); 5];
-        let sizes = [const {
-            ParagraphSize {
-                default: SIZE,
-                spans: Vec::new(),
-            }
-        }; 5];
+        let sizes = [const { ParagraphSize::uniform(SIZE) }; 5];
         let lay = |engine: &mut LayoutSession, text: &[String]| {
             engine
                 .layout_sectioned_pages(text, &sections, &styles, &sizes)
@@ -2121,10 +2456,14 @@ mod tests {
         assert_eq!(cold.rows.len(), 2);
         for (slot, standalone) in expected.iter().enumerate() {
             assert_eq!(cold.paragraph_font_slot(slot), Some(slot as u8));
-            assert_eq!(
-                cold.layout.paragraphs[slot],
-                standalone.layout.paragraphs[0]
-            );
+            let mut standalone_lines = standalone.layout.paragraphs[0].as_ref().clone();
+            for glyph in standalone_lines
+                .iter_mut()
+                .flat_map(|line| &mut line.glyphs)
+            {
+                glyph.font_slot = slot as u8;
+            }
+            assert_eq!(*cold.layout.paragraphs[slot], standalone_lines);
             assert!(
                 cold.layout.paragraphs[slot]
                     .last()
@@ -2325,11 +2664,12 @@ mod tests {
             header_rows: 0,
             row_minimum: vec![0],
             row_exact: vec![None],
-            row_splittable: vec![true],
+            row_split: vec![crate::table_layout::TableRowSplit::Explicit],
             margins: [0; 4],
             rows: vec![vec![CellInput {
                 text: "A\nB\nC".into(),
                 size: uniform_size(SIZE),
+                has_other_run_sizes: false,
                 width: 3000,
                 row_span: 1,
             }]],
@@ -2991,6 +3331,7 @@ mod tests {
             uniform_size(SIZE),
             ParagraphSize {
                 default: SIZE,
+                language: None,
                 spans: vec![
                     SizeSpan { end: 2, size: SIZE },
                     SizeSpan {
@@ -3335,6 +3676,7 @@ mod tests {
         let sizes = [
             ParagraphSize {
                 default: LARGE_SIZE,
+                language: None,
                 spans: vec![
                     SizeSpan { end: 1, size: SIZE },
                     SizeSpan {

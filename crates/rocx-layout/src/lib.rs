@@ -92,6 +92,7 @@ struct Wrap {
 }
 mod text;
 
+use rocx::editor::layout_bridge::LatinLanguage;
 use std::{
     hash::{BuildHasher, RandomState},
     mem::size_of,
@@ -104,6 +105,8 @@ use serde::Serialize;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Glyph {
     pub id: u32,
+    /// Session-local face containing this glyph ID.
+    pub font_slot: u8,
     pub x: i32,
     pub y: i32,
     pub advance: i32,
@@ -207,6 +210,8 @@ fn nearest_caret(line: &Line, x: i32) -> Option<&Caret> {
 struct Entry {
     text: Arc<str>,
     face_slot: u8,
+    face_spans: Vec<FaceSpan>,
+    language: Option<LatinLanguage>,
     default_size: i32,
     sizes: Vec<SizeSpan>,
     shaped: text::Shaped,
@@ -225,9 +230,18 @@ struct Wrapped {
 }
 
 impl Entry {
-    fn matches(&self, text: &str, default_size: i32, sizes: &[SizeSpan], face_slot: u8) -> bool {
+    fn matches(
+        &self,
+        text: &str,
+        default_size: i32,
+        sizes: &[SizeSpan],
+        faces: FacePlan<'_>,
+        language: Option<LatinLanguage>,
+    ) -> bool {
         self.text.as_ref() == text
-            && self.face_slot == face_slot
+            && self.face_slot == faces.default
+            && self.face_spans == faces.spans
+            && self.language == language
             && self.default_size == default_size
             && self.sizes == sizes
     }
@@ -289,10 +303,67 @@ pub(crate) struct SizeSpan {
     pub size: i32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct FaceSpan {
+    end: u32,
+    slot: u8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+struct FacePlan<'a> {
+    // Also the metrics authority for an empty row.
+    default: u8,
+    // Empty for a uniform paragraph; otherwise covers all source scalars.
+    spans: &'a [FaceSpan],
+}
+
+impl FacePlan<'_> {
+    fn coalesced(self, text: &str) -> Result<Vec<FaceSpan>, String> {
+        if self.spans.is_empty() {
+            return Ok(Vec::new());
+        }
+        let scalar_count = text.chars().count();
+        let mut result: Vec<FaceSpan> = Vec::new();
+        let mut previous = 0;
+        for &span in self.spans {
+            if span.end <= previous || span.end as usize > scalar_count {
+                return Err(format!(
+                    "invalid font face span end at scalar offset {}",
+                    span.end
+                ));
+            }
+            if let Some(last) = result.last_mut().filter(|last| last.slot == span.slot) {
+                last.end = span.end;
+            } else {
+                result.push(span);
+            }
+            previous = span.end;
+        }
+        if previous as usize != scalar_count {
+            return Err("font face spans do not cover all text scalars".into());
+        }
+        if result.len() == 1 && result[0].slot == self.default {
+            return Ok(Vec::new());
+        }
+        Ok(result)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ParagraphSize {
     pub default: i32,
     pub spans: Vec<SizeSpan>,
+    pub language: Option<LatinLanguage>,
+}
+
+impl ParagraphSize {
+    const fn uniform(default: i32) -> Self {
+        Self {
+            default,
+            spans: Vec::new(),
+            language: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -331,14 +402,73 @@ struct DirectFonts {
     primary_name: String,
     alternate_name: String,
     alternate_font: Arc<[u8]>,
+    theme_verified: [bool; 2],
+}
+
+fn matches_theme_family(bytes: &[u8], expected: &str) -> bool {
+    use rustybuzz::ttf_parser::{Face, PlatformId, Weight, Width, name_id};
+
+    let Ok(face) = Face::parse(bytes, 0) else {
+        return false;
+    };
+    if expected.len() > 128
+        || face.tables().os2.is_none()
+        || !face.is_regular()
+        || face.is_bold()
+        || face.is_italic()
+        || face.weight() != Weight::Normal
+        || face.width() != Width::Normal
+        || face.is_variable()
+    {
+        return false;
+    }
+    let Some(cmap) = face.tables().cmap else {
+        return false;
+    };
+    // Rustybuzz prefers a Windows Symbol cmap if one exists. Its ASCII
+    // code-point remapping is not a verified Latin theme-font route.
+    if cmap
+        .subtables
+        .into_iter()
+        .any(|table| table.platform_id == PlatformId::Windows && table.encoding_id == 0)
+        || !cmap.subtables.into_iter().any(|table| table.is_unicode())
+    {
+        return false;
+    }
+    let mut family = false;
+    for record in face.names() {
+        let unicode = record.platform_id == PlatformId::Unicode
+            || (record.platform_id == PlatformId::Windows && matches!(record.encoding_id, 1 | 10));
+        if matches!(
+            record.name_id,
+            name_id::FAMILY | name_id::TYPOGRAPHIC_FAMILY | name_id::WWS_FAMILY
+        ) && unicode
+        {
+            // Compare without allocating or accepting aliases, case folding,
+            // malformed UTF-16, or a conflicting typographic family.
+            let (units, trailing) = record.name.as_chunks::<2>();
+            if !trailing.is_empty()
+                || !units
+                    .iter()
+                    .copied()
+                    .map(u16::from_be_bytes)
+                    .eq(expected.encode_utf16())
+            {
+                return false;
+            }
+            family |= record.name_id == name_id::FAMILY;
+        }
+    }
+    family
 }
 
 /// Font faces and default size are immutable session inputs. Paragraph text,
-/// resolved sizes and face slot identify shapes within the session cache.
+/// resolved sizes, face plan and explicit language identify cached shapes.
 pub struct LayoutSession {
     owner: Arc<()>,
     font: Arc<[u8]>,
     direct_fonts: Option<DirectFonts>,
+    weight_pair_bold: Option<Arc<[u8]>>,
     size: i32,
     entries: LruCache<u64, Entry>,
     cache_hash: RandomState,
@@ -351,6 +481,25 @@ pub struct LayoutSession {
 impl LayoutSession {
     pub fn new(font: Vec<u8>, font_size: i32) -> Result<Self, String> {
         Self::with_cache_budget(font, font_size, 16 << 20)
+    }
+
+    /// Open a 12 pt session for the exact pinned DejaVu Sans Book/Bold subsets
+    /// (slot 0 and slot 1). The supplied bytes are verified in that order.
+    pub fn with_weight_pair(book: Vec<u8>, bold: Vec<u8>) -> Result<Self, String> {
+        use sha2::{Digest, Sha256};
+        const BOOK: &str = "ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4";
+        const BOLD: &str = "a8af352a6475348ef855f1b1bbb58c3aee4a12cf5137af6d238c5af4a1f1975a";
+        if book.len() != 52_736
+            || bold.len() != 46_716
+            || format!("{:x}", Sha256::digest(&book)) != BOOK
+            || format!("{:x}", Sha256::digest(&bold)) != BOLD
+        {
+            return Err("expected the pinned DejaVu Sans Book/Bold pair in that order".into());
+        }
+        let mut session = Self::new(book, 12 * 64)?;
+        session.weight_pair_bold = Some(bold.into());
+        session.verify_equal_face_metrics()?;
+        Ok(session)
     }
 
     /// Create a session with two named, caller-supplied faces at index zero.
@@ -370,6 +519,10 @@ impl LayoutSession {
             return Err("expected a valid alternate font face at index 0".into());
         }
         session.direct_fonts = Some(DirectFonts {
+            theme_verified: [
+                matches_theme_family(&session.font, &primary_name),
+                matches_theme_family(&alternate_font, &alternate_name),
+            ],
             primary_name,
             alternate_name,
             alternate_font: alternate_font.into(),
@@ -382,29 +535,37 @@ impl LayoutSession {
         Some((&direct.primary_name, &direct.alternate_name))
     }
 
+    pub(crate) fn theme_verified_slots(&self) -> [bool; 2] {
+        self.direct_fonts
+            .as_ref()
+            .map_or([false; 2], |direct| direct.theme_verified)
+    }
+
     fn font_for_slot(&self, slot: u8) -> Option<&[u8]> {
         match slot {
             0 => Some(&self.font),
-            1 => Some(&self.direct_fonts.as_ref()?.alternate_font),
+            1 => self.alternate_font().map(AsRef::as_ref),
             _ => None,
         }
     }
 
-    /// Immutable face bytes at index zero, in paragraph face-slot order.
+    fn alternate_font(&self) -> Option<&Arc<[u8]>> {
+        self.weight_pair_bold.as_ref().or_else(|| {
+            self.direct_fonts
+                .as_ref()
+                .map(|direct| &direct.alternate_font)
+        })
+    }
+
+    /// Immutable face bytes at index zero, in glyph face-slot order.
     /// Returns `None` if `snapshot` was produced by a different session.
     /// The `Arc` allocation identifies each face for the lifetime of a cache.
     pub fn physical_font_resources(
         &self,
         snapshot: &PhysicalSnapshot,
     ) -> Option<[Option<Arc<[u8]>>; 2]> {
-        Arc::ptr_eq(&self.owner, &snapshot.session_owner).then(|| {
-            [
-                Some(Arc::clone(&self.font)),
-                self.direct_fonts
-                    .as_ref()
-                    .map(|direct| Arc::clone(&direct.alternate_font)),
-            ]
-        })
+        Arc::ptr_eq(&self.owner, &snapshot.session_owner)
+            .then(|| [Some(Arc::clone(&self.font)), self.alternate_font().cloned()])
     }
 
     /// Inspect cache occupancy on demand, without changing recency.
@@ -440,6 +601,7 @@ impl LayoutSession {
             owner: Arc::new(()),
             font: font.into(),
             direct_fonts: None,
+            weight_pair_bold: None,
             size,
             // Grow on demand. Enforce both limits at insertion, without
             // allocating a full hash table for a one-paragraph session.
@@ -519,7 +681,7 @@ impl LayoutSession {
         wrap_for: impl Fn(usize) -> Result<Wrap, String>,
         sizes: &[ParagraphSize],
         tab_stops: &[Vec<text::TabStop>],
-        face_slots: &[u8],
+        face_plans: &[FacePlan<'_>],
         input: impl Fn(usize) -> ParagraphInput<'a>,
     ) -> Result<(ParagraphGeometry, Reuse), String> {
         if !sizes.is_empty() && sizes.len() != paragraphs.len() {
@@ -553,17 +715,25 @@ impl LayoutSession {
                     "paragraph {index}: justification with tabs is unsupported"
                 ));
             }
-            let (default_size, spans) = sizes.get(index).map_or((self.size, &[][..]), |size| {
-                (size.default, size.spans.as_slice())
-            });
-            let face_slot = face_slots.get(index).copied().unwrap_or(0);
+            let (default_size, spans, language) =
+                sizes.get(index).map_or((self.size, &[][..], None), |size| {
+                    (size.default, size.spans.as_slice(), size.language)
+                });
+            let faces = face_plans.get(index).copied().unwrap_or_default();
+            let coalesced = faces
+                .coalesced(text)
+                .map_err(|e| format!("paragraph {index}: {e}"))?;
+            let faces = FacePlan {
+                spans: &coalesced,
+                ..faces
+            };
             let key = self
                 .cache_hash
-                .hash_one((text, default_size, spans, face_slot));
+                .hash_one((text, default_size, spans, faces, language));
             if let Some(lines) = self
                 .entries
                 .get_mut(&key)
-                .filter(|e| e.matches(text, default_size, spans, face_slot))
+                .filter(|e| e.matches(text, default_size, spans, faces, language))
                 .and_then(|e| e.lines(wrap, tabs))
             {
                 reuse.shaped_hits += 1;
@@ -576,38 +746,44 @@ impl LayoutSession {
                 self.used -= entry.cost;
             }
             // A hash collision may evict an unrelated entry, never reuse it.
-            let mut entry = match cached.filter(|e| e.matches(text, default_size, spans, face_slot))
-            {
-                Some(entry) => {
-                    reuse.shaped_hits += 1;
-                    entry
-                }
-                None => {
-                    let font = self.font_for_slot(face_slot).ok_or_else(|| {
-                        format!("paragraph {index}: unavailable font slot {face_slot}")
-                    })?;
-                    let shaped = if tabs.is_empty() {
-                        text::shape_sized(text, font, default_size, spans)
-                    } else {
-                        text::shape_sized_with_tabs(text, font, default_size, spans, true)
+            let mut entry =
+                match cached.filter(|e| e.matches(text, default_size, spans, faces, language)) {
+                    Some(entry) => {
+                        reuse.shaped_hits += 1;
+                        entry
                     }
-                    .map_err(|e| format!("paragraph {index}: {e}"))?;
-                    let cost = size_of::<Entry>()
-                        + text.len()
-                        + std::mem::size_of_val(spans)
-                        + shaped.heap_bytes();
-                    Entry {
-                        text: Arc::from(text),
-                        face_slot,
-                        default_size,
-                        sizes: spans.to_vec(),
-                        shaped,
-                        wraps: std::array::from_fn(|_| None),
-                        base_cost: cost,
-                        cost,
+                    None => {
+                        let fonts = self
+                            .shape_fonts(faces)
+                            .map_err(|e| format!("paragraph {index}: {e}"))?;
+                        let shaped = text::shape_with_faces(
+                            text,
+                            fonts,
+                            default_size,
+                            spans,
+                            !tabs.is_empty(),
+                            language,
+                        )
+                        .map_err(|e| format!("paragraph {index}: {e}"))?;
+                        let cost = size_of::<Entry>()
+                            + text.len()
+                            + std::mem::size_of_val(spans)
+                            + coalesced.capacity() * size_of::<FaceSpan>()
+                            + shaped.heap_bytes();
+                        Entry {
+                            text: Arc::from(text),
+                            face_slot: faces.default,
+                            face_spans: coalesced,
+                            language,
+                            default_size,
+                            sizes: spans.to_vec(),
+                            shaped,
+                            wraps: std::array::from_fn(|_| None),
+                            base_cost: cost,
+                            cost,
+                        }
                     }
-                }
-            };
+                };
             let wrapped = if wrap.justify {
                 text::wrap_justified(&entry.shaped, wrap.widths)
             } else if tabs.is_empty() {
@@ -762,13 +938,10 @@ mod cache_tests {
         let font = include_bytes!("../tests/fonts/DejaVuSans-subset.ttf");
         let make = || LayoutSession::new(font.to_vec(), 12 * 64).unwrap();
         let input = |text: &str| vec![text.to_owned()];
-        let mut probe = make();
         let costs = ["aaa", "bbb", "ccc"].map(|s| {
+            let mut probe = make();
             probe.layout(&input(s), 10_000, 1).unwrap();
-            let key = probe
-                .cache_hash
-                .hash_one((s, probe.size, &[] as &[SizeSpan], 0u8));
-            probe.entries.peek(&key).unwrap().cost
+            probe.cache_stats().estimated_bytes
         });
         let budget = costs.iter().sum::<usize>() - costs.iter().min().unwrap();
         let mut session = LayoutSession::with_cache_budget(font.to_vec(), 12 * 64, budget).unwrap();

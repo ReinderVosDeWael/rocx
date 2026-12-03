@@ -196,7 +196,34 @@ the originals and the catalog baseline were not changed.
 All 19 focused table bridge tests and the native split-row integration
 test passed, including the existing repeated-header and vertical-merge guards.
 
-To replay the controls from the checkout with `python-docx`, `soffice`,
+## Uniform default row-split checkpoint (Forgejo #50)
+
+The #153 follow-up retains the distinction between direct keep, direct
+split, and omitted row properties. The sectioned profile still rejects
+inherited or conditional style row rules. After independent cell wrapping,
+layout accepts omission only when all cells use one effective size, the
+vertical cell margins are zero, and every cell's measured top, baseline
+and bottom match a prefix of the longest cell's contiguous line boxes.
+No leading outside those boxes needs to carry into a continuation.
+Split-cell layout already requires ink to fit within its own line box.
+Taking the maximum advance per band neither shifts a live line nor changes
+its cut point within this fixed-grid paginator. No `cantSplit` element is
+synthesized. Continuation insets, mixed sizes, and incompatible table
+properties still reject. Existing explicit rows keep their prior
+profiles, including rejection of explicit `cantSplit=false` with
+inherited margins.
+
+The original and extended independent control sets match actual spill
+placement for omission and explicit false with equivalent margins (A–C on
+sheet one, D on sheet two). Explicit true places the row together on sheet
+two. The conditional counterpart changes only the styles part and rejects,
+and a differently sized empty run is not hidden by text projection.
+The native opener reproduced all 15 catalog outcomes with two diagnostic
+changes, not admissions: both unmodified header transaction variants now
+first reject `body block 1: table row 0: cell 0: run 0: unsupported w:b`.
+The other 13 first rejections are unchanged.
+
+To replay the current controls with `python-docx`, `soffice`,
 `pdftotext`, and the local schema bundle:
 
 ```sh
@@ -209,7 +236,8 @@ To replay the controls from the checkout with `python-docx`, `soffice`,
   export PYTHONDONTWRITEBYTECODE=1
   cargo build --locked -p rocx-layout --example catalog_admission --example next_page_sections
   python crates/rocx-layout/tests/fixtures/probe_default_row_split.py \
-    "$scratch/witness" --writer --native-examples "$CARGO_TARGET_DIR/debug/examples"
+    "$scratch/witness" --checked-fixtures verify --writer \
+    --native-examples "$CARGO_TARGET_DIR/debug/examples"
   python tools/validate_ooxml.py "$scratch"/witness/*.docx
 )
 ```
@@ -414,6 +442,107 @@ fonts or Cambria metrics. The sized opening still rejects inherited
 `w:rFonts`. No catalog publishes geometry or paint. To repeat all three
 hosts with the unchanged downloads, pass `--wasm-glue /path/to/rocx.js`
 to `tools/probe_catalog_fonts.py` in the environment below.
+
+## Named inherited language checkpoint (#45)
+
+The read-only probe on #154 base `5401c3a` verifies the exact `w:lang` tuple
+shown above in both style catalogs of all five inputs, and checks the main
+part and every relationship-selected header/footer, including the dormant
+first variants. There is no direct language override, forced script or
+special script wrap markup. Their `w:t` text is printable ASCII, even
+inside richer inlines that the named opener still rejects. There is no
+`w:autoHyphenation` setting or custom East Asian line-break settings.
+`w:themeFontLang` is a separate theme-selection input, not a run-language
+override; the theme is not resolved here.
+
+`w:lang` identifies languages for spell/grammar checking by script. This
+engine does not run proofing, show its marks or consult a dictionary.
+It does use the explicit active Latin language (`en-US`) with fixed LTR
+Latin script in Rustybuzz 0.20.1; its English `ENG` language system can
+select localized outlines, advances and clusters. East Asian and bidi
+values are inactive only under the existing printable-ASCII and no
+forced-script guards. The supported declaration is the exact tuple from
+relationship-selected document defaults or selected paragraph-style
+ancestry; there is no locale inference or face substitution. Alternate
+languages, partial/malformed declarations, direct `w:lang`, and ineligible
+script text reject, including in dormant referenced stories.
+
+Wrap policy is unchanged: prefer ASCII spaces, with a safe shaped-cluster
+boundary for an overlong word, and no inserted hyphens. Those boundaries
+and advances are taken from the localized shape; unsuppressed active
+automatic hyphenation still rejects. This is not evidence of matching
+Word's default line-break or proofing behavior.
+
+The [independent fixture generator](../crates/rocx-layout/tests/fixtures/generate_named_language.py)
+builds a synthetic Latin `locl` face and identical-package controls that
+differ only in the style payload. At a 4,608-unit width the untagged
+paragraph and header fit on one 3,840-unit row; the explicit tuple selects
+a wider English glyph (ID 3 instead of 2) and both layers wrap at scalar
+offsets 4 and 8. The body hit/caret shifts by 384 units after the first
+letter. Tests also check empty rows, ordinary line breaks, cold and warm
+reuse without aliasing the untagged shape, inert story hits, and exact
+preview exports. The negative inputs reject active Turkish in a selected
+dormant footer style even over English defaults, Hebrew in a dormant
+English footer, and active dictionary hyphenation. Replay the fixtures
+with `python-docx==1.2.0` and `fonttools==4.63.0`, then run
+`cargo test --locked -p rocx-layout
+--test inherited_language`; the native/Wasm and installed Python
+consumer suites exercise the same fixtures.
+
+The five untouched archives retain the SHA-256 values above. The named
+opener now rejects `styles: unsupported w:rFonts attribute w:asciiTheme`
+in all five; the sized opener still rejects
+`styles: unsupported inherited run property w:rFonts`. They publish no
+geometry or paint. This advances the diagnostic only, not theme routing,
+Cambria admission or metrics, or support for the original rich stories.
+
+## Named inherited minor-Latin theme checkpoint (#45)
+
+On exact #158 `044eee8`, the named sectioned opener accepts the inherited
+`minorHAnsi`/`minorHAnsi`/`minorEastAsia`/`minorBidi` font tuple in the
+relationship-selected Word style cascade, for printable ASCII only.
+The main part must select one internal DrawingML theme of the expected
+content type; a conventional but orphaned part is not authority. Read
+the literal `a:themeElements/a:fontScheme/a:minorFont/a:latin/@typeface`
+only. Empty base non-Latin slots and the absent or witnessed `en-US`/
+`ja-JP` `w:themeFontLang` do not route ASCII to a supplemental font.
+Reject direct theme requests, hints, incomplete or other tuples,
+inherited literal/theme conflicts, theme overrides, embedded fonts and
+unsupported markup. All referenced margin stories, including dormant
+variants, retain their primary-face restriction.
+
+A catalog alias is not enough: the literal name must equal a slot label
+and the supplied index-zero static, regular face must have matching
+Unicode family metadata. Conflicting Unicode typographic or WWS family
+records and Windows Symbol cmap remapping reject. This verifies the caller's
+bytes against the package claim, not the provenance of an arbitrary font file. There is no
+embedded, system or inferred font fallback.
+
+The [independent generator](../crates/rocx-layout/tests/fixtures/generate_named_theme.py)
+uses `python-docx` and the existing synthetic `EnglishWitness.ttf`. The
+nonconventional selected part contains that exact family; a conventional
+orphan supplies Cambria and the selected major font is also a decoy.
+The literal-face control and both inherited declarations agree on body
+and header shape, wraps, empty row and hard-break metrics, caret hits and
+cache reuse. A body-only control can use the same exact bytes as slot
+one without shifting geometry; a themed story cannot. Missing theme,
+unsupported typeface, a non-ASCII dormant footer and mislabeled bytes
+do not return geometry. Previews retain the original theme and style
+payloads and revalidate on reopen.
+
+Run `cargo test --locked -p rocx-layout --test inherited_theme` for the
+native witness. The installed Python and Node/Wasm consumers compare
+geometry, diagnostics and complete preview bytes; Wasm also compares SVG
+ink. The eight fixture inputs and the default-theme preview pass the
+independent Transitional schema and OPC checks.
+
+All five untouched archives still reject before geometry or paint.
+With their original SHA-256 values, the named opener now reaches `body
+block 0: unknown theme font "Cambria"`; relabeling the supplied DejaVu
+bytes as Cambria reaches `body block 0: supplied font bytes do not verify
+theme family "Cambria"`. The sized opener is unchanged. This is evidence
+of theme lookup and refusal, not qualification of real Cambria or the
+original rich story content.
 
 ## Reproduce
 

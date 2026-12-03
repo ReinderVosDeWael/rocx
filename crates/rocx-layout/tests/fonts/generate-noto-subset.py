@@ -14,7 +14,7 @@ def bind(library, name, result, *params):
     return function
 
 
-def subset(data):
+def subset(data, ranges=((0x20, 0x7E),), *, retain_names=True):
     hb = c.CDLL("libharfbuzz.so.0")
     hb_subset = c.CDLL("libharfbuzz-subset.so.0")
     ptr, uint = c.c_void_p, c.c_uint
@@ -33,11 +33,13 @@ def subset(data):
         raise SystemExit("Could not allocate subset options")
     unicodes = bind(hb_subset, "hb_subset_input_unicode_set", ptr, ptr)(options)
     add_range = bind(hb, "hb_set_add_range", None, ptr, uint, uint)
-    add_range(unicodes, 0x20, 0x7E)
+    for start, end in ranges:
+        add_range(unicodes, start, end)
     # HB_SUBSET_SETS_NAME_ID: retain all original records, including license
     # and trademark notices; rename the face identification records below.
-    name_ids = bind(hb_subset, "hb_subset_input_set", ptr, ptr, c.c_int)(options, 4)
-    add_range(name_ids, 0, 14)
+    if retain_names:
+        name_ids = bind(hb_subset, "hb_subset_input_set", ptr, ptr, c.c_int)(options, 4)
+        add_range(name_ids, 0, 14)
     result = bind(hb_subset, "hb_subset_or_fail", ptr, ptr, ptr)(face, options)
     if not result:
         raise SystemExit("Could not subset source")

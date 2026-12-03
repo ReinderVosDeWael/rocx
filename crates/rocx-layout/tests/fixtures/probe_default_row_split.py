@@ -9,19 +9,25 @@ import subprocess
 from xml.etree import ElementTree as ET
 
 from docx import Document
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, Twips
 
 from generate_default_table_margins import DEFAULT, MAIN, margins, parts, strip_margins
 from generate_keep_next import deterministic_docx
+from generate_table_look import LOOK, STYLES
 from generate_table_row_fragments import generate
 
 
 SHORT_LINES = "i\nn\no\nm"
 FONT = Path(__file__).resolve().parents[1] / "fonts/DejaVuSans-subset.ttf"
+ADMISSION_FIXTURES = (
+    "implicit", "implicit-direct", "split-direct", "keep-inherited",
+    "mixed-implicit", "inert-look", "conditional",
+)
 
 
-def make_fixture(mode, direct_margins, mixed=False):
+def make_fixture(mode, direct_margins, mixed=False, look=None):
     doc = Document(BytesIO(generate("D")))
     doc.core_properties.title = "Fixed-grid default row-split witness (#50)"
     doc.sections[0].page_height = Twips(1600)
@@ -38,14 +44,28 @@ def make_fixture(mode, direct_margins, mixed=False):
         row._tr.remove(row._tr.trPr)
     else:
         row._tr.trPr.find(qn("w:cantSplit")).set(qn("w:val"), mode)
-    if mixed:
+    if mixed == "empty":
+        row.cells[1].paragraphs[0].add_run().font.size = Pt(8)
+    elif mixed:
         right, = row.cells[1].paragraphs[0].runs
         right.text = SHORT_LINES
         right.font.size = Pt(8)
+    if look:
+        switch = OxmlElement("w:tblLook")
+        for key, value in LOOK.items():
+            switch.set(qn(f"w:{key}"), value)
+        props.append(switch)
+        if look == "conditional":
+            conditional = OxmlElement("w:tblStylePr")
+            conditional.set(qn("w:type"), "firstCol")
+            row_props = OxmlElement("w:trPr")
+            row_props.append(OxmlElement("w:cantSplit"))
+            conditional.append(row_props)
+            doc.styles["Normal Table"].element.append(conditional)
     return deterministic_docx(doc)
 
 
-def verify_package(data, mode, direct, right_text):
+def verify_package(data, mode, direct, mixed, look):
     doc = Document(BytesIO(data))
     assert [paragraph.text for paragraph in doc.paragraphs] == ["Before", "After"]
     assert doc.sections[0].page_height.twips == 1600
@@ -54,19 +74,32 @@ def verify_package(data, mode, direct, right_text):
     assert table._tbl.tblPr.find(qn("w:tblStyle")) is None
     row, = table.rows
     assert [cell.width.twips for cell in row.cells] == [800, 800]
-    assert [cell.text for cell in row.cells] == ["A\nB\nC\nD", right_text]
+    assert [cell.text for cell in row.cells] == ["A\nB\nC\nD", SHORT_LINES if mixed is True else "X\nZ"]
     assert (row._tr.trPr is None) == (mode is None)
     if mode is not None:
         assert row._tr.trPr.find(qn("w:cantSplit")).get(qn("w:val")) == mode
-    right, = row.cells[1].paragraphs[0].runs
-    assert right.font.size == (Pt(8) if right_text == SHORT_LINES else None)
+    right = row.cells[1].paragraphs[0].runs
+    assert [run.font.size for run in right] == (
+        [None, Pt(8)] if mixed == "empty" else [Pt(8) if mixed else None]
+    )
+    if mixed == "empty":
+        assert right[-1].text == ""
     cell_margins = table._tbl.tblPr.find(qn("w:tblCellMar"))
     assert (cell_margins is not None) == direct
     if direct:
         assert margins(cell_margins) == DEFAULT
+    switch = table._tbl.tblPr.find(qn("w:tblLook"))
+    assert (switch is not None) == bool(look)
+    if switch is not None:
+        assert dict(switch.attrib) == {qn(f"w:{name}"): value for name, value in LOOK.items()}
     style = doc.styles["Normal Table"].element
     assert style.get(qn("w:styleId")) == "TableNormal" and style.get(qn("w:default")) == "1"
-    assert all(style.find(qn(f"w:{name}")) is None for name in ("basedOn", "tblStylePr", "trPr"))
+    assert all(style.find(qn(f"w:{name}")) is None for name in ("basedOn", "trPr"))
+    conditional = style.find(qn("w:tblStylePr"))
+    assert (conditional is not None) == (look == "conditional")
+    if conditional is not None:
+        assert conditional.get(qn("w:type")) == "firstCol"
+        assert conditional.find(f"{qn('w:trPr')}/{qn('w:cantSplit')}") is not None
     assert margins(style.find(f"{qn('w:tblPr')}/{qn('w:tblCellMar')}")) == DEFAULT
 
 
@@ -89,6 +122,18 @@ def verify_pairs(fixtures):
     mixed = parts(fixtures["mixed-inherited"])
     props = rb'<w:trPr><w:cantSplit w:val="0"/></w:trPr>'
     compare(mixed, parts(fixtures["mixed-implicit"]), mixed[MAIN].replace(props, b""))
+    explicit = parts(fixtures["split-direct"])
+    compare(explicit, parts(fixtures["implicit-direct"]), explicit[MAIN].replace(props, b""))
+    compare(parts(fixtures["implicit-direct"]), implicit, strip_margins(parts(fixtures["implicit-direct"])[MAIN]))
+    empty = parts(fixtures["mixed-empty"])
+    empty_run = rb'<w:r><w:rPr><w:sz w:val="16"/></w:rPr></w:r>'
+    assert empty[MAIN].count(empty_run) == 1
+    compare(empty, implicit, empty[MAIN].replace(empty_run, b""))
+    inert, conditional = (parts(fixtures[name]) for name in ("inert-look", "conditional"))
+    raw_look, = re.findall(rb"<w:tblLook\b[^>]*/>", inert[MAIN])
+    compare(inert, implicit, inert[MAIN].replace(raw_look, b""))
+    assert inert.keys() == conditional.keys()
+    assert {key for key in inert if inert[key] != conditional[key]} == {STYLES}
 
 
 def writer_words(directory, paths):
@@ -111,7 +156,7 @@ def writer_words(directory, paths):
             for page in ET.fromstring(output).findall(".//p:page", ns)
         ]
         print(path.stem, [sorted(words) for words in boxes[path.stem]])
-    assert boxes["implicit"] == boxes["split-inherited"] == boxes["split-direct"]
+    assert boxes["implicit"] == boxes["implicit-direct"] == boxes["split-inherited"] == boxes["split-direct"]
     assert set("ABCD") & boxes["implicit"][0].keys()
     assert set("ABCD") & boxes["implicit"][1].keys()
     assert not (set("ABCD") & boxes["keep-inherited"][0].keys())
@@ -127,8 +172,12 @@ def native_rows(examples, paths):
     report = json.loads(subprocess.check_output([examples / "catalog_admission", FONT, *paths]))
     outcomes = {Path(item["artifact"]).stem: item.get("diagnostic", item["status"]) for item in report}
     assert outcomes == {
-        "implicit": "body block 1: table row 0: expected explicit row properties",
-        "mixed-implicit": "body block 1: table row 0: expected explicit row properties",
+        "implicit": "supported",
+        "implicit-direct": "supported",
+        "inert-look": "supported",
+        "mixed-implicit": "body block 1, table row 0: omitted row properties require one effective cell text size",
+        "mixed-empty": "body block 1, table row 0: omitted row properties require one effective cell text size",
+        "conditional": "styles: unsupported default table style property w:tblStylePr",
         "split-inherited": "body block 1: default table cell margins require unsplittable rows",
         "mixed-inherited": "body block 1: default table cell margins require unsplittable rows",
         "keep-inherited": "supported",
@@ -148,6 +197,18 @@ def native_rows(examples, paths):
         ]
 
     assert fragments(sheets("split-direct")) == [[(0, 3, [3, 2])], [(3, 4, [1, 0])]]
+    for name in ("implicit", "implicit-direct", "inert-look"):
+        assert sheets(name) == sheets("split-direct")
+        path, = (path for path in paths if path.stem == name)
+        preview = subprocess.check_output([examples / "next_page_sections", FONT, path, "--table-edit"])
+        old, new = parts(path.read_bytes()), parts(preview)
+        assert old.keys() == new.keys()
+        assert {key for key in old if old[key] != new[key]} == {MAIN}
+        assert re.search(rb"<w:tbl>.*?</w:tbl>", old[MAIN], re.S)[0] == re.search(
+            rb"<w:tbl>.*?</w:tbl>", new[MAIN], re.S
+        )[0]
+        assert [p.text for p in Document(BytesIO(preview)).paragraphs] == ["Before", "Af!ter"]
+        path.with_name(f"edited-{name}.docx").write_bytes(preview)
     assert fragments(sheets("keep-inherited")) == [[], [(0, 1, [4, 2])], []]
     mixed = sheets("mixed-direct")
     assert fragments(mixed) == [[(0, 3, [3, 3])], [(3, 4, [1, 1])]]
@@ -169,27 +230,40 @@ def main():
     parser.add_argument("directory", type=Path, help="scratch output directory")
     parser.add_argument("--writer", action="store_true")
     parser.add_argument("--native-examples", type=Path, help="directory containing the two native oracles")
+    parser.add_argument("--checked-fixtures", choices=("verify", "update"),
+                        help="verify or regenerate the committed admission fixtures")
     args = parser.parse_args()
     directory = args.directory.resolve()
     directory.mkdir(parents=True, exist_ok=True)
     variants = {
-        "implicit": (None, False, False),
-        "split-inherited": ("0", False, False),
-        "split-direct": ("0", True, False),
-        "keep-inherited": ("1", False, False),
-        "mixed-implicit": (None, False, True),
-        "mixed-inherited": ("0", False, True),
-        "mixed-direct": ("0", True, True),
+        "implicit": (None, False, False, None),
+        "implicit-direct": (None, True, False, None),
+        "split-inherited": ("0", False, False, None),
+        "split-direct": ("0", True, False, None),
+        "keep-inherited": ("1", False, False, None),
+        "mixed-implicit": (None, False, True, None),
+        "mixed-inherited": ("0", False, True, None),
+        "mixed-direct": ("0", True, True, None),
+        "mixed-empty": (None, False, "empty", None),
+        "inert-look": (None, False, False, "inert"),
+        "conditional": (None, False, False, "conditional"),
     }
     fixtures = {}
     paths = []
-    for name, (mode, direct, mixed) in variants.items():
-        data = fixtures[name] = make_fixture(mode, direct, mixed)
-        verify_package(data, mode, direct, SHORT_LINES if mixed else "X\nZ")
+    for name, (mode, direct, mixed, look) in variants.items():
+        data = fixtures[name] = make_fixture(mode, direct, mixed, look)
+        verify_package(data, mode, direct, mixed, look)
         path = directory / f"{name}.docx"
         path.write_bytes(data)
         paths.append(path)
     verify_pairs(fixtures)
+    if args.checked_fixtures:
+        for name in ADMISSION_FIXTURES:
+            path = Path(__file__).with_name(f"physical-default-row-split-{name}.docx")
+            if args.checked_fixtures == "update":
+                path.write_bytes(fixtures[name])
+            else:
+                assert path.read_bytes() == fixtures[name], f"{path} differs from independent regeneration"
     if args.writer:
         writer_words(directory, paths)
     if args.native_examples:

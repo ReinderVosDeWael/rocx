@@ -147,7 +147,6 @@ impl PagePainter {
         let mut write_glyphs = |ink: &mut String,
                                 (left, baseline): (i32, i32),
                                 glyphs: &[Glyph],
-                                slot: u8,
                                 row_colors: &[GlyphColorSpan]|
          -> Result<(), RenderError> {
             let mut previous_end = 0;
@@ -157,24 +156,23 @@ impl PagePainter {
                 }
                 previous_end = span.end;
             }
-            if glyphs.is_empty() {
-                return Ok(());
-            }
-            let i = usize::from(slot);
-            let bytes = resources
-                .get(i)
-                .and_then(Option::as_deref)
-                .ok_or(RenderError::MissingFace { slot })?;
-            if parsed_faces[i].is_none() {
-                parsed_faces[i] =
-                    Some(parse_face(bytes).ok_or(RenderError::UnsupportedFace { slot })?);
-            }
-            let face = parsed_faces[i].as_ref().unwrap();
             let mut row_colors = row_colors.iter().peekable();
             for (glyph_index, g) in glyphs.iter().enumerate() {
                 if g.font_size <= 0 {
                     return Err(invalid.clone());
                 }
+                let slot = g.font_slot;
+                let i = usize::from(slot);
+                let parsed = parsed_faces
+                    .get_mut(i)
+                    .ok_or(RenderError::MissingFace { slot })?;
+                if parsed.is_none() {
+                    let bytes = resources[i]
+                        .as_deref()
+                        .ok_or(RenderError::MissingFace { slot })?;
+                    *parsed = Some(parse_face(bytes).ok_or(RenderError::UnsupportedFace { slot })?);
+                }
+                let face = parsed.as_ref().unwrap();
                 let id = u16::try_from(g.id)
                     .ok()
                     .filter(|&id| id < face.number_of_glyphs())
@@ -230,19 +228,10 @@ impl PagePainter {
                 .get(row.paragraph)
                 .and_then(|lines| lines.get(row.line))
                 .ok_or_else(|| invalid.clone())?;
-            let slot = snapshot
-                .paragraph_font_slot(row.paragraph)
-                .ok_or_else(|| invalid.clone())?;
             let (row_colors, rest) =
                 colors.split_at(colors.partition_point(|span| span.row == row_index));
             colors = rest;
-            write_glyphs(
-                &mut body,
-                (row.x, row.baseline),
-                &line.glyphs,
-                slot,
-                row_colors,
-            )?;
+            write_glyphs(&mut body, (row.x, row.baseline), &line.glyphs, row_colors)?;
         }
         if !colors.is_empty() {
             return Err(invalid);
@@ -262,7 +251,6 @@ impl PagePainter {
                 &mut line_number_ink,
                 (label.x, label.baseline),
                 &label.glyphs,
-                0,
                 &[],
             )?;
             line_number_ink.push_str("</g>\n");
@@ -285,12 +273,11 @@ impl PagePainter {
                 &mut note_ink,
                 (note.marker_x, note.marker_baseline),
                 &marker.glyphs,
-                0,
                 &[],
             )?;
             for line in story_lines(&note.story) {
                 let (row, line) = line.ok_or_else(|| invalid.clone())?;
-                write_glyphs(&mut note_ink, (row.x, row.baseline), &line.glyphs, 0, &[])?;
+                write_glyphs(&mut note_ink, (row.x, row.baseline), &line.glyphs, &[])?;
             }
             note_ink.push_str("</g>\n");
         }
@@ -312,7 +299,6 @@ impl PagePainter {
                     &mut margin_ink,
                     (row.x, row.baseline),
                     &line.glyphs,
-                    0,
                     row_colors,
                 )?;
             }
@@ -340,13 +326,7 @@ impl PagePainter {
             )
             .unwrap();
             // Generated labels use the primary face and have no source-run color.
-            write_glyphs(
-                &mut list_ink,
-                (label.x, label.baseline),
-                &label.glyphs,
-                0,
-                &[],
-            )?;
+            write_glyphs(&mut list_ink, (label.x, label.baseline), &label.glyphs, &[])?;
             list_ink.push_str("</g>\n");
         }
         let table_rows = snapshot
@@ -354,7 +334,7 @@ impl PagePainter {
             .ok_or_else(|| invalid.clone())?;
         let table_ink = write_tables(table_rows, page, |ink, row, line| {
             // Guarded table cells always use the primary face with no run color.
-            write_glyphs(ink, (row.x, row.baseline), &line.glyphs, 0, &[])
+            write_glyphs(ink, (row.x, row.baseline), &line.glyphs, &[])
         })?;
         // Match the reference painter: decoration goes over the body glyphs.
         for span in snapshot

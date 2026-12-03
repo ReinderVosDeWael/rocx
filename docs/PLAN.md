@@ -419,6 +419,22 @@ bold rejection appears in a scratch explicit-false probe, not in an
 admitted catalog. Qualify independent cell continuation or an equivalent
 bounded subset before opening this combination.
 
+On exact #153 `f267b4e`, the [uniform row-split follow-up](CATALOG-LAYOUT-AUDIT.md#uniform-default-row-split-checkpoint-forgejo-50)
+admits a row with no `w:trPr` only after independent cell layout proves
+matching and contiguous line positions at every occupied shared band. The row
+actually splits on spill. Require one effective cell text size and zero
+top/bottom insets; direct or guarded inherited horizontal margins work.
+Explicit rows are unchanged; mixed-size and styled conditional cases stay
+outside the omitted-row subset.
+Both unchanged header transaction catalogs still reject, now at their
+first cell's direct bold run. No catalog was admitted.
+Local qualification passed 137 bridge-enabled core tests, 257 layout and
+renderer tests, strict layout/renderer Clippy, 79 Node/Wasm comparisons,
+and the focused installed CPython 3.15.2 replay. All three layout hosts
+agree on the 15 Rust-authored catalog diagnostics. Writer confirms the
+controls' placement; independent Python readback and Transitional
+schema/OPC checks cover the inputs and three neighboring edits.
+
 [Direct run colors (#125)](https://github.com/ReinderVosDeWael/rocx/issues/125)
 reuse the same geometry for recolor-only revisions
 ([PR #128](https://github.com/ReinderVosDeWael/rocx/pull/128), landed).
@@ -519,6 +535,10 @@ inline combinations. Local checks cover the full 192-test native layout
 suite, 17 sectioned bridge tests, 61 Wasm parity cases, installed Python
 geometry and preview byte parity, and schema/OPC validation of all four
 independent packages. Keep broader tabs and inline-break coverage open.
+The [two-locale Writer witness](../crates/rocx-layout/tests/fixtures/decimal-tabs.md#separator-versus-process-locale)
+shows Writer following the process locale rather than the stored decimal
+symbol. Keep non-period settings guarded pending a desktop Word
+comparison and an explicit separator policy.
 [Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
 display stored text without evaluation or preview edits in the field paragraph
 ([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).
@@ -557,6 +577,27 @@ edit preserves the original control bytes in both fixtures and the
 template. Do not admit formatted caches until there is explicit bold face
 authority and qualified mixed-face shaping, metrics, paint, scalar stops,
 and read-only preview behavior.
+
+The [shared mixed-face design](MIXED-FACE-DESIGN.md) on exact #158
+`044eee8` pins independent DejaVu Sans Book/Bold resources with matching
+scale and vertical metrics, but different advances, ligatures and ink.
+Qualify per-glyph face identity through wrapping, hits, SVG and
+cross-host previews before admitting the scoped read-only cell and
+single-line control cases. Keep split rows and the Cambria template
+guarded. This checkpoint changes no runtime admission.
+
+The [mixed-face kernel precursor](MIXED-FACE-DESIGN.md#kernel-precursor)
+uses glyph-local slots through the existing shape, wrap, cache and SVG
+paths. The real Book/Bold subset pair tests equal-metric mixed layout,
+single-pen rounding and cluster-safe stops. Keep the source and font
+authority work for the locked control separate; no DOCX guard is relaxed.
+
+The [pinned locked-control increment](MIXED-FACE-DESIGN.md#locked-control-increment)
+on revised #161 `f5c46eb7` gives the Book/Bold subset pair explicit authority
+only in a separate experimental opener for one locked single-line stored
+text control. Keep the entire paragraph read-only and verify preview
+bytes on a neighbor. The old catalog and Cambria template stay guarded;
+no bold cell or ordinary body run is admitted.
 [Direct footnotes (#147)](https://github.com/ReinderVosDeWael/rocx/issues/147)
 are the next page-space reservation milestone. The independent fixture pair
 is schema- and relationship-validated; only the stored note text differs.
@@ -762,6 +803,35 @@ Local verification passed 138 bridge-enabled tests, 258 layout and renderer
 tests, 11 focused Rust 1.88 tests, Clippy, installed CPython 3.15.2 parity
 and 79 Node 26.13.1/Wasm cases. All six fixtures and both ASCII previews
 passed independent Transitional schema and OPC validation.
+
+On base #154 `5401c3a`, the [#45 inherited language checkpoint](CATALOG-LAYOUT-AUDIT.md#named-inherited-language-checkpoint-45)
+passes the exact catalog `w:lang` tuple's active `en-US` to Latin Rustybuzz
+shaping and keys the paragraph shape and wraps by language. It applies only
+to affected printable-ASCII paragraphs in the named sectioned body and
+primary-face stories. The synthetic English `locl` witness changes glyph
+IDs, widths, wraps, hits and header ink; test dormant stories, direct and
+unknown languages, non-ASCII and unsuppressed auto-hyphenation as rejections.
+The five unchanged catalogs now first reject `styles: unsupported w:rFonts
+attribute w:asciiTheme` in the named opener; the sized guard is unchanged.
+Keep theme resolution, exact Cambria resources and metrics, and richer
+story contents separate. No catalog opens and no face substitution is used.
+Local verification passed 139 bridge-enabled core tests, 260 layout and
+renderer tests, 80 Node 26.13.1/Wasm cases, and focused installed CPython
+3.15.2 geometry, diagnostic and exact preview parity. All six fixture
+inputs and the English-default preview passed Transitional schema and OPC
+validation.
+The integration base is revised #157 `e682f717`: keep its uniform implicit
+row splitting and grouped parity report alongside the language witness.
+
+On exact #158 `044eee8`, the [#45 inherited minor-Latin theme checkpoint](CATALOG-LAYOUT-AUDIT.md#named-inherited-minor-latin-theme-checkpoint-45)
+adds the single catalog theme tuple to the named sectioned ASCII profile.
+Use only the main part's relationship-selected literal minor Latin
+family and require matching font bytes at the named slot. The synthetic
+exact-face control qualifies body and primary-face stories; it is not
+Cambria or original-catalog admission. Missing or ambiguous authority,
+unsupported theme declarations, script forcing and literal/theme
+precedence conflicts reject. Keep verified licensed Cambria bytes and
+metrics, script routing, and richer original stories outside this slice.
 
 Forgejo [#13](http://forgejo.home/reinder/rocx/issues/13), on the exact
 `dca9f42` integration base: the untouched single-column export first rejects

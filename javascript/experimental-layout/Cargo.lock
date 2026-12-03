@@ -344,6 +344,7 @@ dependencies = [
  "rocx",
  "rustybuzz",
  "serde",
+ "sha2",
  "unicode-segmentation",
 ]
 

@@ -224,6 +224,13 @@ exposing each fragment's half-open band range. Keep body hit testing
 separate. Mixed repeated headers, vertical merges, and explicit minimum
 row heights are outside the first splitting profile.
 
+The [#50](http://forgejo.home/reinder/rocx/issues/50) omitted-row subset
+uses the same split pagination, not an inferred keep-together flag. Require
+zero vertical cell insets, one effective cell text size, and matching,
+contiguous line positions on each independently wrapped band. Reject rather
+than stretching any cell's line advance or assuming continuation margins.
+Keep selected conditional styles and the existing split combinations guarded.
+
 For [#156](https://github.com/ReinderVosDeWael/rocx/issues/156), direct
 two-level decimal definitions supply `%1.` and `%1.%2.` with fixed
 gutters. Per-instance counters advance in body order; a new parent resets
@@ -255,15 +262,29 @@ The follow-up accepts literal inherited `w:eastAsia` and `w:cs` names along
 with an equal explicit Latin pair, only for affected paragraphs containing
 printable ASCII and ordinary line breaks. No catalog entry is needed for
 those unused slots. Reject non-ASCII text in such paragraphs until routing
-is implemented; keep themes, font hints, direct non-Latin slot declarations,
+is implemented; keep font hints, direct non-Latin slot declarations,
 and forced script modes guarded. Reuse the existing sectioned face opening
 and compare the Writer-derived probe to its Latin-only control.
 
 The named sectioned body and primary-face margin routes may retain a
 well-formed inherited `w:szCs` only with this same printable-ASCII proof.
 Check every referenced story, not just the variants painted at open.
-Continue to reject direct complex-script sizes, `w:lang`, themes, and
-forced script modes; do not apply any complex-script metrics.
+Do not apply any complex-script metrics. On these same printable-ASCII
+paths, admit the exact inherited catalog `w:lang` tuple (`en-US`, `en-US`,
+`ar-SA`), apply the active Latin language at shaping time, and key cached
+shapes and wraps by language. Keep other language declarations, direct
+complex-script sizes and forced script modes guarded. No proofing
+UI or dictionary hyphenation is added.
+
+The guarded minor-Latin theme increment is limited to that same named
+sectioned ASCII path. Read the main part's unique internal theme
+relationship and verify the literal minor Latin typeface against the
+catalog label and supplied index-zero font metadata. Guard direct and
+overlapping literal/theme declarations rather than assuming precedence.
+Keep other theme requests, overrides, embedded fonts, fallback and script
+routing outside this increment. Verify the synthetic exact-face case
+against literal-reference geometry, hits, paint, cache reuse and edit
+bytes; do not count a substitute or synthesized face as Cambria evidence.
 
 For [#169](https://github.com/ReinderVosDeWael/rocx/issues/169), a final
 break-only run after ordinary text sets the existing physical break

@@ -129,6 +129,10 @@ impl LayoutSession {
     /// Read-only header/footer variants use the same effective page selector
     /// as the sized sectioned profile, but must resolve to the primary face
     /// without inherited spacing.
+    /// For printable ASCII, the guarded inherited language tuple applies
+    /// explicit English shaping to both body and margins.
+    /// The guarded inherited minor-Latin theme tuple requires an exact
+    /// family match in the supplied static regular face's bytes.
     pub fn open_direct_font_section_pages(
         &mut self,
         bytes: &[u8],
@@ -158,7 +162,12 @@ impl LayoutSession {
             even_page_stories,
             ..
         } = crate::import::section_direct_font_flow(
-            &source, self.size, primary, alternate, sectioned,
+            &source,
+            self.size,
+            primary,
+            alternate,
+            self.theme_verified_slots(),
+            sectioned,
         )?;
         let geometry = Arc::new(if sectioned {
             let stories = self.prepare_page_stories(
@@ -191,6 +200,31 @@ impl LayoutSession {
             },
             spec,
         ))
+    }
+
+    /// Open a one-section DOCX with one locked single-line inline plain-text
+    /// control. Only its cached run may select bold. The entire control
+    /// paragraph is selectable but read-only. Requires `with_weight_pair`.
+    pub fn open_weight_pair_section_pages(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<SectionedPages, String> {
+        if self.weight_pair_bold.is_none() {
+            return Err("locked control opening requires the pinned weight-pair session".into());
+        }
+        let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
+        let flow = layout_bridge::resolve_locked_weight_control_flow(&source)
+            .map_err(|e| e.to_string())?;
+        let page = crate::import::locked_weight_page(&source)?;
+        let geometry = Arc::new(self.layout_locked_weight_control(&flow, page)?);
+        Ok(SectionedPages(BoundPages {
+            source,
+            geometry,
+            field_paragraphs: Vec::new(),
+            control_paragraphs: vec![flow.control_paragraph],
+            revision_paragraphs: Vec::new(),
+            page_break_paragraphs: Vec::new(),
+        }))
     }
 
     fn open_profile(&mut self, bytes: &[u8], sized: bool) -> Result<OpenedPages, String> {

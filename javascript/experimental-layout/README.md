@@ -151,16 +151,24 @@ For direct face selection, create a session with
 alternateName, alternateBytes, fontSize)` and call `openDirectFontPages(bytes)`.
 Each paragraph uses one of the supplied faces. `geometry.paragraphFontSlot`
 returns its slot (`0` for primary, `1` for alternate). Glyph IDs are face
-local: index outlines by `(slot, glyph ID)` and scale using that face's
-units per em. Existing page buffers are unchanged. This single-section
+local: use the packed `glyphSlots` array (one slot per glyph), index
+outlines by `(slot, glyph ID)`, and scale using that face's units per em.
+The existing packed record strides are unchanged. This single-section
 profile resolves validated document defaults, paragraph style ancestors,
 and direct run overrides. It does not do fallback, theme resolution, or
 mixed-face lines.
 
+For the separate locked control profile, call `withWeightPair(book, bold)`
+with the exact fixture font pair and `openWeightPairSectionPages(docx)`.
+Only the control's stored text can select bold; its whole paragraph is
+read-only. The names in Rust and Python are `with_weight_pair` and
+`open_weight_pair_section_pages`. See the
+[shared profile requirements](../../crates/rocx-layout/README.md#pinned-locked-control-profile).
+
 With the same named session, `openDirectFontSectionPages(bytes)` resolves
 ordinary body paragraphs across single-column `NextPage` sections. It
-returns the sectioned handle below; use both `pageMetrics` and
-`paragraphFontSlot` for body text. Its read-only `pageStory` header and footer
+returns the sectioned handle below; use `pageMetrics` for the sheet extent
+and `glyphSlots` for body ink. Its read-only `pageStory` header and footer
 layers use only the primary face, including for empty paragraphs. They use
 the same first/even/default selector as `openSizedSectionPages`. The named
 profile still rejects tables, lists, rich inlines and odd/even section starts.
@@ -169,7 +177,15 @@ face.
 The sectioned opening alone allows explicit inherited East Asian and
 complex-script font names alongside the equal Latin pair for paragraphs
 with printable ASCII text and ordinary line breaks. It never selects or
-loads those other slots. Theme names, hints, and script routing stay guarded.
+loads those other slots. Font hints and script routing stay guarded.
+The one [guarded inherited language tuple](../../crates/rocx-layout/README.md)
+passes active `en-US` to shaping and can affect wrapping in the body and
+margin stories; it does not enable spell checking or dictionary hyphenation.
+The same opening accepts one inherited minor-Latin theme tuple for
+printable ASCII. It requires a relationship-selected literal family and
+matching family metadata in the supplied face bytes. The shared
+[named sectioned profile](../../crates/rocx-layout/README.md) defines the
+exact tuple and guards; there is no fallback.
 
 For a guarded DOCX with `NextPage` sections, `openSizedSectionPages(bytes)`
 returns a source-bound handle without a document-wide `spec`. Query

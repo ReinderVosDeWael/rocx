@@ -7,6 +7,9 @@ use rocx_layout::{
 };
 use serde_json::{Value, json};
 
+#[path = "../../../crates/rocx-layout/examples/locked_weight_control/oracle.rs"]
+mod locked_weight_control;
+
 fn main() {
     let font_path = std::env::args_os().nth(1).expect("expected font path");
     let font = std::fs::read(font_path).expect("read font");
@@ -155,6 +158,7 @@ fn main() {
     );
     let table_look = table_look_fixture(font.clone(), font_size);
     let table_margins = table_margins_fixture(font.clone(), font_size);
+    let default_row_split = default_row_split_fixture(font.clone(), font_size);
     let vertical_table = table_fixture(
         font.clone(),
         font_size,
@@ -425,6 +429,8 @@ fn main() {
         .as_slice(),
     ]
     .map(|input| named_story_fixture(font.clone(), font_size, input, 8));
+    let named_language = named_language_fixture(font_size);
+    let named_theme = named_theme_fixture(font_size);
     let inline_break = trailing_page_break_fixture(font.clone(), font_size);
     let justification = justification_fixture(font.clone(), font_size);
     let borders = {
@@ -484,8 +490,8 @@ fn main() {
     let break_export = breaks
         .preview_insert(1, first_after_break.x, first_after_break.top, "X")
         .unwrap();
-    println!(
-        "{}",
+    // Keep the report flat while bounding the expansion depth of each json! group.
+    let groups = [
         json!({
             "fontSize": font_size, "width": width, "linesPerPage": lines_per_page,
             "revisions": revisions, "physical": physical,
@@ -513,11 +519,14 @@ fn main() {
             "tableHeaders": table_headers,
             "tableLook": table_look,
             "tableMargins": table_margins,
+            "defaultRowSplit": default_row_split,
             "verticalTable": vertical_table,
             "minTableRow": min_table_row,
             "exactTableRow": exact_table_row,
             "alignedTable": aligned_table,
             "fragmentedTable": fragmented_table,
+        }),
+        json!({
             "colors": colors,
             "hyperlinks": hyperlinks,
             "bookmarks": bookmarks,
@@ -538,6 +547,7 @@ fn main() {
             "metadataPageError": metadata_page_error,
             "finalText": final_text,
             "controls": controls,
+            "lockedWeight": locked_weight_control::report(),
             "dropdowns": dropdowns,
             "multilineControls": multiline_controls,
             "notes": notes,
@@ -547,6 +557,8 @@ fn main() {
             "letters": letters,
             "bullets": bullets,
             "nestedLists": nested_lists,
+        }),
+        json!({
             "writerCorpus": writer_corpus,
             "writerInheritedFonts": writer_inherited_fonts,
             "ellipseDiagnostic": ellipse_diagnostic,
@@ -557,6 +569,8 @@ fn main() {
             "namedSpacing": named_spacing,
             "namedSpacingControl": named_spacing_control,
             "namedScriptSizes": named_script_sizes,
+            "namedLanguage": named_language,
+            "namedTheme": named_theme,
             "inlineBreak": inline_break,
             "justification": justification,
             "keepNext": keep_next,
@@ -566,8 +580,19 @@ fn main() {
             "formatted": {"spec": page_spec(formatted.spec()), "snapshot": physical_result(formatted.geometry())},
             "indented": {"spec": page_spec(indented.spec()), "snapshot":physical_result(indented.geometry())},
             "navigation": vertical_fixture(&mut session),
-        })
-    );
+        }),
+    ];
+    let mut report = serde_json::Map::new();
+    for group in groups {
+        let Value::Object(group) = group else {
+            unreachable!("fixture report groups are JSON objects")
+        };
+        for (key, value) in group {
+            assert!(!report.contains_key(&key), "duplicate fixture key: {key}");
+            report.insert(key, value);
+        }
+    }
+    println!("{}", Value::Object(report));
 }
 
 fn footnote_fixture(font: Vec<u8>, font_size: i32) -> Value {
@@ -1168,6 +1193,30 @@ fn table_margins_fixture(font: Vec<u8>, font_size: i32) -> Value {
     )
 }
 
+fn default_row_split_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    macro_rules! input {
+        ($variant:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-default-row-split-",
+                $variant,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let accepted = [
+        input!("split-direct"),
+        input!("implicit-direct"),
+        input!("implicit"),
+        input!("inert-look"),
+    ]
+    .map(|docx| table_revision(&mut session, docx));
+    let rejected = [input!("mixed-implicit"), input!("conditional")]
+        .map(|docx| session.open_sized_section_pages(docx).err().unwrap());
+    json!({"accepted": accepted, "rejected": rejected})
+}
+
 fn keep_next_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let input =
         include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-keep-next.docx");
@@ -1538,6 +1587,91 @@ fn named_story_fixture(font: Vec<u8>, font_size: i32, input: &[u8], edit: usize)
             offset: 2,
         },
     )
+}
+
+fn named_language_fixture(font_size: i32) -> [Value; 4] {
+    let control = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-named-language-control.docx"
+    );
+    let mut session = LayoutSession::with_direct_fonts(
+        "Layout Primary".into(),
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/EnglishWitness.ttf").to_vec(),
+        "Layout Alternate".into(),
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf").to_vec(),
+        font_size,
+    )
+    .unwrap();
+    [
+        control.as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-language-defaults.docx"
+        ),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-named-language-style.docx"
+        ),
+        control,
+    ]
+    .map(|input| {
+        let opened = session.open_direct_font_section_pages(input).unwrap();
+        story_result(
+            &session,
+            &opened,
+            TextPoint {
+                paragraph: 0,
+                offset: 2,
+            },
+        )
+    })
+}
+
+fn named_theme_fixture(font_size: i32) -> Value {
+    macro_rules! theme {
+        ($name:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-named-theme-",
+                $name,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::with_direct_fonts(
+        "Layout English Witness".into(),
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/EnglishWitness.ttf").to_vec(),
+        "Layout Alternate".into(),
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/NotoSans-subset.ttf").to_vec(),
+        font_size,
+    )
+    .unwrap();
+    let opened = [
+        theme!("literal"),
+        theme!("defaults"),
+        theme!("style"),
+        theme!("defaults"),
+    ]
+    .map(|input| {
+        let source = session.open_direct_font_section_pages(input).unwrap();
+        story_result(
+            &session,
+            &source,
+            TextPoint {
+                paragraph: 0,
+                offset: 2,
+            },
+        )
+    });
+    let rejected = [
+        ("missing", theme!("missing")),
+        ("unsupported", theme!("unsupported")),
+        ("dormant-script", theme!("dormant-script")),
+    ]
+    .map(|(variant, input)| {
+        (
+            variant,
+            session.open_direct_font_section_pages(input).err().unwrap(),
+        )
+    });
+    json!({ "opened": opened, "rejected": rejected })
 }
 
 fn story_result(session: &LayoutSession, source: &SectionedPages, edit: TextPoint) -> Value {

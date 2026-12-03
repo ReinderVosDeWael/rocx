@@ -7,6 +7,38 @@ use super::{
 use crate::xml::Content;
 
 pub(super) fn verify_shape(control: &Node) -> Check {
+    let (_, payload, dropdown, multiline) = properties(control)?;
+    if multiline {
+        return verify_multiline_text(payload);
+    }
+    stored_fields::verify_plain_text(payload)?;
+    if stored_fields::text_parts(payload).any(|part| part.chars().any(char::is_control)) {
+        return Err("unsupported control character in stored inline text".into());
+    }
+    if let Some(list) = dropdown {
+        verify_selection(list, payload)?;
+    }
+    Ok(())
+}
+
+pub(super) fn locked_single_line_cache(control: &Node) -> Result<&Node, String> {
+    let (props, payload, dropdown, multiline) = properties(control)?;
+    if dropdown.is_some()
+        || multiline
+        || !props
+            .child("w:lock")
+            .is_some_and(|lock| lock.get("w:val") == Some("sdtLocked"))
+    {
+        return Err("expected an sdtLocked single-line plain-text control".into());
+    }
+    let mut runs = payload.elements();
+    match (runs.next(), runs.next()) {
+        (Some(run), None) if run.name == "w:r" => Ok(run),
+        _ => Err("expected one cached text run".into()),
+    }
+}
+
+fn properties(control: &Node) -> Result<(&Node, &Node, Option<&Node>, bool), String> {
     attrs(control, &[])?;
     content(control, Children::Elements)?;
     let mut children = control.elements();
@@ -69,17 +101,7 @@ pub(super) fn verify_shape(control: &Node) -> Check {
     }
     attrs(payload, &[])?;
     content(payload, Children::Elements)?;
-    if multiline {
-        return verify_multiline_text(payload);
-    }
-    stored_fields::verify_plain_text(payload)?;
-    if stored_fields::text_parts(payload).any(|part| part.chars().any(char::is_control)) {
-        return Err("unsupported control character in stored inline text".into());
-    }
-    if let Some(list) = dropdown {
-        verify_selection(list, payload)?;
-    }
-    Ok(())
+    Ok((props, payload, dropdown, multiline))
 }
 
 fn verify_multiline_text(payload: &Node) -> Check {

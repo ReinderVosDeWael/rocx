@@ -24,6 +24,7 @@ mod hyperlinks;
 mod inline_controls;
 mod inline_images;
 mod inline_page_breaks;
+mod locked_weight_control;
 mod numbering;
 mod page_borders;
 mod sectioned;
@@ -31,6 +32,7 @@ mod spacing;
 mod stored_fields;
 mod stories;
 mod tables;
+mod theme;
 
 pub use bookmarks::ResolvedBodyBookmark;
 pub use direct_faces::{
@@ -40,6 +42,9 @@ pub use direct_faces::{
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::{ResolvedBodyHyperlink, ResolvedHyperlinkTarget};
 pub use inline_images::{ImageFormat, ResolvedBodyImage};
+pub use locked_weight_control::{
+    LOCKED_CONTROL_FAMILY, ResolvedLockedWeightFlow, resolve_locked_weight_control_flow,
+};
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
 pub use spacing::{ResolvedLineSpacing, ResolvedParagraphSpacing};
 pub use stored_fields::{ResolvedStoredInline, StoredInlineKind};
@@ -49,7 +54,7 @@ pub use stories::{
 };
 pub use tables::{
     FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
-    fixed_grid_tables, resolve_sectioned_table_flow,
+    TableRowSplit, fixed_grid_tables, resolve_sectioned_table_flow,
 };
 
 const IGNORABLE: &str = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable";
@@ -67,6 +72,7 @@ enum Profile {
     StoryPaint,
     StoryPrimaryFace,
     CellFontSizes,
+    LockedWeightControl,
 }
 
 impl Profile {
@@ -123,11 +129,19 @@ impl Profile {
     }
 }
 
-/// Effective sizes of eligible runs in paragraph order, in 1/64 point.
+/// Active inherited Latin language in the guarded named-face profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LatinLanguage {
+    EnUs,
+}
+
+/// Effective sizes of eligible runs in paragraph order, in 1/64 point,
+/// and the paragraph-wide shaping language when explicitly resolved.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedParagraphSizes {
     pub default_size: i32,
     pub run_sizes: Vec<i32>,
+    pub language: Option<LatinLanguage>,
 }
 
 /// Check direct layout markup and resolve the guarded Latin font-size cascade.
@@ -200,7 +214,7 @@ fn size_resolver<'a>(
     profile: Profile,
 ) -> Result<SizeResolver<'a>> {
     let resolver = SizeResolver::new(styles, baseline, profile)?;
-    if profile.allows_sections()
+    if (profile.allows_sections() || matches!(profile, Profile::LockedWeightControl))
         && let Some((path, settings)) = Part::Settings.load(&doc.package, &doc.main)?
     {
         let check = || -> Check {
@@ -395,6 +409,9 @@ const PARAGRAPH_IDS: &[&str] = &[
 fn paragraph(node: &Node, profile: Profile) -> Check {
     attrs(node, PARAGRAPH_IDS)?;
     content(node, Children::Elements)?;
+    if matches!(profile, Profile::LockedWeightControl) {
+        return locked_weight_control::verify_paragraph(node);
+    }
     let mut children = node.elements().peekable();
     let mut justified = false;
     if children.peek().is_some_and(|p| p.name == "w:pPr") {
@@ -975,7 +992,11 @@ fn direct_section_properties(body: &Node) -> impl Iterator<Item = &Node> {
 mod tests {
     use super::*;
 
-    fn hyphenation_document(body: &str, styles: &str, settings: &str) -> ImportedDocument {
+    pub(super) fn hyphenation_document(
+        body: &str,
+        styles: &str,
+        settings: &str,
+    ) -> ImportedDocument {
         let mut package = ImportedDocument::open(include_bytes!("../../assets/default.docx"))
             .unwrap()
             .package;

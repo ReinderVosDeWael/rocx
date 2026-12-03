@@ -198,7 +198,28 @@ async function witness(name, geometry, page, metrics, svg) {
     return "blank";
   }
   check(count(dark) > 0, "unexpected empty sheet");
-  if (Object.hasOwn(tableScenes, name)) {
+  if (name.startsWith("locked-weight-")) {
+    if (page !== 0) return "plain-body";
+    const isBold = name.endsWith("-bold") || name.endsWith("-narrow");
+    equal(svg.includes('href="#f1g34"'), isBold, "cache A slot");
+    equal(svg.includes('href="#f1g326"'), isBold, "cache ligature slot");
+    check(!/<a\b|selection|caret|sdt|content-control/.test(svg), "control interaction leaked into paint");
+    const point = offset => ({ paragraph: 0, offset });
+    const a = geometry.caretBox(point(4), "downstream");
+    const next = geometry.caretBox(point(5), "downstream");
+    equal(geometry.hitPosition(a.page, a.x, a.top).point, point(4), "cached A source hit");
+    check(count(dark, [pt(a.x), pt(a.top), pt(next.x), pt(a.bottom)]) > 0, "missing decoded cache A");
+    if (name.endsWith("-bold")) {
+      const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+      const path = slot => doc.querySelector(`path[id="f${slot}g34"]`)?.getAttribute("d");
+      check(path(0) && path(1) && path(0) !== path(1), "numeric glyph-ID collision lost outline identity");
+      const plain = geometry.caretBox({ paragraph: 1, offset: 0 }, "downstream");
+      const end = geometry.caretBox({ paragraph: 1, offset: 1 }, "downstream");
+      check(count(dark, [pt(plain.x), pt(plain.top), pt(end.x), pt(plain.bottom)]) > 0,
+        "missing decoded regular A");
+    }
+    return name;
+  } else if (Object.hasOwn(tableScenes, name)) {
     return tableWitness(name, geometry, page, image);
   } else if (name === "default-page-stories" || name === "colored-page-stories") {
     return storyWitness(name, geometry, page, metrics, image);
@@ -298,13 +319,19 @@ window.rendererQualification = (async () => {
   const font = new Uint8Array(await (await fetchFile("font.ttf")).arrayBuffer());
   const reports = await (await fetchFile("native.json")).json();
   const session = new ExperimentalLayoutSession(font, 768);
+  const weightPair = ExperimentalLayoutSession.withWeightPair(
+    font, new Uint8Array(await (await fetchFile("bold.ttf")).arrayBuffer()),
+  );
   const foreign = new ExperimentalLayoutSession(font, 768);
   let painted = 0, rasters = 0, errors = 0;
   const witnesses = new Set();
   const originalLinkInk = [];
   try {
     for (const ref of reports) {
-      const source = session.openSizedSectionPages(new Uint8Array(await (await fetchFile(ref.file)).arrayBuffer()));
+      const locked = ref.file.startsWith("physical-locked-weight-");
+      const engine = locked ? weightPair : session;
+      const bytes = new Uint8Array(await (await fetchFile(ref.file)).arrayBuffer());
+      const source = locked ? engine.openWeightPairSectionPages(bytes) : engine.openSizedSectionPages(bytes);
       const geometry = source.geometry();
       const name = ref.file.replace(/^physical-/, "").replace(/\.docx$/, "");
       try {
@@ -320,7 +347,7 @@ window.rendererQualification = (async () => {
           equal(geometry.caretBox({ paragraph: 1, offset: 0 }, "downstream"), undefined,
             "table slot leaked a body caret");
         }
-        equal(diagnostic(() => session.paintPageSvg(geometry, geometry.pageCount)), ref.outOfRange, `${name}: range`);
+        equal(diagnostic(() => engine.paintPageSvg(geometry, geometry.pageCount)), ref.outOfRange, `${name}: range`);
         equal(diagnostic(() => foreign.paintPageSvg(geometry, 0)), ref.foreign, `${name}: ownership`);
         equal([ref.outOfRange.name, ref.foreign.name], ["PageOutOfRange", "ForeignSnapshot"], "error categories");
         errors += 2;
@@ -341,7 +368,7 @@ window.rendererQualification = (async () => {
             equal(geometry.pageTableRows(page), expected.tableRows, "table fragment and cell geometry");
             equal(geometry.pageLinks(page), expected.links, "page link metadata");
             equal(geometry.isParityBlank(page), expected.parityBlank, "parity");
-            const svg = session.paintPageSvg(geometry, page);
+            const svg = engine.paintPageSvg(geometry, page);
             // Exact JS string equality is byte equality for this UTF-8 SVG.
             equal(svg, expected.paint.svg, "native SVG parity");
             if (name === "direct-hyperlink") originalLinkInk[page] = svg;
@@ -358,7 +385,7 @@ window.rendererQualification = (async () => {
         }
         // Rejection before or between paints may not poison the session.
         const retry = ref.pages.findIndex(page => page.paint.svg !== undefined);
-        if (retry !== -1) equal(session.paintPageSvg(geometry, retry), ref.pages[retry].paint.svg, `${name}: retry`);
+        if (retry !== -1) equal(engine.paintPageSvg(geometry, retry), ref.pages[retry].paint.svg, `${name}: retry`);
       } finally {
         geometry.free();
         source.free();
@@ -366,11 +393,13 @@ window.rendererQualification = (async () => {
     }
   } finally {
     foreign.free();
+    weightPair.free();
     session.free();
   }
   for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg",
     "default-page-stories", "colored-page-stories", "decimal-lists",
-    "direct-hyperlink", "direct-hyperlink-alternate", ...Object.keys(tableScenes)]) {
+    "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
+    "locked-weight-bold", "locked-weight-narrow", ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);
   }
   return { fixtures: reports.length, painted, rasters, diagnostics: errors };

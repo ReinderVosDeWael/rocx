@@ -157,11 +157,12 @@ impl LayoutSession {
                     return Err(location("too many physical story parts".into()));
                 }
                 let primary = if named_faces {
-                    Some(
+                    Some((
                         self.direct_font_names()
                             .ok_or("missing named story catalog")?
                             .0,
-                    )
+                        self.theme_verified_slots()[0],
+                    ))
                 } else {
                     None
                 };
@@ -241,13 +242,13 @@ fn project_story(
     doc: &ImportedDocument,
     story: &ImportedStory,
     baseline: i32,
-    primary_name: Option<&str>,
+    primary: Option<(&str, bool)>,
 ) -> Result<StoryContent, String> {
     if story.blocks.len() > 64 {
         return Err("too many story blocks".into());
     }
-    let resolved = match primary_name {
-        Some(primary) => resolve_primary_face_story_paragraphs(doc, story, baseline, primary),
+    let resolved = match primary {
+        Some((name, _)) => resolve_primary_face_story_paragraphs(doc, story, baseline, name),
         None => resolve_story_paragraphs(doc, story, baseline),
     }
     .map_err(|error| error.to_string())?;
@@ -261,6 +262,13 @@ fn project_story(
     let mut byte_count = 0;
     let mut run_count = 0;
     for (index, (block, paragraph)) in story.blocks.iter().zip(&resolved).enumerate() {
+        if let Some((name, false)) = primary
+            && paragraph.theme_face
+        {
+            return Err(format!(
+                "story block {index}: supplied font bytes do not verify theme family {name:?}"
+            ));
+        }
         if !matches!(block, ImportedStoryBlock::Paragraph(_)) {
             return Err(format!("story block {index}: expected a paragraph"));
         }

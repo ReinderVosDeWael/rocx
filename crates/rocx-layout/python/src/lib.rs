@@ -121,6 +121,14 @@ impl Session {
         .map_err(PyValueError::new_err)
     }
 
+    /// Create a 12 pt session from the exact pinned Book/Bold subsets.
+    #[staticmethod]
+    fn with_weight_pair(book: Vec<u8>, bold: Vec<u8>) -> PyResult<Self> {
+        LayoutSession::with_weight_pair(book, bold)
+            .map(Self)
+            .map_err(PyValueError::new_err)
+    }
+
     #[getter]
     fn cache_stats(&self) -> crate::CacheStats {
         self.0.cache_stats().into()
@@ -185,9 +193,19 @@ impl Session {
     /// Open ordinary body paragraphs across NextPage sections with the session's named faces.
     /// Guarded inherited spacing applies only to the body.
     /// Read-only header/footer variants must resolve to the primary face.
+    /// The guarded inherited language tuple applies English shaping to printable ASCII.
+    /// The inherited minor-Latin theme tuple requires exact supplied face metadata.
     fn open_direct_font_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
         self.0
             .open_direct_font_section_pages(docx)
+            .map(Mutex::new)
+            .map(Sectioned)
+            .map_err(PyValueError::new_err)
+    }
+    /// Display stored inline control text without enabling control edits.
+    fn open_weight_pair_section_pages(&mut self, docx: &[u8]) -> PyResult<Sectioned> {
+        self.0
+            .open_weight_pair_section_pages(docx)
             .map(Mutex::new)
             .map(Sectioned)
             .map_err(PyValueError::new_err)
@@ -402,8 +420,8 @@ impl Physical {
         self.0.rows.len()
     }
 
-    /// Face slot of a zero-based body paragraph. Legacy paragraphs use slot 0;
-    /// tables and out-of-range indices return None.
+    /// Face slot of a homogeneous body paragraph. Legacy text uses slot 0;
+    /// mixed paragraphs, tables and out-of-range indices return None.
     fn paragraph_font_slot(&self, paragraph: usize) -> Option<u8> {
         self.0.paragraph_font_slot(paragraph)
     }
@@ -417,7 +435,7 @@ impl Physical {
         self.0.is_parity_blank(index)
     }
 
-    /// Page rows paired with line geometry, including line and glyph sizes in 1/64 pt.
+    /// Page rows paired with line geometry, including sizes in 1/64 pt and glyph font slots.
     fn page_json(&self, index: usize) -> PyResult<String> {
         let rows = self
             .0

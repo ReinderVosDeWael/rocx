@@ -28,8 +28,10 @@ FONTS = {
     W + "eastAsiaTheme": "minorEastAsia",
     W + "cstheme": "minorBidi",
 }
+LANGUAGE = {"val": "en-US", "eastAsia": "en-US", "bidi": "ar-SA"}
 SIZED_ERROR = "styles: unsupported inherited run property w:rFonts"
-NAMED_ERROR = "styles: unsupported inherited run property w:lang"
+NAMED_ERROR = 'body block 0: unknown theme font "Cambria"'
+RELABELED_ERROR = 'body block 0: supplied font bytes do not verify theme family "Cambria"'
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -60,9 +62,8 @@ def inspect(path):
             assert props.find(W + "rFonts").attrib == FONTS
             assert props.find(W + "sz").get(W + "val") == "22"
             assert props.find(W + "szCs").get(W + "val") == "22"
-            assert props.find(W + "lang").attrib == {
-                W + "val": "en-US", W + "eastAsia": "en-US", W + "bidi": "ar-SA",
-            }
+            (language,) = props.findall(W + "lang")
+            assert language.attrib == {W + key: value for key, value in LANGUAGE.items()}
         spacing = styles.find(f"./{W}docDefaults/{W}pPrDefault/{W}pPr/{W}spacing")
         assert spacing.attrib == {W + "after": "200", W + "line": "276", W + "lineRule": "auto"}
         by_style = {style.get(W + "styleId"): style for style in styles.findall(W + "style")}
@@ -87,6 +88,8 @@ def inspect(path):
         assert settings.find(W + "themeFontLang").attrib == {
             W + "val": "en-US", W + "eastAsia": "ja-JP",
         }
+        for tag in ("autoHyphenation", "noLineBreaksAfter", "noLineBreaksBefore", "strictFirstAndLastChars"):
+            assert settings.find(W + tag) is None, tag
 
         main = xml("word/document.xml")
         sections = []
@@ -107,7 +110,11 @@ def inspect(path):
         }
         for part in sorted({"word/document.xml", *(p for refs in sections for p in refs.values())}):
             root = xml(part)
-            for tag in ("rFonts", "rStyle", "rtl", "bidi", "cs", "sym"):
+            for tag in (
+                "rFonts", "rStyle", "lang", "rtl", "bidi", "cs", "sym", "softHyphen",
+                "noBreakHyphen", "kinsoku", "wordWrap", "overflowPunct", "topLinePunct",
+                "autoSpaceDE", "autoSpaceDN",
+            ):
                 assert next(root.iter(W + tag), None) is None, (part, tag)
             for paragraph in root.iter(W + "p"):
                 text = "".join(t.text or "" for t in paragraph.iter(W + "t"))
@@ -120,6 +127,7 @@ def inspect(path):
         return {
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "styles_part": styles_part,
+            "inherited_language": LANGUAGE,
             "theme_part": theme_part,
             "minor_latin": "Cambria",
             "authored_story_references": sections,
@@ -147,10 +155,18 @@ def main():
             args.example_dir / "direct_font_pages", primary, alternate, path,
             "--writer-sectioned-diagnostic",
         ]))
+        relabeled = json.loads(subprocess.check_output([
+            args.example_dir / "direct_font_pages", primary, alternate, path,
+            "--writer-sectioned-diagnostic", "--primary-family", "Cambria",
+        ]))
         assert result["artifact"] == str(path)
         assert result["status"] == "rejected" and result["diagnostic"] == SIZED_ERROR
         assert named == NAMED_ERROR
-        report[name] = {**details, "sized": result["diagnostic"], "named": named}
+        assert relabeled == RELABELED_ERROR
+        report[name] = {
+            **details, "sized": result["diagnostic"], "named": named,
+            "named_with_relabeled_bytes": relabeled,
+        }
     if args.wasm_glue:
         check_consumers(args.wasm_glue, primary, alternate, artifacts)
         report = {"hosts": ["native Rust", "installed Python", "Node/Wasm"], "variants": report}

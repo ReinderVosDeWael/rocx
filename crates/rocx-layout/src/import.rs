@@ -32,6 +32,7 @@ enum Profile<'a> {
         baseline: i32,
         primary: &'a str,
         alternate: &'a str,
+        theme_verified: [bool; 2],
         sectioned: bool,
     },
     Sectioned(i32),
@@ -105,6 +106,22 @@ pub fn plain_section(doc: &ImportedDocument) -> Result<(Vec<String>, PageSpec), 
     Ok((projection.text, projection.page))
 }
 
+pub(crate) fn locked_weight_page(doc: &ImportedDocument) -> Result<PageSpec, String> {
+    let sections = doc.sections().map_err(|e| e.to_string())?;
+    let [section] = sections.as_slice() else {
+        return Err("expected exactly one section".into());
+    };
+    section_start(section, 0, false)?;
+    if !doc
+        .stories()
+        .map_err(|e| format!("section 0: {e}"))?
+        .is_empty()
+    {
+        return Err("section 0: unsupported margin stories in locked control profile".into());
+    }
+    page_spec(section, 0, false)
+}
+
 /// The bound DOCX profile adds direct `left`, `center`, and `right` alignment
 /// and direct `before`/`after` spacing in nonnegative twips. It also accepts
 /// nonnegative `left`/`right` indents and either `firstLine` or `hanging`.
@@ -133,6 +150,7 @@ pub(crate) fn section_direct_font_flow(
     baseline: i32,
     primary_name: &str,
     alternate_name: &str,
+    theme_verified: [bool; 2],
     sectioned: bool,
 ) -> Result<Projection, String> {
     project_section(
@@ -141,6 +159,7 @@ pub(crate) fn section_direct_font_flow(
             baseline,
             primary: primary_name,
             alternate: alternate_name,
+            theme_verified,
             sectioned,
         },
     )
@@ -300,6 +319,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             let resolved = if let Profile::DirectFaces {
                 primary,
                 alternate,
+                theme_verified,
                 sectioned,
                 ..
             } = profile
@@ -317,15 +337,23 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     .into_iter()
                     .enumerate()
                     .map(|(index, resolved)| {
-                        face_slots.push(match resolved.face.as_deref() {
+                        let slot = match resolved.face.as_deref() {
                             None => 0,
                             Some(name) if name == alternate => 1,
                             Some(name) => {
+                                let source = if resolved.theme_face { "theme" } else { "direct" };
                                 return Err(format!(
-                                    "body block {index}: unknown direct font {name:?}"
+                                    "body block {index}: unknown {source} font {name:?}"
                                 ));
                             }
-                        });
+                        };
+                        if resolved.theme_face && !theme_verified[usize::from(slot)] {
+                            let name = resolved.face.as_deref().unwrap_or(primary);
+                            return Err(format!(
+                                "body block {index}: supplied font bytes do not verify theme family {name:?}"
+                            ));
+                        }
+                        face_slots.push(slot);
                         direct_run_fonts.push(resolved.run_fonts);
                         spacing.push(resolved.spacing);
                         if let Some(inline) = resolved.trailing_page_break {
@@ -460,10 +488,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 underlines.push(Vec::new());
                 tab_stops.push(Vec::new());
                 links.push(Vec::new());
-                sizes.push(ParagraphSize {
-                    default: baseline,
-                    spans: Vec::new(),
-                });
+                sizes.push(ParagraphSize::uniform(baseline));
                 draft_sizes.push(baseline);
                 styles.push(FlowStyle::default());
                 continue;
@@ -513,10 +538,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             underlines.push(Vec::new());
             tab_stops.push(Vec::new());
             links.push(Vec::new());
-            sizes.push(ParagraphSize {
-                default: baseline,
-                spans: Vec::new(),
-            });
+            sizes.push(ParagraphSize::uniform(baseline));
             draft_sizes.push(baseline);
             styles.push(FlowStyle::default());
             continue;
@@ -599,6 +621,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             ordinary_metrics = ResolvedParagraphSizes {
                 default_size: sizes.default_size,
                 run_sizes: sizes.run_sizes[..break_index].to_vec(),
+                language: sizes.language,
             };
             paragraph_metrics = Some(&ordinary_metrics);
             text
@@ -885,7 +908,7 @@ fn project_table(
     ];
     if table.children.len() != rows.len()
         || rows.len() != row_spans.len()
-        || rows.len() != geometry.row_splittable.len()
+        || rows.len() != geometry.row_split.len()
     {
         return Err("raw and typed table row counts differ".into());
     }
@@ -941,6 +964,10 @@ fn project_table(
                     Ok(CellInput {
                         text,
                         size: size.ok_or_else(|| context("missing resolved cell size".into()))?,
+                        has_other_run_sizes: metrics
+                            .run_sizes
+                            .iter()
+                            .any(|&size| size != metrics.default_size),
                         width,
                         row_span,
                     })
@@ -973,7 +1000,7 @@ fn project_table(
                     .transpose()
             })
             .collect::<Result<_, _>>()?,
-        row_splittable: geometry.row_splittable,
+        row_split: geometry.row_split,
         margins,
         rows,
     })
@@ -1725,6 +1752,7 @@ fn project_body_runs(
         ParagraphSize {
             default: metrics.default_size,
             spans,
+            language: metrics.language,
         }
     });
     Ok((text, size))
@@ -2075,7 +2103,10 @@ mod tests {
         };
         assert_eq!(table.body_index, 1);
         assert_eq!(table.width, 5120);
-        assert_eq!(table.row_splittable, [false, false]);
+        assert_eq!(
+            table.row_split,
+            [crate::table_layout::TableRowSplit::Keep; 2]
+        );
         assert_eq!(table.rows[0][0].width, 2560);
         assert_eq!(table.margins, [128; 4]);
         assert_eq!(table.rows[0][0].text, "Alpha Delta");

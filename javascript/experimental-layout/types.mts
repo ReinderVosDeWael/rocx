@@ -26,6 +26,12 @@ import init, {
 await init();
 const session = new ExperimentalLayoutSession(new Uint8Array(), 768);
 const bounded = ExperimentalLayoutSession.withCacheBudget(new Uint8Array(), 768, 4096);
+const weighted = ExperimentalLayoutSession.withWeightPair(new Uint8Array(), new Uint8Array());
+const locked: ExperimentalSectionedPages = weighted.openWeightPairSectionPages(new Uint8Array());
+locked.free();
+weighted.free();
+// @ts-expect-error The second pinned font is required, rather than a name or fallback.
+ExperimentalLayoutSession.withWeightPair(new Uint8Array());
 const cacheCharge: number = bounded.cacheStats.estimatedBytes;
 bounded.clearCaches();
 bounded.free();
@@ -37,7 +43,8 @@ const shapedHits: number = snapshot.reuse.shapedHits;
 const page = snapshot.page(0);
 if (page) {
   const transfer: Transferable[] = [
-    page.lines.buffer, page.glyphs.buffer, page.glyphSizes.buffer, page.carets.buffer,
+    page.lines.buffer, page.glyphs.buffer, page.glyphSizes.buffer, page.glyphSlots.buffer,
+    page.carets.buffer,
   ];
   void transfer;
 }
@@ -62,7 +69,8 @@ const physicalPage = physical.page(0);
 if (physicalPage) {
   const rows: Int32Array<ArrayBuffer> = physicalPage.rows;
   const sizes: Int32Array<ArrayBuffer> = physicalPage.glyphSizes;
-  const transfer: Transferable[] = [rows.buffer, physicalPage.glyphs.buffer, sizes.buffer];
+  const slots: Uint8Array<ArrayBuffer> = physicalPage.glyphSlots;
+  const transfer: Transferable[] = [rows.buffer, physicalPage.glyphs.buffer, sizes.buffer, slots.buffer];
   void transfer;
 }
 const labels: readonly ExperimentalLayoutListLabel[] | undefined = physical.pageListLabels(0);

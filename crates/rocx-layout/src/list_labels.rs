@@ -121,10 +121,7 @@ impl LayoutSession {
                                 rest: i32::MAX,
                             })
                         },
-                        &[ParagraphSize {
-                            default: size.default,
-                            spans: Vec::new(),
-                        }],
+                        &[ParagraphSize::uniform(size.default)],
                     )
                     .map_err(context)?;
                 let [line] = shaped[0].as_slice() else {

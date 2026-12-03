@@ -14,9 +14,9 @@ TESTS = Path(__file__).resolve().parent
 FONT = TESTS / "fonts/DejaVuSans-subset.ttf"
 
 
-def native_output(target, example, *args):
+def native_output(target, example, *args, font=FONT):
     return subprocess.check_output(
-        ["cargo", "run", "--quiet", "--locked", "-p", "rocx-layout", "--example", example, "--", FONT, *args],
+        ["cargo", "run", "--quiet", "--locked", "-p", "rocx-layout", "--example", example, "--", font, *args],
         cwd=TESTS.parents[2],
         env={**os.environ, "CARGO_TARGET_DIR": target},
     )
@@ -49,6 +49,7 @@ def check(args, target):
     [(placement, line)] = json.loads(first.page_json(1))
     assert placement == {"paragraph": 1, "line": 0}
     assert line["glyphs"] and first.hit_row(1, 0, line["width"]) == (1, 5)
+    assert {glyph["font_slot"] for glyph in line["glyphs"]} == {0}
     second = session.layout(paragraphs, 20_000, 1)
     assert second.reuse == (2, 2, 2)
     edited = session.layout(["hello", "hello hello"], line["width"], 1)
@@ -154,6 +155,7 @@ def check(args, target):
         check_repeated_table_headers(session, target)
         check_inert_table_look(session, target)
         check_default_table_margins(session, target)
+        check_default_row_split(session, target)
         check_vertical_table_merge(session, target)
         check_minimum_table_row_height(session, target)
         check_exact_table_row_height(session, target)
@@ -176,6 +178,7 @@ def check(args, target):
         check_stored_metadata_fields(target)
         check_final_text_revisions(session, target)
         check_inline_controls(session, target)
+        check_locked_weight_control(target)
         check_direct_footnotes(session, target)
         check_multiple_footnotes(session, target)
         check_footnote_numbering(session, target)
@@ -191,6 +194,8 @@ def check(args, target):
         check_named_page_stories(target)
         check_named_inherited_spacing(target)
         check_named_script_size(target)
+        check_named_language(target)
+        check_named_theme(target)
         check_justification(target)
         check_trailing_inline_break(session, target)
         check_keep_next(session, target)
@@ -863,6 +868,36 @@ def check_default_table_margins(session, target):
         tables_by_variant.append(table_pages)
     direct, inherited, override = tables_by_variant
     assert direct == inherited != override
+
+
+def check_default_row_split(session, target):
+    def path(variant):
+        return TESTS / "fixtures" / f"physical-default-row-split-{variant}.docx"
+
+    reference = None
+    for variant in ("split-direct", "implicit-direct", "implicit", "inert-look"):
+        fixture = path(variant)
+        opened = session.open_sized_section_pages(fixture.read_bytes())
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", fixture))
+        assert len(native) == snapshot.page_count == 2
+        if reference is None:
+            reference = native
+        else:
+            assert native == reference and snapshot.reuse[2] == 2
+        for page, output in enumerate(native):
+            assert json.loads(snapshot.page_json(page)) == output["rows"]
+            row, = json.loads(snapshot.page_table_rows_json(page))
+            assert [row] == output["tables"]
+            for cell in row["cells"]:
+                for line in cell["rows"]:
+                    assert snapshot.hit_test(page, line["x"], line["baseline"]) is None
+        caret = snapshot.caret_box(2, 2, downstream=True)
+        assert snapshot.hit_test(caret.page, caret.x, caret.top) == (2, 2)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", fixture, "--table-edit")
+    for variant in ("mixed-implicit", "conditional"):
+        check_sectioned_rejection(session, target, path(variant))
 
 
 def check_vertical_table_merge(session, target):
@@ -1574,6 +1609,40 @@ def check_final_text_revisions(session, target):
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
 
 
+def check_locked_weight_control(target, keep_preview=None):
+    from docx import Document
+
+    expected = json.loads(native_output(target, "locked_weight_control"))
+    book = FONT.read_bytes()
+    bold = (TESTS / "fonts/DejaVuSans-Bold-subset.ttf").read_bytes()
+    assert expect_value_error(LayoutSession.with_weight_pair, bold, book) == expected["badPair"]
+    session = LayoutSession.with_weight_pair(book, bold)
+    for name, ref in zip(("regular", "off", "bold", "narrow"), expected["cases"], strict=True):
+        source = (TESTS / "fixtures" / f"physical-locked-weight-{name}.docx").read_bytes()
+        opened = session.open_weight_pair_section_pages(source)
+        g = opened.geometry
+        assert g.paragraph_font_slot(0) == ref["slot"]
+        assert [json.loads(g.page_json(page)) for page in range(g.page_count)] == ref["rows"]
+        reuse = ref["reuse"]
+        assert g.reuse == (reuse["shaped_hits"], reuse["line_hits"], reuse["page_hits"])
+        for offset, affinity, rect, hit in ref["probes"]:
+            caret = g.caret_box(0, offset, downstream=affinity == "downstream")
+            assert {k: getattr(caret, k) for k in rect} == rect
+            assert g.hit_test(caret.page, caret.x, caret.top) == tuple(hit)
+        regions = g.selection_rects((0, 9), (0, 2))
+        assert [{k: getattr(r, k) for k in ("page", "row", "left", "right", "top", "bottom")}
+                for r in regions] == ref["regions"]
+        assert expect_value_error(opened.preview_replace, (0, 2), (0, 9), "!") == ref["readOnly"]
+        point = g.caret_box(1, 2, downstream=True)
+        preview = opened.preview_insert(point.page, point.x, point.top, "!")
+        assert preview == bytes(ref["preview"])
+        assert Document(BytesIO(preview)).paragraphs[1].text == "Af!ter"
+        if keep_preview is not None and name == "bold":
+            keep_preview.write_bytes(preview)
+    missing = (TESTS / "fixtures/physical-inline-locked-text-control-bold.docx").read_bytes()
+    assert expect_value_error(session.open_weight_pair_section_pages, missing) == expected["missingFamily"]
+
+
 def check_inline_controls(session, target):
     from docx import Document
     from docx.oxml.ns import qn
@@ -1832,12 +1901,17 @@ def check_direct_fonts(target):
         source = path.read_bytes()
         opened = session.open_direct_font_pages(source)
         snapshot = opened.geometry
-        assert [snapshot.paragraph_font_slot(p) for p in range(4)] == [0, revision, 1, None]
+        slots = [0, revision, 1, None]
+        assert [snapshot.paragraph_font_slot(p) for p in range(4)] == slots
         native = json.loads(native_output(target, "direct_font_pages", alternate, path))
         assert len(native) == snapshot.page_count
         for page, rows in enumerate(native):
+            actual = json.loads(snapshot.page_json(page))
+            for row, line in actual:
+                slot = slots[row["paragraph"]]
+                assert all(glyph["font_slot"] == slot for glyph in line["glyphs"])
             assert [row + [snapshot.paragraph_font_slot(row[0]["paragraph"])]
-                    for row in json.loads(snapshot.page_json(page))] == rows
+                    for row in actual] == rows
         caret = snapshot.caret_box(2, 2, downstream=True)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
         assert edited == native_output(target, "direct_font_pages", alternate, path, "--edit")
@@ -2059,6 +2133,80 @@ def check_named_script_size(target):
             target, "direct_font_pages", alternate, path, "--sectioned-diagnostic",
         ))
         assert expect_value_error(session.open_direct_font_section_pages, path.read_bytes()) == expected
+
+
+def check_named_language(target):
+    check_named_face_witness(
+        target, "language", "Layout Primary",
+        ("control", "defaults", "style", "control"),
+        ("dormant-language", "dormant-script", "hyphenation"),
+    )
+
+
+def check_named_theme(target):
+    check_named_face_witness(
+        target, "theme", "Layout English Witness",
+        ("literal", "defaults", "style", "defaults"),
+        ("missing", "unsupported", "dormant-script"),
+    )
+
+
+def check_named_face_witness(target, kind, family, accepted, rejected):
+    from docx import Document
+
+    font = TESTS / "fonts" / "EnglishWitness.ttf"
+    alternate = TESTS / "fonts" / "NotoSans-subset.ttf"
+    session = LayoutSession.with_direct_fonts(
+        family, font.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+    )
+
+    def fixture(suffix):
+        return TESTS / "fixtures" / f"physical-named-{kind}-{suffix}.docx"
+
+    def native(path, mode, primary=font):
+        return native_output(
+            target, "direct_font_pages", alternate, path, mode, "--primary-family", family, font=primary,
+        )
+
+    for suffix in accepted:
+        path = fixture(suffix)
+        source = path.read_bytes()
+        opened = session.open_direct_font_section_pages(source)
+        geometry = opened.geometry
+        rows = json.loads(native(path, "--sectioned"))
+        stories = json.loads(native(path, "--sectioned-stories"))
+        assert geometry.page_count == len(rows)
+        for page, expected in enumerate(rows):
+            assert [row + [geometry.paragraph_font_slot(row[0]["paragraph"])]
+                    for row in json.loads(geometry.page_json(page))] == expected
+            story = json.loads(geometry.page_story_json(page, "header"))
+            assert story["rows"] == stories[page]["header"]["rows"]
+            assert story["layout"]["paragraphs"] == stories[page]["header"]["layout"]["paragraphs"]
+            row = story["rows"][0]
+            assert geometry.hit_test(page, row["x"], row["top"]) is None
+        caret = geometry.caret_box(0, 2, downstream=True)
+        assert geometry.hit_test(caret.page, caret.x, caret.top) == (0, 2)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native(path, "--sectioned-language-edit")
+        assert Document(BytesIO(edited)).paragraphs[0].text == "AA!A AAA AAA"
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert set(before.namelist()) == set(after.namelist())
+            assert {p for p in before.namelist() if before.read(p) != after.read(p)} == {
+                "word/document.xml"
+            }
+    for suffix in rejected:
+        path = fixture(suffix)
+        expected = json.loads(native(path, "--sectioned-diagnostic"))
+        assert expect_value_error(session.open_direct_font_section_pages, path.read_bytes()) == expected
+    if kind == "theme":
+        relabeled = LayoutSession.with_direct_fonts(
+            family, alternate.read_bytes(), "Layout Alternate", alternate.read_bytes(), 768,
+        )
+        path = fixture("dormant-only")
+        expected = json.loads(native(path, "--sectioned-diagnostic", primary=alternate))
+        assert expected.startswith("section 0 footer word/footer1.xml: story block 0: ")
+        assert "supplied font bytes do not verify theme family" in expected
+        assert expect_value_error(relabeled.open_direct_font_section_pages, path.read_bytes()) == expected
 
 
 def check_application_corpus(session, target):

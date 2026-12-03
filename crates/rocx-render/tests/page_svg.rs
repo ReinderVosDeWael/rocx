@@ -368,6 +368,75 @@ fn face_ids_are_local_to_a_session_and_glyph_ids_can_collide() {
 }
 
 #[test]
+fn a_row_can_paint_colliding_glyph_ids_from_two_weight_slots() {
+    const BOLD: &[u8] = include_bytes!("../../rocx-layout/tests/fonts/DejaVuSans-Bold-subset.ttf");
+    let scene = |alternate: &[u8]| {
+        let mut layout = LayoutSession::with_direct_fonts(
+            "Primary".into(),
+            FONT.to_vec(),
+            "Alternate".into(),
+            alternate.to_vec(),
+            768,
+        )
+        .unwrap();
+        let mut snapshot = layout.layout_pages(&["A A".into()], spec()).unwrap();
+        // Inject the shaped slot at the painter boundary. DOCX openers
+        // still admit only homogeneous faces; the layout tests exercise
+        // real mixed shaping and advances separately.
+        let line = &mut Arc::make_mut(&mut snapshot.layout.paragraphs[0])[0];
+        assert_eq!((line.glyphs[0].id, line.glyphs[2].id), (34, 34));
+        line.glyphs[2].font_slot = 1;
+        assert_eq!(snapshot.paragraph_font_slot(0), Some(0));
+        (layout, snapshot)
+    };
+    let mut painter = PagePainter::default();
+    let (previous, previous_snapshot) = scene(ALT);
+    let previous_svg = painter
+        .paint_page_svg(&previous, &previous_snapshot, 0)
+        .unwrap();
+    let (layout, snapshot) = scene(BOLD);
+    assert_eq!(
+        painter.paint_page_svg(&previous, &snapshot, 0),
+        Err(RenderError::ForeignSnapshot),
+    );
+    let svg = painter.paint_page_svg(&layout, &snapshot, 0).unwrap();
+    assert_eq!(
+        svg,
+        PagePainter::default()
+            .paint_page_svg(&layout, &snapshot, 0)
+            .unwrap()
+    );
+    assert_ne!(svg, previous_svg);
+    let doc = Document::parse(&svg).unwrap();
+    for (slot, bytes) in [FONT, BOLD].into_iter().enumerate() {
+        let face = ttf_parser::Face::parse(bytes, 0).unwrap();
+        let id = format!("f{slot}g34");
+        let path = elements(&doc, "path")
+            .find(|p| p.attribute("id") == Some(&id))
+            .unwrap();
+        let expected = rocx_layout::outline::svg_path(&face, 34).unwrap();
+        assert_eq!(path.attribute("d"), Some(expected.as_str()));
+        let glyph = &snapshot.layout.paragraphs[0][0].glyphs[slot * 2];
+        let row = &snapshot.rows[0][0];
+        let transform = format!(
+            "translate({} {}) scale(0.375 -0.375)",
+            row.x + glyph.x,
+            row.baseline + glyph.y
+        );
+        assert!(elements(&doc, "use").any(|node| {
+            node.attribute("href") == Some(&format!("#{id}"))
+                && node.attribute("transform") == Some(&transform)
+        }));
+    }
+    let mut malformed = snapshot.clone();
+    Arc::make_mut(&mut malformed.layout.paragraphs[0])[0].glyphs[2].font_slot = 2;
+    assert_eq!(
+        painter.paint_page_svg(&layout, &malformed, 0),
+        Err(RenderError::MissingFace { slot: 2 }),
+    );
+}
+
+#[test]
 fn uses_actual_sheet_dimensions_and_supports_a_real_parity_blank() {
     let mut layout = session();
     let opened = layout

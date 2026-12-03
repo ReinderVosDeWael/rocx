@@ -1,6 +1,6 @@
 # Layout test fonts
 
-Both fonts are fixture data only. Tests supply the pinned bytes; no system
+These fonts are fixture data only. Tests supply the pinned bytes; no system
 font lookup is required.
 
 ## DejaVu Sans
@@ -18,6 +18,28 @@ SHA-256:
 
 - Source: `ae7b7855e115a5966d8b1b3f80f254ccc117ec86f9965e202ee2940453837280`
 - Subset: `ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4`
+
+## DejaVu Sans Bold mixed-face witness (#45 / #54)
+
+`DejaVuSans-Bold-subset.ttf` uses the exact same HarfBuzz 10.2.0
+selection as the regular subset, from the genuine bold face in Debian
+`fonts-dejavu-core` 2.37-8. See [LICENSE.txt](LICENSE.txt).
+
+- Source: `5c1247acef7f2b8522a31742c76d6adcb5569bacc0be7ceaa4dc39dd252ce895`
+- Subset (46,716 bytes): `a8af352a6475348ef855f1b1bbb58c3aee4a12cf5137af6d238c5af4a1f1975a`
+
+```sh
+python3 -B generate-dejavu-bold-subset.py \
+  /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf DejaVuSans-Bold-subset.ttf
+uv run --offline --no-project --with fonttools==4.63.0 python -B \
+  probe-dejavu-weight-pair.py . --subsets
+```
+
+Both subsets retain UPEM 2048, ascent 1901, descent −483, and zero leading.
+`A` collides at glyph ID 34 but has a different outline and advance;
+regular `fi` uses ID 347 and bold `fi` uses ID 326. The full-font and subset
+probes agree on advances, extent measurements, and the 4669-unit mixed
+line at 12 pt. These subsets are test resources, not a DOCX weight catalog.
 
 ## Noto Sans derivative (#159)
 
@@ -63,3 +85,15 @@ HarfBuzz 10.2.0 shaped the following probes with default features:
 An independent Pillow/FreeType rendering of `A` at 72 px on an identical
 baseline differed at 637 pixels. Use `fi` within one shape span versus
 `f` and `i` in separately shaped spans to exercise keep/split behavior.
+
+## Synthetic English localization witness (#45)
+
+`EnglishWitness.ttf` is a 1,044-byte, repository-generated fixture, not
+derived from any real font. Its Latin `ENG` LangSys has an exclusive
+`locl` feature substituting glyph 3 (advance 1,000) for the default glyph 2
+(advance 500) on ASCII `A`, at 1,000 units per em. The outline also changes.
+Generate or verify it with
+[`generate_named_language.py`](../fixtures/generate_named_language.py)
+using fontTools 4.63.0 and python-docx 1.2.0.
+
+SHA-256: `0c5e0d071b157c77a5269b3efe415061cc32f946eca08d8cbbf3719391f0eedb`.

@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Profile, ResolvedParagraphSizes, ResolvedParagraphSpacing, direct_faces};
+use super::{
+    LatinLanguage, Profile, ResolvedParagraphSizes, ResolvedParagraphSpacing, direct_faces,
+};
 use crate::{
     Diagnostic, Result, Rule,
     xml::{Content, Node},
@@ -35,6 +37,17 @@ impl<'a> SizeResolver<'a> {
             .filter(|(_, node)| node.name == "w:p")
             .map(|(index, paragraph)| self.paragraph(paragraph, &format!("body block {index}")))
             .collect()
+    }
+
+    pub(super) fn require_document_face(&self, family: &str) -> Result<()> {
+        if self.document_defaults.font.latin != Some(family) {
+            return Err(unsupported(
+                "styles",
+                format!("expected literal w:ascii and w:hAnsi document defaults for {family}"),
+            )
+            .into());
+        }
+        Ok(())
     }
 
     pub(super) fn sectioned_body_paragraph(
@@ -224,6 +237,7 @@ impl<'a> SizeResolver<'a> {
             ResolvedParagraphSizes {
                 default_size: defaults.size,
                 run_sizes,
+                language: defaults.font.language,
             },
             defaults,
         ))
@@ -259,8 +273,10 @@ struct StyleOverrides<'a> {
 #[derive(Clone, Copy, Default)]
 pub(super) struct InheritedFont<'a> {
     pub(super) latin: Option<&'a str>,
+    pub(super) minor_theme_latin: bool,
     pub(super) has_inactive_slots: bool,
     pub(super) has_complex_size: bool,
+    language: Option<LatinLanguage>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -277,12 +293,16 @@ impl<'a> StyleOverrides<'a> {
             size: self.run.size.unwrap_or(base.size),
             font: InheritedFont {
                 latin: self.run.font.latin.or(base.font.latin),
+                // Keep both kinds of declaration visible so the caller can
+                // reject a mixed theme/literal cascade, not guess precedence.
+                minor_theme_latin: self.run.font.minor_theme_latin || base.font.minor_theme_latin,
                 // Overriding the Latin pair does not clear an ancestor's
                 // declarations for the other slots.
                 has_inactive_slots: self.run.font.has_inactive_slots
                     || base.font.has_inactive_slots,
                 // A Latin size override cannot clear a complex-script size.
                 has_complex_size: self.run.font.has_complex_size || base.font.has_complex_size,
+                language: self.run.font.language.or(base.font.language),
             },
             spacing: self.spacing.over(base.spacing),
         }
@@ -308,7 +328,7 @@ impl<'a> Catalog<'a> {
         profile: Profile,
     ) -> Check<(Self, StyleDefaults<'a>, bool)> {
         let inherited_faces = match profile {
-            Profile::DirectFontFaces => InheritedFaces::LatinOnly,
+            Profile::DirectFontFaces | Profile::LockedWeightControl => InheritedFaces::LatinOnly,
             Profile::SectionedDirectFontFaces => InheritedFaces::WithInactiveSlots,
             _ => InheritedFaces::Disallowed,
         };
@@ -544,23 +564,33 @@ fn inherited_run_properties(
         return Ok(RunOverrides::default());
     };
     shape(props, &[], true)?;
-    // No inherited geometry beyond w:sz and the opt-in exact Latin face.
-    // The sectioned named-face caller separately proves w:szCs is unused in
-    // each effective paragraph (body and all referenced margin stories).
+    // The sectioned named-face caller separately verifies script routing
+    // for each effective paragraph (body and all referenced margin stories).
+    let named_section = matches!(inherited_faces, InheritedFaces::WithInactiveSlots);
     for child in props.elements() {
         match child.name.as_str() {
             "w:sz" => (),
-            "w:szCs" if matches!(inherited_faces, InheritedFaces::WithInactiveSlots) => (),
+            "w:szCs" | "w:lang" if named_section => (),
             "w:rFonts" if !matches!(inherited_faces, InheritedFaces::Disallowed) => (),
             _ => return Err(format!("unsupported inherited run property {}", child.name)),
         }
     }
     let size = run_size(props)?;
+    let language = one(props, "w:lang")?.map(latin_language).transpose()?;
     let mut font = match (one(props, "w:rFonts")?, inherited_faces) {
         (Some(fonts), InheritedFaces::LatinOnly) => InheritedFont {
             latin: Some(direct_faces::declaration(fonts)?),
             ..InheritedFont::default()
         },
+        (Some(fonts), InheritedFaces::WithInactiveSlots)
+            if super::theme::uses_font_slots(fonts) =>
+        {
+            super::theme::verify_font_slots(fonts)?;
+            InheritedFont {
+                minor_theme_latin: true,
+                ..InheritedFont::default()
+            }
+        }
         (Some(fonts), InheritedFaces::WithInactiveSlots) => {
             let (latin, has_inactive_slots) = direct_faces::inherited_with_inactive_slots(fonts)?;
             InheritedFont {
@@ -575,7 +605,20 @@ fn inherited_run_properties(
         .map(half_point_size)
         .transpose()?
         .is_some();
+    font.language = language;
     Ok(RunOverrides { size, font })
+}
+
+fn latin_language(node: &Node) -> Check<LatinLanguage> {
+    shape(node, &["w:val", "w:eastAsia", "w:bidi"], false)?;
+    if node.get("w:val") == Some("en-US")
+        && node.get("w:eastAsia") == Some("en-US")
+        && node.get("w:bidi") == Some("ar-SA")
+    {
+        Ok(LatinLanguage::EnUs)
+    } else {
+        Err("inherited w:lang requires exactly w:val=en-US, w:eastAsia=en-US, w:bidi=ar-SA".into())
+    }
 }
 
 fn run_size(props: &Node) -> Check<Option<i32>> {
@@ -707,19 +750,23 @@ mod tests {
             [
                 ParagraphSizes {
                     default_size: 704,
-                    run_sizes: vec![]
+                    run_sizes: vec![],
+                    language: None,
                 },
                 ParagraphSizes {
                     default_size: 832,
-                    run_sizes: vec![832, 1056, 1280, 832]
+                    run_sizes: vec![832, 1056, 1280, 832],
+                    language: None,
                 },
                 ParagraphSizes {
                     default_size: 800,
-                    run_sizes: vec![800]
+                    run_sizes: vec![800],
+                    language: None,
                 },
                 ParagraphSizes {
                     default_size: 672,
-                    run_sizes: vec![672]
+                    run_sizes: vec![672],
+                    language: None,
                 },
             ]
         );

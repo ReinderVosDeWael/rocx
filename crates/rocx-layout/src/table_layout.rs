@@ -1,6 +1,7 @@
 //! Geometry for read-only, fixed-grid table cells.
 use std::{collections::BTreeMap, sync::Arc};
 
+pub(crate) use rocx::editor::layout_bridge::TableRowSplit;
 use serde::Serialize;
 
 use crate::{
@@ -42,7 +43,7 @@ pub(crate) struct TableInput {
     pub(crate) header_rows: usize,
     pub(crate) row_minimum: Vec<i32>,
     pub(crate) row_exact: Vec<Option<i32>>,
-    pub(crate) row_splittable: Vec<bool>,
+    pub(crate) row_split: Vec<TableRowSplit>,
     pub(crate) margins: [i32; 4],
     pub(crate) rows: Vec<Vec<CellInput>>,
 }
@@ -50,6 +51,9 @@ pub(crate) struct TableInput {
 pub(crate) struct CellInput {
     pub(crate) text: String,
     pub(crate) size: ParagraphSize,
+    // The projection drops empty runs from size spans; keep their size
+    // uniformity available to the omitted-row guard.
+    pub(crate) has_other_run_sizes: bool,
     pub(crate) width: i32,
     pub(crate) row_span: usize,
 }
@@ -280,12 +284,16 @@ impl LayoutSession {
                     "body block {block}: table row height count differs from rows"
                 ));
             }
-            if input.rows.len() != input.row_splittable.len() {
+            if input.rows.len() != input.row_split.len() {
                 return Err(format!(
                     "body block {block}: table row split count differs from rows"
                 ));
             }
-            let split = input.row_splittable.contains(&true);
+            let split = input
+                .row_split
+                .iter()
+                .copied()
+                .any(TableRowSplit::permits_split);
             if split
                 && (input.header_rows != 0
                     || input.row_minimum.iter().any(|&minimum| minimum != 0)
@@ -305,11 +313,11 @@ impl LayoutSession {
                 ));
             }
             let mut bands = Vec::with_capacity(input.rows.len());
-            for (row, ((cell_inputs, &minimum), &splittable)) in input
+            for (row, ((cell_inputs, &minimum), &policy)) in input
                 .rows
                 .iter()
                 .zip(&input.row_minimum)
-                .zip(&input.row_splittable)
+                .zip(&input.row_split)
                 .enumerate()
             {
                 total_cells += cell_inputs.len();
@@ -324,6 +332,24 @@ impl LayoutSession {
                     return Err(format!(
                         "body block {block}, row {row}: cells do not cover the grid"
                     ));
+                }
+                let splittable = policy.permits_split();
+                if policy == TableRowSplit::Default {
+                    if top != 0 || bottom != 0 {
+                        return Err(format!(
+                            "body block {block}, table row {row}: omitted row properties require zero vertical cell margins"
+                        ));
+                    }
+                    let common_size = cell_inputs[0].size.default;
+                    if cell_inputs.iter().any(|cell| {
+                        cell.size.default != common_size
+                            || cell.has_other_run_sizes
+                            || cell.size.spans.iter().any(|span| span.size != common_size)
+                    }) {
+                        return Err(format!(
+                            "body block {block}, table row {row}: omitted row properties require one effective cell text size"
+                        ));
+                    }
                 }
                 let mut cells = Vec::with_capacity(cell_inputs.len());
                 let mut x = row_x;
@@ -340,6 +366,7 @@ impl LayoutSession {
                         size,
                         width,
                         row_span,
+                        ..
                     } = cell;
                     let (width, row_span) = (*width, *row_span);
                     total_text += text.len();
@@ -431,7 +458,19 @@ impl LayoutSession {
                     x += width;
                 }
                 let bounds = if splittable {
-                    let count = cells.iter().map(|cell| cell.rows.len()).max().unwrap();
+                    let longest = cells.iter().max_by_key(|cell| cell.rows.len()).unwrap();
+                    let count = longest.rows.len();
+                    // The independent line layout already proved that ink
+                    // fits in each line box. With zero vertical insets and
+                    // identical, contiguous line boxes at every shared
+                    // index, each cell is a prefix of the same sequence.
+                    // Taking the maximum per band cannot shift any line or
+                    // change which of those lines fit at any page cutoff.
+                    if policy == TableRowSplit::Default && !uniform_bands(&cells, longest) {
+                        return Err(format!(
+                            "body block {block}, table row {row}: omitted row properties require uniform cell line bands"
+                        ));
+                    }
                     // Bound projected cell outlines even if a sheet takes
                     // only one band and many of its cells are already empty.
                     fragment_cells =
@@ -520,6 +559,22 @@ impl LayoutSession {
         }
         Ok(prepared)
     }
+}
+
+fn uniform_bands(cells: &[TableCell], longest: &TableCell) -> bool {
+    // No inter-line gap can be carried across a sheet break. This avoids
+    // needing a continuation rule for leading outside the line boxes.
+    longest.rows.first().is_some_and(|line| line.top == 0)
+        && longest
+            .rows
+            .windows(2)
+            .all(|pair| pair[0].bottom == pair[1].top)
+        && cells.iter().all(|cell| {
+            cell.rows.iter().zip(&longest.rows).all(|(line, shared)| {
+                (line.top, line.baseline, line.bottom)
+                    == (shared.top, shared.baseline, shared.bottom)
+            })
+        })
 }
 
 /// A band's height is the largest cell line box, including any leading
@@ -677,10 +732,7 @@ mod tests {
             space_after: 0,
         };
         let sections = [SectionPages::next(3, spec)];
-        let size = ParagraphSize {
-            default: 768,
-            spans: Vec::new(),
-        };
+        let size = ParagraphSize::uniform(768);
         let sizes = [size.clone(), size.clone(), size.clone()];
         let styles = [FlowStyle::default(); 3];
         let text = ["Before", "", "After"].map(str::to_string);
@@ -691,13 +743,14 @@ mod tests {
             header_rows: 1,
             row_minimum: vec![0; 3],
             row_exact: vec![None; 3],
-            row_splittable: vec![false; 3],
+            row_split: vec![TableRowSplit::Keep; 3],
             margins: [128; 4],
             rows: ["Head", "First", "Last"]
                 .map(|s| {
                     vec![CellInput {
                         text: s.into(),
                         size: size.clone(),
+                        has_other_run_sizes: false,
                         width: 2560,
                         row_span: 1,
                     }]
@@ -773,10 +826,7 @@ mod tests {
             space_after: 0,
         };
         let sections = [SectionPages::next(3, page)];
-        let size = ParagraphSize {
-            default: 768,
-            spans: Vec::new(),
-        };
+        let size = ParagraphSize::uniform(768);
         let sizes = [size.clone(), size.clone(), size.clone()];
         let styles = [FlowStyle::default(); 3];
         let text = ["Before", "", "After"].map(str::to_string);
@@ -787,18 +837,20 @@ mod tests {
             header_rows: 0,
             row_minimum: vec![0; 2],
             row_exact: vec![None; 2],
-            row_splittable: vec![false; 2],
+            row_split: vec![TableRowSplit::Keep; 2],
             margins: [128; 4],
             rows: vec![
                 vec![CellInput {
                     text: "Alpha Delta".into(),
                     size: size.clone(),
+                    has_other_run_sizes: false,
                     width: 2560,
                     row_span: 1,
                 }],
                 vec![CellInput {
                     text: "Left".into(),
                     size,
+                    has_other_run_sizes: false,
                     width: 2560,
                     row_span: 1,
                 }],
@@ -848,10 +900,7 @@ mod tests {
                 space_after: 0,
             },
         )];
-        let sizes = std::array::from_fn::<_, 3, _>(|_| ParagraphSize {
-            default: 768,
-            spans: Vec::new(),
-        });
+        let sizes = std::array::from_fn::<_, 3, _>(|_| ParagraphSize::uniform(768));
         let styles = [FlowStyle::default(); 3];
         let text = ["Before", "", "After"].map(str::to_string);
         let layout = |session: &mut LayoutSession, input: &TableInput| {
@@ -866,7 +915,7 @@ mod tests {
                 .unwrap()
         };
         let mut input = split_input();
-        input.row_splittable.fill(false);
+        input.row_split.fill(TableRowSplit::Keep);
         // Two wrapped lines plus 64/128 units of cell margins fit exactly.
         input.row_exact[0] = Some(2 * 894 + 64 + 128);
         // One body line (894) fits after the final table row with no
@@ -903,10 +952,8 @@ mod tests {
     fn split_input() -> TableInput {
         let cell = |text: &str| CellInput {
             text: text.into(),
-            size: ParagraphSize {
-                default: 768,
-                spans: Vec::new(),
-            },
+            size: ParagraphSize::uniform(768),
+            has_other_run_sizes: false,
             width: 3000,
             row_span: 1,
         };
@@ -917,7 +964,7 @@ mod tests {
             header_rows: 0,
             row_minimum: vec![0, 0],
             row_exact: vec![None, None],
-            row_splittable: vec![true, false],
+            row_split: vec![TableRowSplit::Explicit, TableRowSplit::Keep],
             margins: [64, 64, 128, 64],
             rows: vec![
                 vec![cell("AAAA BBBB"), cell("Z")],
@@ -940,10 +987,7 @@ mod tests {
             space_after: 0,
         };
         let sections = [SectionPages::next(3, page)];
-        let size = ParagraphSize {
-            default: 768,
-            spans: Vec::new(),
-        };
+        let size = ParagraphSize::uniform(768);
         let sizes = [size.clone(), size.clone(), size];
         let styles = [FlowStyle::default(); 3];
         let text = ["Before", "", "After"].map(str::to_string);
@@ -1068,6 +1112,7 @@ mod tests {
             cell(&[(0, 6), (8, 28)]),
             cell(&[(0, 12), (17, 24), (25, 34)]),
         ];
+        assert!(!uniform_bands(&cells, &cells[1]));
         assert_eq!(
             align_bands(&mut cells, 3, 2, 3, 22).unwrap(),
             [0, 14, 36, 49]
@@ -1080,6 +1125,24 @@ mod tests {
                 .collect::<Vec<_>>()),
             [vec![(2, 8), (16, 36)], vec![(2, 14), (19, 26), (37, 46)]]
         );
+        let mut shared = [
+            cell(&[(0, 12), (17, 24)]),
+            cell(&[(0, 12), (17, 24), (25, 34)]),
+        ];
+        assert!(!uniform_bands(&shared, &shared[1]));
+        shared = [
+            cell(&[(0, 12), (12, 24)]),
+            cell(&[(0, 12), (12, 24), (24, 34)]),
+        ];
+        assert!(uniform_bands(&shared, &shared[1]));
+        let unchanged = shared.clone();
+        assert_eq!(
+            align_bands(&mut shared, 3, 0, 0, 22).unwrap(),
+            [0, 12, 24, 34]
+        );
+        assert_eq!(shared, unchanged);
+        shared[0].rows[1].baseline -= 1;
+        assert!(!uniform_bands(&shared, &shared[1]));
     }
 
     #[test]
@@ -1101,6 +1164,9 @@ mod tests {
                 .prepare_tables(std::slice::from_ref(input), &[SectionPages::next(2, page)])
                 .unwrap_err()
         };
+        input.row_split[0] = TableRowSplit::Default;
+        assert!(reject(&input, page).contains("require zero vertical cell margins"));
+        input.row_split[0] = TableRowSplit::Explicit;
         input.header_rows = 1;
         assert!(reject(&input, page).contains("cannot combine"));
         input.header_rows = 0;
@@ -1120,7 +1186,7 @@ mod tests {
             )
             .contains("row band does not fit")
         );
-        input.row_splittable.pop();
+        input.row_split.pop();
         assert!(reject(&input, page).contains("table row split count differs"));
     }
 }

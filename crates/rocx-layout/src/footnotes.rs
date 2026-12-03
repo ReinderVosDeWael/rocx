@@ -49,10 +49,7 @@ impl LayoutSession {
         spec.space_before = 0;
         spec.space_after = 0;
         let marker_size = ((i64::from(body_size) * 2) / 3).max(1) as i32;
-        let size = |default| ParagraphSize {
-            default,
-            spans: Vec::new(),
-        };
+        let size = ParagraphSize::uniform;
         let label = match note.format {
             NoteNumberFormat::Decimal => note.number.to_string(),
             NoteNumberFormat::UpperRoman | NoteNumberFormat::LowerRoman => {
