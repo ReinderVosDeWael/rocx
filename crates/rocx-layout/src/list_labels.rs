@@ -27,43 +27,44 @@ pub(crate) struct PreparedLabel {
     glyphs: Vec<Glyph>,
 }
 
-struct ListCounters {
-    parent: u32,
-    child: Option<u32>,
-}
+type ListCounters = [Option<u32>; 9];
 
 fn next_label(
     lists: &mut BTreeMap<u32, ListCounters>,
     spec: DirectListSpec,
 ) -> Result<String, String> {
-    match spec.level {
-        // A literal bullet neither needs nor mutates counter state.
-        0 if spec.format == ListLabelFormat::Bullet => label_text(spec.start, spec.format),
-        0 => {
-            let parent = next_count(lists.get(&spec.num_id).map(|list| list.parent), spec.start)?;
-            let text = label_text(parent, spec.format)?;
-            lists.insert(
-                spec.num_id,
-                ListCounters {
-                    parent,
-                    child: None,
-                },
-            );
-            Ok(text)
-        }
-        1 => {
-            let list = lists.get_mut(&spec.num_id).ok_or_else(|| {
-                format!(
-                    "list level 1 requires a preceding level 0 item for numId {}",
-                    spec.num_id
-                )
-            })?;
-            let child = next_count(list.child, spec.start)?;
-            list.child = Some(child);
-            Ok(format!("{}.{child}.", list.parent))
-        }
-        level => Err(format!("unsupported direct list level {level}")),
+    let level = spec.level as usize;
+    if level >= ListCounters::default().len()
+        || (level > 0 && spec.format != ListLabelFormat::Decimal)
+    {
+        return Err(format!("unsupported direct list level {level}"));
     }
+    // A literal bullet neither needs nor mutates counter state.
+    if spec.format == ListLabelFormat::Bullet {
+        return label_text(spec.start, spec.format);
+    }
+    let list = lists.entry(spec.num_id).or_default();
+    if let Some(parent) = list[..level].iter().position(Option::is_none) {
+        return Err(format!(
+            "list level {level} requires a preceding level {parent} item for numId {}",
+            spec.num_id
+        ));
+    }
+    let value = next_count(list[level], spec.start)?;
+    let text = if level == 0 {
+        label_text(value, spec.format)?
+    } else {
+        use std::fmt::Write;
+        let mut label = String::new();
+        for parent in list[..level].iter().flatten() {
+            write!(label, "{parent}.").unwrap();
+        }
+        write!(label, "{value}.").unwrap();
+        label
+    };
+    list[level] = Some(value);
+    list[level + 1..].fill(None);
+    Ok(text)
 }
 
 fn next_count(current: Option<u32>, start: u32) -> Result<u32, String> {
@@ -296,6 +297,25 @@ mod tests {
         assert_eq!(
             next_label(&mut lists, decimal(9, 1, 1)).unwrap_err(),
             "list level 1 requires a preceding level 0 item for numId 9"
+        );
+    }
+
+    #[test]
+    fn deep_level_rejects_skipped_or_stale_ancestors() {
+        let mut lists = BTreeMap::new();
+        next_label(&mut lists, decimal(7, 0, 1)).unwrap();
+        assert_eq!(
+            next_label(&mut lists, decimal(7, 2, 1)).unwrap_err(),
+            "list level 2 requires a preceding level 1 item for numId 7"
+        );
+        for level in 1..9 {
+            next_label(&mut lists, decimal(7, level, 1)).unwrap();
+        }
+        next_label(&mut lists, decimal(7, 0, 1)).unwrap();
+        next_label(&mut lists, decimal(7, 1, 1)).unwrap();
+        assert_eq!(
+            next_label(&mut lists, decimal(7, 8, 1)).unwrap_err(),
+            "list level 8 requires a preceding level 2 item for numId 7"
         );
     }
 

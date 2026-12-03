@@ -235,8 +235,12 @@ For [#156](https://github.com/ReinderVosDeWael/rocx/issues/156), direct
 two-level decimal definitions supply `%1.` and `%1.%2.` with fixed
 gutters. Per-instance counters advance in body order; a new parent resets
 the child, and an orphan child is rejected. Numbering-only changes repaint
-labels without invalidating cached body placement. Deeper levels, explicit
-restart rules, overrides, and style-linked lists are deferred.
+labels without invalidating cached body placement. The
+[#49](http://forgejo.home/reinder/rocx/issues/49) increment generalizes the
+same guarded cumulative templates to nine contiguous levels. Reject items
+with skipped ancestors and clear descendant state on ascent. Explicit
+restart rules, multilevel overrides, mixed formats, and style-linked lists
+remain guarded.
 
 For [#159](https://github.com/ReinderVosDeWael/rocx/issues/159), select
 one face per paragraph in an opt-in sized, single-section Latin profile.

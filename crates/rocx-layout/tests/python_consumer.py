@@ -188,6 +188,7 @@ def check(args, target):
         check_table_row_fragments(session, target)
         check_single_level_lists(target)
         check_two_level_lists(session, target)
+        check_deep_decimal_lists(target)
         check_application_corpus(session, target)
         check_writer_inherited_fonts(target)
         check_direct_fonts(target)
@@ -2402,6 +2403,40 @@ def check_two_level_lists(session, target):
         caret = snapshot.caret_box(3, 5, downstream=True)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
         assert edited == native_output(target, "next_page_sections", path, "--list-edit")
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+
+
+def check_deep_decimal_lists(target):
+    from docx import Document
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    for start, suffix in ((3, ""), (7, "-alt")):
+        path = TESTS / "fixtures" / f"physical-deep-decimal{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        snapshot = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert snapshot.page_count == len(native)
+        if suffix:
+            assert snapshot.reuse[2] == snapshot.page_count
+        texts = {}
+        for page, reference in enumerate(native):
+            labels = json.loads(snapshot.page_list_labels_json(page))
+            assert labels == reference["labels"]
+            for label in labels:
+                p = label["paragraph"]
+                texts[p] = label["text"]
+                caret = snapshot.caret_box(p, 0, downstream=True)
+                assert snapshot.hit_test(page, label["x"], caret.top) is None
+        assert texts[8] == f"2.1.1.1.1.1.1.1.{start}."
+        assert texts[14] == f"2.1.1.1.1.1.1.2.{start}."
+        assert texts[15] == "2.2." and 11 not in texts
+        caret = snapshot.caret_box(3, 5, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--list-edit")
+        assert Document(BytesIO(edited)).paragraphs[3].text == "Branc!h 4"
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}

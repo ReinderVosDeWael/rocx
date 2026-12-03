@@ -361,13 +361,15 @@ The break has no glyph or scalar stop; the source paragraph remains
 selectable but read-only. The next paragraph keeps its original body index
 and can still be edited.
 
-Sectioned openings accept direct single-level decimal, Roman, or Latin
-alphabetic lists with an explicit positive start and `%1.`, and two-level
-decimal lists with `%1.` and `%1.%2.`. `upperLetter` and `lowerLetter` follow
+The sized sectioned opener accepts direct single-level decimal, Roman, or Latin
+alphabetic lists with an explicit positive start and `%1.`, and direct
+decimal lists with up to nine contiguous levels and cumulative templates
+(`%1.`, `%1.%2.`, …, `%1.%2.%3.%4.%5.%6.%7.%8.%9.`). `upperLetter` and `lowerLetter` follow
 Word's repeated-letter order (`Z.`, `AA.`, `BB.`), with a layout limit
-of 32 letters (counter 832). An item at level one must follow a parent in
-its own numbering instance. Child counting restarts at its configured start under
-each new parent. Instances advance independently in body order. Each
+of 32 letters (counter 832). A nested item requires all ancestors of its
+current branch to have appeared in its own numbering instance. Advancing
+a level clears its descendants, which restart from their configured starts.
+Instances advance independently in body order. Each
 left-aligned label must fit before the explicit numbering tab at its text
 indent. A direct single-level `bullet` accepts only the literal `•` (U+2022)
 in the pinned face, with an explicit positive start (unused for bullets),
