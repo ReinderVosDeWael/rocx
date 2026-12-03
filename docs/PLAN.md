@@ -17,8 +17,10 @@ pair before merging. Desktop Word and physical-display IME qualification
 are separate from these gates.
 
 The first #169 packed consumer (run 1399) failed after build output stopped;
-it did not reach the qualification aggregate. Retry the unchanged
-`5acdc9b8..45072742` pair before advancing the stack.
+it did not reach the qualification aggregate. Fresh run 1427 retries the
+unchanged `5acdc9b8..45072742` pair. Do not advance the stack until the
+aggregate is green. Local build storage also reached zero free space during
+the work; remove only run-owned artifacts and do not bypass hosted gates.
 
 The 19-PR wave from [#124](http://forgejo.home/reinder/rocx/pulls/124)
 through [#142](http://forgejo.home/reinder/rocx/pulls/142) landed in order
@@ -353,12 +355,19 @@ process RSS as proxies; keep physical-display M1, richer reading order,
 and isolated memory/reclamation qualification open. Keep page-level paint
 invalidation for this guarded workload pending representative measurements.
 
-Extend the #66 witness with a settled short-document checkpoint before and
+[#174](http://forgejo.home/reinder/rocx/pulls/174) extends the #66 witness
+with a settled short-document checkpoint before and
 after the long opening, scroll/zoom and in-flight transitions. Verify that the
 former opening's overlays, mounted ink and source nodes are detached on
 replacement. Record complete Linux process-tree PSS totals when available,
 but keep image/cache reclamation and physical-display latency as separate
 qualification gates.
+
+For [inline pictures (#55)](http://forgejo.home/reinder/rocx/issues/55),
+the [BMP controls](../crates/rocx-layout/tests/fixtures/inline-bmp.md)
+exercise one uncompressed bottom-up 24-bit bitmap without widening the
+standalone picture's geometry or hit policy. Keep TIFF, mixed inlines,
+transforms and floating placement open.
 
 ## Interactive working text (#98, landed)
 

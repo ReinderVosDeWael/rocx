@@ -8,6 +8,8 @@ The direct nine-level decimal layout controls are separate from the authored
 mixed-format and style-linked lists.
 The point bookmark layout fixtures are separate from the overlapping ranges
 authored here.
+Standalone uncompressed BMP layout coverage does not include the transformed
+pictures authored here.
 The catalog includes the native counterpart of the named JavaScript report,
 also used for legacy API parity.
 """

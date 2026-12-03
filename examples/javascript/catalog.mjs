@@ -11,6 +11,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // The direct decimal layout controls likewise do not cover this catalog's
 // mixed-format and style-linked lists.
 // The point bookmark layout fixtures do not qualify the catalog's overlapping ranges.
+// The guarded inline BMP fixture does not qualify the catalog's picture transformations.
 export const catalogNames = Object.freeze({
   final: "all_features-javascript.docx",
   objects: "all_features-javascript.objects.docx",

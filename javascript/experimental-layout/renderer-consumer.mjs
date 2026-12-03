@@ -273,6 +273,14 @@ async function witness(name, geometry, page, metrics, svg) {
     const back = count(color(32, 48, 96)) > 0;
     const front = count(color(136, 68, 34)) > 0;
     equal([back, front], [page === 0, page === 5], "section border colors/visibility");
+  } else if (name === "inline-bmp" && geometry.pageImages(page).length) {
+    const [bmp] = geometry.pageImages(page);
+    equal(bmp.mime_type, "image/bmp", "embedded bitmap MIME");
+    check(color(24, 96, 180)(...sample(11, 12)) && color(224, 104, 48)(...sample(48, 12)) &&
+      color(40, 144, 72)(...sample(11, 42)) && color(144, 48, 112)(...sample(48, 42)),
+    "BMP padding, vertical row order or stretched bounds differ");
+    check(color(255, 255, 255)(...sample(9, 20)) && color(255, 255, 255)(...sample(51, 20)),
+      "BMP ink escapes declared extent");
   } else if ((name === "inline-png" || name === "inline-jpeg") && geometry.pageImages(page).length) {
     // Source sets x=y=10pt and stretches the square bitmap to 40×34pt.
     // Interior points near opposite edges fail if the picture is letterboxed.
@@ -412,7 +420,7 @@ window.rendererQualification = (async () => {
     weightPair.free();
     session.free();
   }
-  for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg",
+  for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp",
     "default-page-stories", "colored-page-stories", "decimal-lists",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",

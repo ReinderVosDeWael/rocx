@@ -24,7 +24,7 @@ SCENES = (
     "renderer-mixed-sections", "direct-run-colors", "direct-underlines",
     "default-page-stories", "variant-page-stories", "colored-page-stories",
     "odd-page-section", "page-borders",
-    "inline-png", "inline-jpeg", "equal-columns-separator", "decimal-lists",
+    "inline-png", "inline-jpeg", "inline-bmp", "equal-columns-separator", "decimal-lists",
     "multiple-footnotes", "multiple-footnotes-spill", "direct-hyperlink", "direct-hyperlink-alternate",
     "fixed-grid-table", "horizontal-table-span", "vertical-table-merge",
     "repeated-table-headers", "table-row-fragments", "renderer-table-layers",

@@ -1184,8 +1184,9 @@ def check_inline_images(session, target):
     controls = {
         "jpeg": ("wrong-mime", "truncated"),
         "gif": ("animated", "truncated", "wrong-mime"),
+        "bmp": ("truncated", "wrong-mime"),
     }
-    for name in ("png", "png-alternate", "jpeg", "gif"):
+    for name in ("png", "png-alternate", "jpeg", "gif", "bmp"):
         for suffix in controls.get(name, ()):
             invalid = TESTS / "fixtures" / f"physical-inline-{name}-{suffix}.docx"
             expected = json.loads(native_output(target, "next_page_sections", invalid, "--diagnostic"))

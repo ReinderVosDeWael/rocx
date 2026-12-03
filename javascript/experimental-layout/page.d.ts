@@ -286,7 +286,7 @@ export interface ExperimentalLayoutImagePlacement {
   readonly body_index: number;
   /** Internal package part name; pass it to imageBytes, not fetch. */
   readonly part_name: string;
-  readonly mime_type: "image/png" | "image/jpeg" | "image/gif";
+  readonly mime_type: "image/png" | "image/jpeg" | "image/gif" | "image/bmp";
   readonly x: number;
   readonly top: number;
   readonly width: number;

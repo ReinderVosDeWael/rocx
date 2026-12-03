@@ -660,6 +660,14 @@ broader multilevel numbering separate. Allow one positive level-0
 `w:startOverride` without a replacement level on a single-level decimal
 instance. Other instances sharing the abstract retain their own starts.
 
+For [#55](http://forgejo.home/reinder/rocx/issues/55), the standalone picture
+profile also admits bottom-up, uncompressed 24-bit BMP. Require the related
+package part to be `image/bmp`; check that the full four-byte-padded rows
+match both the declared file length and the actual media bytes. Keep the
+same body slot, intrinsic extent, placement keys and no-body-hit policy as
+PNG/JPEG/GIF. TIFF, compression, palettes, alternate BMP headers, mixed
+inlines and floating objects stay guarded.
+
 ### Standalone inline ellipse (#56)
 
 The [independent fixture](../crates/rocx-layout/tests/fixtures/inline-ellipse.md)

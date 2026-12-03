@@ -1155,15 +1155,16 @@ test("inherited body spacing matches native geometry, scalar hits, and preview b
   }
 });
 
-test("inline PNG, JPEG and static GIF paint use original package bytes without invalidating placement", async () => {
+test("inline PNG, JPEG, GIF and BMP paint use original package bytes without invalidating placement", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];
   const snapshots = [];
   try {
     const imageDocx = (name) => readFile(new URL(
       `../../crates/rocx-layout/tests/fixtures/physical-inline-${name}.docx`, import.meta.url));
-    const controls = { jpeg: ["wrong-mime", "truncated"], gif: ["animated", "truncated", "wrong-mime"] };
-    const images = [["first", "png"], ["second", "png-alternate"], ["jpeg", "jpeg"], ["gif", "gif"]];
+    const controls = { jpeg: ["wrong-mime", "truncated"], gif: ["animated", "truncated", "wrong-mime"],
+      bmp: ["truncated", "wrong-mime"] };
+    const images = [["first", "png"], ["second", "png-alternate"], ["jpeg", "jpeg"], ["gif", "gif"], ["bmp", "bmp"]];
     for (const [index, [key, name]] of images.entries()) {
       for (const [i, suffix] of (controls[key] ?? []).entries()) {
         const invalid = await imageDocx(`${name}-${suffix}`);
@@ -1188,21 +1189,23 @@ test("inline PNG, JPEG and static GIF paint use original package bytes without i
       assert.equal(geometry.hitTest(1, image.x + 10, image.top + 10), undefined);
       assert.throws(() => source.previewInsert(1, image.x + 10, image.top + 10, "!"), /no text at page point/);
     }
-    const [before, after, jpeg, gif] = snapshots;
+    const [before, after, jpeg, gif, bmp] = snapshots;
     assert.equal(after.reuse.pageHits, 3);
     assert.equal(jpeg.reuse.pageHits, 3);
     assert.equal(gif.reuse.pageHits, 3);
+    assert.equal(bmp.reuse.pageHits, 3);
     assert.deepEqual(after.pageImages(1), before.pageImages(1));
     const caret = before.caretBox({ paragraph: 2, offset: 2 }, "downstream");
     assert.deepEqual([...opened[0].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images.export);
-    for (const [index, key] of [[2, "jpeg"], [3, "gif"]]) {
+    for (const [index, key] of [[2, "jpeg"], [3, "gif"], [4, "bmp"]]) {
       const caret = snapshots[index].caretBox({ paragraph: 2, offset: 2 }, "downstream");
       assert.deepEqual([...opened[index].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images[`${key}Export`]);
     }
-    const svg = session.paintPageSvg(gif, 1);
-    assert.equal(svg, fixture.images.gifSvg);
-    const [, payload] = svg.match(/href="data:image\/gif;base64,([^"]+)"/);
-    assert.deepEqual([...Buffer.from(payload, "base64")], fixture.images.gif.bytes);
+    for (const [geometry, key] of [[gif, "gif"], [bmp, "bmp"]]) {
+      const svg = session.paintPageSvg(geometry, 1);
+      assert.equal(svg, fixture.images[`${key}Svg`]);
+      assert.ok(svg.includes(`href="data:image/${key};base64,${Buffer.from(fixture.images[key].bytes).toString("base64")}"`));
+    }
   } finally {
     snapshots.forEach((geometry) => geometry.free());
     opened.forEach((source) => source.free());

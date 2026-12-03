@@ -223,7 +223,7 @@ if (image) {
   const { body_index, x, top, width, height }: Record<"body_index" | "x" | "top" | "width" | "height", number> = image;
   const png: Uint8Array<ArrayBuffer> | undefined = physical.imagePng(image.part_name);
   const media: Uint8Array<ArrayBuffer> | undefined = physical.imageBytes(image.part_name);
-  const mime: "image/png" | "image/jpeg" | "image/gif" = image.mime_type;
+  const mime: "image/png" | "image/jpeg" | "image/gif" | "image/bmp" = image.mime_type;
   // @ts-expect-error Image placement keys follow Rust, not camelCase.
   image.partName;
   // @ts-expect-error Image placements are read-only.

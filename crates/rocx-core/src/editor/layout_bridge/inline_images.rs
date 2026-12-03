@@ -1,5 +1,6 @@
 //! Guard standalone body drawings before reserving layout and exposing paint.
 
+mod bmp;
 mod ellipse;
 mod gif;
 
@@ -29,6 +30,7 @@ pub enum ImageFormat {
     Png,
     Jpeg,
     Gif,
+    Bmp,
 }
 
 impl ImageFormat {
@@ -37,6 +39,7 @@ impl ImageFormat {
             Self::Png => "image/png",
             Self::Jpeg => "image/jpeg",
             Self::Gif => "image/gif",
+            Self::Bmp => "image/bmp",
         }
     }
 }
@@ -383,14 +386,14 @@ pub(super) fn resolve(
                 asset.clone()
             } else {
                 let mime = doc.package.content_type_for(&part)?;
-                let format = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Gif]
+                let format = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Gif, ImageFormat::Bmp]
                     .into_iter()
                     .find(|format| {
                         mime.as_ref()
                             .is_some_and(|mime| mime.eq_ignore_ascii_case(format.mime_type()))
                     })
                     .ok_or_else(|| {
-                        error("embedded image requires image/png, image/jpeg or image/gif content type".into())
+                        error("embedded image requires image/png, image/jpeg, image/gif or image/bmp content type".into())
                     })?;
                 let bytes = doc
                     .package
@@ -401,6 +404,7 @@ pub(super) fn resolve(
                     ImageFormat::Png => verify_png(bytes),
                     ImageFormat::Jpeg => verify_jpeg(bytes, &mut jpeg_pixels_left),
                     ImageFormat::Gif => gif::verify(bytes, &mut gif_pixels_left),
+                    ImageFormat::Bmp => bmp::verify(bytes),
                 }
                 .map_err(error)?;
                 let asset = (Arc::from(part.as_str()), format, Arc::clone(bytes));
@@ -692,7 +696,7 @@ mod tests {
         wrong_type.content_type(alternate, "image/tiff").unwrap();
         assert_rejected(
             &reopen(wrong_type),
-            "requires image/png, image/jpeg or image/gif",
+            "requires image/png, image/jpeg, image/gif or image/bmp",
         );
 
         let mut png_as_jpeg = package.clone();

@@ -474,7 +474,7 @@ links, additional internal link attributes, and links in other stories
 are outside the profile. Bookmark destinations still require ordinary
 direct text runs, so a source link cannot share its destination paragraph.
 
-A body paragraph containing exactly one plain embedded inline PNG, JPEG, or GIF can
+A body paragraph containing exactly one plain embedded inline PNG, JPEG, GIF, or BMP can
 occupy its own extent in the sectioned flow. Image-only sheets have no
 text-position rows. The placement reports page-local coordinates, an internal
 part name and canonical `mime_type`. Paint uses the original media bytes;
@@ -485,6 +485,9 @@ GIF admission requires matching `image/gif` content type and a decodable
 single opaque, non-interlaced frame covering the canvas, with a global
 palette, default pixel aspect ratio, no extensions, and no bytes after
 the trailer. Animated and other GIF variants are unsupported.
+BMP admission requires `image/bmp`, a 40-byte Windows bitmap information
+header, and complete padded, bottom-up 24-bit uncompressed rows. Palettes,
+compression and alternate headers stay guarded.
 Pixel dimensions are limited to 1–4096 on each edge. Encoded media is
 limited to 8 MiB per part and 16 MiB total. Within each opening, distinct
 JPEG parts and distinct GIF parts have separate 32 Mi-pixel validation
