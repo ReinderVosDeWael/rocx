@@ -29,6 +29,12 @@ Expected rejections are successful **inventory** results; pass
 status. That flag is only an admission gate, never a layout qualification
 gate. Review baseline changes explicitly when a guard changes.
 
+The native-only replay on the [#173](http://forgejo.home/reinder/rocx/pulls/173)
+stack (`e0b80c2`) still matched all 15 expected rejections using freshly
+generated Rust packages: seven active grids, five inherited font selections,
+two bold table cells through the standard sized opener, and one bold inline
+control. This replay did not regenerate the Python or JavaScript catalogs.
+
 ## Earlier baseline (#117)
 
 On `f470652`, all 15 ZIPs matched across Rust, the installed CPython 3.15.2

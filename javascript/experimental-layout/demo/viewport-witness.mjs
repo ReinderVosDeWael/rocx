@@ -1,6 +1,7 @@
 // Standalone headless Firefox #66 diagnostic; no npm dependencies.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -84,6 +85,39 @@ async function scroll(page, zoom) {
 // ps RSS is an OS process-tree proxy, not a document- or JS-heap measurement.
 // No subprocess persists between samples and the browser PID is reported by GeckoDriver.
 const exec = promisify(execFile);
+async function browserProcesses(pid) {
+  const { stdout } = await exec("ps", ["-eo", "pid=,ppid=,rss="], { timeout: 1000 });
+  const rows = stdout.trim().split("\n").map((r) => r.trim().split(/\s+/).map(Number));
+  if (!rows.some(([p]) => p === pid)) throw new Error("Firefox PID not visible to ps");
+  const ids = new Set([pid]);
+  let previous;
+  do {
+    previous = ids.size;
+    for (const [p, parent] of rows) if (ids.has(parent)) ids.add(p);
+  } while (ids.size > previous);
+  return rows.filter(([p]) => ids.has(p));
+}
+
+// One Linux process-tree checkpoint. PSS apportions shared mappings but
+// still includes Firefox's own non-document work. If any process disappears
+// or cannot be inspected, don't present an incomplete sum as a measurement.
+async function memoryCheckpoint(pid) {
+  const rows = await browserProcesses(pid);
+  const ps = await Promise.allSettled(rows.map(async ([p]) => {
+    const maps = await readFile(`/proc/${p}/smaps_rollup`, "utf8");
+    const m = maps.match(/^Pss:\s+(\d+) kB$/m);
+    if (!m) throw new Error("missing Pss in smaps_rollup");
+    return Number(m[1]);
+  }));
+  const unavailable = ps.filter((p) => p.status === "rejected");
+  return {
+    processes: rows.length,
+    summedRssKiB: rows.reduce((sum, [, , rss]) => sum + rss, 0),
+    proportionalSetSizeKiB: unavailable.length ? null : ps.reduce((sum, p) => sum + p.value, 0),
+    unavailable: unavailable.map(({ reason }) => reason.code ?? reason.message),
+  };
+}
+
 function memorySampler(pid) {
   let stage = "blank";
   let inProgress;
@@ -92,20 +126,12 @@ function memorySampler(pid) {
   async function sample() {
     const phase = stage;
     try {
-      const { stdout } = await exec("ps", ["-eo", "pid=,ppid=,rss="], { timeout: 1000 });
-      const rows = stdout.trim().split("\n").map((r) => r.trim().split(/\s+/).map(Number));
-      if (!rows.some(([p]) => p === pid)) throw new Error("Firefox PID not visible to ps");
-      const ids = new Set([pid]);
-      let previous;
-      do {
-        previous = ids.size;
-        for (const [p, parent] of rows) if (ids.has(parent)) ids.add(p);
-      } while (ids.size > previous);
-      const rss = rows.reduce((sum, [p, , kib]) => sum + (ids.has(p) ? kib : 0), 0);
+      const rows = await browserProcesses(pid);
+      const rss = rows.reduce((sum, [, , kib]) => sum + kib, 0);
       const result = phases[phase] ??= { samples: 0, peakSumRssKiB: 0, maxProcesses: 0 };
       result.samples++;
       result.peakSumRssKiB = Math.max(result.peakSumRssKiB, rss);
-      result.maxProcesses = Math.max(result.maxProcesses, ids.size);
+      result.maxProcesses = Math.max(result.maxProcesses, rows.length);
     } catch {
       failures++;
     }
@@ -136,13 +162,26 @@ try {
   });
   ({ sessionId } = opened);
   await session("/window/rect", "POST", { width: 900, height: 1000 });
-  memory = memorySampler(opened.capabilities["moz:processID"]);
+  const pid = opened.capabilities["moz:processID"];
+  memory = memorySampler(pid);
   memory.start();
   await delay(400);
-  memory.phase("longOpen");
+  memory.phase("smallStartup");
   await session("/url", "POST", { url: new URL("viewport-witness.html", url).href });
   await waitFor(() => !document.querySelector("#open").disabled && w.ink(0), "settled fixed sample");
   await settle();
+  const shortCount = async () => {
+    await evaluate(() => document.querySelector("#styled").click());
+    await waitFor(() => document.querySelector("#status").textContent.startsWith("physical-font-sizes.docx · original"),
+      "small DOCX is committed");
+    await scroll(0);
+    return evaluate(() => document.querySelectorAll("#pages svg[data-page]").length);
+  };
+  const shortPages = await shortCount();
+  const shortSource = await source();
+  assert.ok(shortSource.length > 0 && shortSource.length < original.length);
+  const settledBrowserMemory = { smallBefore: await memoryCheckpoint(pid) };
+  memory.phase("longOpen");
   const viewport = await evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio }));
   await evaluate(() => {
     w.beginLongDocument();
@@ -152,6 +191,8 @@ try {
   await settle();
   const pageCount = await evaluate(() => document.querySelectorAll("#pages svg[data-page]").length);
   assert.ok(pageCount >= 64 && pageCount <= 256, `unexpected fixture page count ${pageCount}`);
+  assert.ok(shortPages < pageCount);
+  settledBrowserMemory.longOpen = await memoryCheckpoint(pid);
   assert.deepEqual(await source(), original);
   assert.ok(await evaluate(() => document.querySelector("#pages").getAttribute("aria-hidden") === "true"));
 
@@ -267,12 +308,32 @@ try {
   assert.equal(state.maxPendingReplies, 4);
   assert.equal(state.maxObservedInFlight, 4);
   assert.equal(state.sent, state.svgSizes.replies);
+  settledBrowserMemory.afterChurn = await memoryCheckpoint(pid);
+  memory.phase("smallAfterChurn");
+  const oldOpening = await evaluate(() => {
+    const selector = "#pages svg[data-page], #pages img.page-ink, #source-paragraphs > p";
+    const elements = [...document.querySelectorAll(selector)];
+    w.longOpeningElements = elements.map(node => new WeakRef(node));
+    return elements.length;
+  });
+  assert.ok(oldOpening >= pageCount + original.length);
+  assert.equal(await shortCount(), shortPages);
+  const remaining = await evaluate(() => {
+    const connected = w.longOpeningElements.filter(ref => ref.deref()?.isConnected).length;
+    delete w.longOpeningElements;
+    return connected;
+  });
+  assert.equal(remaining, 0, "no prior opening's overlay, ink or source node remains connected");
+  assert.deepEqual(await source(), shortSource);
+  settledBrowserMemory.smallAfter = await memoryCheckpoint(pid);
   console.log(JSON.stringify({
     evidence: "headless Firefox: animation-callback DOM/decoded-ink proxies, zero presentation samples",
     browser: `Firefox ${opened.capabilities.browserVersion}`, viewport, pageCount,
     clipboard: { paragraph: 0, start: 4, end, scalars: Array.from(clipboard).length },
     actionToVisibleDecodedDomProxy: { first, coldJump, zoomIn, zoomOut, farJump, evictedRevisit, backToCaret },
     transitions, state, sampledBrowserProcessTreeRss: await memory.stop(),
+    replacement: { shortPages, priorOpeningNodes: oldOpening, stillConnected: remaining },
+    settledBrowserMemory,
   }, null, 2));
 } finally {
   await memory?.stop();

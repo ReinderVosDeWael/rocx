@@ -311,6 +311,13 @@ source order and cross-page clipboard text. It deliberately postpones four
 old replies or decode completions during each of edit, cancel and reopen,
 then checks that none installs stale ink.
 
+The witness also opens the same short DOCX before and after the long-document
+workload. It checks that none of the old opening's overlays, mounted ink or
+source text remains connected after replacement. Linux `smaps_rollup` is
+sampled only after settled checkpoints, not during the timing measurements.
+If `Pss` is unreadable for any process, the proportional total is unavailable
+rather than a sum that silently omits processes.
+
 The JSON timings are action-to-animation-callback observations of visible,
 decoded DOM images, not display latency. `first` starts at the long DOCX
 open, after the fixed sample has initialized Wasm. `coldJump` visits a
@@ -321,6 +328,9 @@ caches. SVG sizes count UTF-8 payload bytes before URL encoding, not retained
 decoded image bytes. Summed Firefox process-tree RSS includes the browser
 environment, can double-count shared mappings, and can miss short peaks; it
 does not isolate Wasm, JS, image caches, surfaces or GPU memory.
+The settled proportional set size (PSS) apportions shared mappings but
+is not a peak or a record of actual image-cache reclamation. DOM detachment
+and PSS do not establish a heap, graphics or physical latency bound.
 See the [qualification record](../../../docs/BROWSER-VIEWPORT-RECORD.md).
 
 For a manual IME check, use a desktop input method that can commit text

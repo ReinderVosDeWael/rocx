@@ -76,7 +76,8 @@ or navigation state. Keep overlapping and cross-paragraph bookmarks and
 comment stories guarded.
 
 For [stored field results (#52)](http://forgejo.home/reinder/rocx/issues/52),
-simple `PAGE` and `NUMPAGES` use the same explicit-lock rule as the guarded
+[#173](http://forgejo.home/reinder/rocx/pulls/173) makes simple `PAGE` and
+`NUMPAGES` use the same explicit-lock rule as the guarded
 complex form. The [simple-field controls](../crates/rocx-layout/tests/fixtures/stored-simple-fields.md)
 prove that neither page placement nor an unrelated preview evaluates or
 updates the cache. Rich, nested and arbitrary raw instructions remain open.
@@ -351,6 +352,13 @@ flight. Record decoded DOM timing, payload bytes and sampled Firefox
 process RSS as proxies; keep physical-display M1, richer reading order,
 and isolated memory/reclamation qualification open. Keep page-level paint
 invalidation for this guarded workload pending representative measurements.
+
+Extend the #66 witness with a settled short-document checkpoint before and
+after the long opening, scroll/zoom and in-flight transitions. Verify that the
+former opening's overlays, mounted ink and source nodes are detached on
+replacement. Record complete Linux process-tree PSS totals when available,
+but keep image/cache reclamation and physical-display latency as separate
+qualification gates.
 
 ## Interactive working text (#98, landed)
 

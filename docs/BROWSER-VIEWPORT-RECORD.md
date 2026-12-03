@@ -72,6 +72,34 @@ tiny working-text fixture. One trusted `X` keydown and one trusted
 callback, 4 ms after keydown on the browser clock. The accountant recorded
 one proxy frame and zero presentation samples; it does not qualify #64.
 
+## Replacement and settled process memory
+
+On the #173 code stack (`e0b80c2`), the follow-up witness opened the same
+two-sheet styled DOCX before and after the 235-sheet workload in two fresh
+Firefox 161 headless sessions. Both runs preserved the short document's
+source text on reopening. In each run, none of the 343 prior opening nodes
+(235 overlays, seven mounted ink images, and 101 source paragraphs)
+remained attached. This tests removal from the DOM, not garbage collection.
+
+| Settled process-tree PSS (KiB) | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Short document before long open | 775,019 | 792,519 |
+| Long document just opened | 781,035 | 795,622 |
+| After scrolling, zooming and in-flight transitions | 893,374 | 905,762 |
+| Same short document reopened | 897,639 | 906,042 |
+
+The proportional set size sums Linux `smaps_rollup` PSS across the Firefox
+process tree at each checkpoint. No process was unreadable in these runs.
+The first run had ten processes throughout; the second had nine through
+opening and ten after the transitions. The sampled summed RSS peaks were
+1,493,672 and 1,513,224 KiB.
+
+PSS did **not** return to the opening short-document reading after replacing
+the long document. The witness cannot attribute retained memory to browser
+process startup, Wasm allocation, image caches or graphics surfaces. Keep
+the isolated reclamation gate open; the result does not justify a change in
+the scheduler or a memory budget.
+
 ## Limits and decision
 
 - Timing ends at the first animation callback with the target page intersecting
