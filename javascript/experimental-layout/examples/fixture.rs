@@ -400,13 +400,7 @@ fn main() {
         .unwrap();
     let writer_corpus = writer_corpus(font.clone(), font_size);
     let writer_inherited_fonts = writer_inherited_fonts(font.clone(), font_size);
-    let ellipse_diagnostic = LayoutSession::new(font.clone(), font_size)
-        .unwrap()
-        .open_sized_section_pages(include_bytes!(
-            "../../../crates/rocx-layout/tests/fixtures/physical-inline-ellipse.docx"
-        ))
-        .err()
-        .expect("intrinsic measurement must not publish ellipse layout");
+    let ellipses = ellipse_fixture(font.clone(), font_size);
     let direct_fonts = direct_font_fixture(font.clone(), font_size, false);
     let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
     let sectioned_fonts = sectioned_font_fixture(font.clone(), font_size);
@@ -584,7 +578,7 @@ fn main() {
         json!({
             "writerCorpus": writer_corpus,
             "writerInheritedFonts": writer_inherited_fonts,
-            "ellipseDiagnostic": ellipse_diagnostic,
+            "ellipses": ellipses,
             "directFonts": direct_fonts,
             "inheritedFonts": inherited_fonts,
             "sectionedFonts": sectioned_fonts,
@@ -1045,6 +1039,46 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
         "jpeg": describe(jpeg.geometry()), "jpegErrors": jpeg_errors, "jpegExport": edit(&jpeg),
         "gif": describe(gif.geometry()), "gifErrors": gif_errors, "gifExport": edit(&gif), "gifSvg": gif_svg,
         "bmp": describe(bmp.geometry()), "bmpErrors": bmp_errors, "bmpExport": edit(&bmp), "bmpSvg": bmp_svg})
+}
+
+fn ellipse_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let cases = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-ellipse-fit.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-ellipse-recolor.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-ellipse-spill.docx"
+        )
+        .as_slice(),
+    ]
+    .map(|bytes| {
+        let opened = session.open_sized_section_pages(bytes).unwrap();
+        let g = opened.geometry();
+        let ellipses: Vec<_> = (0..g.rows.len())
+            .map(|i| g.page_ellipses(i).unwrap())
+            .collect();
+        let caret = g
+            .caret_box(
+                TextPoint {
+                    paragraph: 2,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        json!({"snapshot": physical_result(g), "ellipses": ellipses,
+            "export": opened.preview_insert(caret.page, caret.x, caret.top, "!").unwrap()})
+    });
+    let rejected = session.open_sized_section_pages(include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.docx"
+    )).err().unwrap();
+    json!({"cases": cases, "rejected": rejected})
 }
 
 fn hyperlink_fixture(font: Vec<u8>, font_size: i32) -> Value {

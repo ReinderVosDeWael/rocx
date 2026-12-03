@@ -4,6 +4,7 @@ import init, {
   type ExperimentalLayoutCaretBox,
   type ExperimentalLayoutGlyphColorSpan,
   type ExperimentalLayoutImagePlacement,
+  type ExperimentalLayoutEllipsePlacement,
   type ExperimentalLayoutLinkRegion,
   type ExperimentalLayoutBookmarkLink,
   type ExperimentalLayoutBookmarkRange,
@@ -218,6 +219,8 @@ physical.pageLinks("0");
 // @ts-expect-error Only physical snapshots have link regions.
 snapshot.pageLinks(0);
 const images: readonly ExperimentalLayoutImagePlacement[] | undefined = physical.pageImages(0);
+const ellipses: readonly ExperimentalLayoutEllipsePlacement[] | undefined = physical.pageEllipses(0);
+void ellipses;
 const image = images?.[0];
 if (image) {
   const { body_index, x, top, width, height }: Record<"body_index" | "x" | "top" | "width" | "height", number> = image;

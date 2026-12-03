@@ -8,13 +8,12 @@ are all 508000 × 304800 EMU (40 × 24 pt). The group and shape origins
 are zero and the declared sRGB fill is `209050`. The `lock` prefix is
 deliberately different from the authoring compiler's `lc` prefix.
 
-The bridge recognizes and measures the intrinsic box (2560 × 1536 in 1/64
-pt), but the layout open must still fail at body block 1. No rows, paint,
-or source targets can be obtained for the ellipse. The unit test also
-checks raw admission against the public `ShapeRun` authoring declaration.
+The sized sectioned opener measures the intrinsic box (2560 × 1536 in
+1/64 pt) and reserves its original body slot without rows or source
+targets. The separate ellipse layer yields its page-local bounds and fill.
+The unit test also checks the raw shape of the public `ShapeRun` declaration.
 
-The companion packages prepare layout boundary and paint checks without
-changing that rejection:
+The companion packages isolate layout boundaries and paint:
 
 | Companion | Height (EMU) | Rounded layout units | Fill |
 | --- | ---: | ---: | --- |
@@ -26,9 +25,12 @@ Their 1,160-twip page height and 200-twip top and bottom margins leave a
 2,432-unit body extent. With the pinned 12 pt font's 894-unit body row,
 `-fit` gives the atomic drawing the exact remaining 1,538 units.
 `-spill` increases only the four matching extent heights, by one rounded
-unit. `-recolor` changes only the solid fill. Use the companions to check
-fit versus spill and retained placement on recolor once the atomic shape
-and paint path exists. These are not measured Word or Writer placements.
+unit and moves the whole ellipse to the next sheet. `-recolor` changes
+only the solid fill and retains both body pages. Native, installed Python
+and Wasm compare ellipse geometry, text-hit absence and exact neighboring
+preview bytes. The browser renderer checks center color and a white corner.
+These are not measured Word or Writer placements; the Writer
+`mc:AlternateContent` control remains rejected.
 
 Regenerate or verify with python-docx 1.2.0:
 

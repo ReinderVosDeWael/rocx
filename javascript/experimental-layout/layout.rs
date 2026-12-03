@@ -671,6 +671,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&images)
     }
 
+    /// Copy solid inline ellipse placements for a zero-based page.
+    #[wasm_bindgen(js_name = pageEllipses, unchecked_return_type = "readonly ExperimentalLayoutEllipsePlacement[] | undefined")]
+    pub fn page_ellipses(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(ellipses) = self.snapshot.page_ellipses(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&ellipses)
+    }
+
     /// Copy a supported internal PNG part by name, or return undefined if absent.
     #[wasm_bindgen(js_name = imagePng, unchecked_return_type = "Uint8Array<ArrayBuffer> | undefined")]
     pub fn image_png(&self, part_name: &str) -> JsValue {

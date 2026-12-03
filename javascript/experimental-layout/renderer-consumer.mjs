@@ -273,6 +273,18 @@ async function witness(name, geometry, page, metrics, svg) {
     const back = count(color(32, 48, 96)) > 0;
     const front = count(color(136, 68, 34)) > 0;
     equal([back, front], [page === 0, page === 5], "section border colors/visibility");
+  } else if (name.startsWith("inline-ellipse-")) {
+    if (!geometry.pageEllipses(page).length) return "plain-body";
+    const [ellipse] = geometry.pageEllipses(page);
+    const rgb = name.endsWith("-recolor") ? [176, 64, 112] : [32, 144, 80];
+    equal(ellipse.rgb, rgb, "authored ellipse fill");
+    equal(page, name.endsWith("-spill") ? 1 : 0, "one-unit ellipse spill");
+    const [left, top] = [pt(ellipse.x), pt(ellipse.top)];
+    check(color(...rgb)(...sample(left + pt(ellipse.width) / 2, top + pt(ellipse.height) / 2)),
+      "missing decoded ellipse fill");
+    check(color(255, 255, 255)(...sample(left + 1, top + 1)), "ellipse paints its bounding-box corner");
+    equal(geometry.hitTest(page, ellipse.x + 10, ellipse.top + 10), undefined, "no body hit in ellipse");
+    return name;
   } else if (name === "inline-bmp" && geometry.pageImages(page).length) {
     const [bmp] = geometry.pageImages(page);
     equal(bmp.mime_type, "image/bmp", "embedded bitmap MIME");
@@ -390,6 +402,7 @@ window.rendererQualification = (async () => {
             equal(geometry.pageListLabels(page).map(({ paragraph, text, x, baseline }) =>
               [paragraph, text, x, baseline]), expected.listLabels, "list label geometry");
             equal(geometry.pageTableRows(page), expected.tableRows, "table fragment and cell geometry");
+            equal(geometry.pageEllipses(page), expected.ellipses, "ellipse geometry");
             equal(geometry.pageLinks(page), expected.links, "page link metadata");
             equal(geometry.isParityBlank(page), expected.parityBlank, "parity");
             const svg = engine.paintPageSvg(geometry, page);
@@ -421,6 +434,7 @@ window.rendererQualification = (async () => {
     session.free();
   }
   for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp",
+    "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "default-page-stories", "colored-page-stories", "decimal-lists",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",

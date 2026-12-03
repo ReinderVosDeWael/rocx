@@ -494,6 +494,13 @@ JPEG parts and distinct GIF parts have separate 32 Mi-pixel validation
 budgets. External, floating, cropped, transformed, or mixed text/image
 content remains outside this profile.
 
+A standalone locked-canvas ellipse with solid sRGB fill and matching
+declared, group and shape extents uses the same atomic placement. It has
+no outline or text and is not an image part. Read page-local bounds and
+fill with `page_ellipses` (Rust), `page_ellipses_json` (Python), or
+`pageEllipses` (JavaScript). Ellipses have no body caret or edit positions;
+recoloring an ellipse with unchanged extent preserves body placement.
+
 Direct single underlines on eligible sectioned body runs use the pinned
 font and run size. Each visible line fragment reports a separate paint
 rectangle with a half-open source scalar range. An absent RGB override

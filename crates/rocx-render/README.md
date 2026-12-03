@@ -21,10 +21,13 @@ This slice accepts static TrueType outline faces at index zero. Other face
 formats and any face advertising color/bitmap/SVG glyphs are unsupported.
 The painter draws supported solid and dashed section borders in their
 page-local bands, before or after the body according to layout's paint order.
-Embedded PNG, JPEG, guarded static GIF, and guarded uncompressed BMP use the original bytes and their
-declared placement and extent. Identical package parts share one data URI per sheet;
+Embedded PNG, JPEG, guarded static GIF, and guarded uncompressed BMP use
+the original bytes and declared placement and extent. Identical package
+parts share one data URI per sheet;
 the renderer does not fetch media or derive geometry from the pixels.
 Missing embedded bytes report `MissingImage`.
+Standalone solid inline ellipses use layout's bounding rectangle and fill
+as separate vector ink, without an image resource.
 The painter uses layout's selected header and footer, including inherited
 variants, and draws generated column separators and list labels from
 physical coordinates without adding source offsets.

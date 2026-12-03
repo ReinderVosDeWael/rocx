@@ -9,18 +9,9 @@ const LOCKED_CANVAS: &str =
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct MeasuredEllipse {
-    width: i32,
-    height: i32,
-    rgb: u32,
-}
-
-impl MeasuredEllipse {
-    pub(super) fn unsupported_paint(&self) -> String {
-        format!(
-            "inline ellipse paint is not implemented ({} × {} layout units, #{:06X})",
-            self.width, self.height, self.rgb
-        )
-    }
+    pub(super) width: i32,
+    pub(super) height: i32,
+    pub(super) rgb: u32,
 }
 
 /// Accept exactly the authored shape, without text, outline, effects or
@@ -128,7 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn measures_one_unit_spill_and_recolor_controls_without_admitting_paint() {
+    fn measures_one_unit_spill_and_recolor_controls() {
         for (bytes, height, rgb) in [
             (
                 include_bytes!(concat!(
@@ -171,10 +162,7 @@ mod tests {
                     rgb
                 }
             );
-            assert_eq!(
-                verify_shape(block, 1).err().unwrap(),
-                ellipse.unsupported_paint()
-            );
+            verify_shape(block, 1).unwrap().verify_typed(&doc).unwrap();
         }
     }
 

@@ -1,4 +1,4 @@
-//! Atomic image-only paragraphs. Media bytes are not part of placement keys.
+//! Atomic drawing paragraphs. Media bytes and shape fill are not placement keys.
 use std::{collections::BTreeMap, sync::Arc};
 
 use rocx::editor::layout_bridge::ImageFormat;
@@ -10,9 +10,18 @@ pub(crate) struct ImageInput {
     pub(crate) body_index: usize,
     pub(crate) width: i32,
     pub(crate) height: i32,
-    pub(crate) part_name: Arc<str>,
-    pub(crate) format: ImageFormat,
-    pub(crate) bytes: Arc<[u8]>,
+    pub(crate) paint: DrawingPaint,
+}
+
+pub(crate) enum DrawingPaint {
+    Picture {
+        part_name: Arc<str>,
+        format: ImageFormat,
+        bytes: Arc<[u8]>,
+    },
+    Ellipse {
+        rgb: [u8; 3],
+    },
 }
 
 pub(crate) type PreparedImages<'a> = BTreeMap<usize, &'a ImageInput>;
@@ -48,16 +57,24 @@ pub(crate) fn prepare<'a>(
         if images.insert(block, image).is_some() {
             return Err(format!("body block {block}: more than one atomic image"));
         }
-        match assets.entry(&image.part_name) {
+        let DrawingPaint::Picture {
+            part_name,
+            format,
+            bytes: payload,
+        } = &image.paint
+        else {
+            continue;
+        };
+        match assets.entry(part_name) {
             std::collections::btree_map::Entry::Vacant(entry) => {
-                bytes += image.bytes.len();
+                bytes += payload.len();
                 if bytes > 16 * 1024 * 1024 {
                     return Err("inline image media exceeds 16 MiB for this layout profile".into());
                 }
-                entry.insert((image.format, image.bytes.as_ref()));
+                entry.insert((*format, payload.as_ref()));
             }
             std::collections::btree_map::Entry::Occupied(entry)
-                if *entry.get() != (image.format, image.bytes.as_ref()) =>
+                if *entry.get() != (*format, payload.as_ref()) =>
             {
                 return Err(format!(
                     "body block {block}: conflicting embedded image identity"
@@ -82,6 +99,17 @@ pub struct ImagePlacement {
     pub height: i32,
 }
 
+/// A solid ellipse in its page-local bounding rectangle, in 1/64 point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct EllipsePlacement {
+    pub body_index: usize,
+    pub rgb: [u8; 3],
+    pub x: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PlacedImage {
     pub(crate) body_index: usize,
@@ -92,34 +120,56 @@ pub(crate) struct PlacedImage {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PageImages {
     pages: Vec<Vec<ImagePlacement>>,
+    ellipses: Vec<Vec<EllipsePlacement>>,
     assets: BTreeMap<Arc<str>, (ImageFormat, Arc<[u8]>)>,
 }
 
 impl PageImages {
     pub(crate) fn push_page(&mut self, positioned: &[PlacedImage], images: &PreparedImages<'_>) {
-        self.pages.push(
-            positioned
-                .iter()
-                .map(|position| {
-                    let image = images[&position.body_index];
-                    if !self.assets.contains_key(&image.part_name) {
-                        self.assets.insert(
-                            Arc::clone(&image.part_name),
-                            (image.format, Arc::clone(&image.bytes)),
-                        );
+        let mut pictures = Vec::new();
+        let mut ellipses = Vec::new();
+        for &PlacedImage { body_index, x, top } in positioned {
+            let ImageInput {
+                width,
+                height,
+                paint,
+                ..
+            } = images[&body_index];
+            let (width, height) = (*width, *height);
+            match paint {
+                DrawingPaint::Picture {
+                    part_name,
+                    format,
+                    bytes,
+                } => {
+                    if !self.assets.contains_key(part_name) {
+                        self.assets
+                            .insert(Arc::clone(part_name), (*format, Arc::clone(bytes)));
                     }
-                    ImagePlacement {
-                        body_index: image.body_index,
-                        part_name: Arc::clone(&image.part_name),
-                        mime_type: image.format.mime_type(),
-                        x: position.x,
-                        top: position.top,
-                        width: image.width,
-                        height: image.height,
-                    }
-                })
-                .collect(),
-        );
+                    pictures.push(ImagePlacement {
+                        body_index,
+                        part_name: Arc::clone(part_name),
+                        mime_type: format.mime_type(),
+                        x,
+                        top,
+                        width,
+                        height,
+                    });
+                }
+                DrawingPaint::Ellipse { rgb } => {
+                    ellipses.push(EllipsePlacement {
+                        body_index,
+                        rgb: *rgb,
+                        x,
+                        top,
+                        width,
+                        height,
+                    });
+                }
+            }
+        }
+        self.pages.push(pictures);
+        self.ellipses.push(ellipses);
     }
 }
 
@@ -128,6 +178,12 @@ impl PhysicalSnapshot {
     pub fn page_images(&self, index: usize) -> Option<&[ImagePlacement]> {
         self.rows.get(index)?;
         Some(self.images.pages.get(index).map_or(&[], Vec::as_slice))
+    }
+
+    /// Atomic ellipses on this sheet. These are never body text rows.
+    pub fn page_ellipses(&self, index: usize) -> Option<&[EllipsePlacement]> {
+        self.rows.get(index)?;
+        Some(self.images.ellipses.get(index).map_or(&[], Vec::as_slice))
     }
 
     /// Borrow the original bytes of a supported image behind a reported part name.
@@ -179,9 +235,11 @@ mod tests {
             body_index: 1,
             width: 2560,
             height: 2176,
-            part_name: Arc::from("word/media/image.png"),
-            format: ImageFormat::Png,
-            bytes: Arc::from([1]),
+            paint: DrawingPaint::Picture {
+                part_name: Arc::from("word/media/image.png"),
+                format: ImageFormat::Png,
+                bytes: Arc::from([1]),
+            },
         }];
         let layout = |engine: &mut LayoutSession, images: &[ImageInput]| {
             engine.layout_sectioned_asset_pages(

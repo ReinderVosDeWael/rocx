@@ -393,6 +393,31 @@ impl PagePainter {
         svg.push_str(&list_ink);
         svg.push_str(&table_ink);
         svg.push_str(&image_ink);
+        for ellipse in snapshot
+            .page_ellipses(page)
+            .ok_or_else(|| invalid.clone())?
+        {
+            let (x, top, width, height) = (ellipse.x, ellipse.top, ellipse.width, ellipse.height);
+            if width <= 0
+                || height <= 0
+                || x < 0
+                || top < 0
+                || i64::from(x) + i64::from(width) > i64::from(w)
+                || i64::from(top) + i64::from(height) > i64::from(h)
+            {
+                return Err(invalid);
+            }
+            let (rx, ry) = (f64::from(width) / 2., f64::from(height) / 2.);
+            let (cx, cy) = (f64::from(x) + rx, f64::from(top) + ry);
+            write!(
+                svg,
+                r#"<ellipse data-body-index="{}" cx="{cx}" cy="{cy}" rx="{rx}" ry="{ry}""#,
+                ellipse.body_index
+            )
+            .unwrap();
+            write_fill(&mut svg, ellipse.rgb);
+            svg.push_str("/>\n");
+        }
         write_page_borders(&mut svg, borders, false, page)?;
         svg.push_str("</svg>\n");
         Ok(svg)

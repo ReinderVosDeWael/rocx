@@ -27,7 +27,7 @@ pub use footnotes::FootnoteGeometry;
 pub use glyph_colors::GlyphColorSpan;
 pub use hyperlinks::LinkRegion;
 pub use import::plain_section;
-pub use inline_images::ImagePlacement;
+pub use inline_images::{EllipsePlacement, ImagePlacement};
 pub use line_numbers::LineNumberLabel;
 pub use list_labels::ListLabel;
 pub use navigation::{CaretMove, VisualPosition};

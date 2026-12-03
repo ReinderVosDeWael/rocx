@@ -293,6 +293,15 @@ export interface ExperimentalLayoutImagePlacement {
   readonly height: number;
 }
 
+export interface ExperimentalLayoutEllipsePlacement {
+  readonly body_index: number;
+  readonly rgb: readonly [number, number, number];
+  readonly x: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** Display metadata, independent of zero-based physical sheet indices. */
 export interface ExperimentalLayoutPageNumberLabel {
   readonly number: number;

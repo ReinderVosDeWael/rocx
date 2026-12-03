@@ -287,6 +287,13 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
       x, y: top, width, height, href, preserveAspectRatio: "none",
     }));
   }
+  for (const { body_index, rgb, x, top, width, height } of page.ellipses ?? []) {
+    root.append(svg("ellipse", {
+      "data-body-index": body_index, "pointer-events": "none",
+      cx: x + width / 2, cy: top + height / 2, rx: width / 2, ry: height / 2,
+      fill: `rgb(${rgb.join(",")})`,
+    }));
+  }
   paintPageBorders(root, page.borders, false);
   root.append(cursor);
   return { root, highlight, cursor };

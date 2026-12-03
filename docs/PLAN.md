@@ -10,17 +10,20 @@ gates failed when headless Firefox
 ESR sent key events to an inactive document without activating the bookmark
 button. The full local smoke passes on ESR 153.8 after WebDriver reactivates
 the existing window. [#168](http://forgejo.home/reinder/rocx/pulls/168)
-(a Writer cell witness) then landed at `5acdc9b`. The remaining stack
-starts at [#169](http://forgejo.home/reinder/rocx/pulls/169).
+(a Writer cell witness) then landed at `5acdc9b`.
+[#169](http://forgejo.home/reinder/rocx/pulls/169) through
+[#172](http://forgejo.home/reinder/rocx/pulls/172) subsequently landed in order,
+ending at `d14830f`. This adds guarded weighted cells, natural-wrap grid
+controls, nine-level decimal lists, and point bookmarks. The remaining
+stack starts with [#173](http://forgejo.home/reinder/rocx/pulls/173).
 Require fresh hosted checks for each exact base/head
 pair before merging. Desktop Word and physical-display IME qualification
 are separate from these gates.
 
-The first #169 packed consumer (run 1399) failed after build output stopped;
-it did not reach the qualification aggregate. Fresh run 1427 retries the
-unchanged `5acdc9b8..45072742` pair. Do not advance the stack until the
-aggregate is green. Local build storage also reached zero free space during
-the work; remove only run-owned artifacts and do not bypass hosted gates.
+The first #169 packed consumer (run 1399) failed after build output stopped.
+Fresh run 1427 passed on the unchanged `5acdc9b8..45072742` pair before
+integration. Local build storage also reached zero free space during the
+work; remove only run-owned artifacts and do not bypass hosted gates.
 
 The 19-PR wave from [#124](http://forgejo.home/reinder/rocx/pulls/124)
 through [#142](http://forgejo.home/reinder/rocx/pulls/142) landed in order
@@ -364,7 +367,8 @@ but keep image/cache reclamation and physical-display latency as separate
 qualification gates.
 
 For [inline pictures (#55)](http://forgejo.home/reinder/rocx/issues/55),
-the [BMP controls](../crates/rocx-layout/tests/fixtures/inline-bmp.md)
+the [BMP controls](../crates/rocx-layout/tests/fixtures/inline-bmp.md) in
+[#175](http://forgejo.home/reinder/rocx/pulls/175)
 exercise one uncompressed bottom-up 24-bit bitmap without widening the
 standalone picture's geometry or hit policy. Keep TIFF, mixed inlines,
 transforms and floating placement open.
@@ -1099,22 +1103,16 @@ without an explicitly locked cache guarded; this is not field evaluation
 or rich-cache support.
 
 [Standalone inline ellipse (#56)](http://forgejo.home/reinder/rocx/issues/56):
-the sectioned opener checks the locked-canvas form used by shape authoring
-and measures its intrinsic extent and solid RGB fill. It still rejects the
-paragraph until atomic pagination, separate paint in all three hosts, and
-the [no-body-hit policy](LAYOUT-PLAN.md#standalone-inline-ellipse-56) are
-qualified. The raw guard tests pass on Rust 1.88, and the independent
-fixture passes reproducibility, python-docx readback, schema and OPC checks.
+the sectioned opener checks the textless locked-canvas form, reserves an
+atomic body slot and exposes separate solid RGB paint with no text hit.
+The companion fixtures test exact fit, one-unit spill and fill-only repaint.
+Keep outlines, rich shape text and floating placement outside this slice.
 An [unmodified Writer export and ink witness](../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.md)
 now isolate a standalone inline ellipse in an actual application package.
 Writer paints it between the neighboring text lines; rocx still rejects the
 `mc:AlternateContent` run. Its WPS choice is not a locked canvas and its
 declared and transform heights differ by one layout unit. Keep admission
-closed until choice/extent handling and the separate paint path are qualified.
-The locked-canvas fixture group now includes an exact intrinsic fit, one-unit
-spill and fill-only revision for the shared atomic placement work. Measure
-those boxes without opening the shape; the equivalent browser paint and
-zero-hit checks remain required.
+closed for the Writer form until choice and extent handling are qualified.
 
 ## Active interface milestone: local MCP server (#52)
 

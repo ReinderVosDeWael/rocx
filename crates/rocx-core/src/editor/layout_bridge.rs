@@ -294,7 +294,7 @@ fn verify_document_markup<'a>(
     root: &'a Node,
     profile: Profile,
     mut tables: Option<&mut Vec<tables::GuardedTable<'a>>>,
-    mut images: Option<&mut Vec<inline_images::GuardedImage<'a>>>,
+    mut images: Option<&mut Vec<inline_images::GuardedDrawing<'a>>>,
 ) -> Result<&'a Node> {
     let error_at =
         |location: &str, message| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);

@@ -178,6 +178,7 @@ async function start() {
         borders: snapshot.pageBorders(i) ?? [],
         linkRects,
         images,
+        ellipses: snapshot.pageEllipses(i) ?? [],
         parityBlank: snapshot.isParityBlank(i),
       };
       if (source === directFaces) {

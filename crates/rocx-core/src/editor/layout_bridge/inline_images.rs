@@ -56,12 +56,26 @@ pub struct ResolvedBodyImage {
     pub bytes: Arc<[u8]>,
 }
 
-pub(super) struct GuardedImage<'a> {
+/// A standalone solid ellipse, measured in 1/64 point.
+#[derive(Debug)]
+pub struct ResolvedBodyEllipse {
+    pub body_index: usize,
+    pub width: i32,
+    pub height: i32,
+    pub rgb: [u8; 3],
+}
+
+enum DrawingSource<'a> {
+    Picture(&'a str),
+    Ellipse(ellipse::MeasuredEllipse),
+}
+
+pub(super) struct GuardedDrawing<'a> {
     body_index: usize,
     width_emu: i64,
     height_emu: i64,
     doc_properties: &'a Node,
-    relationship_id: &'a str,
+    source: DrawingSource<'a>,
 }
 
 type Check<T> = std::result::Result<T, String>;
@@ -178,17 +192,20 @@ fn inline_data(paragraph: &Node) -> Check<InlineData<'_>> {
     })
 }
 
-pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<GuardedImage<'_>> {
+pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<GuardedDrawing<'_>> {
     let InlineData {
         extent: (width_emu, height_emu),
         doc_properties,
         graphic_data: data,
     } = inline_data(paragraph)?;
     if data.get("uri") == Some(ellipse::CANVAS) {
-        // Admission and measurement do not make this drawable yet. In
-        // particular, never project it as an empty editable paragraph.
-        let ellipse = ellipse::measure(data, (width_emu, height_emu))?;
-        return Err(ellipse.unsupported_paint());
+        return Ok(GuardedDrawing {
+            body_index,
+            width_emu,
+            height_emu,
+            doc_properties,
+            source: DrawingSource::Ellipse(ellipse::measure(data, (width_emu, height_emu))?),
+        });
     }
     if data.get("uri") != Some(PICTURE) {
         return Err("expected DrawingML picture data".into());
@@ -232,18 +249,32 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
         leaf(adjustments, "a:avLst", &[])?;
     }
 
-    Ok(GuardedImage {
+    Ok(GuardedDrawing {
         body_index,
         width_emu,
         height_emu,
         doc_properties,
-        relationship_id,
+        source: DrawingSource::Picture(relationship_id),
     })
 }
 
-impl GuardedImage<'_> {
+impl GuardedDrawing<'_> {
     fn verify_typed(&self, doc: &ImportedDocument) -> Check<()> {
-        let mismatch = || "raw and typed inline image projections differ".to_owned();
+        let (kind, relationship, geometry, diagnostic) = match &self.source {
+            DrawingSource::Picture(id) => (
+                "image",
+                Some(*id),
+                None,
+                "raw and typed inline image projections differ",
+            ),
+            DrawingSource::Ellipse(_) => (
+                "shape",
+                None,
+                Some("ellipse"),
+                "raw and typed inline ellipse projections differ",
+            ),
+        };
+        let mismatch = || diagnostic.to_owned();
         let Some(BodyBlock::Paragraph(paragraph)) = doc.body().get(self.body_index) else {
             return Err(mismatch());
         };
@@ -261,15 +292,15 @@ impl GuardedImage<'_> {
             || run.has_opaque_formatting
             || run.property_revision.is_some()
             || run.format != RunFormat::default()
-            || drawing.kind != "image"
+            || drawing.kind != kind
             || drawing.placement != "inline"
-            || drawing.relationship_id.as_deref() != Some(self.relationship_id)
+            || drawing.relationship_id.as_deref() != relationship
             || drawing.width_emu != Some(self.width_emu)
             || drawing.height_emu != Some(self.height_emu)
             || drawing.name.as_deref() != self.doc_properties.get("name")
             || drawing.title.as_deref() != self.doc_properties.get("title")
             || drawing.description.as_deref() != self.doc_properties.get("descr")
-            || drawing.geometry.is_some()
+            || drawing.geometry.as_deref() != geometry
             || drawing.shape_text.is_some()
             || drawing.crop.is_some()
             || drawing.rotation.is_some()
@@ -345,10 +376,10 @@ type Asset = (Arc<str>, ImageFormat, Arc<[u8]>);
 
 pub(super) fn resolve(
     doc: &ImportedDocument,
-    images: Vec<GuardedImage<'_>>,
-) -> Result<Vec<ResolvedBodyImage>> {
+    images: Vec<GuardedDrawing<'_>>,
+) -> Result<(Vec<ResolvedBodyImage>, Vec<ResolvedBodyEllipse>)> {
     if images.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let ids: BTreeSet<_> = doc
         .package
@@ -359,7 +390,8 @@ pub(super) fn resolve(
     let mut assets = BTreeMap::<String, Asset>::new();
     let mut jpeg_pixels_left = MAX_JPEG_PIXELS;
     let mut gif_pixels_left = gif::MAX_GIF_PIXELS;
-    images
+    let mut ellipses = Vec::new();
+    let images = images
         .into_iter()
         .map(|image| {
             let error = |message| {
@@ -367,9 +399,16 @@ pub(super) fn resolve(
                     .at(format!("body block {}", image.body_index))
             };
             image.verify_typed(doc).map_err(error)?;
+            let DrawingSource::Picture(id) = image.source else {
+                let DrawingSource::Ellipse(measured) = image.source else { unreachable!() };
+                let [_, r, g, b] = measured.rgb.to_be_bytes();
+                ellipses.push(ResolvedBodyEllipse {
+                    body_index: image.body_index, width: measured.width, height: measured.height, rgb: [r, g, b],
+                });
+                return Ok(None);
+            };
             let width = layout_extent(image.width_emu, "image").map_err(error)?;
             let height = layout_extent(image.height_emu, "image").map_err(error)?;
-            let id = image.relationship_id;
             if !ids.contains(id) {
                 return Err(error(format!("missing image relationship {id:?}")).into());
             }
@@ -411,16 +450,17 @@ pub(super) fn resolve(
                 assets.insert(part, asset.clone());
                 asset
             };
-            Ok(ResolvedBodyImage {
+            Ok(Some(ResolvedBodyImage {
                 body_index: image.body_index,
                 width,
                 height,
                 part_name,
                 format,
                 bytes,
-            })
+            }))
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    Ok((images.into_iter().flatten().collect(), ellipses))
 }
 
 #[cfg(test)]
@@ -455,7 +495,7 @@ mod tests {
         let imported = ImportedDocument::open(&bytes).unwrap();
         let main = imported.package.word(&imported.main).unwrap();
         let picture = main.child("w:body").unwrap().child("w:p").unwrap();
-        let images = resolve(&imported, vec![verify_shape(picture, 0).unwrap()]).unwrap();
+        let (images, _) = resolve(&imported, vec![verify_shape(picture, 0).unwrap()]).unwrap();
         let [image] = images.as_slice() else {
             panic!("expected one authored GIF");
         };

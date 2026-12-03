@@ -4,7 +4,7 @@ use crate::{
     bookmarks::{BOOKMARK_MISMATCH, BookmarkLinkSpan, BookmarkProjection},
     glyph_colors::ColorSpan,
     hyperlinks::LinkSpan,
-    inline_images::ImageInput,
+    inline_images::{DrawingPaint, ImageInput},
     line_numbers::{LineNumbering, Restart, SectionLineNumbering},
     table_layout::{CellInput, TableInput},
     text::{TabAlignment, TabStop},
@@ -402,12 +402,34 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                         .iter()
                         .any(|section| section.start != SectionStart::Next)
                     || !resolved.images.is_empty()
+                    || !resolved.ellipses.is_empty()
                     || !resolved.tables.is_empty()
                     || !resolved.footnotes.is_empty()
                     || !resolved.trailing_page_breaks.is_empty())
             {
                 return Err("unsupported inherited spacing interaction".into());
             }
+            let mut drawings: Vec<_> = resolved
+                .images
+                .into_iter()
+                .map(|image| ImageInput {
+                    body_index: image.body_index,
+                    width: image.width,
+                    height: image.height,
+                    paint: DrawingPaint::Picture {
+                        part_name: image.part_name,
+                        format: image.format,
+                        bytes: image.bytes,
+                    },
+                })
+                .chain(resolved.ellipses.into_iter().map(|ellipse| ImageInput {
+                    body_index: ellipse.body_index,
+                    width: ellipse.width,
+                    height: ellipse.height,
+                    paint: DrawingPaint::Ellipse { rgb: ellipse.rgb },
+                }))
+                .collect();
+            drawings.sort_unstable_by_key(|drawing| drawing.body_index);
             (
                 resolved.paragraphs,
                 resolved.paragraph_spacing,
@@ -415,7 +437,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 resolved.bookmarks,
                 resolved.stored_inlines,
                 resolved.tables,
-                resolved.images,
+                drawings,
                 resolved.footnotes,
                 resolved.trailing_page_breaks,
                 resolved.even_page_stories,
@@ -526,14 +548,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     "image paragraphs cannot contain stored inlines".into(),
                 ));
             }
-            images.push(ImageInput {
-                body_index: image.body_index,
-                width: image.width,
-                height: image.height,
-                part_name: image.part_name,
-                format: image.format,
-                bytes: image.bytes,
-            });
+            images.push(image);
             // As for tables, only the non-text item paints this source slot.
             paragraphs.push(String::new());
             colors.push(Vec::new());
@@ -2120,8 +2135,14 @@ mod tests {
             (image.body_index, image.width, image.height),
             (1, 2560, 2176)
         );
-        assert_eq!(image.part_name.as_ref(), "word/media/image1.png");
-        assert!(image.bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let DrawingPaint::Picture {
+            part_name, bytes, ..
+        } = &image.paint
+        else {
+            panic!("expected picture media");
+        };
+        assert_eq!(part_name.as_ref(), "word/media/image1.png");
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert_eq!(flow.draft_sizes, [768, 640, 768]);
         assert_eq!(flow.sizes[1].default, 640);
         assert!(flow.sizes[1].spans.is_empty());

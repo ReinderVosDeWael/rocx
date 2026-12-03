@@ -168,6 +168,7 @@ fn write_output(
                     "parityBlank": geometry.is_parity_blank(page),
                     "links": geometry.page_links(page),
                     "images": geometry.page_images(page),
+                    "ellipses": geometry.page_ellipses(page),
                     "underlines": geometry.page_underlines(page),
                     "footnote": geometry.page_footnote(page),
                     "footnotes": geometry.page_footnotes(page),

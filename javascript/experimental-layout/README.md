@@ -272,6 +272,11 @@ and Python use `open_sized_section_pages`.
 A single-level decimal instance can start at its positive level-0
 override without changing labels from other instances or body placement.
 
+`geometry.pageEllipses(index)` returns the page-local bounds and RGB fill
+of guarded standalone inline ellipses, or `[]` when the sheet has none.
+These are separate from embedded media and body text positions. Rust
+uses `page_ellipses`; Python uses `page_ellipses_json`.
+
 `geometry.pageTableRows(index)` reads fixed-grid table row geometry.
 Each cell contains page-local row coordinates and its own line geometry;
 table-only sheets have an empty body row buffer. Existing pages without

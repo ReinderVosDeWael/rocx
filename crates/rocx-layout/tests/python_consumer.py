@@ -167,7 +167,7 @@ def check(args, target):
         check_bookmark_links(session, target)
         check_bookmark_links(session, target, point=True)
         check_inline_images(session, target)
-        check_sectioned_rejection(session, target, TESTS / "fixtures/physical-inline-ellipse.docx")
+        check_inline_ellipses(target)
         check_minimum_line_spacing(session, target)
         check_auto_line_spacing(target)
         check_inherited_spacing(target)
@@ -1224,6 +1224,45 @@ def check_inline_images(session, target):
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
         original_picture, = Document(BytesIO(source)).inline_shapes
         assert picture_markup(picture._inline) == picture_markup(original_picture._inline)
+
+
+def check_inline_ellipses(target):
+    from docx import Document
+    from lxml import etree
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    for variant in ("fit", "recolor", "spill"):
+        path = TESTS / "fixtures" / f"physical-inline-ellipse-{variant}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        g = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert len(native) == g.page_count
+        for page, expected in enumerate(native):
+            assert json.loads(g.page_ellipses_json(page)) == expected["ellipses"]
+        assert g.page_ellipses_json(g.page_count) is None
+        page = 1 if variant == "spill" else 0
+        shape, = json.loads(g.page_ellipses_json(page))
+        assert not json.loads(g.page_images_json(page))
+        assert g.hit_test(page, shape["x"] + 10, shape["top"] + 10) is None
+        if variant == "recolor":
+            assert g.reuse[2] == g.page_count
+        caret = g.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--image-edit")
+        readback = Document(BytesIO(edited))
+        assert readback.paragraphs[2].text == "Af!ter"
+        original_shape, = Document(BytesIO(source)).inline_shapes
+        edited_shape, = readback.inline_shapes
+        # The editor can hoist a namespace declaration onto the main root.
+        assert etree.tostring(original_shape._inline, method="c14n", exclusive=True) == etree.tostring(
+            edited_shape._inline, method="c14n", exclusive=True
+        )
+        with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(edited)) as b:
+            main = "word/document.xml"
+            assert a.namelist() == b.namelist()
+            assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [main]
+    check_sectioned_rejection(session, target, TESTS / "fixtures/application-corpus/writer-inline-ellipse.docx")
 
 
 def check_minimum_line_spacing(session, target):

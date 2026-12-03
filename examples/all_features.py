@@ -10,6 +10,7 @@ The point bookmark layout fixtures are separate from the overlapping ranges
 authored here.
 Standalone uncompressed BMP layout coverage does not include the transformed
 pictures authored here.
+The solid textless ellipse layout fixture likewise excludes outlined shapes.
 The catalog includes the native counterpart of the named JavaScript report,
 also used for legacy API parity.
 """

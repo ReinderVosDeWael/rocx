@@ -2007,13 +2007,34 @@ test("Writer inherited font slots keep ASCII geometry and reject other character
   }
 });
 
-test("measured inline ellipse remains unsupported with the native diagnostic", async () => {
+test("atomic ellipses match native bounds, paint slots and preview bytes", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
-    const docx = await readFile(new URL(
-      "../../crates/rocx-layout/tests/fixtures/physical-inline-ellipse.docx", import.meta.url));
+    const folder = "../../crates/rocx-layout/tests/fixtures/";
+    for (const [i, name] of ["fit", "recolor", "spill"].entries()) {
+      const bytes = await readFile(new URL(`${folder}physical-inline-ellipse-${name}.docx`, import.meta.url));
+      const opened = session.openSizedSectionPages(bytes);
+      const g = opened.geometry();
+      try {
+        const native = fixture.ellipses.cases[i];
+        checkPhysical(g, native.snapshot, i + 1);
+        assert.deepEqual(native.ellipses.map((_, page) => g.pageEllipses(page)), native.ellipses);
+        assert.equal(g.pageEllipses(g.pageCount), undefined);
+        const page = name === "spill" ? 1 : 0;
+        const [shape] = g.pageEllipses(page);
+        assert.equal(g.hitTest(page, shape.x + 10, shape.top + 10), undefined);
+        assert.deepEqual(g.pageImages(page), []);
+        if (name === "recolor") assert.equal(g.reuse.pageHits, g.pageCount);
+        const caret = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        g.free();
+        opened.free();
+      }
+    }
+    const docx = await readFile(new URL(`${folder}application-corpus/writer-inline-ellipse.docx`, import.meta.url));
     assert.throws(() => session.openSizedSectionPages(docx),
-      (error) => error.message === fixture.ellipseDiagnostic);
+      (error) => error.message === fixture.ellipses.rejected);
   } finally {
     session.free();
   }

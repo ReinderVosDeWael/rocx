@@ -676,16 +676,15 @@ The raw guard requires the authoring compiler's locked canvas, without
 outline, effects, adjustment values, or active group/shape transforms.
 The outlined ellipse in the all-features catalog is outside this subset.
 The guard measures the intrinsic box from matching declared and transform
-extents in EMU, then rejects the opening until the paint path exists.
+extents in EMU and checks it against the typed projection.
 
-For placement, validate inherited defaults and typed source agreement,
-then reserve the ellipse as an atomic non-text item with its original body
-block index. Expose its bounds and fill as separate page paint. No ellipse
+The atomic drawing path validates inherited defaults and reserves the
+ellipse as a non-text item with its original body block index. Its bounds
+and fill are separate page paint. No ellipse
 pixels should produce a body text hit, caret, selection, or text edit;
 navigation skips the slot and an edit to adjacent text preserves the drawing.
-Qualify exact fit and one-unit spill, unchanged placement on recolor,
-and native, installed Python, Wasm and browser paint parity before opening
-such documents successfully.
+Validate exact fit, one-unit spill and unchanged placement on recolor,
+with native, installed Python, Wasm and browser paint parity.
 
 The [Writer-authored witness](../crates/rocx-layout/tests/fixtures/application-corpus/writer-inline-ellipse.md)
 measures visible ink from the unmodified DOCX in Writer. That fixture

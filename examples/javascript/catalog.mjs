@@ -12,6 +12,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // mixed-format and style-linked lists.
 // The point bookmark layout fixtures do not qualify the catalog's overlapping ranges.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.
+// The solid textless ellipse fixture does not qualify the outlined shape gallery.
 export const catalogNames = Object.freeze({
   final: "all_features-javascript.docx",
   objects: "all_features-javascript.objects.docx",

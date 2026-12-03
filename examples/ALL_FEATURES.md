@@ -105,6 +105,10 @@ when only the package pixels change. The guarded
 [inline BMP](../crates/rocx-layout/tests/fixtures/inline-bmp.md) fixtures
 use the same placement and original-byte paint layer. See the [layout API
 spellings](../crates/rocx-layout/README.md) for Rust, Python and JavaScript.
+The [standalone inline ellipse](../crates/rocx-layout/tests/fixtures/inline-ellipse.md)
+exposes bounds and fill through `page_ellipses` (Rust), `page_ellipses_json`
+(Python), and `pageEllipses` (JavaScript). The outlined catalog shapes
+remain outside this profile.
 The minimum-line-spacing fixture reserves more physical row space
 without changing glyph wraps or caret bounds.
 The [direct automatic line-spacing fixtures](../crates/rocx-layout/tests/fixtures/auto-line-spacing.md)

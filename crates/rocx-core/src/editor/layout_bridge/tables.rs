@@ -77,6 +77,7 @@ pub struct ResolvedSectionedFlow {
     pub stored_inlines: Vec<Vec<super::ResolvedStoredInline>>,
     pub tables: Vec<ResolvedFixedGridTable>,
     pub images: Vec<inline_images::ResolvedBodyImage>,
+    pub ellipses: Vec<inline_images::ResolvedBodyEllipse>,
     pub footnotes: Vec<super::ResolvedFootnote>,
     /// Direct, paintable borders in section order, including an implicit final section.
     pub page_borders: Vec<Option<crate::PageBorders>>,
@@ -181,7 +182,7 @@ pub fn resolve_sectioned_table_flow(
     let hyperlinks = hyperlinks::resolve(doc, body, &bookmarks)?;
     let footnotes = super::footnotes::resolve(doc, body)?;
     let stored_inlines = super::stored_fields::collect(body);
-    let images = inline_images::resolve(doc, images)?;
+    let (images, ellipses) = inline_images::resolve(doc, images)?;
     let tables = tables
         .into_iter()
         .map(|table| table.resolve(&mut resolver))
@@ -194,6 +195,7 @@ pub fn resolve_sectioned_table_flow(
         stored_inlines,
         tables,
         images,
+        ellipses,
         footnotes,
         page_borders,
         section_markers,
