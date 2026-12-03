@@ -287,7 +287,10 @@ def check_bookmark_links(session, target, *, point=False):
     for start, stop in [((0, 3), (0, 14)), ((1, 2), (1, end))]:
         caret = geometry.caret_box(*start, downstream=True)
         assert geometry.hit_test(caret.page, caret.x, caret.top) == start
-        assert "read-only" in expect_value_error(opened.preview_replace, start, stop, "X")
+        if start == stop:
+            assert "read-only" in expect_value_error(opened.preview_insert, caret.page, caret.x, caret.top, "X")
+        else:
+            assert "read-only" in expect_value_error(opened.preview_replace, start, stop, "X")
     if point:
         assert geometry.selection_rects((1, 2), (1, 2)) == []
     for suffix in ("-unresolved", "-point-cluster" if point else "-cluster"):
