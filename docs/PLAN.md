@@ -2,6 +2,16 @@
 
 ## Forgejo layout merge queue
 
+The current stack is [#165](http://forgejo.home/reinder/rocx/pulls/165)
+(bookmark navigation), [#166](http://forgejo.home/reinder/rocx/pulls/166)
+(stored metadata caches), and [#167](http://forgejo.home/reinder/rocx/pulls/167)
+(note-local hard breaks). The first packed gates failed when headless Firefox
+ESR sent key events to an inactive document without activating the bookmark
+button. The full local smoke passes on ESR 153.8 after WebDriver reactivates
+the existing window. Require fresh hosted checks for each exact base/head pair
+before merging. Desktop Word and physical-display IME qualification are
+separate from these gates.
+
 The 19-PR wave from [#124](http://forgejo.home/reinder/rocx/pulls/124)
 through [#142](http://forgejo.home/reinder/rocx/pulls/142) landed in order
 on `main`, ending at `ecb2cf8`. PR #124 unblocked when the
