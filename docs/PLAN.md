@@ -530,6 +530,10 @@ inline combinations. Local checks cover the full 192-test native layout
 suite, 17 sectioned bridge tests, 61 Wasm parity cases, installed Python
 geometry and preview byte parity, and schema/OPC validation of all four
 independent packages. Keep broader tabs and inline-break coverage open.
+The [two-locale Writer witness](../crates/rocx-layout/tests/fixtures/decimal-tabs.md#separator-versus-process-locale)
+shows Writer following the process locale rather than the stored decimal
+symbol. Keep non-period settings guarded pending a desktop Word
+comparison and an explicit separator policy.
 [Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
 display stored text without evaluation or preview edits in the field paragraph
 ([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).
