@@ -989,6 +989,13 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let gif_wrong_mime = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-inline-gif-wrong-mime.docx"
     );
+    let bmp = include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-inline-bmp.docx");
+    let bmp_truncated = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-bmp-truncated.docx"
+    );
+    let bmp_wrong_mime = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-bmp-wrong-mime.docx"
+    );
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let first = session.open_sized_section_pages(original).unwrap();
     let second = session.open_sized_section_pages(alternate).unwrap();
@@ -1004,6 +1011,12 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let gif = session.open_sized_section_pages(gif).unwrap();
     let gif_svg = rocx_render::PagePainter::default()
         .paint_page_svg(&session, gif.geometry(), 1)
+        .unwrap();
+    let bmp_errors = [bmp_truncated.as_slice(), bmp_wrong_mime.as_slice()]
+        .map(|input| session.open_sized_section_pages(input).err().unwrap());
+    let bmp = session.open_sized_section_pages(bmp).unwrap();
+    let bmp_svg = rocx_render::PagePainter::default()
+        .paint_page_svg(&session, bmp.geometry(), 1)
         .unwrap();
     let describe = |geometry: &PhysicalSnapshot| {
         let pages: Vec<_> = (0..geometry.rows.len())
@@ -1030,7 +1043,8 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     };
     json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": edit(&first),
         "jpeg": describe(jpeg.geometry()), "jpegErrors": jpeg_errors, "jpegExport": edit(&jpeg),
-        "gif": describe(gif.geometry()), "gifErrors": gif_errors, "gifExport": edit(&gif), "gifSvg": gif_svg})
+        "gif": describe(gif.geometry()), "gifErrors": gif_errors, "gifExport": edit(&gif), "gifSvg": gif_svg,
+        "bmp": describe(bmp.geometry()), "bmpErrors": bmp_errors, "bmpExport": edit(&bmp), "bmpSvg": bmp_svg})
 }
 
 fn hyperlink_fixture(font: Vec<u8>, font_size: i32) -> Value {

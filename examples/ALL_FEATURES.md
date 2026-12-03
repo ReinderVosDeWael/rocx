@@ -101,8 +101,9 @@ altering hits, paint or placement. An unrelated preview preserves the links
 and the destination markers.
 The inline PNG fixtures paint an image-only sheet and reuse its position
 when only the package pixels change. The guarded
-[inline JPEG fixture](../crates/rocx-layout/tests/fixtures/inline-jpeg.md)
-uses the same placement and original-byte paint layer. See the [layout API
+[inline JPEG](../crates/rocx-layout/tests/fixtures/inline-jpeg.md) and
+[inline BMP](../crates/rocx-layout/tests/fixtures/inline-bmp.md) fixtures
+use the same placement and original-byte paint layer. See the [layout API
 spellings](../crates/rocx-layout/README.md) for Rust, Python and JavaScript.
 The minimum-line-spacing fixture reserves more physical row space
 without changing glyph wraps or caret bounds.

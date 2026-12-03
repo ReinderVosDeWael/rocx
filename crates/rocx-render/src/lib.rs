@@ -478,6 +478,7 @@ fn write_images<'a>(
             "image/png" => "image/png",
             "image/jpeg" => "image/jpeg",
             "image/gif" => "image/gif",
+            "image/bmp" => "image/bmp",
             _ => {
                 return Err(RenderError::UnsupportedLayer {
                     page,
