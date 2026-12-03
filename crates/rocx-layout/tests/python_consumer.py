@@ -1470,7 +1470,12 @@ def check_stored_simple_fields(session, target):
     from docx.oxml.ns import qn
     from lxml import etree
 
-    for suffix, instruction in (("", "DATE"), ("-alt", "TIME"), ("-title", "TITLE")):
+    unlocked = TESTS / "fixtures/physical-stored-simple-field-unlocked-page.docx"
+    assert expect_value_error(session.open_sized_section_pages, unlocked.read_bytes()) == json.loads(
+        native_output(target, "next_page_sections", unlocked, "--diagnostic")
+    )
+    for suffix, instruction in (("", "DATE"), ("-alt", "TIME"), ("-title", "TITLE"),
+                                ("-locked-page", "PAGE"), ("-locked-numpages", "NUMPAGES")):
         path = TESTS / "fixtures" / f"physical-stored-simple-field{suffix}.docx"
         data = path.read_bytes()
         opened = session.open_sized_section_pages(data)
@@ -1488,6 +1493,7 @@ def check_stored_simple_fields(session, target):
         doc = Document(BytesIO(edited))
         field, = doc.paragraphs[0]._p.xpath("./w:fldSimple")
         assert field.get(qn("w:instr")) == instruction
+        assert field.get(qn("w:fldLock")) == ("1" if suffix.startswith("-locked-") else None)
         assert field.find(f"{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
         original, = Document(BytesIO(data)).paragraphs[0]._p.xpath("./w:fldSimple")
         assert etree.tostring(original, method="c14n", exclusive=True) == etree.tostring(

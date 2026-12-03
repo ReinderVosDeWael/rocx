@@ -133,6 +133,10 @@ caches using `FieldInstruction::Page` / `FieldInstruction::NumPages` (Rust),
 `{ kind: "page" }` / `{ kind: "numPages" }` (JavaScript). The sized sectioned
 opener displays these placeholders without recalculating them; an unlocked
 page field is still rejected.
+The [simple-field controls](../crates/rocx-layout/tests/fixtures/stored-simple-fields.md)
+exercise that same lock requirement through Rust/Python
+`open_sized_section_pages` and JavaScript `openSizedSectionPages`. They use
+deliberately nonnumeric saved text to distinguish display from evaluation.
 The tracked-text fixtures display inserted but not deleted text,
 without accepting or rejecting the package revisions.
 The inline control fixtures render the same stored text when only the

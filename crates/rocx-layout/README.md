@@ -539,7 +539,7 @@ justification slice.
 
 The same sized sectioned opener displays unformatted stored result text
 for clean direct simple or complex `DATE`, `TIME`, `AUTHOR`, `TITLE`, and
-`SUBJECT`, plus bare complex `PAGE` and `NUMPAGES` with an explicit lock.
+`SUBJECT`, plus bare simple or complex `PAGE` and `NUMPAGES` with an explicit lock.
 A complex field must fit in one body paragraph and use standalone begin,
 instruction, separator, and end runs, with a nonempty plain-text cache.
 Nested, dirty, rich, and malformed fields, instructions with arguments or

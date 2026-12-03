@@ -845,7 +845,14 @@ for (const [name, file, key, error] of [
       assert.throws(() => session.openSizedSectionPages(pageBreak),
         /multiline control only supports unformatted text and ordinary line breaks/);
     }
-    const suffixes = key === "fields" ? ["", "-alt", "-title"] : ["", "-alt"];
+    if (key === "fields") {
+      const unlocked = await readFile(new URL(
+        "../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field-unlocked-page.docx", import.meta.url));
+      assert.throws(() => session.openSizedSectionPages(unlocked),
+        /simple PAGE and NUMPAGES require an explicitly locked cache/);
+    }
+    const suffixes = key === "fields"
+      ? ["", "-alt", "-title", "-locked-page", "-locked-numpages"] : ["", "-alt"];
     for (const [index, suffix] of suffixes.entries()) {
       const data = await readFile(new URL(
         `../../crates/rocx-layout/tests/fixtures/physical-${file}${suffix}.docx`, import.meta.url));

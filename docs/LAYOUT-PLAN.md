@@ -576,7 +576,7 @@ to an ordinary neighboring paragraph preserves the field markup.
 A separate #52 increment admits bare `AUTHOR`, `TITLE`, and `SUBJECT`
 in both guarded forms. Display the saved cache even when the package's
 current core property differs. Reject arguments, switches, and nested,
-dirty, or rich caches. Bare complex `PAGE` and `NUMPAGES` use the same stored-text rule
+dirty, or rich caches. Bare simple and complex `PAGE` and `NUMPAGES` use the same stored-text rule
 only with an explicitly locked clean cache. Neither pagination nor
 editing a neighboring paragraph updates that cache.
 

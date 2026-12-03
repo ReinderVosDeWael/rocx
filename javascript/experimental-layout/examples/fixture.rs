@@ -725,6 +725,12 @@ fn field_fixture(font: Vec<u8>, font_size: i32) -> Value {
         &include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field-title.docx"
         )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field-locked-page.docx"
+        )[..],
+        &include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-stored-simple-field-locked-numpages.docx"
+        )[..],
     ];
     read_only_inline_fixture(font, font_size, sources)
 }

@@ -70,6 +70,12 @@ qualify same-paragraph collapsed destinations without changing body geometry
 or navigation state. Keep overlapping and cross-paragraph bookmarks and
 comment stories guarded.
 
+For [stored field results (#52)](http://forgejo.home/reinder/rocx/issues/52),
+simple `PAGE` and `NUMPAGES` use the same explicit-lock rule as the guarded
+complex form. The [simple-field controls](../crates/rocx-layout/tests/fixtures/stored-simple-fields.md)
+prove that neither page placement nor an unrelated preview evaluates or
+updates the cache. Rich, nested and arbitrary raw instructions remain open.
+
 ## Core crate directory move
 
 Track the [crate move (#58)](http://forgejo.home/reinder/rocx/issues/58)

@@ -200,7 +200,7 @@ returns a source-bound handle without a document-wide `spec`. Query
 `geometry.pageNumberLabel(index)` returns the logical number and its
 formatted label without changing the physical page index. It does not
 evaluate `PAGE` fields; parity blanks have no label.
-Bare complex `PAGE` and `NUMPAGES` in this opener can display clean, explicitly
+Bare simple and complex `PAGE` and `NUMPAGES` in this opener can display clean, explicitly
 locked plain caches as read-only body text. The label and page count do not
 replace saved cache text.
 Direct clean simple and complex `AUTHOR`, `TITLE`, and `SUBJECT` likewise

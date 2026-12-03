@@ -23,14 +23,12 @@ pub enum StoredInlineKind {
 pub(super) fn verify_shape(field: &Node) -> Check {
     attrs(field, &["w:instr", "w:dirty", "w:fldLock"])?;
     content(field, Children::Elements)?;
-    if !field
-        .get("w:instr")
-        .map(str::trim)
-        .is_some_and(is_static_instruction)
-    {
-        return Err(
-            "w:fldSimple requires a bare DATE, TIME, AUTHOR, TITLE or SUBJECT instruction".into(),
-        );
+    match field.get("w:instr").map(str::trim) {
+        Some(code) if is_static_instruction(code) => {}
+        Some("PAGE" | "NUMPAGES") => require_locked(field, "simple")?,
+        _ => {
+            return Err("w:fldSimple requires a bare DATE, TIME, AUTHOR, TITLE, SUBJECT, PAGE or NUMPAGES instruction".into());
+        }
     }
     if !clean_flags(field) {
         return Err("w:fldSimple requires a clean stored result".into());
@@ -43,6 +41,16 @@ fn is_static_instruction(instruction: &str) -> bool {
         instruction,
         "DATE" | "TIME" | "AUTHOR" | "TITLE" | "SUBJECT"
     )
+}
+
+fn require_locked(field: &Node, kind: &str) -> Check {
+    if matches!(field.get("w:fldLock"), Some("true" | "1" | "on")) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{kind} PAGE and NUMPAGES require an explicitly locked cache"
+        ))
+    }
 }
 
 fn clean_flags(field: &Node) -> bool {
@@ -110,11 +118,7 @@ pub(super) fn complex<'a>(
     }
     match instruction.trim() {
         code if is_static_instruction(code) => {}
-        "PAGE" | "NUMPAGES" => {
-            if !matches!(begin.get("w:fldLock"), Some("true" | "1" | "on")) {
-                return Err("complex PAGE and NUMPAGES require an explicitly locked cache".into());
-            }
-        }
+        "PAGE" | "NUMPAGES" => require_locked(begin, "complex")?,
         _ => {
             return Err("complex field requires a bare DATE, TIME, AUTHOR, TITLE, SUBJECT, PAGE or NUMPAGES instruction".into());
         }
@@ -231,10 +235,18 @@ mod tests {
             "w:instr='TITLE \\* MERGEFORMAT'",
             "w:instr='TITLE' w:dirty='true'",
             "w:instr='AUTHOR' w:fldLock='invalid'",
-            "w:instr='PAGE' w:fldLock='true'",
-            "w:instr='NUMPAGES' w:fldLock='true'",
+            "w:instr='PAGE'",
+            "w:instr='NUMPAGES' w:fldLock='off'",
+            "w:instr='PAGE' w:fldLock='true' w:dirty='on'",
+            "w:instr='NUMPAGES \\* MERGEFORMAT' w:fldLock='1'",
         ] {
             assert!(verify_shape(&field(attrs, text)).is_err(), "{attrs}");
+        }
+        for code in ["PAGE", "NUMPAGES"] {
+            for lock in ["1", "true", "on"] {
+                let attrs = format!("w:instr=' {code} ' w:fldLock='{lock}'");
+                assert!(verify_shape(&field(&attrs, text)).is_ok(), "{attrs}");
+            }
         }
         for cached in [
             "",
