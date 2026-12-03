@@ -391,6 +391,22 @@ pub fn blocks(out: &mut BlockChildren) -> Result<()> {
     }
     out.push(
         Paragraph::from_children(vec![
+            TextRun::new("Clean simple TITLE field (stored text only): ").into(),
+            Field::new(
+                FieldInstruction::raw(" TITLE ")?,
+                vec![TextRun::new("[saved simple title cache]").into()],
+            )
+            .with_properties(FieldProperties {
+                form: FieldForm::Simple,
+                dirty: Some(false),
+                locked: Some(true),
+            })
+            .into(),
+        ])
+        .into(),
+    );
+    out.push(
+        Paragraph::from_children(vec![
             TextRun::new("Nested cached field (outer complex locked=true): ").into(),
             Field::new(
                 FieldInstruction::raw(" IF 1 = 1 ")?,
@@ -822,6 +838,12 @@ pub fn notes() -> Vec<Value<Note>> {
                     )
                     .into(),
                     link("Footnote external link").unwrap(),
+                ])
+                .into(),
+                Paragraph::from_children(vec![
+                    TextRun::new("Footnote hard break: first row.").into(),
+                    Break::new(BreakType::Line).into(),
+                    TextRun::new("Second row in the same note paragraph.").into(),
                 ])
                 .into(),
             ],

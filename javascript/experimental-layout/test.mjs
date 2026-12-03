@@ -792,6 +792,7 @@ test("note height reflows body while note and marker paint match native", async 
     for (const [i, [name, page, paragraphs]] of [
       ["direct-footnote", 0, [0]], ["direct-footnote-long", 1, [0, 0]],
       ["footnote-paragraphs", 1, [0, 1]],
+      ["footnote-hard-break", 1, [0, 0]],
     ].entries()) {
       const data = await readFile(new URL(
         `../../crates/rocx-layout/tests/fixtures/physical-${name}.docx`, import.meta.url));
@@ -844,7 +845,8 @@ for (const [name, file, key, error] of [
       assert.throws(() => session.openSizedSectionPages(pageBreak),
         /multiline control only supports unformatted text and ordinary line breaks/);
     }
-    for (const [index, suffix] of ["", "-alt"].entries()) {
+    const suffixes = key === "fields" ? ["", "-alt", "-title"] : ["", "-alt"];
+    for (const [index, suffix] of suffixes.entries()) {
       const data = await readFile(new URL(
         `../../crates/rocx-layout/tests/fixtures/physical-${file}${suffix}.docx`, import.meta.url));
       const source = session.openSizedSectionPages(data);
@@ -854,7 +856,7 @@ for (const [name, file, key, error] of [
         checkPhysical(geometry, native.snapshot, index + 1);
         const point = (offset) => ({ paragraph: 0, offset });
         assert.deepEqual(geometry.selectionRects(point(4), point(15)), native.regions);
-        if (index === 1) assert.equal(geometry.reuse.pageHits, 2);
+        if (index > 0) assert.equal(geometry.reuse.pageHits, 2);
         const field = geometry.caretBox(point(4), "downstream");
         assert.throws(() => source.previewInsert(field.page, field.x, field.top, "!"), error);
         assert.throws(() => source.previewReplace(point(0), point(3), "New"), error);

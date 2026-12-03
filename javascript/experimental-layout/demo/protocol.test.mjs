@@ -50,6 +50,7 @@ async function setup(t, {
     "tablefragments", "colored", "linked", "pictured", "jpeg", "underlined", "footnoted", "bordered", "storyvariants", "oddsection", "directfonts",
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic", "native-input", "editing-surface",
     "source-text", "source-paragraphs",
+    "bookmarked", "bookmark-navigation", "bookmark-targets", "bookmark-status",
   ].map((id) => [id, element()]));
   const root = {
     dataset: { page: "0" },
@@ -155,6 +156,33 @@ const pageSvg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100" heigh
 const pointerAt = { button: 0, pointerId: 1, clientX: 15, clientY: 105, preventDefault() {} };
 const beforeText = (input, data) => input.emit("beforeinput", {
   inputType: "insertText", data, cancelable: true, preventDefault() {},
+});
+
+test("bookmark controls cannot navigate while switching layouts or after replacement", async (t) => {
+  const { controls, reply, requests, emptyPage } = await setup(t);
+  const nav = controls["bookmark-navigation"];
+  const targets = controls["bookmark-targets"];
+  assert.equal(nav.hidden, true);
+  controls.bookmarked.click();
+  const opened = requests.at(-1);
+  assert.equal(opened.bookmarkLinks, true);
+  reply({ type: "layout", id: opened.id, revision: 4, pages: [emptyPage],
+    bookmarkTargets: [{ name: "Destination", page: 0, top: 256 }],
+  });
+  assert.equal(nav.hidden, false);
+  assert.equal(nav.disabled, false);
+  const [old] = targets.children;
+  assert.equal(old.textContent, "Go to Destination");
+  controls.linked.click();
+  assert.equal(nav.disabled, true);
+  old.emit("click");
+  assert.equal(controls["bookmark-status"].textContent, "");
+  const next = requests.at(-1);
+  reply({ type: "layout", id: next.id, revision: 5, pages: [emptyPage] });
+  assert.equal(nav.hidden, true);
+  assert.deepEqual(targets.children, []);
+  old.emit("click");
+  assert.equal(controls["bookmark-status"].textContent, "");
 });
 
 test("source reading order and clipboard follow only accepted layout and selection replies", async (t) => {

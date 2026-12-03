@@ -123,7 +123,7 @@ They reject a dirty cache and compare neighbor-edit bytes across hosts.
 The [complex metadata field fixtures](../crates/rocx-layout/tests/fixtures/stored-metadata-fields.md)
 also exercise clean bare `AUTHOR` and `TITLE` caches in these openers
 (`SUBJECT` is covered by the native guard tests).
-The authoring catalogs include a clean locked `TITLE` example,
+The authoring catalogs include clean locked simple and complex `TITLE` examples,
 using `FieldInstruction::raw` (Rust), `FieldInstruction.raw` (Python), and
 `{ kind: "raw", text: " TITLE " }` (JavaScript).
 They also include labeled, clean locked complex `PAGE` and `NUMPAGES`
@@ -148,6 +148,10 @@ qualify direct regular and bold in a read-only table using
 (JavaScript). The authored catalog packages are unchanged and are still
 audited through the sized sectioned opener, not this separate pinned profile.
 The direct footnote fixtures compare a one-row and two-row note band.
+An independent hard-break variant keeps both note rows in one paragraph
+without adding a body text stop. The catalogs author the same break type
+using `Break::new(BreakType::Line)` (Rust), `Break()` (Python), and
+`declarative.Break({ breakType: "line" })` (JavaScript).
 The reference moves when the larger note no longer fits on its old sheet.
 The multiple-footnote fixtures stack two note bands, reuse placement on a
 same-height text change, and move the second note with its reference on spill.

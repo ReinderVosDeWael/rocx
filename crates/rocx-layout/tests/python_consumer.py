@@ -1461,8 +1461,9 @@ def check_decimal_tabs(target):
 def check_stored_simple_fields(session, target):
     from docx import Document
     from docx.oxml.ns import qn
+    from lxml import etree
 
-    for suffix, instruction in (("", "DATE"), ("-alt", "TIME")):
+    for suffix, instruction in (("", "DATE"), ("-alt", "TIME"), ("-title", "TITLE")):
         path = TESTS / "fixtures" / f"physical-stored-simple-field{suffix}.docx"
         data = path.read_bytes()
         opened = session.open_sized_section_pages(data)
@@ -1481,6 +1482,11 @@ def check_stored_simple_fields(session, target):
         field, = doc.paragraphs[0]._p.xpath("./w:fldSimple")
         assert field.get(qn("w:instr")) == instruction
         assert field.find(f"{qn('w:r')}/{qn('w:t')}").text == "Alpha Delta"
+        original, = Document(BytesIO(data)).paragraphs[0]._p.xpath("./w:fldSimple")
+        assert etree.tostring(original, method="c14n", exclusive=True) == etree.tostring(
+            field, method="c14n", exclusive=True
+        )
+        assert doc.core_properties.title != "Alpha Delta"
         assert doc.paragraphs[1].text == "Af!ter"
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
@@ -1765,6 +1771,7 @@ def check_direct_footnotes(session, target):
         ("direct-footnote", 0, [0]),
         ("direct-footnote-long", 1, [0, 0]),
         ("footnote-paragraphs", 1, [0, 1]),
+        ("footnote-hard-break", 1, [0, 0]),
     ):
         path = TESTS / "fixtures" / f"physical-{name}.docx"
         source = path.read_bytes()

@@ -214,18 +214,37 @@ fn note_paragraph_text(paragraph: &Node, first: bool) -> std::result::Result<Str
     }
     let mut text = String::new();
     for child in runs {
-        if child.name != "w:r" || !child.elements().all(|leaf| leaf.name == "w:t") {
+        if child.name != "w:r"
+            || !child
+                .elements()
+                .all(|leaf| matches!(leaf.name.as_str(), "w:t" | "w:br" | "w:cr"))
+        {
             return Err("footnote result must be unformatted text".into());
         }
         run(child, Profile::Plain)?;
-        for part in child.elements().flat_map(|leaf| &leaf.children) {
-            if let Content::Text(value) = part {
-                text.push_str(value);
+        for leaf in child.elements() {
+            if leaf.name == "w:t" {
+                for part in &leaf.children {
+                    if let Content::Text(value) = part {
+                        if value.chars().any(char::is_control) {
+                            return Err("expected nonempty ordinary footnote text".into());
+                        }
+                        text.push_str(value);
+                    }
+                }
+            } else {
+                // The common run guard checks the break attributes and
+                // rejects active clear, but permits page breaks in some paths.
+                if leaf.name == "w:br" && !matches!(leaf.get("w:type"), None | Some("textWrapping"))
+                {
+                    return Err("only ordinary line breaks are supported in footnotes".into());
+                }
+                text.push('\n');
             }
         }
     }
-    if text.trim().is_empty() || text.chars().any(char::is_control) {
-        return Err("expected nonempty ordinary footnote text".into());
+    if text.split('\n').any(|row| row.trim().is_empty()) {
+        return Err("expected nonempty ordinary footnote text between breaks".into());
     }
     Ok(text)
 }
@@ -338,6 +357,38 @@ mod tests {
                 .unwrap_err()
                 .contains("at most eight")
         );
+    }
+
+    #[test]
+    fn accepts_ordinary_note_breaks_without_ignoring_active_or_empty_rows() {
+        let verify = |text: &str| {
+            let paragraph = Node::parse(
+                format!("<w:p xmlns:w='{}'><w:r>{text}</w:r></w:p>", crate::xml::W).as_bytes(),
+            )
+            .unwrap();
+            note_paragraph_text(&paragraph, false)
+        };
+        for ordinary in [
+            "<w:br/>",
+            "<w:br w:type='textWrapping' w:clear='none'/>",
+            "<w:cr/>",
+        ] {
+            assert_eq!(
+                verify(&format!("<w:t>A</w:t>{ordinary}<w:t>B</w:t>")),
+                Ok("A\nB".into())
+            );
+        }
+        for invalid in [
+            "<w:t>A</w:t><w:br w:type='page'/><w:t>B</w:t>",
+            "<w:t>A</w:t><w:br w:type='column'/><w:t>B</w:t>",
+            "<w:t>A</w:t><w:br w:clear='all'/><w:t>B</w:t>",
+            "<w:t>A&#xA;B</w:t>",
+            "<w:br/><w:t>A</w:t>",
+            "<w:t>A</w:t><w:br/>",
+            "<w:t>A</w:t><w:br/><w:br/><w:t>B</w:t>",
+        ] {
+            assert!(verify(invalid).is_err(), "{invalid}");
+        }
     }
 
     #[test]

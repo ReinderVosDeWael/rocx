@@ -90,6 +90,11 @@ def authored(doc):
         assert (field.complex, field.instruction, field.dirty_xml, field.locked_xml, field.inline_count) == (
             True, f" {instruction} ", "0", "1", 5,
         )
+    anchor = paragraph(doc, "Clean simple TITLE field").anchor
+    field = doc.field_at(anchor, 1)
+    assert (field.complex, field.instruction, field.dirty_xml, field.locked_xml, field.inline_count) == (
+        False, " TITLE ", "0", "1", 1,
+    )
     fraction = paragraph(doc, "Inline equation:").inline_structure[1]
     assert isinstance(fraction, e.ImportedFraction)
     assert (fraction.numerator, fraction.denominator) == ("1", "2")
@@ -170,7 +175,14 @@ def verify_catalog(stem, suffixes):
     fraction = paragraph(objects, "Inline equation:").inline_structure[1]
     assert isinstance(fraction, e.ImportedFraction)
     assert (fraction.numerator, fraction.denominator) == ("3", "7")
-    images = [r.drawing.relationship_id for b in entry(objects, "footnote", "0").blocks
+    footnote = entry(objects, "footnote", "0")
+    broken, = (b for b in footnote.blocks if hasattr(b, "inline_items") and
+               items(b)[:1] == [("text", "Footnote hard break: first row.")])
+    assert items(broken) == [
+        ("text", "Footnote hard break: first row."), ("break", "textWrapping"),
+        ("text", "Second row in the same note paragraph."),
+    ]
+    images = [r.drawing.relationship_id for b in footnote.blocks
               if hasattr(b, "inline_structure") for r in b.inline_structure
               if isinstance(r, e.ImportedRun) and r.drawing and r.drawing.kind == "image"]
     assert len(images) == 2 and images[0] and images[0] == images[1]

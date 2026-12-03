@@ -4,6 +4,7 @@ const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const SHORT: &[u8] = include_bytes!("fixtures/physical-direct-footnote.docx");
 const LONG: &[u8] = include_bytes!("fixtures/physical-direct-footnote-long.docx");
 const PARAGRAPHS: &[u8] = include_bytes!("fixtures/physical-footnote-paragraphs.docx");
+const HARD_BREAK: &[u8] = include_bytes!("fixtures/physical-footnote-hard-break.docx");
 const PARAGRAPHS_OVERFLOW: &[u8] =
     include_bytes!("fixtures/physical-footnote-paragraphs-overflow.docx");
 const STACKED: &[u8] = include_bytes!("fixtures/physical-multiple-footnotes.docx");
@@ -283,6 +284,38 @@ fn changed_note_height_revalidates_body_fit_without_rewrapping_body() {
     );
     let restored = session.open_sized_section_pages(SHORT).unwrap();
     assert_eq!(rows(restored.geometry()), rows(a));
+}
+
+#[test]
+fn note_hard_break_uses_one_story_paragraph_and_preserves_body_placement() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let separate = session.open_sized_section_pages(PARAGRAPHS).unwrap();
+    let hard_break = session.open_sized_section_pages(HARD_BREAK).unwrap();
+    let after = hard_break.geometry();
+    let mut cold_session = LayoutSession::with_cache_budget(FONT.to_vec(), 768, 0).unwrap();
+    let cold = cold_session.open_sized_section_pages(HARD_BREAK).unwrap();
+    assert_eq!(after.rows, separate.geometry().rows);
+    assert_eq!(after.rows, cold.geometry().rows);
+    let note = after.page_footnote(1).unwrap();
+    assert_eq!(
+        note.story.rows,
+        cold.geometry().page_footnote(1).unwrap().story.rows
+    );
+    let [first, second] = note.story.rows.as_slice() else {
+        panic!("expected two hard rows in the note band");
+    };
+    assert_eq!(
+        [
+            (first.paragraph, first.line),
+            (second.paragraph, second.line)
+        ],
+        [(0, 0), (0, 1)]
+    );
+    assert_eq!(first.bottom, second.top);
+    assert_eq!(note.story.layout.paragraphs[0][1].start, 7);
+    for row in [first, second] {
+        assert_eq!(after.hit_test(1, row.x, row.baseline), None);
+    }
 }
 
 #[test]

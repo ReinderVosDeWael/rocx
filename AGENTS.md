@@ -3,14 +3,12 @@ or the engineer's direction changes it.
 
 ## Active “don’t stop” assignment
 
-Resume building the DOCX layout engine after the Forgejo cutover. Keep
-advancing ready slices and their qualification toward the completion gates
-in `docs/PLAN.md` and `docs/LAYOUT-PLAN.md`; pending hosted checks and open
-PRs are not stopping points. Preserve ongoing work across sessions.
-In parallel, prepare the AI-first DOCX web-editor plan described in
-`docs/PLAN.md`. Present it only after independent critical reviews and
-material revisions. This is planning, not authorization to build or deploy
-the web editor.
+Continue the DOCX layout and renderer work until all open layout issues meet
+their acceptance criteria and the completion gates in `docs/PLAN.md` and
+`docs/LAYOUT-PLAN.md` pass on `main`. Pending hosted checks and open PRs are
+not stopping points. Keep the Forgejo issues current and preserve ongoing work
+across sessions. The reviewed web-editor plan is separate; this assignment
+does not authorize its implementation or deployment.
 Honor later user direction and report genuine blockers rather than guessing
 or bypassing a gate.
 

@@ -1,5 +1,5 @@
 import { bookmarkEnd, bookmarkStart, declarative as d } from "rocx-docx";
-import { INLINE_LABEL, INLINE_LINK_RUNS, STAMP, cell, heading, p, para, row, table, tableCell, text } from "./blocks.mjs";
+import { INLINE_LABEL, INLINE_LINK_RUNS, STAMP, br, cell, heading, p, para, row, table, tableCell, text } from "./blocks.mjs";
 
 const external = (url) => ({ kind: "external", url });
 const bookmark = (name) => ({ kind: "bookmark", name });
@@ -117,6 +117,11 @@ export async function storyBlocks(image) {
     ]));
   }
   blocks.push(para([
+    text("Clean simple TITLE field (stored text only): "),
+    field({ kind: "raw", text: " TITLE " }, [text("[saved simple title cache]")],
+      { form: "simple", dirty: false, locked: true }),
+  ]));
+  blocks.push(para([
     text("Nested cached field (outer complex locked=true): "),
     field({ kind: "raw", text: " IF 1 = 1 " }, [field({ kind: "page" }, [text("[nested PAGE cache]")])],
       { form: "complex", dirty: false, locked: true }),
@@ -141,6 +146,7 @@ export function notes(image) {
     d.Note({ kind: "footnote", id: 0 }, [
       p("Footnote body: rich paragraph, table, image and external hyperlink."),
       table([row([cell("Footnote table")])]), para([image("png", { width: 18 }), link("Footnote external link")]),
+      para([text("Footnote hard break: first row."), br(), text("Second row in the same note paragraph.")]),
     ]),
     d.Note({ kind: "endnote", id: 0 }, [p("Endnote body: this is an endnote, distinct from footnote id=0.")]),
   ];

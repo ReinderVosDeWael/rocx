@@ -280,6 +280,9 @@ def story_blocks() -> list:
     ]:
         blocks.append(d.Paragraph(children=[d.TextRun(f"Clean complex {label} field (stored text only): "),
             d.Field(instruction, [d.TextRun(cache)], form="complex", dirty=False, locked=True)]))
+    blocks.append(d.Paragraph(children=[d.TextRun("Clean simple TITLE field (stored text only): "),
+        d.Field(d.FieldInstruction.raw(" TITLE "), [d.TextRun("[saved simple title cache]")],
+            form="simple", dirty=False, locked=True)]))
     blocks.append(d.Paragraph(children=[d.TextRun("Nested cached field (outer complex locked=true): "),
         d.Field(d.FieldInstruction.raw(" IF 1 = 1 "), [d.Field(d.FieldInstruction.page(), [d.TextRun("[nested PAGE cache]")])],
             form="complex", dirty=False, locked=True)]))
@@ -438,7 +441,10 @@ async def generate(output: pathlib.Path) -> bytes:
                 line_numbering=(d.LineNumbering(5, 0, 240, restart) if restart else
                                 d.LineNumbering(clear=True) if i == 4 else None), vertical_align=valign, title_page=False, bidi=i % 2 == 1, rtl_gutter=i % 2 == 1)))
     notes = [d.Note.footnote(0, [p("Footnote body: rich paragraph, table, image and external hyperlink."),
-        d.Table([d.TableRow([cell("Footnote table")])]), d.Paragraph(children=[image("png", {"width": 18}), link("Footnote external link")])]),
+        d.Table([d.TableRow([cell("Footnote table")])]),
+        d.Paragraph(children=[image("png", {"width": 18}), link("Footnote external link")]),
+        d.Paragraph(children=[d.TextRun("Footnote hard break: first row."), d.Break(),
+            d.TextRun("Second row in the same note paragraph.")])]),
         d.Note.endnote(0, [p("Endnote body: this is an endnote, distinct from footnote id=0.")])]
     bullet_levels = [d.NumberingLevel(0, 1, "bullet", "•")]
     numbering = [d.NumberingDefinition(60, [d.NumberingLevel(level, 1, "lowerRoman" if level == 1 else "decimal", f"%{level+1}.", is_legal=True if level == 2 else None, suffix="tab" if level == 2 else None, restart=0 if level == 2 else None, alignment=["left", "center", "right", "start", "end"][level] if level < 5 else None, label_format=d.RunDefaults(bold=True) if level == 0 else None, paragraph_format=d.ParagraphDefaults(left_indent=24, first_line_indent=-12) if level == 0 else None, paragraph_style="Heading 1" if level == 0 else None) for level in range(9)],
