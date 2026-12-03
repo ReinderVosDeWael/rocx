@@ -270,8 +270,13 @@ try {
       images[0].getBoundingClientRect().width > 0 && !document.querySelector("svg.page use, #pages canvas");
   }), "decoded SVG image contains ink; there are no inline glyphs");
 
+  // The sample controls can wrap differently across Firefox builds. Position
+  // the first sheet before measuring both ends of the cross-sheet drag.
+  await evaluate(() => document.querySelector('svg[data-page="0"]').scrollIntoView({ block: "start" }));
   const start = await evaluate(pagePoint, 0, 31, 30);
   const end = await evaluate(pagePoint, 1, 130, 30);
+  assert.ok(await evaluate((points) => points.every(({ x, y }) => x >= 0 && x < innerWidth && y >= 0 && y < innerHeight),
+    [start, end]), "both drag points are visible in the narrow viewport");
   await mouse(move(start), down, up);
   await waitFor(() => document.querySelector(".caret")?.getAttribute("x1") === "1920", "caret");
   assert.match(await evaluate(() => document.querySelector("#status").textContent),
