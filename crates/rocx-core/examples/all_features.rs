@@ -7,6 +7,7 @@
 //! The solid textless ellipse layout fixture does not qualify the outlined shape gallery.
 //! Direct bold format-revision layout uses separate tracked/current-weight controls.
 //! Saved metadata fields in read-only margin stories have dedicated layout controls.
+//! The settings-only default-tab controls do not qualify mixed or inherited tab lists.
 //! Includes labeled DrawingML shape text styling and its omission boundaries.
 //! The shape gallery also requests italic text and a Latin typeface explicitly.
 //! Standalone inline and floating text boxes use a direct DrawingML text shape.

@@ -36,6 +36,47 @@ pub(super) fn verify_settings(
     })
 }
 
+pub(super) fn default_tab_interval(doc: &ImportedDocument, body: &Node) -> Result<Option<i32>> {
+    let has_unset_tabs = body.elements().any(|p| {
+        p.name == "w:p"
+            && p.child("w:pPr")
+                .and_then(|props| props.child("w:tabs"))
+                .is_none()
+            && p.elements()
+                .any(|run| run.name == "w:r" && run.child("w:tab").is_some())
+    });
+    if !has_unset_tabs {
+        return Ok(None);
+    }
+    let Some((part, root)) = Part::Settings.load(&doc.package, &doc.main)? else {
+        return Ok(None);
+    };
+    let check = || -> std::result::Result<Option<i32>, String> {
+        let mut stops = root
+            .elements()
+            .filter(|node| node.name == "w:defaultTabStop");
+        let Some(stop) = stops.next() else {
+            return Ok(None);
+        };
+        if stops.next().is_some() {
+            return Err("duplicate w:defaultTabStop".into());
+        }
+        attrs(stop, &["w:val"])?;
+        content(stop, Children::Empty)?;
+        let twips = stop
+            .get("w:val")
+            .and_then(|value| value.parse::<i32>().ok())
+            .filter(|&value| value > 0)
+            .ok_or("w:defaultTabStop requires positive integer twips")?;
+        Ok(Some(twips))
+    };
+    check().map_err(|message| {
+        Diagnostic::new(Rule::UnsupportedProfile, message)
+            .at(part)
+            .into()
+    })
+}
+
 const DECIMAL_SYMBOL: &str = r#"decimal tabs require explicit w:decimalSymbol w:val=".""#;
 
 pub(super) fn has_decimal_tab(paragraph: &Node) -> bool {
@@ -300,6 +341,31 @@ mod tests {
 
     fn main(body: &str) -> Node {
         parse("document", &format!("<w:body>{body}</w:body>"))
+    }
+
+    #[test]
+    fn default_tabs_read_only_the_positive_pitch_from_the_related_settings() {
+        let body = "<w:p><w:r><w:t>A</w:t><w:tab/><w:t>B</w:t></w:r></w:p>";
+        let read = |settings| {
+            default_tab_interval(
+                &document(body, settings),
+                main(body).child("w:body").unwrap(),
+            )
+        };
+        assert_eq!(read("<w:defaultTabStop w:val='301'/>").unwrap(), Some(301));
+        assert_eq!(read("").unwrap(), None);
+        for invalid in [
+            "<w:defaultTabStop w:val='0'/>",
+            "<w:defaultTabStop w:val='-300'/>",
+            "<w:defaultTabStop w:val='3.2'/>",
+            "<w:defaultTabStop w:val='300'/><w:defaultTabStop w:val='480'/>",
+        ] {
+            let error = read(invalid).unwrap_err().to_string();
+            assert!(
+                error.contains("word/layout-settings.xml") && error.contains("w:defaultTabStop"),
+                "{error}"
+            );
+        }
     }
 
     #[test]

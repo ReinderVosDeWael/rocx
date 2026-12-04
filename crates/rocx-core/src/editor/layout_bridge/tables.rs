@@ -88,6 +88,8 @@ pub struct ResolvedSectionedFlow {
     pub trailing_page_breaks: Vec<(usize, usize)>,
     /// Whether the relationship-selected settings enable even-page stories.
     pub even_page_stories: bool,
+    /// An explicitly authored fallback pitch, in twips, when direct tabs need it.
+    pub default_tab_interval: Option<i32>,
 }
 
 /// Check sectioned markup with fixed-grid tables, direct RGB body runs, and
@@ -139,6 +141,7 @@ pub fn resolve_sectioned_table_flow(
         !trailing_page_breaks.is_empty(),
         body.elements().any(sectioned::has_decimal_tab),
     )?;
+    let default_tab_interval = sectioned::default_tab_interval(doc, body)?;
     stories::verify_references(doc, body)?;
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
@@ -201,6 +204,7 @@ pub fn resolve_sectioned_table_flow(
         section_markers,
         trailing_page_breaks,
         even_page_stories,
+        default_tab_interval,
     })
 }
 

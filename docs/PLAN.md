@@ -19,11 +19,16 @@ controls, nine-level decimal lists, and point bookmarks.
 [#174](http://forgejo.home/reinder/rocx/pulls/174) then landed at `e0b80c26`
 and `ff6adeac`, followed by [#175](http://forgejo.home/reinder/rocx/pulls/175)
 at `2c449274` and [#176](http://forgejo.home/reinder/rocx/pulls/176) at
-`b1940146`, after all four exact-pair gates passed. The remaining stack
-starts with [#177](http://forgejo.home/reinder/rocx/pulls/177), followed by
-[#178](http://forgejo.home/reinder/rocx/pulls/178).
-[#179](http://forgejo.home/reinder/rocx/pulls/179) follows with weighted
-final-view format revisions.
+`b1940146`, after all four exact-pair gates passed. The ellipse implementation
+[#177](http://forgejo.home/reinder/rocx/pulls/177) and format controls
+[#178](http://forgejo.home/reinder/rocx/pulls/178) then landed at `ac7cd08e`
+and `b4431dbf`. The remaining stack starts with
+[#179](http://forgejo.home/reinder/rocx/pulls/179) (weighted final-view
+format revisions), followed by [#180](http://forgejo.home/reinder/rocx/pulls/180)
+and [#181](http://forgejo.home/reinder/rocx/pulls/181).
+Hosted runs 1485, 1486, and 1488 for #179 ran out of disk space during
+runner checkout. Reopened the unchanged `b4431dbf..87531896` PR for fresh
+qualification in runs 1505–1508; do not advance the queue using those failed runs.
 Require fresh hosted checks for each exact base/head
 pair before merging. Desktop Word and physical-display IME qualification
 are separate from these gates.
@@ -331,6 +336,9 @@ recorded one trusted keydown and one trusted `beforeinput` at the native
 control, and matched revision 4's DOM ink and caret in 20 ms. It recorded
 zero presentation samples; physical-display and OS IME qualification
 remain open.
+The current Linux checkout has no graphical session in its environment
+and reports no connected DRM display connectors. Do not infer present-to-
+screen latency from framebuffer or browser timestamps in that environment.
 
 ## Browser viewport scheduling (Forgejo #66)
 
@@ -633,9 +641,14 @@ comparison and an explicit separator policy.
 The [default-tab controls](../crates/rocx-layout/tests/fixtures/default-tabs.md)
 isolate 300 and 480 twip pitches in the settings part. Writer locates
 successive stops and skips an earlier stop exactly as in the explicit-stop
-companions. Keep settings-only admission guarded until the periodic layout
-policy and cross-host source offsets are qualified; this is not a Word
-measurement or evidence for leaders, clear, inherited or mixed stops.
+companions. The settings-only slice reads the positive pitch from the
+related settings part and rounds each absolute stop, not the interval.
+Native, installed Python and 92 native/Wasm cases passed, including
+caret offsets, cache invalidation and exact neighboring preview bytes.
+Firefox 161 matched 86 SVGs and decoded rasters and 76 diagnostics across
+38 fixtures. Require exact-pair hosted qualification before merging.
+This is not a Word measurement or evidence for leaders, clear, inherited
+or mixed stops.
 [Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
 display stored text without evaluation or preview edits in the field paragraph
 ([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).

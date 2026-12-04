@@ -14,16 +14,17 @@ from generate_keep_next import base_document, deterministic_docx
 MAIN = "word/document.xml"
 SETTINGS = "word/settings.xml"
 PITCHES = (300, 480)
-ROWS = ("A\tB\tC", "MMMM\tD")
+ROWS = ("A\tB\tC", "MMMM\tD", "After")
 
 
 def generate(pitch, explicit):
     doc = base_document("Periodic left tab controls (#46)")
+    doc.sections[0].page_height = Twips(1400)
     size = doc.settings.element.find(qn("w:defaultTabStop"))
     size.set(qn("w:val"), str(pitch))
     for text in ROWS:
         paragraph = doc.add_paragraph(text)
-        if explicit:
+        if explicit and "\t" in text:
             for stop in range(pitch, 1201, pitch):
                 paragraph.paragraph_format.tab_stops.add_tab_stop(Twips(stop))
     return deterministic_docx(doc)
@@ -45,7 +46,7 @@ def verify(cases):
             assert tuple(p.text for p in doc.paragraphs) == ROWS
             for paragraph in doc.paragraphs:
                 assert tuple(s.position.twips for s in paragraph.paragraph_format.tab_stops) == (
-                    tuple(range(pitch, 1201, pitch)) if explicit else ()
+                    tuple(range(pitch, 1201, pitch)) if explicit and "\t" in paragraph.text else ()
                 )
 
 

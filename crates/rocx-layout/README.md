@@ -523,6 +523,13 @@ positive selectable gap is rejected rather than skipped. Tabbed rows
 that need soft wrapping or fallback stops are rejected. Bar, clear,
 start/end, inherited stops and leaders remain unsupported.
 
+With no paragraph stops, ordinary left-aligned text/tab runs can use a
+positive integer `w:defaultTabStop` from the related settings part.
+Use `open_sized_section_pages` (Rust/Python) or `openSizedSectionPages`
+(JavaScript). Select the next multiple strictly ahead of the pen without
+rounding each increment, and reject rows that would wrap. No implicit
+setting or fallback after explicit stops is used.
+
 A direct decimal stop is supported when it is the only declared stop and
 the relationship-selected settings explicitly set `w:decimalSymbol` to
 `.`. Each tabbed hard row must have one tab followed by a field containing

@@ -313,6 +313,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         even_page_stories,
         page_borders,
         section_markers,
+        default_tab_interval,
     ) = match profile {
         Profile::Sized(baseline) | Profile::DirectFaces { baseline, .. } => {
             let mut breaks = Vec::new();
@@ -383,6 +384,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 even_stories,
                 Vec::new(),
                 Vec::new(),
+                None,
             )
         }
         Profile::Sectioned(baseline) => {
@@ -443,6 +445,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 resolved.even_page_stories,
                 resolved.page_borders,
                 resolved.section_markers,
+                resolved.default_tab_interval,
             )
         }
         _ => (
@@ -458,6 +461,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             false,
             Vec::new(),
             Vec::new(),
+            None,
         ),
     };
     let mut sizes = Vec::with_capacity(resolved.len() + checked_tables.len());
@@ -651,8 +655,14 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             // the guarded text/size projection, before composing geometry.
             let mut spans = Vec::new();
             let mut underline_spans = Vec::new();
-            let stops = match paragraph.layout.get(&LayoutField::TabStops) {
-                Some(LayoutValue::Tabs(tabs)) => tabs
+            let has_direct_tabs = inlines.iter().any(|node| {
+                matches!(node, ImportedInlineNode::Run(run) if run.items.iter().any(|item| matches!(item, ImportedInline::Tab)))
+            });
+            let stops = match (
+                paragraph.layout.get(&LayoutField::TabStops),
+                default_tab_interval.filter(|_| has_direct_tabs),
+            ) {
+                (Some(LayoutValue::Tabs(tabs)), _) => tabs
                     .iter()
                     .map(|tab| {
                         let alignment = match tab.alignment.as_str() {
@@ -669,6 +679,16 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     })
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(contextualize)?,
+                (None, Some(twips)) => {
+                    if break_index.is_some() || !inlines.iter().all(|node| {
+                        matches!(node, ImportedInlineNode::Run(run) if run.items.iter().all(|item| {
+                            matches!(item, ImportedInline::Text(_) | ImportedInline::Tab)
+                        }))
+                    }) {
+                        return Err(contextualize("default tabs require ordinary direct text and tab runs".into()));
+                    }
+                    vec![TabStop::periodic_left(twips)]
+                }
                 _ => Vec::new(),
             };
             let guarded = checked_links.next().ok_or_else(|| {
@@ -769,10 +789,14 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                         .map_err(|e| contextualize(e.to_string()))?
                         .is_some())
             {
-                return Err(contextualize(
-                    "explicit tabs require undecorated, unindented, unnumbered left-aligned text"
-                        .into(),
-                ));
+                let mode = if stops[0].alignment == TabAlignment::PeriodicLeft {
+                    "default"
+                } else {
+                    "explicit"
+                };
+                return Err(contextualize(format!(
+                    "{mode} tabs require undecorated, unindented, unnumbered left-aligned text"
+                )));
             }
             colors.push(spans);
             underlines.push(underline_spans);

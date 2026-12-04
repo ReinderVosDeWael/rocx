@@ -955,6 +955,36 @@ test("unlocked complex PAGE rejects without publishing layout", async () => {
   }
 });
 
+test("explicit default tab intervals match native geometry, source hits and preview bytes", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const point = offset => ({ paragraph: 0, offset });
+  try {
+    for (const [i, pitch] of [300, 480].entries()) {
+      const bytes = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-default-tabs-${pitch}.docx`, import.meta.url));
+      const ref = fixture.defaultTabs[i];
+      const opened = session.openSizedSectionPages(bytes);
+      const g = opened.geometry();
+      try {
+        checkPhysical(g, ref.snapshot, i + 1);
+        for (const [j, offset] of [1, 3].entries()) {
+          const [rect] = g.selectionRects(point(offset), point(offset + 1));
+          assert.deepEqual([rect], ref.ranges[j]);
+          assert.deepEqual(g.hitTest(rect.page, rect.right - 1, rect.top),
+            { ...point(offset + 1), revision: i + 1 });
+        }
+        const neighbor = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(neighbor.page, neighbor.x, neighbor.top, "!")], ref.export);
+      } finally {
+        g.free();
+        opened.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("explicit left tabs preserve native source stops and invalidate only wrapping", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

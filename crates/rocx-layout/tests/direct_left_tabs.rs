@@ -77,7 +77,10 @@ fn unsupported_fallback_and_wrapping_are_refused_without_losing_previous_wrap() 
     let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
     session.open_sized_section_pages(ORIGINAL).unwrap();
     for (positions, message) in [
-        (&[][..], "unsupported run content"),
+        (
+            &[][..],
+            "default tabs require ordinary direct text and tab runs",
+        ),
         (&[1][..], "no explicit tab stop"),
         (&[1199][..], "would require soft wrapping"),
         (&[1201][..], "exceeds the text width"),

@@ -17,9 +17,11 @@ the row:
 | 300 | 15 | 30 | 45 |
 | 480 | 24 | 48 | 48 |
 
-The periodic and explicit pairs agree in Writer. The rocx sized sectioned
-opener still rejects the periodic packages; the explicit controls check
-its pinned-font caret coordinates independently. Keep implicit defaults,
+The periodic and explicit pairs agree in Writer and under the rocx
+sized sectioned opener with the pinned font. The first two paragraphs
+provide hits and selections but reject body edits. A neighboring
+preview updates `After` without rewriting settings or either tab row.
+Keep implicit defaults,
 mixed or inherited stops, tab clears, indentation, leaders and soft
 wrapping outside this witness. It does not establish desktop Word behavior.
 

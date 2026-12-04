@@ -276,6 +276,20 @@ fn main() {
         ],
         &[1, 3, 8, 10],
     );
+    let default_tabs = tab_fixture_with_neighbor(
+        font.clone(),
+        font_size,
+        [
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-default-tabs-300.docx"
+            ),
+            include_bytes!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-default-tabs-480.docx"
+            ),
+        ],
+        &[1, 3],
+        2,
+    );
     let decimal_tabs = tab_fixture(
         font.clone(),
         font_size,
@@ -571,6 +585,7 @@ fn main() {
             "underlines": underlines,
             "tabs": tabs,
             "alignedTabs": aligned_tabs,
+            "defaultTabs": default_tabs,
             "decimalTabs": decimal_tabs,
             "decimalTabErrors": decimal_tab_errors,
             "fields": fields,
@@ -827,6 +842,16 @@ fn read_only_inline_fixture<const N: usize>(
 }
 
 fn tab_fixture(font: Vec<u8>, font_size: i32, sources: [&[u8]; 2], offsets: &[u32]) -> Value {
+    tab_fixture_with_neighbor(font, font_size, sources, offsets, 1)
+}
+
+fn tab_fixture_with_neighbor(
+    font: Vec<u8>,
+    font_size: i32,
+    sources: [&[u8]; 2],
+    offsets: &[u32],
+    neighbor: usize,
+) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let revisions: Vec<_> = sources
         .into_iter()
@@ -844,7 +869,7 @@ fn tab_fixture(font: Vec<u8>, font_size: i32, sources: [&[u8]; 2], offsets: &[u3
             let caret = geometry
                 .caret_box(
                     TextPoint {
-                        paragraph: 1,
+                        paragraph: neighbor,
                         offset: 2,
                     },
                     Affinity::Downstream,

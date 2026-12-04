@@ -14,7 +14,7 @@ FIXTURES = Path(__file__).parent.resolve()
 def boxes(pdf):
     tree = ET.fromstring(subprocess.check_output(["pdftotext", "-bbox", pdf, "-"]))
     words = [node for node in tree.iter() if node.tag.rsplit("}", 1)[-1] == "word"]
-    assert [n.text for n in words] == ["A", "B", "C", "MMMM", "D"]
+    assert [n.text for n in words] == ["A", "B", "C", "MMMM", "D", "After"]
     assert len({node.get("yMin") for node in words[:3]}) == 1
     assert words[3].get("yMin") == words[4].get("yMin") != words[0].get("yMin")
     x = [float(node.get("xMin")) for node in words]

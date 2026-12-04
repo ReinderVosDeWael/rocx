@@ -116,6 +116,9 @@ exercise one selectable, read-only revision in final view through
 The [margin field controls](../crates/rocx-layout/tests/fixtures/margin-fields.md)
 compare saved metadata results via `open_sized_section_pages` (Rust and
 Python) and `openSizedSectionPages` (JavaScript) without evaluating them.
+The [default-tab controls](../crates/rocx-layout/tests/fixtures/default-tabs.md)
+use an explicit settings pitch and no paragraph stop list through the same
+Rust, Python, and JavaScript openers.
 The minimum-line-spacing fixture reserves more physical row space
 without changing glyph wraps or caret bounds.
 The [direct automatic line-spacing fixtures](../crates/rocx-layout/tests/fixtures/auto-line-spacing.md)

@@ -32,6 +32,7 @@ SCENES = (
     "locked-weight-regular", "locked-weight-off", "locked-weight-bold", "locked-weight-narrow",
     "weight-cell-regular", "weight-cell-off", "weight-cell-bold",
     "format-revision-regular-tracked", "format-revision-bold-tracked",
+    "default-tabs-300", "default-tabs-480",
 )
 
 

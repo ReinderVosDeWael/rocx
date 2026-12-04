@@ -557,7 +557,11 @@ midpoint or end, stopping at the next tab or hard row end. Reject a
 placement that leaves no positive selectable advance; do not try later
 or implicit stops. A stop's position and alignment both belong to the
 wrap key, not the shape key. Decimal, bar, clear, logical alignment,
-inherited/default stops, leaders, and tabbed soft wrapping stay guarded.
+inherited stops, leaders, and tabbed soft wrapping stay guarded. A
+separate settings-only case uses the next positive multiple of the
+explicit `w:defaultTabStop` interval from the paragraph start. Round the
+result, not the interval, and keep it in the wrapping key. No fallback
+interval is used in paragraphs with authored stop lists.
 
 For [#141](https://github.com/ReinderVosDeWael/rocx/issues/141), show
 eligible stored results of direct simple `DATE` and `TIME` fields as

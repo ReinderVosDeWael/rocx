@@ -175,6 +175,7 @@ def check(args, target):
         check_inherited_spacing(target)
         check_direct_underlines(session, target)
         check_direct_left_tabs(session, target)
+        check_default_tabs(target)
         check_aligned_tabs(target)
         check_decimal_tabs(target)
         check_stored_simple_fields(session, target)
@@ -1411,6 +1412,36 @@ def check_direct_left_tabs(session, target):
         doc = Document(BytesIO(edited))
         assert [p.text for p in doc.paragraphs] == ["A\tB\nC\tD", "Af!ter"]
         assert doc.paragraphs[0].paragraph_format.tab_stops[0].position.twips == (400 if not suffix else 500)
+
+
+def check_default_tabs(target):
+    from docx import Document
+    from docx.oxml.ns import qn
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    for pitch, positions in ((300, (960, 1920)), (480, (1536, 3072))):
+        path = TESTS / "fixtures" / f"physical-default-tabs-{pitch}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        g = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert g.page_count == len(native) == 1
+        assert json.loads(g.page_json(0)) == native[0]["rows"]
+        if pitch == 480:
+            assert g.reuse == (3, 1, 0)
+        for offset, position in zip((1, 3), positions, strict=True):
+            rect, = g.selection_rects((0, offset), (0, offset + 1))
+            assert rect.right == 640 + position
+            assert g.hit_test(0, rect.right - 1, rect.top) == (0, offset + 1)
+        neighbor = g.caret_box(2, 2, downstream=True)
+        preview = opened.preview_insert(neighbor.page, neighbor.x, neighbor.top, "!")
+        assert preview == native_output(target, "next_page_sections", path, "--default-tab-edit")
+        doc = Document(BytesIO(preview))
+        assert [p.text for p in doc.paragraphs] == ["A\tB\tC", "MMMM\tD", "Af!ter"]
+        assert doc.settings.element.find(qn("w:defaultTabStop")).get(qn("w:val")) == str(pitch)
+        with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(preview)) as b:
+            assert a.namelist() == b.namelist()
+            assert [part for part in a.namelist() if a.read(part) != b.read(part)] == ["word/document.xml"]
 
 
 def check_aligned_tabs(target):

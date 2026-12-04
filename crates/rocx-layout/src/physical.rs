@@ -1186,7 +1186,10 @@ impl LayoutSession {
             if tab_stops
                 .get(index)
                 .and_then(|stops| stops.last())
-                .is_some_and(|stop| stop.position > widths.first.min(widths.rest))
+                .is_some_and(|stop| {
+                    stop.alignment != crate::text::TabAlignment::PeriodicLeft
+                        && stop.position > widths.first.min(widths.rest)
+                })
             {
                 return Err(format!(
                     "body block {index}: explicit tab stop exceeds the text width"

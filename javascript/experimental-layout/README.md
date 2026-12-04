@@ -275,6 +275,10 @@ and Python use `open_sized_section_pages`.
 A single-level decimal instance can start at its positive level-0
 override without changing labels from other instances or body placement.
 
+Those same openers accept an explicit positive `w:defaultTabStop` pitch
+for plain unindented paragraphs without a direct stop list. Tab gaps are
+selectable source spans, not paint. Rows that need wrapping stay guarded.
+
 With a pinned Book/Bold session, `openWeightPairFormatRevisionPages(bytes)`
 uses the current direct weight of one run, ignoring its stored prior
 weight. The tracked paragraph is selectable but read-only. Rust and

@@ -219,6 +219,18 @@ async function witness(name, geometry, page, metrics, svg) {
         "missing decoded regular A");
     }
     return name;
+  } else if (name.startsWith("default-tabs-")) {
+    const point = offset => ({ paragraph: 0, offset });
+    const left = geometry.caretBox(point(0), "downstream").x;
+    const pitch = name.endsWith("-300") ? 960 : 1536;
+    for (const [i, offset] of [1, 3].entries()) {
+      const a = geometry.caretBox(point(offset), "downstream");
+      const b = geometry.caretBox(point(offset + 1), "downstream");
+      equal(b.x - left, pitch * (i + 1), "default tab field origin");
+      equal(count(dark, [pt(a.x) + 1, pt(a.top), pt(b.x) - 1, pt(b.bottom)]), 0, "default tab gap ink");
+      equal(geometry.hitPosition(page, b.x - 1, b.top).point, point(offset + 1), "default tab gap hit");
+    }
+    return name;
   } else if (name.startsWith("format-revision-")) {
     const point = offset => ({ paragraph: 1, offset });
     const a = geometry.caretBox(point(4), "downstream");
@@ -453,6 +465,7 @@ window.rendererQualification = (async () => {
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",
     "weight-cell-bold", "format-revision-regular-tracked", "format-revision-bold-tracked",
+    "default-tabs-300", "default-tabs-480",
     ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);
   }

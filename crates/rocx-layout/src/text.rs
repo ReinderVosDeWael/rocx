@@ -80,12 +80,34 @@ pub(crate) enum TabAlignment {
     Center,
     Right,
     Decimal,
+    /// Internal pattern, never combined with explicit stops.
+    PeriodicLeft,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TabStop {
+    /// Absolute 1/64 point except for `PeriodicLeft`, which carries a twip pitch.
     pub position: i32,
     pub alignment: TabAlignment,
+}
+
+impl TabStop {
+    pub(crate) fn periodic_left(twips: i32) -> Self {
+        debug_assert!(twips > 0);
+        Self {
+            position: twips,
+            alignment: TabAlignment::PeriodicLeft,
+        }
+    }
+}
+
+fn next_periodic_tab(twips: i32, x: i128, em: i128) -> i128 {
+    // Solve round(n * twips * 16 / 5) > x / em. Round the final
+    // stop once, not the interval, to avoid accumulating drift.
+    let floor = x.div_euclid(em) + 1;
+    let pitch = i128::from(twips) * 16;
+    let n = ((floor * 5 - 2 + pitch - 1) / pitch).max(1);
+    (n * pitch + 2) / 5
 }
 
 #[derive(Clone, Debug)]
@@ -678,10 +700,27 @@ fn materialize_tabbed(
             carets.next().unwrap().x += shift;
         }
         let x = tab.caret.x + shift;
-        let stop = stops
-            .get(stops.partition_point(|stop| i128::from(stop.position) * em <= x))
-            .filter(|stop| stop.position <= width)
-            .ok_or_else(|| format!("no explicit tab stop at scalar {offset}"))?;
+        let stop = if let [
+            TabStop {
+                position,
+                alignment: TabAlignment::PeriodicLeft,
+            },
+        ] = stops
+        {
+            let result = next_periodic_tab(*position, x, em);
+            if result > i128::from(width) {
+                return Err(format!("no default tab stop at scalar {offset}"));
+            }
+            TabStop {
+                position: coordinate(result)?,
+                alignment: TabAlignment::Left,
+            }
+        } else {
+            *stops
+                .get(stops.partition_point(|stop| i128::from(stop.position) * em <= x))
+                .filter(|stop| stop.position <= width)
+                .ok_or_else(|| format!("no explicit tab stop at scalar {offset}"))?
+        };
         // The unexpanded caret at the next tab (or row end) is the field's
         // advance, including spaces and any run-size seams, but no tab gaps.
         let field_end = line
@@ -699,6 +738,7 @@ fn materialize_tabbed(
                 })?;
                 decimal_inset(line, separator)? - tab.caret.x
             }
+            TabAlignment::PeriodicLeft => unreachable!("resolved to a concrete stop"),
         };
         let field_start = i128::from(stop.position) * em - inset;
         if stop.alignment != TabAlignment::Left
@@ -1347,4 +1387,13 @@ mod tests {
         assert!(shape("\n\n", FONT, SIZE).unwrap().heap_bytes() > empty);
         assert!(shape("one two three", FONT, SIZE).unwrap().heap_bytes() > empty);
     }
+}
+#[test]
+fn periodic_tabs_round_each_absolute_stop_without_cumulative_drift() {
+    let em = 2048;
+    assert_eq!(next_periodic_tab(301, 0, em), 963);
+    assert_eq!(next_periodic_tab(301, 963 * em - 1, em), 963);
+    assert_eq!(next_periodic_tab(301, 963 * em, em), 1926);
+    assert_eq!(next_periodic_tab(301, 1926 * em, em), 2890);
+    assert_eq!(next_periodic_tab(301, 2890 * em, em), 3853);
 }
