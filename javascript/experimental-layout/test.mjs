@@ -2850,6 +2850,40 @@ test("list separators place first-row text without adding source characters", as
   }
 });
 
+test("implicit numbering depth and a heading association do not restyle direct paragraphs", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-numbering-heading-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, mode] of ["implicit", "associated"].entries()) {
+      const opened = session.openSizedSectionPages(await input(mode));
+      const geometry = opened.geometry();
+      try {
+        const native = fixture.associatedHeading.cases[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        assert.deepEqual(native.labels, fixture.deepLists[0].labels);
+        for (const [page, labels] of native.labels.entries()) {
+          assert.deepEqual(geometry.pageListLabels(page), labels.map(({ glyphs, ...label }) => ({
+            ...label,
+            glyphs: glyphs.map(({ font_size, font_slot, ...g }) => ({
+              ...g, fontSize: font_size, fontSlot: font_slot,
+            })),
+          })));
+        }
+        const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    const bytes = await input("missing");
+    assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.associatedHeading.rejection });
+  } finally {
+    session.free();
+  }
+});
+
 test("multiple concrete level overrides keep separate counters and ignore slot order", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-multilevel-overrides-${mode}.docx`, import.meta.url));

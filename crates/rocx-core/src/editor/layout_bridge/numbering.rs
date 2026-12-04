@@ -105,6 +105,23 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
         .map(|a| (a.abstract_id, a))
         .collect();
     let styles = OnceCell::new();
+    let selected_styles = || -> Check<&Node> {
+        styles
+            .get_or_init(|| doc.style_part())
+            .as_ref()
+            .map_err(|error| error.to_string())?
+            .as_ref()
+            .map(|(_, root)| root)
+            .ok_or_else(|| {
+                "missing relationship-selected styles part for numbering style links".into()
+            })
+    };
+    let check_level_association = |level: &ImportedNumberingLevel| -> Check<()> {
+        if let Some(style) = level.paragraph_style.as_deref() {
+            verify_paragraph_style_association(selected_styles()?, style)?;
+        }
+        Ok(())
+    };
     let default_tab = OnceCell::new();
     let resolve = |num_id| {
         let instance = instances.get(&num_id).ok_or("missing numbering instance")?;
@@ -140,13 +157,7 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                 }
                 raw.verify_alias(instance.abstract_id, linked_style)?;
             }
-            let (_, styles) = styles
-                .get_or_init(|| doc.style_part())
-                .as_ref()
-                .map_err(|e| e.to_string())?
-                .as_ref()
-                .ok_or("missing relationship-selected styles part for numbering style links")?;
-            let owner_id = resolve_numbering_style(styles, linked_style)?;
+            let owner_id = resolve_numbering_style(selected_styles()?, linked_style)?;
             if !instance.style_ids.is_empty() && owner_id != num_id {
                 return Err("a second numbering style cannot bind this concrete instance".into());
             }
@@ -192,6 +203,7 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                 .get(index)
                 .copied()
                 .ok_or("raw and typed numbering levels disagree")?;
+            check_level_association(level)?;
             let mut spec = read_spec(num_id, level, raw_level, multilevel)?;
             if terminal_style.is_some() && !spec.first_row_gutter {
                 return Err(
@@ -220,6 +232,7 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                     .iter()
                     .find(|typed| usize::from(typed.level) == index)
                     .ok_or("raw and typed numbering replacements disagree")?;
+                check_level_association(typed)?;
                 if linked.is_some() && !direct_owner {
                     return Err("numbering replacement requires the direct instance".into());
                 }
@@ -303,6 +316,22 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
             Ok(Some(spec))
         })
         .collect()
+}
+
+fn verify_paragraph_style_association(styles: &Node, style: &str) -> Check<()> {
+    // A level's pStyle association is not a paragraph's effective style.
+    // Body formatting and inherited numPr are checked by the body gate.
+    let mut candidates = styles
+        .elements()
+        .filter(|node| node.name == "w:style" && node.get("w:styleId") == Some(style));
+    if !matches!(candidates.next(), Some(node) if node.get("w:type") == Some("paragraph"))
+        || candidates.next().is_some()
+    {
+        return Err(
+            "numbering level must associate with an existing unique paragraph style".into(),
+        );
+    }
+    Ok(())
 }
 
 fn unsupported(location: &str, message: impl Into<String>) -> Diagnostic {
@@ -462,7 +491,7 @@ impl<'a> RawCatalog<'a> {
         content(node, Children::Elements)?;
         let mut metadata = BTreeSet::new();
         let mut levels = [None; LIST_LEVELS];
-        let mut multilevel = false;
+        let mut multilevel = None;
         for child in node.elements() {
             if child.name != "w:lvl" && !metadata.insert(child.name.as_str()) {
                 return Err(format!("duplicate {} in w:abstractNum", child.name));
@@ -490,8 +519,8 @@ impl<'a> RawCatalog<'a> {
                     attrs(child, &["w:val"])?;
                     content(child, Children::Empty)?;
                     multilevel = match child.get("w:val") {
-                        Some("singleLevel") => false,
-                        Some("multilevel") => true,
+                        Some("singleLevel") => Some(false),
+                        Some("multilevel") => Some(true),
                         _ => return Err("unsupported w:multiLevelType value".into()),
                     };
                 }
@@ -505,7 +534,10 @@ impl<'a> RawCatalog<'a> {
             }
         }
         let count = levels.iter().take_while(|level| level.is_some()).count();
-        if count == 0 || (count > 1) != multilevel || levels[count..].iter().any(Option::is_some) {
+        if count == 0
+            || multilevel.is_some_and(|kind| kind != (count > 1))
+            || levels[count..].iter().any(Option::is_some)
+        {
             return Err("w:multiLevelType must match level 0 or a contiguous multilevel prefix starting at 0".into());
         }
         Ok(levels.into_iter().flatten().collect())
@@ -623,6 +655,12 @@ fn read_spec(
         match child.name.as_str() {
             // The typed reader already checks these required scalar leaves.
             "w:start" | "w:numFmt" | "w:lvlText" | "w:lvlJc" | "w:suff" | "w:pPr" => (),
+            "w:pStyle" => {
+                leaf(child, "w:pStyle", &["w:val"])?;
+                if child.get("w:val") != level.paragraph_style.as_deref() {
+                    return Err("raw and typed paragraph-style association disagree".into());
+                }
+            }
             "w:isLgl" if format != ListLabelFormat::Bullet => {
                 leaf(child, "w:isLgl", &["w:val"])?;
                 let legal = match child.get("w:val") {
@@ -1000,7 +1038,6 @@ mod tests {
         };
         for invalid in [
             catalog(&both, INSTANCE),
-            multi(&both).replace("<w:multiLevelType w:val='multilevel'/>", ""),
             catalog_with_type("hybridMultilevel", &both, INSTANCE),
             multi(LEVEL),
             multi(CHILD_LEVEL),

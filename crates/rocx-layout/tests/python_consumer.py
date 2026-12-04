@@ -216,6 +216,7 @@ def check(args, target):
         check_catalog_replacement(session, target)
         check_multilevel_overrides(session, target)
         check_list_suffixes(session, target)
+        check_numbering_heading(session, target)
         check_application_corpus(session, target)
         check_writer_inherited_fonts(target)
         check_direct_fonts(target)
@@ -3194,6 +3195,27 @@ def check_list_suffixes(session, target):
             assert before.namelist() == after.namelist()
             assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
     assert starts[0] == 46 * 64 and starts[1] - starts[2] == 244
+
+
+def check_numbering_heading(session, target):
+    folder = TESTS / "fixtures"
+    control = json.loads(native_output(target, "next_page_sections", folder / "physical-deep-decimal.docx"))
+    for mode in ("implicit", "associated"):
+        path = folder / f"physical-numbering-heading-{mode}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        g = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        pages = [json.loads(g.page_list_labels_json(i)) for i in range(g.page_count)]
+        assert pages == [page["labels"] for page in native] == [page["labels"] for page in control]
+        assert [page["rows"] for page in native] == [page["rows"] for page in control]
+        caret = g.caret_box(3, 5, downstream=True)
+        result = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert result == native_output(target, "next_page_sections", path, "--list-edit")
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(result)) as after:
+            assert before.namelist() == after.namelist()
+            assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
+    check_sectioned_rejection(session, target, folder / "physical-numbering-heading-missing.docx")
 
 
 def check_multilevel_overrides(session, target):

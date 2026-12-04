@@ -30,6 +30,7 @@ SCENES = (
     "mixed-list-labels-legal", "numbering-restart-never", "catalog-numbering-bullets", "catalog-numbering-replacement-ascii",
     "multilevel-overrides-ordered",
     "list-suffix-space", "list-suffix-nothing",
+    "numbering-heading-associated",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "math-fraction-stacked", "math-fraction-spill", "math-fraction-literal",
     "column-chart-positive", "column-chart-negative", "column-chart-fractional", "column-chart-wider", "column-chart-zero",

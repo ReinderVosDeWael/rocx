@@ -70,12 +70,12 @@ fn check_bullet_tab(source: &[u8], tab_pt: i32) {
 }
 
 #[test]
-fn catalog_implicit_multilevel_projection_stays_guarded() {
+fn catalog_deep_label_formatting_stays_guarded() {
     let mut session =
         LayoutSession::new(include_bytes!("fonts/DejaVuSans-subset.ttf").to_vec(), 768).unwrap();
     let bytes = include_bytes!("fixtures/physical-catalog-numbering-deep.docx");
     let error = session.open_sized_section_pages(bytes).err().unwrap();
-    assert!(error.contains("w:multiLevelType"), "{error}");
+    assert!(error.contains("left alignment, and tab suffix"), "{error}");
 }
 
 #[test]
