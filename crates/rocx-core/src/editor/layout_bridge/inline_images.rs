@@ -3,7 +3,9 @@
 mod bmp;
 mod ellipse;
 mod gif;
+mod labeled_shape;
 mod tiff;
+pub use labeled_shape::{ResolvedLabeledShape, ShapeOutlinePaint};
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -94,6 +96,7 @@ pub(super) struct ResolvedDrawings {
     pub(super) images: Vec<ResolvedBodyImage>,
     pub(super) ellipses: Vec<ResolvedBodyEllipse>,
     pub(super) charts: Vec<ResolvedBodyChart>,
+    pub(super) labeled_shapes: Vec<ResolvedLabeledShape>,
 }
 
 enum DrawingSource<'a> {
@@ -105,6 +108,7 @@ enum DrawingSource<'a> {
     },
     Ellipse(ellipse::MeasuredEllipse),
     Chart(&'a str),
+    LabeledShape(labeled_shape::LabeledShapePaint),
 }
 
 pub(super) struct GuardedDrawing<'a> {
@@ -257,13 +261,27 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
         if hyperlink.is_some() {
             return Err("linked inline shapes are unsupported".into());
         }
+        let outer = (width_emu, height_emu);
+        let has_label = data
+            .elements()
+            .next()
+            .and_then(|canvas| canvas.child("a:sp"))
+            .is_some_and(|shape| shape.child("a:txSp").is_some());
+        let source = if has_label {
+            DrawingSource::LabeledShape(labeled_shape::measure(
+                ellipse::canvas_shape(data, outer)?,
+                outer,
+            )?)
+        } else {
+            DrawingSource::Ellipse(ellipse::measure(data, outer)?)
+        };
         return Ok(GuardedDrawing {
             body_index,
             width_emu,
             height_emu,
             doc_properties,
             hyperlink,
-            source: DrawingSource::Ellipse(ellipse::measure(data, (width_emu, height_emu))?),
+            source,
         });
     }
     if data.get("uri") == Some(CHART) {
@@ -438,6 +456,15 @@ impl GuardedDrawing<'_> {
                 None,
                 "raw and typed inline chart projections differ",
             ),
+            DrawingSource::LabeledShape(paint) => (
+                "shape",
+                None,
+                Some(paint.geometry),
+                None,
+                [None, None],
+                None,
+                "raw and typed labeled shape projections differ",
+            ),
         };
         let mismatch = || diagnostic.to_owned();
         let Some(BodyBlock::Paragraph(paragraph)) = doc.body().get(self.body_index) else {
@@ -460,6 +487,10 @@ impl GuardedDrawing<'_> {
         };
         let drawing = run.drawing.as_deref().ok_or_else(mismatch)?;
         let is_drawing = |items: &[ImportedInline]| matches!(items, [ImportedInline::Opaque(name)] if name == "w:drawing");
+        let shape_text = match &self.source {
+            DrawingSource::LabeledShape(paint) => Some(paint.text.as_str()),
+            _ => None,
+        };
         if !paragraph.text.is_empty()
             || !is_drawing(&paragraph.inline_items)
             || !paragraph.layout.is_empty()
@@ -478,7 +509,7 @@ impl GuardedDrawing<'_> {
             || drawing.title.as_deref() != self.doc_properties.get("title")
             || drawing.description.as_deref() != self.doc_properties.get("descr")
             || drawing.geometry.as_deref() != geometry
-            || drawing.shape_text.is_some()
+            || drawing.shape_text.as_deref() != shape_text
             || drawing.crop != crop
             || drawing.rotation != rotation
             || [drawing.flip_horizontal, drawing.flip_vertical] != flips
@@ -569,6 +600,7 @@ pub(super) fn resolve(
     let mut tiff_paint_bytes_left = MAX_IMAGE_BYTES;
     let mut ellipses = Vec::new();
     let mut charts = Vec::new();
+    let mut labeled_shapes = Vec::new();
     let images = images
         .into_iter()
         .map(|image| {
@@ -595,6 +627,15 @@ pub(super) fn resolve(
                     let (part_name, series) = crate::editor::objects::chart::layout_series(doc, id)
                         .map_err(|e| error(e.to_string()))?;
                     charts.push(ResolvedBodyChart { body_index: image.body_index, width, height, part_name, series });
+                    return Ok(None);
+                }
+                DrawingSource::LabeledShape(paint) => {
+                    if labeled_shapes.len() == 64 {
+                        return Err(error("too many labeled shapes".into()).into());
+                    }
+                    let width = layout_extent(image.width_emu, "labeled shape").map_err(error)?;
+                    let height = layout_extent(image.height_emu, "labeled shape").map_err(error)?;
+                    labeled_shapes.push(ResolvedLabeledShape { body_index: image.body_index, width, height, paint });
                     return Ok(None);
                 }
             };
@@ -663,6 +704,7 @@ pub(super) fn resolve(
         images: images.into_iter().flatten().collect(),
         ellipses,
         charts,
+        labeled_shapes,
     })
 }
 

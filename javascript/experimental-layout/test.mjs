@@ -2526,6 +2526,37 @@ test("first/even story links retain owner URLs after a body edit moves the next 
   }
 });
 
+test("centered shape label geometry, non-body hits and neighboring previews match native", async () => {
+  const input = kind => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-labeled-shape-${kind}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, kind] of ["rectangle", "ellipse"].entries()) {
+      const opened = session.openSizedSectionPages(await input(kind));
+      const g = opened.geometry();
+      try {
+        const native = fixture.labeledShapes.cases[i];
+        assert.equal(g.pageCount, native.pages.length);
+        assert.deepEqual(native.pages.map((_, i) => g.pageLabeledShapes(i)), native.pages);
+        assert.equal(g.pageLabeledShapes(g.pageCount), undefined);
+        const [shape] = g.pageLabeledShapes(0);
+        assert.equal(g.hitTest(0, shape.x + shape.width / 2, shape.top + shape.height / 2), undefined);
+        const caret = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        g.free();
+        opened.free();
+      }
+    }
+    for (const [i, kind] of ["textbox", "floating", "oversize"].entries()) {
+      const bytes = await input(kind);
+      assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.labeledShapes.rejected[i] });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("standalone chart plots, non-body hits and neighboring previews match native", async () => {
   const input = kind => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-column-chart-${kind}.docx`, import.meta.url));

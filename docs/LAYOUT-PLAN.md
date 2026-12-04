@@ -804,6 +804,16 @@ and plot bounds separate from body text, selection and caret offsets.
 Preserve the original chart and relationship when exporting neighboring
 edits. Writer observations do not establish desktop Word fidelity.
 
+### Labeled inline shapes (#56)
+
+Admit a standalone locked-canvas rectangle or ellipse with identity
+transforms, solid RGB fill, an optional solid RGB outline, and a single
+centered explicitly sized regular RGB label. Shape the label with the
+pinned static face. Reject text that does not fit inside the box's
+conservative interior. Paint fill and outline below the label, clipped
+to the declared extent. Keep labels out of body text, hit and caret
+geometry. Standalone, wrapped and floating text boxes remain guarded.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

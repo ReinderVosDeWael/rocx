@@ -19,6 +19,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // Nested simple and complex field caches have separate locked RGB layout controls.
 // Standalone stacked-fraction controls are separate from the catalog's mixed inline math.
 // Standalone column chart layout is qualified separately from the catalog.
+// Guarded labeled rectangle and ellipse layout is tested separately.
 // Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 // Square right-angle rotation controls do not qualify the combined catalog image.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.

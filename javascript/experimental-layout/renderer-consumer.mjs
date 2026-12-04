@@ -295,6 +295,23 @@ async function witness(name, geometry, page, metrics, svg) {
     const back = count(color(32, 48, 96)) > 0;
     const front = count(color(136, 68, 34)) > 0;
     equal([back, front], [page === 0, page === 5], "section border colors/visibility");
+  } else if (name.startsWith("labeled-shape-") && geometry.pageLabeledShapes(page).length) {
+    const [shape] = geometry.pageLabeledShapes(page);
+    const rectangle = name.endsWith("-rectangle");
+    equal([shape.geometry, shape.label.text], rectangle ? ["rect", "Rect"] : ["ellipse", "Oval"], "shape label");
+    const [left, top] = [pt(shape.x), pt(shape.top)];
+    const [right, bottom] = [left + pt(shape.width), top + pt(shape.height)];
+    const box = [left, top, right, bottom];
+    const fill = color(240, 239, 224), label = color(32, 80, 176);
+    check(count(fill, box) > 0 && count(label, box) > 0, "decoded shape fill and label ink");
+    equal(count(label), count(label, box), "label ink stays inside the declared shape box");
+    check((rectangle ? fill : color(255, 255, 255))(...sample(left + 2, top + 2)), "shape corner fill policy");
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const ink = doc.querySelector("g[data-labeled-shape] > g[clip-path]");
+    check(ink?.querySelector(`${rectangle ? "rect" : "ellipse"}[stroke] + g[data-shape-label] use`),
+      "outlined shape paints before shaped text");
+    equal(geometry.hitTest(page, shape.x + shape.width / 2, shape.top + shape.height / 2), undefined, "shape label is not a body hit");
+    return name;
   } else if (name.startsWith("column-chart-") && geometry.pageCharts(page).length) {
     const [chart] = geometry.pageCharts(page);
     const barInk = color(79, 129, 189);
@@ -528,6 +545,7 @@ window.rendererQualification = (async () => {
             equal(geometry.pageEllipses(page), expected.ellipses, "ellipse geometry");
             equal(geometry.pageFractions(page), expected.fractions, "fraction geometry");
             equal(geometry.pageCharts(page), expected.charts, "chart geometry");
+            equal(geometry.pageLabeledShapes(page), expected.labeledShapes, "labeled shape geometry");
             equal(geometry.pageLinks(page), expected.links, "page link metadata");
             equal(geometry.isParityBlank(page), expected.parityBlank, "parity");
             const svg = engine.paintPageSvg(geometry, page);
@@ -676,6 +694,7 @@ window.rendererQualification = (async () => {
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "math-fraction-stacked", "math-fraction-spill", "math-fraction-literal",
     "column-chart-positive", "column-chart-negative", "column-chart-fractional", "column-chart-wider", "column-chart-zero",
+    "labeled-shape-rectangle", "labeled-shape-ellipse",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",

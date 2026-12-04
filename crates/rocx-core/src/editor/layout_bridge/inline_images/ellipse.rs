@@ -18,17 +18,7 @@ pub(super) struct MeasuredEllipse {
 /// adjustments. Both transforms must be identity mappings of the outer
 /// extent; compare EMUs before rounding to layout units.
 pub(super) fn measure(data: &Node, outer: (i64, i64)) -> Check<MeasuredEllipse> {
-    let [canvas] = exact(data)?;
-    shape(canvas, LOCKED_CANVAS, &[], Children::Elements)?;
-    let [nonvisual, group, ellipse] = exact(canvas)?;
-    shape(nonvisual, "a:nvGrpSpPr", &[], Children::Elements)?;
-    let [properties, kind] = exact(nonvisual)?;
-    metadata(properties, "a:cNvPr")?;
-    leaf(kind, "a:cNvGrpSpPr", &[])?;
-    shape(group, "a:grpSpPr", &[], Children::Elements)?;
-    let [group_transform] = exact(group)?;
-    transform(group_transform, outer, true)?;
-
+    let ellipse = canvas_shape(data, outer)?;
     shape(ellipse, "a:sp", &[], Children::Elements)?;
     let [nonvisual, props] = exact(ellipse)?;
     shape(nonvisual, "a:nvSpPr", &[], Children::Elements)?;
@@ -44,14 +34,7 @@ pub(super) fn measure(data: &Node, outer: (i64, i64)) -> Check<MeasuredEllipse> 
     }
     let [adjustments] = exact(geometry)?;
     leaf(adjustments, "a:avLst", &[])?;
-    shape(fill, "a:solidFill", &[], Children::Elements)?;
-    let [color] = exact(fill)?;
-    leaf(color, "a:srgbClr", &["val"])?;
-    let rgb = color
-        .get("val")
-        .filter(|value| value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .and_then(|value| u32::from_str_radix(value, 16).ok())
-        .ok_or("ellipse fill requires a six-digit RGB color")?;
+    let rgb = solid_rgb(fill, "ellipse fill requires a six-digit RGB color")?;
     Ok(MeasuredEllipse {
         width: layout_extent(outer.0, "ellipse")?,
         height: layout_extent(outer.1, "ellipse")?,
@@ -59,7 +42,33 @@ pub(super) fn measure(data: &Node, outer: (i64, i64)) -> Check<MeasuredEllipse> 
     })
 }
 
-fn transform(node: &Node, outer: (i64, i64), group: bool) -> Check<()> {
+pub(super) fn canvas_shape(data: &Node, outer: (i64, i64)) -> Check<&Node> {
+    let [canvas] = exact(data)?;
+    shape(canvas, LOCKED_CANVAS, &[], Children::Elements)?;
+    let [nonvisual, group, shape_node] = exact(canvas)?;
+    shape(nonvisual, "a:nvGrpSpPr", &[], Children::Elements)?;
+    let [properties, kind] = exact(nonvisual)?;
+    metadata(properties, "a:cNvPr")?;
+    leaf(kind, "a:cNvGrpSpPr", &[])?;
+    shape(group, "a:grpSpPr", &[], Children::Elements)?;
+    let [group_transform] = exact(group)?;
+    transform(group_transform, outer, true)?;
+
+    Ok(shape_node)
+}
+
+pub(super) fn solid_rgb(fill: &Node, invalid_color: &str) -> Check<u32> {
+    shape(fill, "a:solidFill", &[], Children::Elements)?;
+    let [color] = exact(fill)?;
+    leaf(color, "a:srgbClr", &["val"])?;
+    color
+        .get("val")
+        .filter(|value| value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .and_then(|value| u32::from_str_radix(value, 16).ok())
+        .ok_or_else(|| invalid_color.into())
+}
+
+pub(super) fn transform(node: &Node, outer: (i64, i64), group: bool) -> Check<()> {
     shape(node, "a:xfrm", &[], Children::Elements)?;
     let identity = |offset: &Node, size, offset_name, size_name| -> Check<()> {
         leaf(offset, offset_name, &["x", "y"])?;
@@ -209,7 +218,7 @@ mod tests {
                 "<a:ln w=\"12700\"/></a:spPr>",
                 "children in a:spPr",
             ),
-            ("</a:sp>", "<a:txSp/></a:sp>", "children in a:sp"),
+            ("</a:sp>", "<a:txSp/></a:sp>", "children in a:txSp"),
             ("cx=\"508000\"", "cx=\"99\"", "positive layout range"),
             (
                 "cx=\"508000\"",

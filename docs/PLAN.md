@@ -1412,13 +1412,19 @@ labels and separate paint, with signed, fractional and zero controls.
 Native, installed Python, 109 native/Wasm cases, TypeScript, Clippy and
 62 demo checks passed. Firefox matched 216 SVGs and decoded rasters and
 180 diagnostics across 90 fixtures. Chart parts and adjacent preview
-bytes were preserved. Labeled shapes, formatted and floating text
-boxes, and Word fidelity remain open.
+bytes were preserved. Formatted and floating text boxes and Word
+fidelity remain open.
 The [labeled shape and box controls](../crates/rocx-layout/tests/fixtures/labeled-shapes.md)
 isolate a labeled rectangle, labeled ellipse, and inline/floating
 formatted text boxes. Writer drew the labeled shapes but omitted
 the separate locked-canvas `a:txSp` boxes. Do not treat that omission
 as a match or admit WPS, floating placement or wrapping by inference.
+The guarded rectangle and ellipse now admit a centered pinned-face
+label, with an optional outline, separate body hits and clipped paint.
+The too-wide label and both text boxes still reject. Native, installed Python, 110
+native/Wasm cases, strict TypeScript and Clippy, and 62 demo checks
+passed. Firefox matched 218 SVGs and decoded rasters and 184 diagnostics
+across 92 fixtures.
 
 ## Active interface milestone: local MCP server (#52)
 

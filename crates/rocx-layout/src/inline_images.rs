@@ -4,8 +4,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use rocx::editor::layout_bridge::ImageFormat;
 use serde::Serialize;
 
-use crate::ChartPlacement;
 use crate::math_fractions::{FractionInk, FractionPlacement};
+use crate::{ChartPlacement, LabeledShapePlacement};
 use crate::{PhysicalSnapshot, SectionPages};
 
 pub(crate) struct ImageInput {
@@ -31,6 +31,7 @@ pub(crate) enum DrawingPaint {
     },
     Fraction(FractionInk),
     Chart(ChartPlacement),
+    LabeledShape(LabeledShapePlacement),
 }
 
 pub(crate) type PreparedImages<'a> = BTreeMap<usize, &'a ImageInput>;
@@ -149,6 +150,7 @@ pub(crate) struct PageImages {
     ellipses: Vec<Vec<EllipsePlacement>>,
     fractions: Vec<Vec<FractionPlacement>>,
     charts: Vec<Vec<ChartPlacement>>,
+    labeled_shapes: Vec<Vec<LabeledShapePlacement>>,
     assets: BTreeMap<Arc<str>, Media>,
 }
 
@@ -165,6 +167,7 @@ impl PageImages {
         let mut ellipses = Vec::new();
         let mut fractions = Vec::new();
         let mut charts = Vec::new();
+        let mut labeled_shapes = Vec::new();
         for &PlacedImage { body_index, x, top } in positioned {
             let ImageInput {
                 width,
@@ -236,12 +239,19 @@ impl PageImages {
                     placed.top = top;
                     charts.push(placed);
                 }
+                DrawingPaint::LabeledShape(shape) => {
+                    let mut placed = shape.clone();
+                    placed.x = x;
+                    placed.top = top;
+                    labeled_shapes.push(placed);
+                }
             }
         }
         self.pages.push(pictures);
         self.ellipses.push(ellipses);
         self.fractions.push(fractions);
         self.charts.push(charts);
+        self.labeled_shapes.push(labeled_shapes);
     }
 }
 
@@ -268,6 +278,17 @@ impl PhysicalSnapshot {
     pub fn page_charts(&self, index: usize) -> Option<&[ChartPlacement]> {
         self.rows.get(index)?;
         Some(self.images.charts.get(index).map_or(&[], Vec::as_slice))
+    }
+
+    /// Standalone labeled rectangles and ellipses, separate from body hits.
+    pub fn page_labeled_shapes(&self, index: usize) -> Option<&[LabeledShapePlacement]> {
+        self.rows.get(index)?;
+        Some(
+            self.images
+                .labeled_shapes
+                .get(index)
+                .map_or(&[], Vec::as_slice),
+        )
     }
 
     /// Borrow the original bytes of a supported image behind a reported part name.

@@ -378,6 +378,19 @@ impl PagePainter {
             fraction_ink.push_str("</g>\n");
         }
         let mut chart_ink = String::new();
+        let mut labeled_ink = String::new();
+        for shape in snapshot
+            .page_labeled_shapes(page)
+            .ok_or_else(|| invalid.clone())?
+        {
+            paint_labeled_shape(
+                &mut labeled_ink,
+                shape,
+                spec,
+                page,
+                |ink, x, baseline, glyphs| write_glyphs(ink, (x, baseline), glyphs, &[]),
+            )?;
+        }
         for chart in snapshot.page_charts(page).ok_or_else(|| invalid.clone())? {
             paint_chart(
                 &mut chart_ink,
@@ -445,6 +458,7 @@ impl PagePainter {
         svg.push_str(&table_ink);
         svg.push_str(&fraction_ink);
         svg.push_str(&chart_ink);
+        svg.push_str(&labeled_ink);
         svg.push_str(&image_ink);
         for ellipse in snapshot
             .page_ellipses(page)
@@ -475,6 +489,79 @@ impl PagePainter {
         svg.push_str("</svg>\n");
         Ok(svg)
     }
+}
+
+fn paint_labeled_shape(
+    ink: &mut String,
+    shape: &rocx_layout::LabeledShapePlacement,
+    spec: rocx_layout::PageSpec,
+    page: usize,
+    mut glyphs: impl FnMut(&mut String, i32, i32, &[rocx_layout::Glyph]) -> Result<(), RenderError>,
+) -> Result<(), RenderError> {
+    let invalid = RenderError::InvalidPageGeometry { page };
+    let (x, top, width, height) = (shape.x, shape.top, shape.width, shape.height);
+    let stroke = shape.outline.map_or(0, |line| line.width);
+    if width <= 0
+        || height <= 0
+        || x < 0
+        || top < 0
+        || stroke < 0
+        || stroke >= width.min(height)
+        || x.checked_add(width).is_none_or(|end| end > spec.width)
+        || top.checked_add(height).is_none_or(|end| end > spec.height)
+    {
+        return Err(invalid);
+    }
+    let index = shape.body_index;
+    writeln!(
+        ink,
+        r#"<g data-labeled-shape="{index}" transform="translate({x} {top})">"#
+    )
+    .unwrap();
+    writeln!(
+        ink,
+        r#"<clipPath id="shape-{index}-clip"><rect width="{width}" height="{height}"/></clipPath>"#
+    )
+    .unwrap();
+    writeln!(ink, r#"<g clip-path="url(#shape-{index}-clip)">"#).unwrap();
+    let inset = f64::from(stroke) / 2.;
+    let (inside_w, inside_h) = (width - stroke, height - stroke);
+    match shape.geometry {
+        "rect" => write!(
+            ink,
+            r#"<rect x="{inset}" y="{inset}" width="{inside_w}" height="{inside_h}""#
+        ),
+        "ellipse" => write!(
+            ink,
+            r#"<ellipse cx="{}" cy="{}" rx="{}" ry="{}""#,
+            f64::from(width) / 2.,
+            f64::from(height) / 2.,
+            f64::from(inside_w) / 2.,
+            f64::from(inside_h) / 2.
+        ),
+        _ => return Err(invalid),
+    }
+    .unwrap();
+    write_fill(ink, shape.fill);
+    if let Some(outline) = shape.outline {
+        let [r, g, b] = outline.rgb;
+        write!(
+            ink,
+            r##" stroke="#{r:02x}{g:02x}{b:02x}" stroke-width="{stroke}""##
+        )
+        .unwrap();
+    }
+    ink.push_str("/>\n<g data-shape-label=\"\"");
+    write_fill(ink, shape.text_rgb);
+    ink.push_str(">\n");
+    glyphs(
+        ink,
+        shape.label.x,
+        shape.label.baseline,
+        &shape.label.glyphs,
+    )?;
+    ink.push_str("</g>\n</g>\n</g>\n");
+    Ok(())
 }
 
 fn paint_chart(

@@ -726,6 +726,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&charts)
     }
 
+    /// Copy standalone labeled rectangle and ellipse placements.
+    #[wasm_bindgen(js_name = pageLabeledShapes, unchecked_return_type = "readonly ExperimentalLayoutLabeledShapePlacement[] | undefined")]
+    pub fn page_labeled_shapes(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(shapes) = self.snapshot.page_labeled_shapes(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&shapes)
+    }
+
     /// Copy a supported internal PNG part by name, or return undefined if absent.
     #[wasm_bindgen(js_name = imagePng, unchecked_return_type = "Uint8Array<ArrayBuffer> | undefined")]
     pub fn image_png(&self, part_name: &str) -> JsValue {

@@ -23,12 +23,14 @@ pub struct ChartRect {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ChartLabel {
+pub struct ObjectLabel {
     pub text: String,
     pub x: i32,
     pub baseline: i32,
     pub glyphs: Vec<Glyph>,
 }
+
+pub type ChartLabel = ObjectLabel;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ChartTick {
@@ -61,23 +63,23 @@ pub struct ChartPlacement {
     pub columns: Vec<ChartColumn>,
 }
 
-struct Measured {
+pub(crate) struct Measured {
     text: String,
     glyphs: Vec<Glyph>,
     bounds: ChartRect,
 }
 
 impl Measured {
-    fn width(&self) -> i32 {
+    pub(crate) fn width(&self) -> i32 {
         self.bounds.right - self.bounds.left
     }
 
-    fn height(&self) -> i32 {
+    pub(crate) fn height(&self) -> i32 {
         self.bounds.bottom - self.bounds.top
     }
 
-    fn place(self, ink_left: i32, ink_top: i32) -> ChartLabel {
-        ChartLabel {
+    pub(crate) fn place(self, ink_left: i32, ink_top: i32) -> ObjectLabel {
+        ObjectLabel {
             text: self.text,
             x: ink_left - self.bounds.left,
             baseline: ink_top - self.bounds.top,
@@ -86,15 +88,20 @@ impl Measured {
     }
 }
 
-fn measure(face: &Face<'_>, font: &[u8], label: String) -> Result<Measured, String> {
-    let shaped = text::shape_sized(&label, font, LABEL_SIZE, &[])?;
+pub(crate) fn measure(
+    face: &Face<'_>,
+    font: &[u8],
+    label: String,
+    size: i32,
+) -> Result<Measured, String> {
+    let shaped = text::shape_sized(&label, font, size, &[])?;
     let widths = Widths {
         first: 1024 * 64,
         rest: 1024 * 64,
     };
     let [line]: [_; 1] = text::wrap_widths(&shaped, widths)?
         .try_into()
-        .map_err(|_| "chart label requires one line")?;
+        .map_err(|_| "object label requires one line")?;
     let mut bounds = ChartRect {
         left: 0,
         top: i32::MAX,
@@ -102,13 +109,13 @@ fn measure(face: &Face<'_>, font: &[u8], label: String) -> Result<Measured, Stri
         bottom: i32::MIN,
     };
     let units = i32::from(face.units_per_em());
-    let floor = |v: i16| (i32::from(v) * LABEL_SIZE).div_euclid(units);
-    let ceil = |v: i16| -(-i32::from(v) * LABEL_SIZE).div_euclid(units);
+    let floor = |v: i16| (i32::from(v) * size).div_euclid(units);
+    let ceil = |v: i16| -(-i32::from(v) * size).div_euclid(units);
     for glyph in &line.glyphs {
         let id = u16::try_from(glyph.id)
             .ok()
             .filter(|&id| id != 0)
-            .ok_or("chart label has an unmapped glyph")?;
+            .ok_or("object label has an unmapped glyph")?;
         // Ordinary space may have an advance without an outline.
         if let Some(ink) = face.glyph_bounding_box(GlyphId(id)) {
             bounds.left = bounds.left.min(glyph.x + floor(ink.x_min));
@@ -118,7 +125,7 @@ fn measure(face: &Face<'_>, font: &[u8], label: String) -> Result<Measured, Stri
         }
     }
     if bounds.top >= bounds.bottom || bounds.right <= bounds.left {
-        return Err("chart label has no visible ink".into());
+        return Err("object label has no visible ink".into());
     }
     Ok(Measured {
         text: label,
@@ -179,11 +186,11 @@ pub(crate) fn prepare(chart: ResolvedBodyChart, font: &[u8]) -> Result<ImageInpu
     let (min, max, step) = domain(&series);
     let ticks = (min..=max)
         .step_by(step as usize)
-        .map(|value| Ok((value, measure(&face, font, tick_text(value))?)))
+        .map(|value| Ok((value, measure(&face, font, tick_text(value), LABEL_SIZE)?)))
         .collect::<Result<Vec<_>, String>>()?;
     let columns = series
         .into_iter()
-        .map(|(label, value)| Ok((value, measure(&face, font, label)?)))
+        .map(|(label, value)| Ok((value, measure(&face, font, label, LABEL_SIZE)?)))
         .collect::<Result<Vec<_>, String>>()?;
     let tick_width = ticks.iter().map(|(_, label)| label.width()).max().unwrap();
     let tick_height = ticks.iter().map(|(_, label)| label.height()).max().unwrap();

@@ -15,10 +15,13 @@ of differing application support, not a qualified match or a reason
 to discard authored text. Desktop Word or separately authored WPS
 witnesses are still needed for that comparison.
 
-Native package inspection recovers all four graphics and their text
-without inserting anything into body offsets. The layout opener still
-rejects them. Establish guarded text layout and clipping for labeled
-shapes separately from floating placement and wrapping.
+Native package inspection recovers the graphics and their text
+without inserting anything into body offsets. The sized section
+opener admits the rectangle and ellipse as atomic boxes. It uses
+the pinned static TrueType face at the authored size, centers the
+measured label, and clips paint to the box. A label too wide or tall
+for the interior rejects instead of wrapping or shrinking. Standalone
+text boxes, floating placement and wrapping remain guarded.
 
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_labeled_shapes.py

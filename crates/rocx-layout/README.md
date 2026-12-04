@@ -567,6 +567,12 @@ TrueType face; values are signed hundredths. Zero values retain a label
 but no bar. Custom chart styling, mixed drawings and external data stay
 outside this profile.
 
+`page_labeled_shapes` (Rust), `page_labeled_shapes_json` (Python), and
+`pageLabeledShapes` (JavaScript) report supported inline locked-canvas
+rectangles and ellipses. Each reserves the declared extent and paints
+a centered, single-line label using the pinned face. Label coordinates
+are box-relative in 1/64 pt. The box has no body text offsets or hits.
+
 Direct single underlines on eligible sectioned body runs use the pinned
 font and run size. Each visible line fragment reports a separate paint
 rectangle with a half-open source scalar range. An absent RGB override

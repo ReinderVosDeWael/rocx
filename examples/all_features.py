@@ -15,6 +15,7 @@ Overlapping cross-paragraph comment anchors have separate layout controls.
 Nested simple and complex field caches have separate locked RGB layout controls.
 Standalone stacked-fraction controls are separate from the catalog's mixed inline math.
 Standalone column chart layout is qualified separately from the catalog.
+Guarded labeled rectangle and ellipse layout is tested separately.
 Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 Square right-angle rotations have separate layout controls; the combined catalog image is not qualified for layout.
 Standalone uncompressed BMP layout coverage does not include the transformed

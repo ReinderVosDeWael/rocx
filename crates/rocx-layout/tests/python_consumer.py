@@ -182,6 +182,7 @@ def check(args, target):
         check_inline_ellipses(target)
         check_math_fraction(session, target)
         check_column_charts(session, target)
+        check_labeled_shapes(session, target)
         check_minimum_line_spacing(session, target)
         check_auto_line_spacing(target)
         check_inherited_spacing(target)
@@ -1578,6 +1579,38 @@ def check_picture_links(session, target):
         assert before.read(image["part_name"]) == g.image_bytes(image["part_name"])
     for name in ("mixed", "non-http"):
         check_sectioned_rejection(session, target, path.with_name(f"physical-hyperlink-picture-{name}.docx"))
+
+
+def check_labeled_shapes(session, target):
+    from lxml import etree
+
+    folder = TESTS / "fixtures"
+    for kind in ("rectangle", "ellipse"):
+        path = folder / f"physical-labeled-shape-{kind}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        g = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert [json.loads(g.page_labeled_shapes_json(i)) for i in range(g.page_count)] == [
+            page["labeledShapes"] for page in native
+        ]
+        assert g.page_labeled_shapes_json(g.page_count) is None
+        shape, = native[0]["labeledShapes"]
+        assert g.hit_test(0, shape["x"] + shape["width"] // 2, shape["top"] + shape["height"] // 2) is None
+        caret = g.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--image-edit")
+        with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(edited)) as b:
+            main = "word/document.xml"
+            assert a.namelist() == b.namelist()
+            assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [main]
+            drawing = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}drawing"
+            nodes = [next(etree.fromstring(book.read(main)).iter(drawing)) for book in (a, b)]
+            assert etree.tostring(nodes[0], method="c14n", exclusive=True) == etree.tostring(
+                nodes[1], method="c14n", exclusive=True
+            )
+    for kind in ("textbox", "floating", "oversize"):
+        check_sectioned_rejection(session, target, folder / f"physical-labeled-shape-{kind}.docx")
 
 
 def check_column_charts(session, target):

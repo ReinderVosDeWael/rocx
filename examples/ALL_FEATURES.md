@@ -161,6 +161,10 @@ exercise an atomic literal series, signed values and label paint through
 `page_charts` (Rust), `page_charts_json` (Python), and `pageCharts`
 (JavaScript). These fixtures qualify the chart in isolation, not layout
 of the complete catalog.
+The [labeled rectangle and ellipse controls](../crates/rocx-layout/tests/fixtures/labeled-shapes.md)
+exercise `page_labeled_shapes` (Rust), `page_labeled_shapes_json` (Python),
+and `pageLabeledShapes` (JavaScript), separately from the catalog's text
+boxes and broader shape formatting.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

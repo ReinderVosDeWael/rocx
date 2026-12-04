@@ -454,6 +454,7 @@ fn main() {
     let ellipses = ellipse_fixture(font.clone(), font_size);
     let fraction = fraction_fixture(font.clone(), font_size);
     let charts = column_chart_fixture(font.clone(), font_size);
+    let labeled_shapes = labeled_shape_fixture(font.clone(), font_size);
     let direct_fonts = direct_font_fixture(font.clone(), font_size, false);
     let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
     let sectioned_fonts = sectioned_font_fixture(font.clone(), font_size);
@@ -647,6 +648,7 @@ fn main() {
             "ellipses": ellipses,
             "fraction": fraction,
             "charts": charts,
+            "labeledShapes": labeled_shapes,
             "directFonts": direct_fonts,
             "inheritedFonts": inherited_fonts,
             "sectionedFonts": sectioned_fonts,
@@ -1298,6 +1300,34 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "export": edit(doc)
         })).collect::<Vec<_>>(), "linkedPictureErrors": linked_picture_errors,
     })
+}
+
+fn labeled_shape_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! specimen {
+        ($case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-labeled-shape-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let cases = [specimen!("rectangle"), specimen!("ellipse")].map(|bytes| {
+        let source = session.open_sized_section_pages(bytes).unwrap();
+        let g = source.geometry();
+        let pages: Vec<_> = (0..g.rows.len()).map(|i| g.page_labeled_shapes(i).unwrap()).collect();
+        let caret = g.caret_box(TextPoint { paragraph: 2, offset: 2 }, Affinity::Downstream).unwrap();
+        json!({"pages": pages, "export": source.preview_insert(caret.page, caret.x, caret.top, "!").unwrap()})
+    });
+    let rejected = [
+        specimen!("textbox"),
+        specimen!("floating"),
+        specimen!("oversize"),
+    ]
+    .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    json!({"cases": cases, "rejected": rejected})
 }
 
 fn column_chart_fixture(font: Vec<u8>, font_size: i32) -> Value {

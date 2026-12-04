@@ -302,6 +302,11 @@ in 1/64 pt. Bars are absent for zero values. It returns `[]` for an
 empty page and `undefined` for a missing page. Rust uses `page_charts`
 and Python uses `page_charts_json`. The boxes are not body hits.
 
+`geometry.pageLabeledShapes(index)` reports the declared box, RGB paint
+and centered label of supported inline rectangles and ellipses.
+The label is box-relative in 1/64 pt and is not a body hit. Rust uses
+`page_labeled_shapes`; Python uses `page_labeled_shapes_json`.
+
 `geometry.pageTableRows(index)` reads fixed-grid table row geometry.
 Each cell contains page-local row coordinates and its own line geometry;
 table-only sheets have an empty body row buffer. Existing pages without

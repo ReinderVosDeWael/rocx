@@ -15,7 +15,7 @@ from generate_keep_next import W, base_document, deterministic_docx
 
 WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
-MODES = ("rectangle", "ellipse", "textbox", "floating")
+MODES = ("rectangle", "ellipse", "textbox", "floating", "oversize")
 WIDTH, HEIGHT = 72 * 12700, 44 * 12700
 
 
@@ -28,7 +28,10 @@ def wp(local):
 
 
 def texts(mode):
-    return {"rectangle": ("Rect",), "ellipse": ("Oval",)}.get(mode, ("First line", "Second line"))
+    return {
+        "rectangle": ("Rect",), "ellipse": ("Oval",),
+        "oversize": ("Quarterly results for North and East",),
+    }.get(mode, ("First line", "Second line"))
 
 
 def label(parent, lines, multiline):
@@ -61,8 +64,8 @@ def generate(mode):
     canvas = drawing.find(f".//{{{CANVAS}}}lockedCanvas")
     shape = canvas.find(a("sp"))
     properties = shape.find(a("spPr"))
-    if mode in ("rectangle", "ellipse"):
-        properties.find(a("prstGeom")).set("prst", "rect" if mode == "rectangle" else "ellipse")
+    if mode in ("rectangle", "ellipse", "oversize"):
+        properties.find(a("prstGeom")).set("prst", "ellipse" if mode == "ellipse" else "rect")
         properties.find(f"{a('solidFill')}/{a('srgbClr')}").set("val", "F0EFE0")
         outline = etree.SubElement(properties, a("ln"), w="12700")
         etree.SubElement(etree.SubElement(outline, a("solidFill")), a("srgbClr"), val="202020")

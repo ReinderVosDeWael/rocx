@@ -203,6 +203,7 @@ fn write_output(
                     "ellipses": geometry.page_ellipses(page),
                     "fractions": geometry.page_fractions(page),
                     "charts": geometry.page_charts(page),
+                    "labeledShapes": geometry.page_labeled_shapes(page),
                     "underlines": geometry.page_underlines(page),
                     "footnote": geometry.page_footnote(page),
                     "footnotes": geometry.page_footnotes(page),

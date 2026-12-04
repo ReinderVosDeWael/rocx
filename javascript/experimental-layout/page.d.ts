@@ -362,6 +362,20 @@ export interface ExperimentalLayoutObjectLabel {
 
 export type ExperimentalLayoutFractionOperand = ExperimentalLayoutObjectLabel;
 
+/** Page-local shape box and centered box-relative text in 1/64 pt. */
+export interface ExperimentalLayoutLabeledShapePlacement {
+  readonly body_index: number;
+  readonly geometry: "rect" | "ellipse";
+  readonly x: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly fill: readonly [number, number, number];
+  readonly outline?: { readonly width: number; readonly rgb: readonly [number, number, number] };
+  readonly label: ExperimentalLayoutObjectLabel;
+  readonly text_rgb: readonly [number, number, number];
+}
+
 export interface ExperimentalLayoutChartRect {
   readonly left: number;
   readonly top: number;
