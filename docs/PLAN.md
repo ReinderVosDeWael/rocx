@@ -1668,6 +1668,9 @@ or missing leg. Native and installed Python, 125 native/Wasm cases,
 or cross-paragraph move is admitted. The unchanged template now stops
 at `styles: unsupported w:spacing in w:pPr`, the same first guard
 as the two header catalogs. This is not font or template admission.
+Installed MCP run 2044 found the new layout-only helper unused in a
+build without `layout-bridge`. The helper is now gated by that feature;
+rerun all four hosted checks on the corrected stack.
 The next #50 slice isolates the actual header variants' first
 centered body paragraph while retaining the existing weighted
 table and face guards. The independent fixture changes only that

@@ -404,6 +404,7 @@ fn unwrap_run(wrapper: &Node, tag: &str) -> Result<Node> {
 }
 
 /// Validate the same paired source markup for display without staging an edit.
+#[cfg(feature = "layout-bridge")]
 pub(super) fn verify_layout_move(
     doc: &ImportedDocument,
     body: &Node,
