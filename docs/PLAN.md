@@ -1414,6 +1414,11 @@ Native, installed Python, 109 native/Wasm cases, TypeScript, Clippy and
 180 diagnostics across 90 fixtures. Chart parts and adjacent preview
 bytes were preserved. Labeled shapes, formatted and floating text
 boxes, and Word fidelity remain open.
+The [labeled shape and box controls](../crates/rocx-layout/tests/fixtures/labeled-shapes.md)
+isolate a labeled rectangle, labeled ellipse, and inline/floating
+formatted text boxes. Writer drew the labeled shapes but omitted
+the separate locked-canvas `a:txSp` boxes. Do not treat that omission
+as a match or admit WPS, floating placement or wrapping by inference.
 
 ## Active interface milestone: local MCP server (#52)
 

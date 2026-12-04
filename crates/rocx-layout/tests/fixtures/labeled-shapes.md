@@ -1,0 +1,27 @@
+# Labeled shapes and formatted text box controls (#56)
+
+Two direct body drawings use a 72 × 44 pt locked canvas: a filled,
+outlined rectangle labeled `Rect` and an otherwise equivalent ellipse
+labeled `Oval`. Both have authored 10 pt centered blue text. The text
+box controls carry two left-aligned 10 pt blue paragraphs with vertical
+centering. One is inline, the other is page-relative at (112, 28) pt,
+with `wrapNone`, no `layoutInCell`, and no effect extent.
+
+Writer 25.8.7.3 exported the rectangle and ellipse labels near
+`y=40.58–52.78 pt`; `After` started at `y=68.73 pt` in both. Writer
+did not draw the text of either top-level `a:txSp` text box in this
+encoding and put `After` at `y=39.33 pt`. The latter is an observation
+of differing application support, not a qualified match or a reason
+to discard authored text. Desktop Word or separately authored WPS
+witnesses are still needed for that comparison.
+
+Native package inspection recovers all four graphics and their text
+without inserting anything into body offsets. The layout opener still
+rejects them. Establish guarded text layout and clipping for labeled
+shapes separately from floating placement and wrapping.
+
+```sh
+python3 -B crates/rocx-layout/tests/fixtures/generate_labeled_shapes.py
+python3 -B tools/validate_ooxml.py crates/rocx-layout/tests/fixtures/physical-labeled-shape-*.docx
+cargo test --locked -p rocx-layout --test labeled_shapes
+```
