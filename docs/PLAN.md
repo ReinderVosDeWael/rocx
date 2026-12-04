@@ -37,7 +37,8 @@ and `320328c2`, adding guarded TIFF paint and direct crop controls.
 [#188](http://forgejo.home/reinder/rocx/pulls/188) adds axis-only mirrors.
 [#189](http://forgejo.home/reinder/rocx/pulls/189) adds overlapping
 paragraph-local bookmarks and [#190](http://forgejo.home/reinder/rocx/pulls/190)
-adds the cross-paragraph controls. Reopened #187 on `320328c2..6decdf0d`
+adds the cross-paragraph controls. [#191](http://forgejo.home/reinder/rocx/pulls/191)
+projects the guarded cross-paragraph ranges. Reopened #187 on `320328c2..6decdf0d`
 after installed MCP run 1568 could not resolve `index.crates.io`.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
@@ -118,6 +119,11 @@ Python and all 96 native/Wasm cases passed, including both shaped endpoints,
 two-sheet selection, read-only guards and exact neighboring preview bytes.
 Strict TypeScript passed; Firefox 161 matched 124 SVGs and decoded rasters
 and 100 diagnostics across 50 fixtures. Comment stories remain separate.
+The [comment controls](../crates/rocx-layout/tests/fixtures/comment-ranges.md)
+isolate crossing anchors, rich story content, and metadata-only changes.
+Keep the existing rejection until the kernel can validate relationship
+ownership and endpoints, report comment ranges without affecting body ink
+or hits, and preserve the original story and markup in unrelated previews.
 For the first cross-paragraph slice, preserve the existing start paragraph
 and scalar fields and expose a distinct end paragraph only when needed.
 Keep ranges within consecutive ordinary paragraphs in one section.
