@@ -27,7 +27,13 @@ pub(crate) struct PreparedLabel {
     glyphs: Vec<Glyph>,
 }
 
-type ListCounters = [Option<u32>; 9];
+#[derive(Clone, Copy)]
+struct Counter {
+    value: u32,
+    format: ListLabelFormat,
+}
+
+type ListCounters = [Option<Counter>; 9];
 
 fn next_label(
     lists: &mut BTreeMap<u32, ListCounters>,
@@ -35,7 +41,7 @@ fn next_label(
 ) -> Result<String, String> {
     let level = spec.level as usize;
     if level >= ListCounters::default().len()
-        || (level > 0 && spec.format != ListLabelFormat::Decimal)
+        || (level > 0 && spec.format == ListLabelFormat::Bullet)
     {
         return Err(format!("unsupported direct list level {level}"));
     }
@@ -50,19 +56,29 @@ fn next_label(
             spec.num_id
         ));
     }
-    let value = next_count(list[level], spec.start)?;
-    let text = if level == 0 {
-        label_text(value, spec.format)?
-    } else {
-        use std::fmt::Write;
-        let mut label = String::new();
-        for parent in list[..level].iter().flatten() {
-            write!(label, "{parent}.").unwrap();
-        }
-        write!(label, "{value}.").unwrap();
-        label
+    let value = next_count(list[level].map(|counter| counter.value), spec.start)?;
+    let render = |counter: Counter| {
+        label_text(
+            counter.value,
+            if spec.legal {
+                ListLabelFormat::Decimal
+            } else {
+                counter.format
+            },
+        )
     };
-    list[level] = Some(value);
+    let mut text = String::new();
+    if spec.cumulative {
+        for parent in list[..level].iter().copied().flatten() {
+            text.push_str(&render(parent)?);
+        }
+    }
+    let counter = Counter {
+        value,
+        format: spec.format,
+    };
+    text.push_str(&render(counter)?);
+    list[level] = Some(counter);
     list[level + 1..].fill(None);
     Ok(text)
 }
@@ -268,6 +284,8 @@ mod tests {
             num_id,
             level,
             start,
+            cumulative: level > 0,
+            legal: false,
             left_twips: 720,
             hanging_twips: 360,
         }

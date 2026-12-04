@@ -17,7 +17,7 @@ use crate::{
     ooxml::WordParts,
 };
 
-/// Value format for a guarded numbering level. Non-decimal formats are single-level only.
+/// Value format for a guarded numbering level. Literal bullets are single-level only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListLabelFormat {
     Decimal,
@@ -37,6 +37,10 @@ pub struct DirectListSpec {
     pub level: u32,
     /// Starting value of this item's level.
     pub start: u32,
+    /// Print the ancestor counters as well as this item's counter.
+    pub cumulative: bool,
+    /// Render every numeric placeholder in decimal, regardless of its level format.
+    pub legal: bool,
     pub left_twips: i32,
     pub hanging_twips: i32,
 }
@@ -452,14 +456,14 @@ fn read_spec(
         .ok_or("expected positive w:start")?;
     let format = match level.format.as_deref() {
         Some("decimal") => ListLabelFormat::Decimal,
-        Some("upperRoman") if !multilevel => ListLabelFormat::UpperRoman,
-        Some("lowerRoman") if !multilevel => ListLabelFormat::LowerRoman,
-        Some("upperLetter") if !multilevel => ListLabelFormat::UpperLetter,
-        Some("lowerLetter") if !multilevel => ListLabelFormat::LowerLetter,
+        Some("upperRoman") => ListLabelFormat::UpperRoman,
+        Some("lowerRoman") => ListLabelFormat::LowerRoman,
+        Some("upperLetter") => ListLabelFormat::UpperLetter,
+        Some("lowerLetter") => ListLabelFormat::LowerLetter,
         Some("bullet") if !multilevel => ListLabelFormat::Bullet,
         _ if multilevel => {
             return Err(
-                "expected explicit decimal format at each level of the multilevel list".into(),
+                "expected a decimal, Roman or Latin letter format at each multilevel depth".into(),
             );
         }
         _ => {
@@ -482,7 +486,10 @@ fn read_spec(
             .map(|level| format!("%{level}."))
             .collect()
     };
-    if level.text.as_deref() != Some(template.as_str())
+    let current = format!("%{}.", level.level + 1);
+    let permitted_current =
+        format != ListLabelFormat::Bullet && level.text.as_deref() == Some(current.as_str());
+    if (level.text.as_deref() != Some(template.as_str()) && !permitted_current)
         || level.alignment != Some(NumberingAlignment::Left)
         || level.suffix != Some(NumberingSuffix::Tab)
     {
@@ -500,6 +507,17 @@ fn read_spec(
         match child.name.as_str() {
             // The typed reader already checks these required scalar leaves.
             "w:start" | "w:numFmt" | "w:lvlText" | "w:lvlJc" | "w:suff" | "w:pPr" => (),
+            "w:isLgl" if format != ListLabelFormat::Bullet => {
+                leaf(child, "w:isLgl", &["w:val"])?;
+                let legal = match child.get("w:val") {
+                    None | Some("true" | "1" | "on") => true,
+                    Some("false" | "0" | "off") => false,
+                    _ => return Err("expected boolean w:isLgl".into()),
+                };
+                if level.is_legal != Some(legal) {
+                    return Err("raw and typed legal numbering disagree".into());
+                }
+            }
             "w:rPr" => {
                 attrs(child, &[])?;
                 content(child, Children::Empty)?;
@@ -563,6 +581,8 @@ fn read_spec(
         num_id,
         level: u32::from(level.level),
         start,
+        cumulative: level.level > 0 && format != ListLabelFormat::Bullet && !permitted_current,
+        legal: level.is_legal.unwrap_or(false),
         left_twips,
         hanging_twips,
     })
@@ -627,6 +647,8 @@ mod tests {
         num_id: 7,
         level: 0,
         start: 3,
+        cumulative: false,
+        legal: false,
         left_twips: 600,
         hanging_twips: 300,
     };
@@ -781,6 +803,7 @@ mod tests {
         let child = DirectListSpec {
             level: 1,
             start: 5,
+            cumulative: true,
             left_twips: 960,
             hanging_twips: 420,
             ..SPEC
