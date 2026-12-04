@@ -1571,7 +1571,8 @@ TypeScript and Clippy, and 284 Firefox SVG/raster pairs across 107
 fixtures passed. Also qualify numbering outside ordinary body
 paragraphs before closing #49.
 The [restart trigger controls](../crates/rocx-layout/tests/fixtures/numbering-restart.md)
-use the existing nine-level variants to distinguish explicit ancestor
+in [#231](http://forgejo.home/reinder/rocx/pulls/231) use the existing
+nine-level variants to distinguish explicit ancestor
 triggers from never restarting and from default branch resets.
 Native, installed Python, 120 native/Wasm checks, 62 demo tests,
 strict TypeScript and Clippy, and 293 Firefox SVG/raster pairs
@@ -1584,6 +1585,13 @@ The sample and Book face have the same UPEM, `hhea` and `OS/2`
 vertical metrics. No layout session admits it yet. Qualify the
 outline selection and remove the transient directory after fixture
 integration.
+The [nested default-gutter controls](../crates/rocx-layout/tests/fixtures/nested-list-gutters.md)
+passed native and schema checks. They combine a level replacement,
+logical alignment and all three separator modes while leaving other
+instances alone. Installed Python, 121 native/Wasm checks, 62 demo
+tests, strict TypeScript and Clippy, and 302 Firefox SVG/raster pairs
+across 109 fixtures passed. The exact deep projection still rejects
+authored indent-only geometry and label formatting.
 
 ## Active interface milestone: local MCP server (#52)
 

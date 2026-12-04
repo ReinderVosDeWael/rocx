@@ -252,16 +252,22 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                     return Err("numbering replacement requires the direct instance".into());
                 }
                 let mut paint = read_spec(num_id, typed, node, multilevel)?;
-                if paint.first_row_gutter
-                    && target.first_row_gutter
-                    && paint.suffix == target.suffix
-                {
-                    paint.hanging_twips = target.hanging_twips;
+                let nested_default_pair = multilevel
+                    && linked.is_none()
+                    && paint.first_row_gutter
+                    && target.first_row_gutter;
+                if paint.first_row_gutter && paint.suffix == NumberingSuffix::Tab {
+                    paint.hanging_twips = default_tab
+                        .get_or_init(|| super::sectioned::declared_default_tab_interval(doc))
+                        .as_ref()
+                        .map_err(|e| e.to_string())?
+                        .unwrap_or(720);
                 }
-                if paint.first_row_gutter != target.first_row_gutter
-                    || paint.suffix != target.suffix
-                    || (paint.left_twips, paint.hanging_twips)
-                        != (target.left_twips, target.hanging_twips)
+                if !nested_default_pair
+                    && (paint.first_row_gutter != target.first_row_gutter
+                        || paint.suffix != target.suffix
+                        || (paint.left_twips, paint.hanging_twips)
+                            != (target.left_twips, target.hanging_twips))
                 {
                     return Err(
                         "numbering replacement must preserve the original indent and tab".into(),
@@ -691,8 +697,10 @@ fn read_spec(
         )
     };
     let pattern = pattern.ok_or_else(bad_pattern)?;
-    if level.alignment != Some(NumberingAlignment::Left)
-        || level.suffix != Some(NumberingSuffix::Tab)
+    let default_nested = multilevel && raw.child("w:pPr").is_none();
+    if !default_nested
+        && (level.alignment != Some(NumberingAlignment::Left)
+            || level.suffix != Some(NumberingSuffix::Tab))
     {
         return Err(bad_pattern());
     }
@@ -744,6 +752,22 @@ fn read_spec(
             }
             _ => return Err(format!("unsupported {} in w:lvl", child.name)),
         }
+    }
+    if default_nested {
+        return Ok(DirectListSpec {
+            format,
+            num_id,
+            level: u32::from(level.level),
+            start,
+            template: pattern,
+            legal: level.is_legal.unwrap_or(false),
+            restart,
+            first_row_gutter: true,
+            suffix: level.suffix.unwrap_or(NumberingSuffix::Tab),
+            alignment: level.alignment.unwrap_or(NumberingAlignment::Left),
+            left_twips: 0,
+            hanging_twips: 0,
+        });
     }
     let props = raw.child("w:pPr").ok_or("missing numbering w:pPr")?;
     attrs(props, &[])?;
@@ -828,6 +852,14 @@ fn verify_body_properties(
     paragraph_properties(props, Profile::SectionedFontSizes)?;
     if direct_reference(paragraph)? != reference {
         return Err("raw and typed paragraph numbering references disagree".into());
+    }
+    if matches!(
+        spec.alignment,
+        NumberingAlignment::Start | NumberingAlignment::End
+    ) && props.child("w:bidi").is_some_and(|bidi| {
+        super::sectioned::on_off_switch(bidi, "paragraph property") != Ok(false)
+    }) {
+        return Err("logical numbering alignment requires a left-to-right paragraph".into());
     }
     if props
         .child("w:jc")

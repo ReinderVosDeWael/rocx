@@ -2850,6 +2850,50 @@ test("list separators place first-row text without adding source characters", as
   }
 });
 
+test("a nested replacement can change the alignment and separator of its default gutter", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-nested-list-gutters-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const positions = [];
+    for (const [i, mode] of ["base", "replacement"].entries()) {
+      const opened = session.openSizedSectionPages(await input(mode));
+      const geometry = opened.geometry();
+      try {
+        const native = fixture.nestedListGutters[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        const actual = new Map();
+        for (const [page, labels] of native.labels.entries()) {
+          assert.deepEqual(geometry.pageListLabels(page).map(({ paragraph, text, x }) => [paragraph, text, x]),
+            labels.map(({ paragraph, text, x }) => [paragraph, text, x]));
+          for (const { paragraph, text, x } of labels) {
+            const caret = geometry.caretBox({ paragraph, offset: 0 }, "downstream");
+            assert.equal(caret.page, page);
+            assert.equal(geometry.hitTest(page, x, caret.top), undefined);
+            assert.deepEqual(geometry.hitPosition(page, caret.x, caret.top)?.point, { paragraph, offset: 0 });
+            actual.set(paragraph, [text, x, caret.x]);
+          }
+        }
+        positions.push(actual);
+        const edit = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(edit.page, edit.x, edit.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    const [base, replacement] = positions;
+    assert.equal(base.get(1)[0], "1.");
+    assert.equal(base.get(1)[2], 72 * 64);
+    assert.deepEqual(replacement.get(1).slice(0, 2), ["(4)", 36 * 64]);
+    assert.equal(replacement.get(3)[2], 36 * 64 + 244);
+    assert.equal(replacement.get(17)[0], "(4)");
+    assert.deepEqual(base.get(10), replacement.get(10));
+  } finally {
+    session.free();
+  }
+});
+
 test("bounded numbering punctuation changes generated labels, not ancestor counter formats", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-numbering-punctuation-${mode}.docx`, import.meta.url));

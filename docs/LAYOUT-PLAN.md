@@ -415,6 +415,13 @@ respectively. They do not move the first-row tab. Reject labels whose
 ink falls outside the physical page; logical alignment and authored
 indent combinations remain guarded.
 
+In the left-to-right multilevel profile, a level with no `w:pPr`
+can use this same first-row gutter. Resolve logical start/end to
+left/right. An unlinked instance can replace another default-gutter
+level's alignment and separator; other instances retain their own
+gutter and counters. Explicit body indents and tabs still reject
+for these default-gutter levels.
+
 An explicit-indent numeric label may end the current counter with
 `)` or enclose it in `(` and `)`. Only the current level's
 placeholder is allowed in these shapes. The stored numeric value and

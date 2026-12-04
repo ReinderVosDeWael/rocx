@@ -219,6 +219,7 @@ def check(args, target):
         check_numbering_heading(session, target)
         check_numbering_alignment(session, target)
         check_numbering_punctuation(session, target)
+        check_nested_list_gutters(session, target)
         check_application_corpus(session, target)
         check_writer_inherited_fonts(target)
         check_direct_fonts(target)
@@ -3197,6 +3198,34 @@ def check_list_suffixes(session, target):
             assert before.namelist() == after.namelist()
             assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
     assert starts[0] == 46 * 64 and starts[1] - starts[2] == 244
+
+
+def check_nested_list_gutters(session, target):
+    layouts = []
+    for mode in ("base", "replacement"):
+        path = TESTS / "fixtures" / f"physical-nested-list-gutters-{mode}.docx"
+        opened = session.open_sized_section_pages(path.read_bytes())
+        g = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        pages = [json.loads(g.page_list_labels_json(i)) for i in range(g.page_count)]
+        assert pages == [page["labels"] for page in native]
+        positions = {}
+        for page, labels in enumerate(pages):
+            for label in labels:
+                index = label["paragraph"]
+                caret = g.caret_box(index, 0, downstream=True)
+                assert page == caret.page and g.hit_test(page, label["x"], caret.top) is None
+                assert g.hit_test(page, caret.x, caret.top) == (index, 0)
+                positions[index] = (label["text"], label["x"], caret.x)
+        edit = g.caret_box(3, 5, downstream=True)
+        assert opened.preview_insert(edit.page, edit.x, edit.top, "!") == native_output(
+            target, "next_page_sections", path, "--list-edit")
+        layouts.append(positions)
+    base, replacement = layouts
+    assert base[1][0] == "1." and base[1][2] == 72 * 64
+    assert replacement[1][:2] == ("(4)", 36 * 64)
+    assert replacement[3][2] == 36 * 64 + 244
+    assert base[10] == replacement[10] and replacement[17][0] == "(4)"
 
 
 def check_numbering_punctuation(session, target):
