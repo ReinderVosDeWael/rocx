@@ -312,6 +312,7 @@ export interface ExperimentalLayoutImagePlacement {
   readonly flip_horizontal?: boolean;
   readonly flip_vertical?: boolean;
   readonly rotation_degrees?: 0 | 90 | 180 | 270;
+  readonly link_target?: string;
   readonly x: number;
   readonly top: number;
   readonly width: number;

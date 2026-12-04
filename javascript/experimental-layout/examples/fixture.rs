@@ -1147,6 +1147,29 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
         rotation_docx!("with-flip"),
     ]
     .map(|input| session.open_sized_section_pages(input).err().unwrap());
+    session.clear_caches();
+    let linked_pictures = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-hyperlink-picture-plain.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-hyperlink-picture-linked.docx"
+        )
+        .as_slice(),
+    ]
+    .map(|input| session.open_sized_section_pages(input).unwrap());
+    let linked_picture_errors = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-hyperlink-picture-mixed.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-hyperlink-picture-non-http.docx"
+        )
+        .as_slice(),
+    ]
+    .map(|input| session.open_sized_section_pages(input).err().unwrap());
     let describe = |geometry: &PhysicalSnapshot| {
         let pages: Vec<_> = (0..geometry.rows.len())
             .map(|page| geometry.page_images(page).unwrap())
@@ -1182,7 +1205,12 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "geometry": describe(f.geometry()),
             "export": edit(f),
             "svg": rocx_render::PagePainter::default().paint_page_svg(&session, f.geometry(), 1).unwrap()
-        })).collect::<Vec<_>>(), "rotationErrors": rotation_errors })
+        })).collect::<Vec<_>>(), "rotationErrors": rotation_errors,
+        "linkedPictures": linked_pictures.iter().map(|doc| json!({
+            "geometry": describe(doc.geometry()),
+            "export": edit(doc)
+        })).collect::<Vec<_>>(), "linkedPictureErrors": linked_picture_errors,
+    })
 }
 
 fn ellipse_fixture(font: Vec<u8>, font_size: i32) -> Value {

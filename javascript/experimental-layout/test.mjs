@@ -1318,6 +1318,44 @@ test("inline picture paint preserves source media and does not invalidate placem
   }
 });
 
+test("a picture-only link keeps its destination separate from body scalar regions", async () => {
+  const file = name => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-hyperlink-picture-${name}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  let plainSvg;
+  try {
+    for (const [i, name] of ["plain", "linked"].entries()) {
+      const doc = session.openSizedSectionPages(await file(name));
+      const g = doc.geometry();
+      try {
+        const ref = fixture.images.linkedPictures[i];
+        checkPhysical(g, ref.geometry.snapshot, i + 1);
+        assert.deepEqual(g.pageImages(1), ref.geometry.pages[1]);
+        const [image] = g.pageImages(1);
+        assert.equal(image.link_target, i ? "https://example.invalid/picture" : undefined);
+        assert.deepEqual(g.pageLinks(1), []);
+        assert.equal(g.hitTest(1, image.x + 1, image.top + 1), undefined);
+        assert.deepEqual([...g.imageBytes(image.part_name)], ref.geometry.bytes);
+        const svg = session.paintPageSvg(g, 1);
+        assert.ok(!svg.includes("example.invalid"));
+        if (i) assert.equal(svg, plainSvg);
+        else plainSvg = svg;
+        const caret = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...doc.previewInsert(caret.page, caret.x, caret.top, "!")], ref.export);
+      } finally {
+        g.free();
+        doc.free();
+      }
+    }
+    for (const [i, name] of ["mixed", "non-http"].entries()) {
+      const bytes = await file(name);
+      assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.images.linkedPictureErrors[i] });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("an ordinary break inside a link preserves native line regions and preview bytes", async () => {
   const file = kind => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-hyperlink-break-${kind}.docx`, import.meta.url));

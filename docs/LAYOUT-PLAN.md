@@ -484,7 +484,11 @@ range. Alternatively a single standalone tab in the direct external
 link may use one explicit left stop in an otherwise ordinary paragraph.
 Retain the advance and both caret stops of the unlinked control, with
 one contiguous link region. Linked page breaks, default and aligned
-tabs, drawings, and owner-local story links stay outside this slice.
+tabs, and owner-local story links stay outside this text slice. For
+a direct external hyperlink whose only child is a guarded picture run,
+retain the verified destination with its drawing placement. Preserve
+the media relationship and extent independently. Do not create scalar
+link regions, hit targets, or automatic actions in the page SVG.
 
 For [#51](http://forgejo.home/reinder/rocx/issues/51), allow direct,
 same-paragraph bookmark pairs in the sectioned

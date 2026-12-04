@@ -91,15 +91,19 @@ pub(super) struct GuardedDrawing<'a> {
     width_emu: i64,
     height_emu: i64,
     doc_properties: &'a Node,
+    hyperlink: Option<&'a Node>,
     source: DrawingSource<'a>,
 }
 
 type Check<T> = std::result::Result<T, String>;
 
 pub(super) fn has_direct_drawing(paragraph: &Node) -> bool {
-    paragraph
-        .elements()
-        .any(|node| node.name == "w:r" && node.child("w:drawing").is_some())
+    fn drawing_run(node: &Node) -> bool {
+        node.name == "w:r" && node.child("w:drawing").is_some()
+    }
+    paragraph.elements().any(|node| {
+        drawing_run(node) || (node.name == "w:hyperlink" && node.elements().any(drawing_run))
+    })
 }
 
 fn shape(node: &Node, name: &str, allowed: &[&str], children: Children) -> Check<()> {
@@ -164,11 +168,23 @@ struct InlineData<'a> {
     extent: (i64, i64),
     doc_properties: &'a Node,
     graphic_data: &'a Node,
+    hyperlink: Option<&'a Node>,
 }
 
 fn inline_data(paragraph: &Node) -> Check<InlineData<'_>> {
     shape(paragraph, "w:p", PARAGRAPH_IDS, Children::Elements)?;
-    let run = without_empty_properties(paragraph, "w:pPr")?;
+    let child = without_empty_properties(paragraph, "w:pPr")?;
+    let (run, hyperlink) = if child.name == "w:hyperlink" {
+        super::hyperlinks::verify_target_shape(child)?;
+        if child.get("r:id").is_none() {
+            return Err("picture hyperlinks require an external target".into());
+        }
+        let [run] =
+            exact(child).map_err(|_| "picture hyperlinks require exactly one drawing run")?;
+        (run, Some(child))
+    } else {
+        (child, None)
+    };
     shape(run, "w:r", RUN_IDS, Children::Elements)?;
     let drawing = without_empty_properties(run, "w:rPr")?;
     shape(drawing, "w:drawing", &[], Children::Elements)?;
@@ -205,6 +221,7 @@ fn inline_data(paragraph: &Node) -> Check<InlineData<'_>> {
         extent: (width_emu, height_emu),
         doc_properties,
         graphic_data: data,
+        hyperlink,
     })
 }
 
@@ -213,13 +230,18 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
         extent: (width_emu, height_emu),
         doc_properties,
         graphic_data: data,
+        hyperlink,
     } = inline_data(paragraph)?;
     if data.get("uri") == Some(ellipse::CANVAS) {
+        if hyperlink.is_some() {
+            return Err("linked inline shapes are unsupported".into());
+        }
         return Ok(GuardedDrawing {
             body_index,
             width_emu,
             height_emu,
             doc_properties,
+            hyperlink,
             source: DrawingSource::Ellipse(ellipse::measure(data, (width_emu, height_emu))?),
         });
     }
@@ -331,6 +353,7 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
         width_emu,
         height_emu,
         doc_properties,
+        hyperlink,
         source: DrawingSource::Picture {
             id: relationship_id,
             crop,
@@ -371,8 +394,20 @@ impl GuardedDrawing<'_> {
         let Some(BodyBlock::Paragraph(paragraph)) = doc.body().get(self.body_index) else {
             return Err(mismatch());
         };
-        let [ImportedInlineNode::Run(run)] = paragraph.inline_structure.as_slice() else {
-            return Err(mismatch());
+        let run = match (paragraph.inline_structure.as_slice(), self.hyperlink) {
+            ([ImportedInlineNode::Run(run)], None) => run,
+            ([ImportedInlineNode::Hyperlink(link)], Some(raw))
+                if link.relationship_id.as_deref() == raw.get("r:id")
+                    && link.history_xml.as_deref() == raw.get("w:history")
+                    && link.bookmark.is_none()
+                    && link.tooltip.is_none() =>
+            {
+                let [ImportedInlineNode::Run(run)] = link.children.as_slice() else {
+                    return Err(mismatch());
+                };
+                run
+            }
+            _ => return Err(mismatch()),
         };
         let drawing = run.drawing.as_deref().ok_or_else(mismatch)?;
         let is_drawing = |items: &[ImportedInline]| matches!(items, [ImportedInline::Opaque(name)] if name == "w:drawing");

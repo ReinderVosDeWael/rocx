@@ -430,6 +430,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                         crop: image.crop,
                         flips: [image.flip_horizontal, image.flip_vertical],
                         rotation_degrees: image.rotation_degrees,
+                        link_target: None,
                     },
                 })
                 .chain(resolved.ellipses.into_iter().map(|ellipse| ImageInput {
@@ -551,11 +552,23 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 .peek()
                 .is_some_and(|image| image.body_index == index)
         {
-            let image = checked_images.next().unwrap();
-            if !checked_links.next().is_some_and(Vec::is_empty) {
-                return Err(contextualize(
-                    "image paragraphs cannot contain hyperlinks".into(),
-                ));
+            let mut image = checked_images.next().unwrap();
+            match (checked_links.next().map(Vec::as_slice), &mut image.paint) {
+                (Some([]), _) => {}
+                (
+                    Some(
+                        [
+                            ResolvedBodyHyperlink {
+                                inline_index: 0,
+                                run_count: 1,
+                                has_tab: false,
+                                target: ResolvedHyperlinkTarget::External { url, .. },
+                            },
+                        ],
+                    ),
+                    DrawingPaint::Picture { link_target, .. },
+                ) => *link_target = Some(url.clone()),
+                _ => return Err(contextualize("picture hyperlink projections differ".into())),
             }
             if !checked_fields.next().is_some_and(Vec::is_empty) {
                 return Err(contextualize(

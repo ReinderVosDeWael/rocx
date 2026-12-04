@@ -174,6 +174,7 @@ def check(args, target):
         check_cross_bookmarks(target)
         check_comment_ranges(target)
         check_inline_images(session, target)
+        check_picture_links(session, target)
         check_inline_ellipses(target)
         check_minimum_line_spacing(session, target)
         check_auto_line_spacing(target)
@@ -1403,6 +1404,42 @@ def check_inline_images(session, target):
     check_sectioned_rejection(session, target, TESTS / "fixtures/physical-inline-flip-with-crop.docx")
     for name in ("diagonal", "non-square", "with-crop", "with-flip"):
         check_sectioned_rejection(session, target, TESTS / "fixtures" / f"physical-inline-rotation-{name}.docx")
+
+
+def check_picture_links(session, target):
+    from docx import Document
+    from xml.etree import ElementTree as ET
+
+    path = TESTS / "fixtures" / "physical-hyperlink-picture-linked.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    g = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    for page, output in enumerate(native):
+        assert json.loads(g.page_images_json(page)) == output["images"]
+        assert json.loads(g.page_json(page)) == output["rows"]
+    image, = native[1]["images"]
+    assert image["link_target"] == "https://example.invalid/picture"
+    assert json.loads(g.page_links_json(1)) == []
+    assert g.hit_test(1, image["x"] + 1, image["top"] + 1) is None
+    caret = g.caret_box(2, 2, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--image-edit")
+    doc = Document(BytesIO(edited))
+    assert doc.paragraphs[2].text == "Af!ter"
+    assert doc.paragraphs[1].hyperlinks[0].url == image["link_target"]
+    with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+        assert before.namelist() == after.namelist()
+        main = "word/document.xml"
+        assert {name for name in before.namelist() if before.read(name) != after.read(name)} == {main}
+        tag = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}hyperlink"
+        def picture_markup(package):
+            node, = ET.fromstring(package.read(main)).iter(tag)
+            return ET.canonicalize(ET.tostring(node))
+        assert picture_markup(before) == picture_markup(after)
+        assert before.read(image["part_name"]) == g.image_bytes(image["part_name"])
+    for name in ("mixed", "non-http"):
+        check_sectioned_rejection(session, target, path.with_name(f"physical-hyperlink-picture-{name}.docx"))
 
 
 def check_inline_ellipses(target):

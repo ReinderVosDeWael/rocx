@@ -434,6 +434,7 @@ window.rendererQualification = (async () => {
   const unmarkedCrossBookmarkInk = [];
   const plainLinkBreakInk = [];
   const plainLinkTabInk = [];
+  const plainLinkPictureInk = [];
   const unmarkedCommentInk = [];
   try {
     for (const ref of reports) {
@@ -495,6 +496,16 @@ window.rendererQualification = (async () => {
             if (name === "cross-bookmarks-plain") unmarkedCrossBookmarkInk[page] = svg;
             if (name === "hyperlink-break-plain") plainLinkBreakInk[page] = svg;
             if (name === "hyperlink-tab-plain") plainLinkTabInk[page] = svg;
+            if (name === "hyperlink-picture-plain") plainLinkPictureInk[page] = svg;
+            if (name === "hyperlink-picture-linked") {
+              equal(svg, plainLinkPictureInk[page], "linked picture paints identically without activating the target");
+              equal(geometry.pageLinks(page), [], "linked picture does not become a body text link");
+              if (page === 1) {
+                const [image] = geometry.pageImages(page);
+                equal(image.link_target, "https://example.invalid/picture", "picture retains guarded destination");
+                equal(geometry.hitTest(page, image.x + 1, image.top + 1), undefined, "linked picture has no body hit");
+              }
+            }
             if (name === "hyperlink-tab-left") {
               equal(svg, plainLinkTabInk[page], "linked left tab preserves the plain page ink");
               if (page === 0) {

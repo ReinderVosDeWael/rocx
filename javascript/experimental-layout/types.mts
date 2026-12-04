@@ -240,6 +240,8 @@ if (image) {
   const flipHorizontal: boolean | undefined = image.flip_horizontal;
   const rotation: 0 | 90 | 180 | 270 | undefined = image.rotation_degrees;
   void rotation;
+  const externalTarget: string | undefined = image.link_target;
+  void externalTarget;
   const flipVertical: boolean | undefined = image.flip_vertical;
   // @ts-expect-error Image placement keys follow Rust, not camelCase.
   image.partName;

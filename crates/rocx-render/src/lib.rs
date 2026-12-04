@@ -737,6 +737,7 @@ mod tests {
             flip_horizontal: None,
             flip_vertical: None,
             rotation_degrees: None,
+            link_target: None,
             x: 1,
             top: 2,
             width: 3,

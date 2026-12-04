@@ -34,7 +34,7 @@ pub enum ResolvedHyperlinkTarget {
     Bookmark(String),
 }
 
-pub(super) fn verify_shape(link: &Node) -> Check {
+pub(super) fn verify_target_shape(link: &Node) -> Check {
     attrs(link, &["r:id", "w:anchor", "w:history"])?;
     content(link, Children::Elements)?;
     match (link.get("r:id"), link.get("w:anchor")) {
@@ -54,6 +54,11 @@ pub(super) fn verify_shape(link: &Node) -> Check {
         }
         _ => return Err("w:hyperlink requires exactly one nonempty r:id or w:anchor".into()),
     }
+    Ok(())
+}
+
+pub(super) fn verify_shape(link: &Node) -> Check {
+    verify_target_shape(link)?;
     if link.elements().next().is_none() {
         return Err("w:hyperlink requires at least one text run".into());
     }

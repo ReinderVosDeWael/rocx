@@ -94,6 +94,9 @@ placement. The demo does not follow it. Rust `page_links()`, Python
 separately qualify one standalone ordinary break in a direct external link.
 The [linked-tab controls](../crates/rocx-layout/tests/fixtures/hyperlink-tabs.md)
 isolate a standalone tab and explicit left stop through the same APIs.
+The [linked-picture controls](../crates/rocx-layout/tests/fixtures/hyperlink-pictures.md)
+use Rust `page_images()`, Python `page_images_json()`, and JavaScript
+`pageImages()` for separate drawing target metadata rather than a text range.
 The direct bookmark fixture exposes a Unicode-scalar range spanning sheets
 with no change to glyphs or caret hits. Rust, Python, and JavaScript check a
 read-only bookmark paragraph and preserve its markers when exporting an edit

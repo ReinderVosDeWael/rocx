@@ -47,10 +47,12 @@ controls [#192](http://forgejo.home/reinder/rocx/pulls/192) landed at `6d045955`
 and `609ee202`, adding guarded comment range/story metadata and rotation
 controls. Square right-angle paint [#195](http://forgejo.home/reinder/rocx/pulls/195)
 and hard-break controls [#196](http://forgejo.home/reinder/rocx/pulls/196)
-landed at `087d7ef5` and `b8d947b9`. [#197](http://forgejo.home/reinder/rocx/pulls/197)
-projects an ordinary linked hard break. [#198](http://forgejo.home/reinder/rocx/pulls/198)
-adds opt-in Firefox forced-collection evidence and
-[#199](http://forgejo.home/reinder/rocx/pulls/199) projects an explicit left linked tab.
+landed at `087d7ef5` and `b8d947b9`. Linked hard breaks
+[#197](http://forgejo.home/reinder/rocx/pulls/197) and opt-in Firefox collection
+[#198](http://forgejo.home/reinder/rocx/pulls/198) landed at `6dcd6e66` and
+`a966a51b`. [#199](http://forgejo.home/reinder/rocx/pulls/199) projects an explicit
+left linked tab and [#200](http://forgejo.home/reinder/rocx/pulls/200) adds
+picture hyperlink controls.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
@@ -155,10 +157,12 @@ cases, strict TypeScript and 61 demo checks passed. Firefox matched
 146 SVGs and decoded rasters and 124 diagnostics across 62 fixtures.
 The [picture-link controls](../crates/rocx-layout/tests/fixtures/hyperlink-pictures.md)
 isolate a hyperlink containing only a picture, with an independent media
-relationship and an unchanged extent. The next slice should retain the
-guarded destination with the drawing placement, not invent a body
-scalar or fetch the target. Keep mixed text/image and story-owned link
-placement guarded.
+relationship and an unchanged extent. The picture placement reports the
+guarded destination without a body hit or live SVG reference. Native,
+installed Python, 100 native/Wasm cases, strict TypeScript and 61 demo
+checks passed. Firefox matched 152 SVGs and rasters and 128 diagnostics
+across 64 fixtures. Keep mixed text/image and story-owned link placement
+guarded; explicit UI actions are separate.
 For the first cross-paragraph slice, preserve the existing start paragraph
 and scalar fields and expose a distinct end paragraph only when needed.
 Keep ranges within consecutive ordinary paragraphs in one section.

@@ -34,6 +34,7 @@ SCENES = (
     "cross-bookmarks-plain", "cross-bookmarks",
     "hyperlink-break-plain", "hyperlink-break-line",
     "hyperlink-tab-plain", "hyperlink-tab-left",
+    "hyperlink-picture-plain", "hyperlink-picture-linked",
     "comment-ranges-plain", "comment-ranges-simple", "comment-ranges-rich", "comment-ranges-metadata",
     "multiple-footnotes", "multiple-footnotes-spill", "direct-hyperlink", "direct-hyperlink-alternate",
     "fixed-grid-table", "horizontal-table-span", "vertical-table-merge",

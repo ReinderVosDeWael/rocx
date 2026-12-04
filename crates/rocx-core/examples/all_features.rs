@@ -5,6 +5,7 @@
 //! Point, overlapping and guarded cross-paragraph bookmarks have dedicated layout controls.
 //! Crossing paragraph-local comment anchors have separate read-only story controls.
 //! Direct external links have separate layout controls for a standalone line break or explicit left tab.
+//! Picture-only links use a separate drawing control, not the mixed catalog link.
 //! The standalone uncompressed BMP layout fixture does not qualify the catalog's picture transforms.
 //! The baseline TIFF layout fixture preserves package bytes separately from browser paint.
 //! Direct crop layout uses isolated source-rectangle controls, not the catalog's combined transforms.

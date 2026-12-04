@@ -17,7 +17,8 @@ from generate_inline_bmp import bitmap
 from generate_keep_next import W, base_document, deterministic_docx
 
 TARGET = "https://example.invalid/picture"
-MODES = ("plain", "linked", "mixed")
+NON_HTTP_TARGET = "mailto:reader@example.invalid"
+MODES = ("plain", "linked", "mixed", "non-http")
 
 
 def generate(mode):
@@ -28,7 +29,8 @@ def generate(mode):
     picture.add_picture(BytesIO(bitmap()), width=Pt(40), height=Pt(34))
     if mode != "plain":
         link = OxmlElement("w:hyperlink")
-        link.set(qn("r:id"), doc.part.relate_to(TARGET, RT.HYPERLINK, is_external=True))
+        target = NON_HTTP_TARGET if mode == "non-http" else TARGET
+        link.set(qn("r:id"), doc.part.relate_to(target, RT.HYPERLINK, is_external=True))
         if mode == "mixed":
             link.append(para.add_run("Caption")._r)
         link.append(picture._r)
@@ -54,12 +56,13 @@ def verify(data, mode):
             assert not image.hyperlinks and body[1].find(f"{W}r/{W}drawing") is not None
         else:
             link, = image.hyperlinks
-            assert link.url == TARGET
+            target = NON_HTTP_TARGET if mode == "non-http" else TARGET
+            assert link.url == target
             hyperlink = body[1].find(f"{W}hyperlink")
             outside, = rels.findall(f"{REL}Relationship[@Id='{hyperlink.get(qn('r:id'))}']")
             assert outside.get("Type") == RT.HYPERLINK
             assert outside.get("TargetMode") == "External"
-            assert outside.get("Target") == TARGET
+            assert outside.get("Target") == target
             assert hyperlink.find(f"{W}r/{W}drawing") is not None
 
 
