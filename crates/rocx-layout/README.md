@@ -329,7 +329,9 @@ retains the direct colors of its physical part. SVG and the demo's reference
 painter apply these overrides separately from body ink.
 Active first-page and even-page variants are
 selected by title-page precedence and physical sheet number; a missing
-effective variant stays blank. Objects, fields, and other unsupported
+effective variant stays blank. The sized sectioned opener reads clean
+simple `AUTHOR`, `TITLE`, and `SUBJECT` results as saved text, without
+evaluating or updating the fields. Other fields, objects and unsupported
 story formatting are rejected. The profile limits story work
 to 256 effective slots and 32 physical parts, with at most 64 blocks,
 512 runs and 16 KiB of text per part.

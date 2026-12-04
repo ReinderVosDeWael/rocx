@@ -2495,7 +2495,11 @@ test("a margin-story color boundary cannot cut a shaped cluster", async () => {
   }
 });
 
-for (const [variant, native] of [["default", fixture.stories], ["aligned", fixture.alignedStories]]) {
+for (const [variant, native] of [
+  ["default", fixture.stories],
+  ["aligned", fixture.alignedStories],
+  ["metadata", fixture.metadataStories],
+]) {
   test(`${variant} page stories match native buffers without becoming body hits`, async () => {
     const docx = await readFile(new URL(
       `../../crates/rocx-layout/tests/fixtures/physical-${variant}-page-stories.docx`, import.meta.url));
@@ -2534,6 +2538,18 @@ for (const [variant, native] of [["default", fixture.stories], ["aligned", fixtu
     }
   });
 }
+
+test("dirty margin field cache reports the native physical part diagnostic", async () => {
+  const input = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-metadata-page-stories-dirty.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    assert.match(fixture.rejectedStoryMetadata, /section 0 header word\/header1\.xml.*clean stored result/);
+    assert.throws(() => session.openSizedSectionPages(input), { message: fixture.rejectedStoryMetadata });
+  } finally {
+    session.free();
+  }
+});
 
 test("unsupported footer alignment reports the native physical part diagnostic", async () => {
   const input = await readFile(new URL(

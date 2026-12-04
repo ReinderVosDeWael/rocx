@@ -244,7 +244,7 @@ async function witness(name, geometry, page, metrics, svg) {
     return name;
   } else if (Object.hasOwn(tableScenes, name)) {
     return tableWitness(name, geometry, page, image);
-  } else if (name === "default-page-stories" || name === "colored-page-stories") {
+  } else if (["default-page-stories", "metadata-page-stories", "colored-page-stories"].includes(name)) {
     return storyWitness(name, geometry, page, metrics, image);
   } else if (name.startsWith("direct-hyperlink")) {
     const links = geometry.pageLinks(page);
@@ -369,6 +369,7 @@ window.rendererQualification = (async () => {
   let painted = 0, rasters = 0, errors = 0;
   const witnesses = new Set();
   const originalLinkInk = [];
+  const plainMarginInk = [];
   try {
     for (const ref of reports) {
       const locked = ref.file.startsWith("physical-locked-weight-");
@@ -383,8 +384,8 @@ window.rendererQualification = (async () => {
       const name = ref.file.replace(/^physical-/, "").replace(/\.docx$/, "");
       try {
         equal(geometry.pageCount, ref.pages.length, `${name}: page count`);
-        if (name === "default-page-stories" || name === "colored-page-stories") {
-          equal(geometry.pageCount, name === "default-page-stories" ? 3 : 4, "authored story fixture page count");
+        if (["default-page-stories", "metadata-page-stories", "colored-page-stories"].includes(name)) {
+          equal(geometry.pageCount, name === "colored-page-stories" ? 4 : 3, "authored story fixture page count");
         }
         if (Object.hasOwn(tableScenes, name)) {
           equal(geometry.pageCount, tableScenes[name].length, "authored table fixture page count");
@@ -421,6 +422,8 @@ window.rendererQualification = (async () => {
             equal(svg, expected.paint.svg, "native SVG parity");
             if (name === "direct-hyperlink") originalLinkInk[page] = svg;
             if (name === "direct-hyperlink-alternate") equal(svg, originalLinkInk[page], "target-only ink parity");
+            if (name === "default-page-stories") plainMarginInk[page] = svg;
+            if (name === "metadata-page-stories") equal(svg, plainMarginInk[page], "stored story ink matches plain text");
             painted++;
             const feature = await witness(name, geometry, page, metrics, svg);
             if (feature) {
@@ -446,7 +449,7 @@ window.rendererQualification = (async () => {
   }
   for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
-    "default-page-stories", "colored-page-stories", "decimal-lists",
+    "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",
     "weight-cell-bold", "format-revision-regular-tracked", "format-revision-bold-tracked",

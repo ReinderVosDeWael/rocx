@@ -14,6 +14,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.
 // The solid textless ellipse fixture does not qualify the outlined shape gallery.
 // Direct bold format-revision layout uses separate tracked/current-weight controls.
+// Saved metadata fields in read-only margin stories have dedicated layout controls.
 export const catalogNames = Object.freeze({
   final: "all_features-javascript.docx",
   objects: "all_features-javascript.objects.docx",

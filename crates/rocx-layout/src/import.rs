@@ -1454,7 +1454,7 @@ pub(crate) fn project_runs(
     metrics: Option<&ResolvedParagraphSizes>,
     colors: Option<&mut Vec<ColorSpan>>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
-    project_runs_with_fonts(inlines, metrics, colors, None)
+    project_runs_with_fonts(inlines, metrics, colors, None, &[])
 }
 
 pub(crate) fn project_runs_with_fonts(
@@ -1462,6 +1462,7 @@ pub(crate) fn project_runs_with_fonts(
     metrics: Option<&ResolvedParagraphSizes>,
     colors: Option<&mut Vec<ColorSpan>>,
     run_fonts: Option<&[Option<String>]>,
+    stored_inlines: &[ResolvedStoredInline],
 ) -> Result<(String, Option<ParagraphSize>), String> {
     project_body_runs(
         inlines,
@@ -1469,7 +1470,7 @@ pub(crate) fn project_runs_with_fonts(
         colors,
         None,
         None,
-        &[],
+        stored_inlines,
         RunPolicy {
             run_fonts,
             ..RunPolicy::default()

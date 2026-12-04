@@ -10,6 +10,34 @@ const VARIANTS: &[u8] = include_bytes!("fixtures/physical-variant-page-stories.d
 const COLORED: &[u8] = include_bytes!("fixtures/physical-colored-page-stories.docx");
 const CLUSTER_CUT: &[u8] = include_bytes!("fixtures/physical-story-color-cluster-cut.docx");
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
+const METADATA: &[u8] = include_bytes!("fixtures/physical-metadata-page-stories.docx");
+const DIRTY_METADATA: &[u8] = include_bytes!("fixtures/physical-metadata-page-stories-dirty.docx");
+
+#[test]
+fn margin_metadata_paints_saved_results_without_creating_body_positions() {
+    let mut layout = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let plain = layout.open_sized_section_pages(INPUT).unwrap();
+    let fields = layout.open_sized_section_pages(METADATA).unwrap();
+    let g = fields.geometry();
+    assert_eq!(g.rows, plain.geometry().rows);
+    assert_eq!(g.layout.reuse.page_hits, 3);
+    for page in 0..g.rows.len() {
+        for kind in [StoryKind::Header, StoryKind::Footer] {
+            let story = g.page_story(page, kind).unwrap();
+            let expected = plain.geometry().page_story(page, kind).unwrap();
+            assert_eq!(story.layout.paragraphs, expected.layout.paragraphs);
+            assert_eq!(story.rows, expected.rows);
+            assert_eq!(story.inherited, page == 2);
+            assert_eq!(g.hit_test(page, story.rows[0].x, story.rows[0].top), None);
+        }
+    }
+    let error = layout
+        .open_sized_section_pages(DIRTY_METADATA)
+        .err()
+        .unwrap();
+    assert!(error.contains("section 0 header word/header1.xml"));
+    assert!(error.contains("requires a clean stored result"));
+}
 
 #[test]
 fn title_precedes_even_and_selection_tracks_physical_parity_after_repagination() {
