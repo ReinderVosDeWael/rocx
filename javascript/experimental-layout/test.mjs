@@ -2929,7 +2929,7 @@ test("numbered table cells paint separate counters without body hits", async () 
       checkPhysical(geometry, native.snapshot, 1);
       const texts = [];
       for (const [page, expected] of native.pages.entries()) {
-        const tables = JSON.parse(geometry.pageTableRowsJson(page));
+        const tables = geometry.pageTableRows(page);
         assert.deepEqual(tables, expected);
         for (const row of tables) {
           for (const cell of row.cells) {

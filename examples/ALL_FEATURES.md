@@ -201,6 +201,9 @@ numbering part. Use Rust `LayoutSession::with_numbering_oblique`, Python
 `ExperimentalLayoutSession.withNumberingOblique` with the pinned
 Book/Oblique pair, then open sized section pages. Only the effective
 italic label uses the oblique face; the body remains regular.
+Independent [numbered table cells](../crates/rocx-layout/tests/fixtures/numbered-table-cells.md)
+keep generated numbers out of body hits. Inspect cell labels with Rust
+`page_table_rows`, Python `page_table_rows_json`, or JavaScript `pageTableRows`.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

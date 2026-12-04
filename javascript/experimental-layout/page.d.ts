@@ -171,6 +171,16 @@ export interface ExperimentalLayoutTableCell {
   readonly width: number;
   readonly rows: readonly ExperimentalLayoutTableCellRow[];
   readonly lines: readonly ExperimentalLayoutTableCellLine[];
+  /** Generated number, not part of the cell paragraph's source text. */
+  readonly label?: ExperimentalLayoutTableCellLabel;
+}
+
+export interface ExperimentalLayoutTableCellLabel {
+  readonly text: string;
+  readonly x: number;
+  readonly baseline: number;
+  /** Clusters are offsets in the generated label, not the cell paragraph. */
+  readonly glyphs: readonly ExperimentalLayoutTableCellGlyph[];
 }
 
 /** Page-local cell line placement in 1/64 pt. */

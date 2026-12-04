@@ -27,6 +27,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // The style-owned catalog replacement has a projection with equivalent numbering and ASCII body text.
 // Independent controls isolate physical label alignment from the body tab.
 // ExperimentalLayoutSession.withNumberingOblique projects the catalog's effective italic label.
+// Independent numbered cell controls expose read-only labels through pageTableRows.
 // Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 // Square right-angle rotation controls do not qualify the combined catalog image.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.

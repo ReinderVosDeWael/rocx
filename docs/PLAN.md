@@ -1603,6 +1603,10 @@ cell witness, keeping cell labels separate from body hits. Reuse the
 existing level resolver and counter implementation rather than
 duplicating them for table layout. Keep shared body/cell scope and
 other stories explicit until independently qualified.
+[#234](http://forgejo.home/reinder/rocx/pulls/234) carries the qualified
+styled catalog control. Native checks pass for the
+[fixed-grid cell slice](../crates/rocx-layout/tests/fixtures/numbered-table-cells.md).
+Cross-host qualification is running in `/tmp/opencode/rocx-table-numbering.hOPW80qE`.
 
 ## Active interface milestone: local MCP server (#52)
 

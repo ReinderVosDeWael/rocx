@@ -493,7 +493,7 @@ async function witness(name, geometry, page, metrics, svg) {
     }
     check(continuations > 0, "fixture never wrapped a list item");
   } else if (name === "numbered-table-cells-separate") {
-    for (const row of JSON.parse(geometry.pageTableRowsJson(page))) {
+    for (const row of geometry.pageTableRows(page)) {
       for (const { rows, label } of row.cells) {
         const first = rows[0];
         equal(label.text, `${4 + row.row}.`, "cell-local counter across pages");

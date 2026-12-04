@@ -32,6 +32,7 @@
 //! The style-owned catalog replacement has a projection with equivalent numbering and ASCII body text.
 //! Independent controls isolate physical label alignment from the body tab.
 //! The experimental `LayoutSession::with_numbering_oblique` projects the catalog's effective italic label.
+//! Independent numbered cell controls expose read-only labels through `page_table_rows`.
 //! Includes a labeled stacked Office Math fraction between text runs.
 //! The template-edit sample uses an unsigned template and labels the signature policy.
 //! The template-edit sample also updates string and boolean custom document properties.
