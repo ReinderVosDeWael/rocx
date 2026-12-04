@@ -36,6 +36,13 @@ pass and each evidence commit is on `main`. Broader rich margin
 content (#48), notes (#53), mixed text and picture placement (#55),
 and catalog combinations (#57) still have independent acceptance.
 
+While the #51 stack is in hosted qualification, the next closure
+candidate is [#52](http://forgejo.home/reinder/rocx/issues/52).
+Its [nested-result controls](../crates/rocx-layout/tests/fixtures/nested-cache.md)
+compare a clean locked simple result and one locked child with
+literal RGB text. Keep the TOC/raw, dirty/unlocked and too-deep
+rejections explicit; check rich complex cache coverage separately.
+
 [#165](http://forgejo.home/reinder/rocx/pulls/165) (bookmark navigation),
 [#166](http://forgejo.home/reinder/rocx/pulls/166) (stored metadata caches),
 and [#167](http://forgejo.home/reinder/rocx/pulls/167) (note-local hard breaks)

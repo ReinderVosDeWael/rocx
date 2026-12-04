@@ -336,6 +336,7 @@ fn main() {
     };
     let fields = field_fixture(font.clone(), font_size);
     let locked_refs = locked_ref_fixture(font.clone(), font_size);
+    let nested_cache = nested_cache_fixture(font.clone(), font_size);
     let complex_fields = read_only_inline_fixture(
         font.clone(),
         font_size,
@@ -618,6 +619,7 @@ fn main() {
             "decimalTabErrors": decimal_tab_errors,
             "fields": fields,
             "lockedRefs": locked_refs,
+            "nestedCache": nested_cache,
             "complexFields": complex_fields,
             "metadataFields": metadata_fields,
             "lockedPageFields": locked_page_fields,
@@ -822,6 +824,35 @@ fn locked_ref_fixture(font: Vec<u8>, font_size: i32) -> Value {
         (1, 4, 16),
     );
     json!({ "revisions": revisions, "rejected": rejected })
+}
+
+fn nested_cache_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! specimen {
+        ($case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-nested-cache-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+    let rejected = [
+        specimen!("dirty"),
+        specimen!("unlocked"),
+        specimen!("toc"),
+        specimen!("raw"),
+        specimen!("deep"),
+    ]
+    .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    let opened = session
+        .open_sized_section_pages(specimen!("nested"))
+        .unwrap();
+    let geometry = opened.geometry();
+    let colors = geometry.page_glyph_colors(0).unwrap();
+    let result = read_only_inline_fixture_at(font, font_size, [specimen!("nested")], (0, 2, 6));
+    json!({"rejected": rejected, "colors": colors, "result": result[0]})
 }
 
 fn final_text_fixture(font: Vec<u8>, font_size: i32) -> Value {

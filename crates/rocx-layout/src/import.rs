@@ -17,9 +17,9 @@ use rocx::editor::{
     layout_bridge::{
         FixedGridTable, ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedHyperlinkTarget,
         ResolvedLineSpacing, ResolvedParagraphSizes, ResolvedParagraphSpacing,
-        ResolvedStoredInline, ResolvedWeightedCell, StoredInlineKind, resolve_direct_font_faces,
-        resolve_font_sizes, resolve_sectioned_direct_font_flow, resolve_sectioned_table_flow,
-        verify_direct_flow, verify_plain_flow,
+        ResolvedStoredInline, ResolvedWeightedCell, StoredColor, StoredInlineKind,
+        resolve_direct_font_faces, resolve_font_sizes, resolve_sectioned_direct_font_flow,
+        resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
     },
 };
 use rocx::{BreakType, Color, RunFormat, TableAlignment, Underline};
@@ -1549,7 +1549,19 @@ enum TextRun<'a> {
         text: &'a str,
         direct_runs: usize,
         kind: StoredInlineKind,
+        colors: &'a [StoredColor],
     },
+}
+
+fn push_color(colors: &mut Vec<ColorSpan>, start: u32, end: u32, rgb: [u8; 3]) {
+    if let Some(previous) = colors
+        .last_mut()
+        .filter(|span| span.end == start && span.rgb == rgb)
+    {
+        previous.end = end;
+    } else {
+        colors.push(ColorSpan { start, end, rgb });
+    }
 }
 
 #[derive(Default)]
@@ -1593,11 +1605,12 @@ fn project_body_runs(
     let mut run_count = 0;
     let mut project_run = |fragment: TextRun<'_>, linked: bool, end: &mut u32| {
         let first_byte = text.len();
-        let (size, rgb, underline) = match fragment {
+        let (size, rgb, underline, cached_colors) = match fragment {
             TextRun::Stored {
                 text: stored,
                 direct_runs,
                 kind,
+                colors: cached_colors,
             } => {
                 // Only the explicit multiline control guard emits LF,
                 // and only for a source w:br, not a raw character in w:t.
@@ -1611,7 +1624,12 @@ fn project_body_runs(
                 // itself paints using paragraph defaults, like simple fields.
                 run_count += direct_runs;
                 text.push_str(stored);
-                (Some(metrics.ok_or(SIZE_MISMATCH)?.default_size), None, None)
+                (
+                    Some(metrics.ok_or(SIZE_MISMATCH)?.default_size),
+                    None,
+                    None,
+                    cached_colors,
+                )
             }
             TextRun::Ordinary(run) => {
                 let index = run_count;
@@ -1660,7 +1678,7 @@ fn project_body_runs(
                         _ => return Err(format!("run {index}: unsupported run content")),
                     }
                 }
-                (size, rgb, expected_format.underline)
+                (size, rgb, expected_format.underline, &[][..])
             }
         };
         if text.len() != first_byte && (size.is_some() || colors.is_some() || linked) {
@@ -1677,17 +1695,15 @@ fn project_body_runs(
                 }
             }
             if let (Some(colors), Some(rgb)) = (colors.as_deref_mut(), rgb) {
-                if let Some(previous) = colors
-                    .last_mut()
-                    .filter(|span| span.end == start && span.rgb == rgb)
-                {
-                    previous.end = *end;
-                } else {
-                    colors.push(ColorSpan {
-                        start,
-                        end: *end,
-                        rgb,
-                    });
+                push_color(colors, start, *end, rgb);
+            }
+            if !cached_colors.is_empty() {
+                let colors = colors.as_deref_mut().ok_or(FIELD_MISMATCH)?;
+                for color in cached_colors {
+                    if color.start >= color.end || color.end > *end - start {
+                        return Err(FIELD_MISMATCH.into());
+                    }
+                    push_color(colors, start + color.start, start + color.end, color.rgb);
                 }
             }
             if let (Some(underlines), Some(size), Some(Underline::Single)) =
@@ -1812,6 +1828,7 @@ fn project_body_runs(
                     text: &field.text,
                     direct_runs,
                     kind: field.kind,
+                    colors: &field.colors,
                 },
                 false,
                 &mut end,

@@ -8,6 +8,15 @@ pub struct ResolvedStoredInline {
     pub inline_index: usize,
     pub text: String,
     pub kind: StoredInlineKind,
+    pub colors: Vec<StoredColor>,
+}
+
+/// A half-open scalar paint range relative to the saved result.
+#[derive(Debug, PartialEq, Eq)]
+pub struct StoredColor {
+    pub start: u32,
+    pub end: u32,
+    pub rgb: [u8; 3],
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -21,6 +30,10 @@ pub enum StoredInlineKind {
 }
 
 pub(super) fn verify_shape(field: &Node) -> Check {
+    saved_simple(field).map(|_| ())
+}
+
+fn simple_flags(field: &Node) -> Check {
     attrs(field, &["w:instr", "w:dirty", "w:fldLock"])?;
     content(field, Children::Elements)?;
     match field.get("w:instr").map(str::trim) {
@@ -34,7 +47,7 @@ pub(super) fn verify_shape(field: &Node) -> Check {
     if !clean_flags(field) {
         return Err("w:fldSimple requires a clean stored result".into());
     }
-    verify_plain_text(field)
+    Ok(())
 }
 
 pub(super) fn verify_story_field(field: &Node) -> Check {
@@ -47,7 +60,85 @@ pub(super) fn verify_story_field(field: &Node) -> Check {
                 .into(),
         );
     }
-    verify_shape(field)
+    simple_flags(field)?;
+    verify_plain_text(field)
+}
+
+#[derive(Default)]
+struct SavedSimple {
+    text: String,
+    scalars: u32,
+    runs: usize,
+    colors: Vec<StoredColor>,
+}
+
+fn saved_simple(field: &Node) -> Result<SavedSimple, String> {
+    let mut saved = SavedSimple::default();
+    append_simple(field, false, &mut saved)?;
+    Ok(saved)
+}
+
+fn append_simple(field: &Node, nested: bool, saved: &mut SavedSimple) -> Check {
+    simple_flags(field)?;
+    let initial = saved.scalars;
+    for result in field.elements() {
+        if result.name == "w:fldSimple" && !nested {
+            require_locked(field, "nested simple", "fields")?;
+            require_locked(result, "nested simple", "fields")?;
+            append_simple(result, true, saved)?;
+            continue;
+        }
+        if saved.runs == 512 {
+            return Err("too many runs in a simple field cache".into());
+        }
+        saved.runs += 1;
+        let mut children = result.elements().peekable();
+        let rgb = if children.peek().is_some_and(|p| p.name == "w:rPr") {
+            let props = children.next().unwrap();
+            attrs(props, &[])?;
+            content(props, Children::Elements)?;
+            let mut properties = props.elements();
+            let Some(color) = properties.next().filter(|p| p.name == "w:color") else {
+                return Err("expected ordinary unformatted stored text or direct RGB".into());
+            };
+            if properties.next().is_some()
+                || result.name != "w:r"
+                || !children.all(|n| n.name == "w:t")
+            {
+                return Err("expected only direct RGB and stored text in a cache run".into());
+            }
+            super::direct_rgb(color)?;
+            // This profile admits only the color property already checked above.
+            run(result, Profile::SectionedTableFlow)?;
+            let [_, r, g, b] = u32::from_str_radix(color.get("w:val").unwrap(), 16)
+                .unwrap()
+                .to_be_bytes();
+            Some([r, g, b])
+        } else {
+            verify_text_run(result)?;
+            None
+        };
+        let start = saved.scalars;
+        for text in run_text_parts(result) {
+            saved.scalars = u32::try_from(text.chars().count())
+                .ok()
+                .and_then(|n| saved.scalars.checked_add(n))
+                .filter(|&n| n <= 32768)
+                .ok_or("simple field cache exceeds the saved scalar limit")?;
+            saved.text.push_str(text);
+        }
+        if let Some(rgb) = rgb.filter(|_| start < saved.scalars) {
+            saved.colors.push(StoredColor {
+                start,
+                end: saved.scalars,
+                rgb,
+            });
+        }
+    }
+    if saved.scalars == initial {
+        return Err("expected nonempty stored text".into());
+    }
+    Ok(())
 }
 
 fn is_static_instruction(instruction: &str) -> bool {
@@ -190,16 +281,24 @@ pub(super) fn collect(body: &Node) -> Vec<Vec<ResolvedStoredInline>> {
                 .enumerate();
             let mut stored = Vec::new();
             while let Some((inline_index, node)) = inlines.next() {
-                let (kind, text) = match node.name.as_str() {
-                    "w:fldSimple" => (StoredInlineKind::SimpleField, text_parts(node).collect()),
+                let (kind, text, colors) = match node.name.as_str() {
+                    "w:fldSimple" => {
+                        let saved = saved_simple(node).expect("guarded simple field");
+                        (StoredInlineKind::SimpleField, saved.text, saved.colors)
+                    }
                     "w:sdt" => (
                         StoredInlineKind::Control,
                         super::inline_controls::stored_text(node),
+                        Vec::new(),
                     ),
                     _ if starts_complex(node) => {
                         let (run_count, text) = complex(node, inlines.by_ref().map(|(_, n)| n))
                             .expect("guarded complex field");
-                        (StoredInlineKind::ComplexField { run_count }, text)
+                        (
+                            StoredInlineKind::ComplexField { run_count },
+                            text,
+                            Vec::new(),
+                        )
                     }
                     _ => continue,
                 };
@@ -207,6 +306,7 @@ pub(super) fn collect(body: &Node) -> Vec<Vec<ResolvedStoredInline>> {
                     inline_index,
                     text,
                     kind,
+                    colors,
                 });
             }
             stored
@@ -220,6 +320,7 @@ pub(super) fn text_parts(field: &Node) -> impl Iterator<Item = &str> {
 
 fn run_text_parts(run: &Node) -> impl Iterator<Item = &str> {
     run.elements()
+        .filter(|text| text.name == "w:t")
         .flat_map(|text| text.children.iter())
         .filter_map(|child| match child {
             Content::Text(text) => Some(text.as_str()),

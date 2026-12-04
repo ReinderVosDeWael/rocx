@@ -176,6 +176,7 @@ def check(args, target):
         check_cross_bookmarks(target)
         check_comment_ranges(target)
         check_cross_comments(session, target)
+        check_nested_cache(session, target)
         check_inline_images(session, target)
         check_picture_links(session, target)
         check_inline_ellipses(target)
@@ -378,6 +379,36 @@ def check_cross_bookmarks(target):
         markup = rb"<w:(?:hyperlink\b.*?</w:hyperlink>|bookmark(?:Start|End)\b[^>]*/>)"
         assert re.findall(markup, a.read(main)) == re.findall(markup, b.read(main))
     check_sectioned_rejection(session, target, path.with_name("physical-cross-bookmarks-unmatched.docx"))
+
+
+def check_nested_cache(session, target):
+    from lxml import etree
+
+    folder = TESTS / "fixtures"
+    path = folder / "physical-nested-cache-nested.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    g = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert [json.loads(g.page_glyph_colors_json(i)) for i in range(g.page_count)] == [
+        page["colors"] for page in native
+    ]
+    a, b = (0, 2), (0, 6)
+    assert g.selection_rects(a, b)
+    caret = g.caret_box(1, 2, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--field-edit")
+    with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(edited)) as b:
+        main = "word/document.xml"
+        assert a.namelist() == b.namelist()
+        assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [main]
+        field = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}fldSimple"
+        cached = [next(etree.fromstring(book.read(main)).iter(field)) for book in (a, b)]
+        assert etree.tostring(cached[0], method="c14n", exclusive=True) == etree.tostring(
+            cached[1], method="c14n", exclusive=True
+        )
+    for kind in ("dirty", "unlocked", "toc", "raw", "deep"):
+        check_sectioned_rejection(session, target, folder / f"physical-nested-cache-{kind}.docx")
 
 
 def check_cross_comments(session, target):

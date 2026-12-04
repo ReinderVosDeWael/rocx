@@ -618,7 +618,10 @@ for clean direct simple or complex `DATE`, `TIME`, `AUTHOR`, `TITLE`, and
 even when its named bookmark is missing.
 A complex field must fit in one body paragraph and use standalone begin,
 instruction, separator, and end runs, with a nonempty plain-text cache.
-Nested, dirty, rich, and malformed fields, switches and extra arguments,
+For simple body fields, saved text can use direct RGB. One nested
+simple-field level is supported when both fields explicitly lock
+their clean saved results. Complex and story nesting, other rich
+formatting, dirty or malformed results, switches and extra arguments,
 and unlocked page or REF caches remain outside this profile.
 The layout engine never evaluates the instruction or reads metadata to
 replace the cache, even after repagination. Only the stored text contributes

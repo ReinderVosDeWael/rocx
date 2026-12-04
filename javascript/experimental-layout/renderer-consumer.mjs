@@ -455,6 +455,7 @@ window.rendererQualification = (async () => {
   const plainLinkTabInk = [];
   const plainLinkPictureInk = [];
   const literalRefInk = [];
+  const literalNestedCacheInk = [];
   const plainStoryLinkInk = { header: [], footer: [] };
   const plainVariantLinkInk = [];
   const unmarkedCommentInk = [];
@@ -531,6 +532,12 @@ window.rendererQualification = (async () => {
               }
             }
             if (name === "locked-ref-literal") literalRefInk[page] = svg;
+            if (name === "nested-cache-literal") literalNestedCacheInk[page] = svg;
+            if (name === "nested-cache-nested") {
+              equal(svg, literalNestedCacheInk[page], "nested cache paints only saved RGB text");
+              const spans = geometry.pageGlyphColors(page);
+              equal(spans.map(({ rgb }) => rgb), [[32, 80, 176]], "saved result RGB");
+            }
             const storyLinkCase = /^(header|footer)-links-(plain|local|inherited)$/.exec(name);
             if (name === "variant-story-links-plain") plainVariantLinkInk[page] = svg;
             if (name === "variant-story-links-linked") {
