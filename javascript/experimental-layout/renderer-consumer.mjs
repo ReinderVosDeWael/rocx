@@ -199,8 +199,20 @@ async function witness(name, geometry, page, metrics, svg) {
   }
   check(count(dark) > 0, "unexpected empty sheet");
   if (name.startsWith("locked-weight-")) {
+    const finalText = name.endsWith("-text");
+    if (finalText) {
+      const point = offset => ({ paragraph: 1, offset });
+      const start = geometry.caretBox(point(5), "downstream");
+      const end = geometry.caretBox(point(8), "upstream");
+      if (start.page === page) {
+        equal(geometry.hitPosition(page, start.x, start.top).point, point(5), "final text source hit");
+        check(count(dark, [pt(start.x), pt(start.top), pt(end.x), pt(end.bottom)]) > 0,
+          "missing decoded inserted text");
+        equal(count(dark, [pt(end.x) + 2, pt(end.top), w, pt(end.bottom)]), 0, "deleted text leaked paint");
+      }
+    }
     if (page !== 0) return "plain-body";
-    const isBold = name.endsWith("-bold") || name.endsWith("-narrow") || name.endsWith("-terminal");
+    const isBold = finalText || name.endsWith("-bold") || name.endsWith("-narrow") || name.endsWith("-terminal");
     equal(svg.includes('href="#f1g34"'), isBold, "cache A slot");
     equal(svg.includes('href="#f1g326"'), isBold, "cache ligature slot");
     check(!/<a\b|selection|caret|sdt|content-control/.test(svg), "control interaction leaked into paint");
@@ -874,6 +886,7 @@ window.rendererQualification = (async () => {
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "locked-weight-terminal", "weight-cell-regular", "weight-cell-off",
+    "locked-weight-final-text", "locked-weight-tracked-text",
     "weight-cell-bold", "weight-cell-centered", "weight-cell-look", "format-revision-regular-tracked", "format-revision-bold-tracked",
     "weight-cell-direct-margins", "weight-cell-inherited-margins",
     "weight-cell-kept-rows", "weight-cell-omitted-rows",

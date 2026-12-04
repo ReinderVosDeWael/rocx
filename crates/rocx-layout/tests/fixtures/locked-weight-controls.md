@@ -35,3 +35,11 @@ to check that only the main payload changed, and that `w:sdt` and the
 rest of the body remained byte-exact (the XML declaration and root
 namespace bindings may be normalized). This is not a claim that the
 unchanged Cambria template or any table admits mixed weights.
+
+`generate_locked_final_text.py` reproduces two terminal-cache packages.
+The matched plain and tracked paragraphs both display `Lead new`.
+The tracked version wraps `new` as a direct insertion and stores
+`obsolete` as a deletion. It preserves that markup when the following
+paragraph is edited and refuses changes to the displayed revision
+paragraph itself. This pair does not qualify moves or mixed inline
+controls and revisions in one paragraph.

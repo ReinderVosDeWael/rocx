@@ -744,7 +744,7 @@ substitution, or synthesized bold.
 The opt-in opener requires a basic single-column section with explicit
 page geometry and literal `DejaVu Sans` in both Latin document run-default
 font slots at an effective 12 pt. It displays one direct, unbound
-`sdtLocked` inline plain-text control between ordinary regular runs.
+`sdtLocked` inline plain-text control after an ordinary regular run.
 Each run contains one nonempty printable-ASCII text leaf; only the cache
 may contain direct `w:b`, whose on/off value selects bold or regular.
 Only soft wrapping is supported. Tables, stories, fields, lists, bindings,
@@ -752,7 +752,10 @@ placeholders, other control types, other font routing, and bold ordinary
 body runs stay guarded.
 
 The cache participates in body hits and selection, but the entire
-containing paragraph remains read-only. A neighboring ordinary paragraph
+containing paragraph remains read-only. Separate paragraphs with direct
+unformatted text insertions or deletions are also read-only: inserted
+text appears in final view, and deleted text does not. Moves and
+mixed revision/control paragraphs are not admitted. A neighboring ordinary paragraph
 still supports a source-bound preview. No activation, evaluation,
 control editing, or working draft is supported. The
 [independent fixtures](tests/fixtures/locked-weight-controls.md)

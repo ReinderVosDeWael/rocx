@@ -2325,7 +2325,8 @@ def check_locked_weight_control(target, keep_preview=None):
     bold = (TESTS / "fonts/DejaVuSans-Bold-subset.ttf").read_bytes()
     assert expect_value_error(LayoutSession.with_weight_pair, bold, book) == expected["badPair"]
     session = LayoutSession.with_weight_pair(book, bold)
-    for name, ref in zip(("regular", "off", "bold", "narrow", "terminal"), expected["cases"], strict=True):
+    modes = ("regular", "off", "bold", "narrow", "terminal", "final-text", "tracked-text")
+    for name, ref in zip(modes, expected["cases"], strict=True):
         source = (TESTS / "fixtures" / f"physical-locked-weight-{name}.docx").read_bytes()
         opened = session.open_weight_pair_section_pages(source)
         g = opened.geometry
@@ -2337,15 +2338,28 @@ def check_locked_weight_control(target, keep_preview=None):
             caret = g.caret_box(0, offset, downstream=affinity == "downstream")
             assert {k: getattr(caret, k) for k in rect} == rect
             assert g.hit_test(caret.page, caret.x, caret.top) == tuple(hit)
-        end = 7 if name == "terminal" else 9
+        end = ref["controlEnd"]
         regions = g.selection_rects((0, end), (0, 2))
         assert [{k: getattr(r, k) for k in ("page", "row", "left", "right", "top", "bottom")}
                 for r in regions] == ref["regions"]
         assert expect_value_error(opened.preview_replace, (0, 2), (0, end), "!") == ref["readOnly"]
-        point = g.caret_box(1, 2, downstream=True)
+        if ref["revision"] is not None:
+            rev = ref["revision"]
+            caret = g.caret_box(1, 6, downstream=True)
+            assert {k: getattr(caret, k) for k in rev["caret"]} == rev["caret"]
+            assert g.hit_test(caret.page, caret.x, caret.top) == tuple(rev["hit"])
+            assert expect_value_error(opened.preview_insert, caret.page, caret.x, caret.top, "!") == rev["error"]
+        point = g.caret_box(ref["editParagraph"], 2, downstream=True)
         preview = opened.preview_insert(point.page, point.x, point.top, "!")
         assert preview == bytes(ref["preview"])
-        assert Document(BytesIO(preview)).paragraphs[1].text == "Af!ter"
+        assert Document(BytesIO(preview)).paragraphs[-1].text == "Af!ter"
+        if ref["revision"] is not None:
+            with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(preview)) as after:
+                main = "word/document.xml"
+                assert before.namelist() == after.namelist()
+                assert [n for n in before.namelist() if before.read(n) != after.read(n)] == [main]
+                body = re.compile(rb"<w:body>.*?</w:body>", re.S)
+                assert body.search(before.read(main))[0] == body.search(after.read(main))[0].replace(b"Af!ter", b"After")
         if keep_preview is not None and name == "bold":
             keep_preview.write_bytes(preview)
     missing = (TESTS / "fixtures/physical-inline-locked-text-control-bold.docx").read_bytes()

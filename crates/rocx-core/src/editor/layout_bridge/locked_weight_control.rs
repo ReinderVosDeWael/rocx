@@ -4,7 +4,9 @@ use std::ops::Range;
 
 use crate::{
     Diagnostic, Result, Rule, RunFormat,
-    editor::{BodyBlock, ImportedInline, ImportedInlineNode, read_run, run_format},
+    editor::{
+        BodyBlock, ImportedInline, ImportedInlineNode, ImportedRevision, read_run, run_format,
+    },
     ooxml::WordParts,
     xml::Content,
 };
@@ -21,6 +23,7 @@ pub struct ResolvedLockedWeightFlow {
     pub text: Vec<String>,
     pub control_paragraph: usize,
     pub bold_range: Option<Range<u32>>,
+    pub revision_paragraphs: Vec<usize>,
 }
 
 pub struct ResolvedFormatWeightFlow {
@@ -145,6 +148,7 @@ pub fn resolve_locked_weight_control_flow(
     let paragraphs = body.elements().filter(|node| node.name == "w:p");
     let mut text = Vec::new();
     let mut control = None;
+    let mut revision_paragraphs = Vec::new();
     for (index, raw) in paragraphs.enumerate() {
         let location = format!("body block {index}");
         let error = |message| fail(&location, message);
@@ -159,6 +163,7 @@ pub fn resolve_locked_weight_control_flow(
             return Err(error("raw and typed paragraph contents differ".into()).into());
         }
         let mut paragraph = String::new();
+        let mut has_revision = false;
         for (i, (node, typed)) in raw.elements().zip(&typed.inline_structure).enumerate() {
             let at = |message| error(format!("inline {i}: {message}"));
             if node.name == "w:sdt" {
@@ -192,19 +197,18 @@ pub fn resolve_locked_weight_control_flow(
                         at("expected only one inline control in the document".into()).into(),
                     );
                 }
+            } else if matches!(node.name.as_str(), "w:ins" | "w:del") {
+                let ImportedInlineNode::Revision(revision) = typed else {
+                    return Err(at("raw and typed revisions differ".into()).into());
+                };
+                project_revision(node, revision, &mut paragraph).map_err(at)?;
+                has_revision = true;
             } else {
-                let (stored, _) = literal_run(node, None).map_err(at)?;
-                if !matches!(typed, ImportedInlineNode::Run(run)
-                    if run.format == RunFormat::default()
-                        && !run.has_opaque_formatting
-                        && run.hidden.is_none()
-                        && run.property_revision.is_none()
-                        && matches!(&run.items[..], [ImportedInline::Text(text)] if text == &stored))
-                {
-                    return Err(at("raw and typed regular runs differ".into()).into());
-                }
-                paragraph.push_str(&stored);
+                paragraph.push_str(&regular_run(node, typed, "w:t").map_err(at)?);
             }
+        }
+        if has_revision {
+            revision_paragraphs.push(index);
         }
         text.push(paragraph);
     }
@@ -217,28 +221,94 @@ pub fn resolve_locked_weight_control_flow(
         text,
         control_paragraph,
         bold_range,
+        revision_paragraphs,
     })
 }
 
 pub(super) fn verify_paragraph(paragraph: &Node) -> Check {
     let mut regular = false;
     let mut control = false;
+    let mut revision = false;
     for child in paragraph.elements() {
         match child.name.as_str() {
             "w:r" => regular = true,
+            "w:sdt" if revision => {
+                return Err(
+                    "text revisions and locked controls require separate paragraphs".into(),
+                );
+            }
             "w:sdt" if regular && !control => {
                 control = true;
             }
             "w:sdt" => return Err("expected one inline control after regular text".into()),
+            "w:ins" | "w:del" if !control => {
+                super::final_revisions::verify_shape(child)?;
+                revision = true;
+            }
+            "w:ins" | "w:del" => {
+                return Err(
+                    "text revisions and locked controls require separate paragraphs".into(),
+                );
+            }
             name => return Err(format!("unsupported {name} in locked control profile")),
         }
     }
     Ok(())
 }
 
+fn project_revision(
+    node: &Node,
+    revision: &ImportedRevision,
+    paragraph: &mut String,
+) -> std::result::Result<(), String> {
+    let deleted = node.name == "w:del";
+    if revision.kind != if deleted { "deletion" } else { "insertion" }
+        || revision.id.as_deref() != node.get("w:id")
+        || revision.author.as_deref() != node.get("w:author")
+        || revision.date.as_deref() != node.get("w:date")
+        || revision.children.len() != node.elements().count()
+    {
+        return Err("raw and typed text revisions differ".into());
+    }
+    let tag = if deleted { "w:delText" } else { "w:t" };
+    for (raw, typed) in node.elements().zip(&revision.children) {
+        let stored = regular_run(raw, typed, tag)?;
+        if !deleted {
+            paragraph.push_str(&stored);
+        }
+    }
+    Ok(())
+}
+
+fn regular_run(
+    node: &Node,
+    typed: &ImportedInlineNode,
+    text_tag: &str,
+) -> std::result::Result<String, String> {
+    let (stored, _) = literal_run_with_tag(node, None, text_tag)?;
+    if !matches!(typed, ImportedInlineNode::Run(run)
+        if run.format == RunFormat::default()
+            && !run.has_opaque_formatting
+            && run.hidden.is_none()
+            && run.property_revision.is_none()
+            && matches!(&run.items[..], [ImportedInline::Text(text)] if text == &stored))
+    {
+        return Err("raw and typed regular runs differ".into());
+    }
+    Ok(stored)
+}
+
 pub(super) fn literal_run(
     node: &Node,
     weight_label: Option<&str>,
+) -> std::result::Result<(String, Option<bool>), String> {
+    literal_run_with_tag(node, weight_label, "w:t")
+}
+
+fn literal_run_with_tag(
+    node: &Node,
+    weight_label: Option<&str>,
+    text_tag: &str,
 ) -> std::result::Result<(String, Option<bool>), String> {
     attrs(node, RUN_IDS)?;
     content(node, Children::Elements)?;
@@ -260,10 +330,14 @@ pub(super) fn literal_run(
         }
     }
     let (Some(text), None) = (children.next(), children.next()) else {
-        return Err("expected exactly one ordinary w:t in the run".into());
+        return Err(format!(
+            "expected exactly one ordinary {text_tag} in the run"
+        ));
     };
-    if text.name != "w:t" {
-        return Err("expected exactly one ordinary w:t in the run".into());
+    if text.name != text_tag {
+        return Err(format!(
+            "expected exactly one ordinary {text_tag} in the run"
+        ));
     }
     attrs(text, &["xml:space"])?;
     content(text, Children::Text)?;
@@ -282,9 +356,11 @@ pub(super) fn literal_run(
         Some("preserve") => (),
         None | Some("default") if !raw.starts_with(' ') && !raw.ends_with(' ') => (),
         None | Some("default") => {
-            return Err("w:t boundary spaces require xml:space=\"preserve\"".into());
+            return Err(format!(
+                "{text_tag} boundary spaces require xml:space=\"preserve\""
+            ));
         }
-        _ => return Err("unsupported w:t xml:space value".into()),
+        _ => return Err(format!("unsupported {text_tag} xml:space value")),
     }
     Ok((raw, bold))
 }
@@ -303,6 +379,32 @@ mod tests {
     fn check(control: &str, flank: &str, styles: &str) -> Result<ResolvedLockedWeightFlow> {
         let body = format!("<w:body><w:p>{flank}{control}{FLANK}</w:p><w:sectPr/></w:body>");
         resolve_locked_weight_control_flow(&hyphenation_document(&body, styles, ""))
+    }
+
+    #[test]
+    fn final_text_projection_rejects_rich_revisions_and_same_paragraph_controls() {
+        let inserted = "<w:ins w:id='1' w:author='A'><w:r><w:t>x</w:t></w:r></w:ins>";
+        for (tracked, next) in [
+            (inserted.to_owned(), CONTROL.to_owned()),
+            (format!("{CONTROL}{inserted}"), String::new()),
+            (
+                inserted.replace("<w:t>x", "<w:rPr><w:b/></w:rPr><w:t>x"),
+                String::new(),
+            ),
+            (inserted.replace("w:author='A'", ""), String::new()),
+            (inserted.replace(">x<", ">é<"), String::new()),
+            (inserted.replace("w:ins", "w:moveTo"), String::new()),
+        ] {
+            assert!(check(&format!("{tracked}{next}"), FLANK, STYLES).is_err());
+            let body = format!(
+                "<w:body><w:p>{FLANK}{CONTROL}</w:p><w:p>{tracked}{next}</w:p><w:sectPr/></w:body>"
+            );
+            assert!(
+                resolve_locked_weight_control_flow(&hyphenation_document(&body, STYLES, ""))
+                    .is_err(),
+                "{body}"
+            );
+        }
     }
 
     #[test]

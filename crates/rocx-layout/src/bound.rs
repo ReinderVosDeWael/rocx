@@ -222,7 +222,7 @@ impl LayoutSession {
             geometry,
             field_paragraphs: Vec::new(),
             control_paragraphs: vec![flow.control_paragraph],
-            revision_paragraphs: Vec::new(),
+            revision_paragraphs: flow.revision_paragraphs,
             page_break_paragraphs: Vec::new(),
         }))
     }

@@ -1647,6 +1647,17 @@ across 114 fixtures passed.
 Do not count the probe as an admission of the Cambria template
 or either header variant.
 The #54 terminal-cache slice is [#237](http://forgejo.home/reinder/rocx/pulls/237).
+The next #54 slice in `/tmp/opencode/rocx-locked-final-text.pfSsFqeD`
+keeps ordinary direct text insertions and deletions read-only in
+paragraphs separate from the locked cache. An independent final-text
+control has the same geometry; the tracked form keeps both wrappers
+when editing its neighbor. Native and schema checks pass; installed
+Python, Wasm and raster checks are running. Paired moves and the
+template's authored font remain guarded. The template still hashes to
+`198d5a66e9c9917da390b6d22f7ddee6eb108b366b765ce69ed97986a4b9c514`
+and now rejects `body block 4: unsupported w:moveFromRangeStart in
+locked control profile`. Reuse the editor's pair validation for any
+move projection rather than ignoring markers or accepting lone wrappers.
 The next #50 slice isolates the actual header variants' first
 centered body paragraph while retaining the existing weighted
 table and face guards. The independent fixture changes only that

@@ -11,6 +11,8 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-locked-weight-bold.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-narrow.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-terminal.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-final-text.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-tracked-text.docx").as_slice(),
     ];
     let at = |paragraph, offset| TextPoint { paragraph, offset };
     let cases: Vec<_> = sources
@@ -21,7 +23,7 @@ pub fn report() -> Value {
             let g = opened.geometry();
             let probes: Vec<_> = [4, 5, 6, 7, 8]
                 .into_iter()
-                .filter(|&offset| index != 4 || offset <= 7)
+                .filter(|&offset| index < 4 || offset <= 7)
                 .flat_map(|offset| {
                     [Affinity::Upstream, Affinity::Downstream]
                         .map(|affinity| (at(0, offset), affinity))
@@ -45,8 +47,17 @@ pub fn report() -> Value {
                         .collect::<Vec<_>>()
                 })
                 .collect();
-            let edit = g.caret_box(at(1, 2), Affinity::Downstream).unwrap();
-            let selection_end = if index == 4 { 7 } else { 9 };
+            let edit_paragraph = g.layout.paragraphs.len() - 1;
+            let edit = g.caret_box(at(edit_paragraph, 2), Affinity::Downstream).unwrap();
+            let selection_end = if index >= 4 { 7 } else { 9 };
+            let revision = (index == 6).then(|| {
+                let caret = g.caret_box(at(1, 6), Affinity::Downstream).unwrap();
+                json!({
+                    "caret": caret,
+                    "hit": g.hit_test(caret.page, caret.x, caret.top).unwrap(),
+                    "error": opened.preview_insert(caret.page, caret.x, caret.top, "!").unwrap_err(),
+                })
+            });
             json!({
                 "rows": rows,
                 "probes": probes,
@@ -54,6 +65,9 @@ pub fn report() -> Value {
                 "slot": g.paragraph_font_slot(0),
                 "regions": g.selection_rects(at(0, 2), at(0, selection_end)),
                 "readOnly": opened.preview_replace(at(0, 2), at(0, selection_end), "!").unwrap_err(),
+                "controlEnd": selection_end,
+                "editParagraph": edit_paragraph,
+                "revision": revision,
                 "preview": opened.preview_insert(edit.page, edit.x, edit.top, "!").unwrap(),
             })
         })

@@ -261,6 +261,8 @@ show a real regular-to-bold stored-run switch, not a new authoring operation.
 Rust/Python `with_weight_pair` then `open_weight_pair_section_pages`, and
 JavaScript `withWeightPair` then `openWeightPairSectionPages`, keep the
 control paragraph read-only and replay the same neighboring preview bytes.
+The pinned final-text pair also compares direct insertion/deletion paint
+and read-only source hits in a separate paragraph alongside that cache.
 The published `.template.docx` and its theme font remain outside this profile.
 The [pinned weighted-cell controls](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md)
 qualify direct regular and bold in a read-only table using

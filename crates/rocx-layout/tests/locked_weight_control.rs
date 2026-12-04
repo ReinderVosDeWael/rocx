@@ -13,6 +13,56 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn locked_control_composes_separate_read_only_final_text_revisions() {
+    let mut engine = session();
+    let direct = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-final-text.docx"
+        ))
+        .unwrap();
+    let tracked = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-tracked-text.docx"
+        ))
+        .unwrap();
+    let geometry = tracked.geometry();
+    assert_eq!(geometry.rows, direct.geometry().rows);
+    assert_eq!(
+        geometry.layout.paragraphs,
+        direct.geometry().layout.paragraphs
+    );
+    assert_eq!(geometry.layout.paragraphs[1][0].end, 8);
+    let at = |paragraph, offset| TextPoint { paragraph, offset };
+    let inserted = geometry.caret_box(at(1, 6), Affinity::Downstream).unwrap();
+    assert_eq!(
+        geometry.hit_test(inserted.page, inserted.x, inserted.top),
+        Some((1, 6))
+    );
+    assert!(
+        tracked
+            .preview_insert(inserted.page, inserted.x, inserted.top, "!")
+            .unwrap_err()
+            .contains("revision")
+    );
+    assert!(tracked.preview_replace(at(1, 2), at(2, 2), "!").is_err());
+    let after = geometry.caret_box(at(2, 2), Affinity::Downstream).unwrap();
+    let preview = tracked
+        .preview_insert(after.page, after.x, after.top, "!")
+        .unwrap();
+    let reopened = ImportedDocument::open(&preview).unwrap();
+    let BodyBlock::Paragraph(p) = &reopened.body()[1] else {
+        panic!("missing tracked paragraph")
+    };
+    assert_eq!(
+        p.inline_structure
+            .iter()
+            .filter(|node| matches!(node, rocx::editor::ImportedInlineNode::Revision(_)))
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn terminal_locked_cache_keeps_its_bold_glyphs_and_final_caret() {
     let opened = session()
         .open_weight_pair_section_pages(include_bytes!(
