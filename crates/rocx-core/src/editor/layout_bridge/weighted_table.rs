@@ -89,20 +89,23 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
             "expected one fixed-grid table in weighted cell profile",
         )
     })?;
-    let (table, paragraphs) = table
-        .with_direct_margins()
-        .map_err(|e| unsupported("table", e))?;
     sectioned::verify_settings(doc, profile, true, false, false)?;
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut sizes = size_resolver(doc, styles, SIZE, profile)?;
     sizes.verify_default_character_style(styles)?;
     sizes.require_document_face(FAMILY)?;
-    if let Some(style) = sizes.default_table_style()? {
-        // Direct insets mask inert default insets; all other active
-        // formatting besides zero indentation is rejected by the validator.
-        tables::verify_inert_table_style(style).map_err(|e| unsupported("styles", e))?;
-    }
+    let default_margins = if let Some(style) = sizes.default_table_style()? {
+        // Reuse the sectioned table authority for an inert TableNormal only.
+        tables::verify_inert_table_style(style)
+            .map_err(|e| unsupported("styles", e))?
+            .filter(|_| style.get("w:styleId") == Some("TableNormal"))
+    } else {
+        None
+    };
+    let (table, paragraphs) = table
+        .with_resolved_margins(default_margins)
+        .map_err(|e| unsupported("table", e))?;
 
     let mut text = Vec::new();
     let mut centered = Vec::new();
@@ -277,6 +280,17 @@ mod tests {
         let cell = &resolved.cells[0][0];
         assert_eq!(cell.text, "ABC");
         assert_eq!(cell.bold_ranges.as_slice(), std::slice::from_ref(&(0..2)));
+    }
+
+    #[test]
+    fn weighted_cells_do_not_invent_missing_insets() {
+        let source = body();
+        let start = source.find("<w:tblCellMar>").unwrap();
+        let end = source.find("</w:tblCellMar>").unwrap() + "</w:tblCellMar>".len();
+        let without_margins = format!("{}{}", &source[..start], &source[end..]);
+        let doc = hyphenation_document(&without_margins, STYLES, "");
+        let error = resolve_weighted_table_flow(&doc).unwrap_err().to_string();
+        assert!(error.contains("cell margins"), "{error}");
     }
 
     #[test]

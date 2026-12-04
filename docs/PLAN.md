@@ -1651,15 +1651,19 @@ The #54 terminal-cache slice is [#237](http://forgejo.home/reinder/rocx/pulls/23
 The next #50 slice isolates the actual header variants' first
 centered body paragraph while retaining the existing weighted
 table and face guards. The independent fixture changes only that
-paragraph's direct alignment. Both original header variants keep
+paragraph's direct alignment. It passed native, installed Python,
+125 native/Wasm cases, and 318 Firefox SVG/raster pairs. Both original header variants keep
 their recorded SHA-256 and now stop at `body block 1: unsupported
 table look in weighted cell profile`. Next check the existing
 inert table-look validation against the weighted opener. Native
 checks passed for the authored look with an inert default style,
 and still reject contradictory look flags and an active default.
-The pending combined cross-host run is in
-`/tmp/opencode/rocx-weighted-table-look.XuybkdTF`. Insets and
-row splitting remain guarded.
+The combined cross-host run is in
+`/tmp/opencode/rocx-weighted-table-look.XuybkdTF`. Both unchanged
+header files then reject missing direct `w:tblCellMar`. The next
+slice at `/tmp/opencode/rocx-weighted-table-margins.0ZqZ5xcg`
+reuses explicit, inert `TableNormal` insets and compares them with
+equivalent direct values. Row splitting remains guarded.
 
 ## Active interface milestone: local MCP server (#52)
 

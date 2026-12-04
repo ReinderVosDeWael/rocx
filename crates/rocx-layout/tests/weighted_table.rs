@@ -11,6 +11,28 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn inert_table_normal_insets_match_the_equivalent_direct_weighted_insets() {
+    let mut engine = session();
+    let direct = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-direct-margins.docx"
+        ))
+        .unwrap();
+    let inherited = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-inherited-margins.docx"
+        ))
+        .unwrap();
+    let a = direct.geometry();
+    let b = inherited.geometry();
+    assert_eq!(a.rows, b.rows);
+    assert_eq!(a.layout.paragraphs, b.layout.paragraphs);
+    for page in 0..a.rows.len() {
+        assert_eq!(a.page_table_rows(page), b.page_table_rows(page));
+    }
+}
+
+#[test]
 fn inert_look_does_not_change_weighted_cell_geometry() {
     let mut engine = session();
     let control = engine

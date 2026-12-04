@@ -282,8 +282,11 @@ pub(super) struct GuardedTable<'a> {
 }
 
 impl<'a> GuardedTable<'a> {
-    pub(super) fn with_direct_margins(self) -> Check<(FixedGridTable, Vec<Vec<&'a Node>>)> {
-        let table = self.with_margins(None)?;
+    pub(super) fn with_resolved_margins(
+        self,
+        default_margins: Option<TableMarginsTwips>,
+    ) -> Check<(FixedGridTable, Vec<Vec<&'a Node>>)> {
+        let table = self.with_margins(default_margins)?;
         Ok((table.geometry, table.paragraphs))
     }
 
@@ -563,7 +566,7 @@ fn discover_table_with_cells(
             property.name
         ));
     }
-    if direct_only && margins.is_none() {
+    if direct_only && !weighted && margins.is_none() {
         return Err("expected explicit table-wide cell margins (w:tblCellMar)".into());
     }
     attrs(grid, &[])?;

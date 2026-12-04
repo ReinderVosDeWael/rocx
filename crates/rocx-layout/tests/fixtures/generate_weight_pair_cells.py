@@ -11,6 +11,7 @@ from docx.oxml.ns import qn
 from docx.shared import Twips
 
 from generate_fixed_grid_tables import generate as fixed_grid
+from generate_default_table_margins import DEFAULT, margins as read_margins
 from generate_keep_next import deterministic_docx
 from generate_weight_pair_controls import MAIN, node
 
@@ -18,7 +19,7 @@ DIR = Path(__file__).resolve().parent
 WEIGHTS = {"regular": None, "off": "off", "bold": "1"}
 
 
-def generate(weight, centered=False, look=False):
+def generate(weight, centered=False, look=False, margins=None):
     doc = Document(BytesIO(fixed_grid()))
     doc.core_properties.title = "Pinned mixed-weight table cell (#50)"
     doc.sections[0].page_width = Twips(3000)
@@ -42,6 +43,14 @@ def generate(weight, centered=False, look=False):
     if look:
         table._tbl.tblPr.append(node("tblLook", val="04A0", firstRow="1", lastRow="0",
                                      firstColumn="1", lastColumn="0", noHBand="0", noVBand="1"))
+    if margins is not None:
+        props = table._tbl.tblPr
+        direct = props.find(qn("w:tblCellMar"))
+        if margins == "inherited":
+            props.remove(direct)
+        else:
+            for side, value in DEFAULT.items():
+                direct.find(qn(f"w:{side}")).set(qn("w:w"), value)
 
     p = table.cell(0, 0).paragraphs[0]
     p.clear()
@@ -119,6 +128,22 @@ def main():
     if args.generate:
         path.write_bytes(looked)
     assert path.read_bytes() == looked, path
+    direct, inherited = (generate("1", centered=True, look=True, margins=mode)
+                         for mode in ("direct", "inherited"))
+    with ZipFile(BytesIO(direct)) as a, ZipFile(BytesIO(inherited)) as b:
+        assert a.namelist() == b.namelist()
+        assert [n for n in a.namelist() if a.read(n) != b.read(n)] == [MAIN]
+        start = a.read(MAIN).index(b"<w:tblCellMar>")
+        stop = a.read(MAIN).index(b"</w:tblCellMar>", start) + len(b"</w:tblCellMar>")
+        assert a.read(MAIN)[:start] + a.read(MAIN)[stop:] == b.read(MAIN)
+    for name, data in (("direct-margins", direct), ("inherited-margins", inherited)):
+        doc = Document(BytesIO(data))
+        style = doc.styles["Normal Table"].element
+        assert read_margins(style.find(f"{qn('w:tblPr')}/{qn('w:tblCellMar')}")) == DEFAULT
+        path = DIR / f"physical-weight-cell-{name}.docx"
+        if args.generate:
+            path.write_bytes(data)
+        assert path.read_bytes() == data, path
     print("Mixed-weight cell controls are reproducible and differ only at direct bold.")
 
 

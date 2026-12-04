@@ -15,6 +15,11 @@ The `look` fixture adds the catalog's `04A0` table look to the
 centered fixture. It has no effect with the inert default table
 style; contradictory look flags and active default table style
 formatting remain rejected.
+The `direct-margins` and `inherited-margins` pair has identical
+insets (0 twips vertically, 108 twips horizontally). The latter
+removes only the direct `w:tblCellMar` and reads the four values from
+an inert `TableNormal`. The weighted glyphs, rows and cell coordinates
+must agree. Missing authoring authority is still rejected.
 
 Writer 25.8.7.3, with the system DejaVu Sans Book/Bold pair, exported each input
 as a single 150 × 130 pt sheet. The first cell's usable width is 84.5 pt.
