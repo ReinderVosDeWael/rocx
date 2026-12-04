@@ -1537,11 +1537,12 @@ qualify implicit depth and existing paragraph-style associations without
 restyling direct paragraphs. They passed native and installed Python,
 118 native/Wasm checks, 62 demo checks, strict TypeScript and Clippy,
 and 274 Firefox SVG/raster pairs across 105 fixtures.
-#222–#225 reached `main` at `396c86e9` after all four hosted gates
+#222–#230 reached `main` through `da28760d` after all four hosted gates
 on each exact pair. Their worktrees and topic branches are retired.
-#226 is next: Packed JavaScript run 1899 failed in Debian repository
-signature verification. The unchanged pair was requeued with all
-gates intact ([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1589)).
+#226 cleared all gates on an unchanged-pair retry after Debian
+repository signature verification failed in run 1899
+([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1589)).
+#231 is the next merge candidate; keep all four exact-pair gates.
 Keep the authored numId 60 projection as the end-to-end target:
 qualify bounded punctuation templates and aligned tab, space and no
 separator at nested levels. The effective root replacement uses italic
