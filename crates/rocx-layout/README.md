@@ -483,15 +483,17 @@ in other paragraphs retain the pair. Overlaps and nesting are reported
 in start-marker order. Cross-section, column-scoped and ambiguous
 bookmarks remain unsupported.
 
-Guarded single-paragraph comment anchors are available through
+Guarded single- and cross-paragraph comment anchors are available through
 `geometry.comment_ranges()` in Rust, `geometry.comment_ranges_json()` in
 Python, and `geometry.commentRanges()` in JavaScript. Each half-open scalar
-range gives its body paragraph, comment ID, owner part and saved author
-metadata. The separate story is a list of paragraphs of `{text, bold}`
+range gives its start paragraph and, when different, `end_paragraph`,
+along with the comment ID, owner part and saved author metadata.
+The separate story is a list of paragraphs of `{text, bold}`
 runs, with ordinary line breaks in `text`. Crossing ranges are returned
 in start-marker order. This is read-only metadata: it does not paint
 balloons, change body hits, or provide an edit target inside the story.
-Body paragraphs containing comment anchors are also read-only.
+All covered body paragraphs are read-only. Ranges may span ordinary
+body paragraphs on different sheets, but not tables or section boundaries.
 
 Direct body text links with only `w:anchor` can target an exact name from
 those guarded body bookmarks. Use `geometry.bookmark_links()` in Rust,

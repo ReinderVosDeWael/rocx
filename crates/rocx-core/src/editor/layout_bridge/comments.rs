@@ -12,6 +12,7 @@ use crate::{
 pub struct ResolvedCommentRange {
     pub body_index: usize,
     pub start_inline: usize,
+    pub end_body_index: usize,
     pub end_inline: usize,
     pub reference_inline: usize,
     pub id: u32,
@@ -87,6 +88,7 @@ fn plain_run(node: &Node) -> bool {
 struct Anchor {
     body: usize,
     start: usize,
+    end_body: usize,
     end: usize,
     id: u32,
 }
@@ -94,12 +96,22 @@ struct Anchor {
 fn anchors(body: &Node) -> Result<Vec<Anchor>> {
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
-    for (body_index, para) in body.elements().enumerate().filter(|(_, n)| n.name == "w:p") {
-        let inlines = || para.elements().filter(|n| n.name != "w:pPr");
-        if !inlines().any(|n| starts_or_ends(n) || is_reference(n)) {
+    let mut open = BTreeMap::new();
+    for (body_index, para) in body.elements().enumerate() {
+        let at_paragraph = |message| {
+            Diagnostic::new(Rule::UnsupportedProfile, message)
+                .at(format!("body block {body_index}"))
+        };
+        if para.name != "w:p" {
+            if !open.is_empty() && para.name != "w:sectPr" {
+                return Err(at_paragraph("comments cannot cross non-paragraph body blocks").into());
+            }
             continue;
         }
-        let mut open = BTreeMap::new();
+        let inlines = || para.elements().filter(|n| n.name != "w:pPr");
+        if open.is_empty() && !inlines().any(|n| starts_or_ends(n) || is_reference(n)) {
+            continue;
+        }
         let mut iter = inlines().enumerate();
         while let Some((index, node)) = iter.next() {
             let error = |message: &str| {
@@ -115,13 +127,13 @@ fn anchors(body: &Node) -> Result<Vec<Anchor>> {
                     if !seen.insert(id) {
                         return Err(error("duplicate comment range ID").into());
                     }
-                    open.insert(id, index);
+                    open.insert(id, (body_index, index));
                 }
                 "w:commentRangeEnd" => {
                     let id = marker(node).map_err(|e| error(&e))?;
-                    let start = open.remove(&id).ok_or_else(|| {
-                        error("comment end requires a matching start in the same paragraph")
-                    })?;
+                    let (body, start) = open
+                        .remove(&id)
+                        .ok_or_else(|| error("comment end requires a preceding matching start"))?;
                     let (_, next) = iter.next().ok_or_else(|| {
                         error("comment end requires an adjacent matching reference")
                     })?;
@@ -131,8 +143,9 @@ fn anchors(body: &Node) -> Result<Vec<Anchor>> {
                         );
                     }
                     found.push(Anchor {
-                        body: body_index,
+                        body,
                         start,
+                        end_body: body_index,
                         end: index,
                         id,
                     });
@@ -145,14 +158,22 @@ fn anchors(body: &Node) -> Result<Vec<Anchor>> {
                 }
             }
         }
-        if !open.is_empty() {
-            return Err(Diagnostic::new(
-                Rule::UnsupportedProfile,
-                "comment start requires a matching end in the same paragraph",
-            )
-            .at(format!("body block {body_index}"))
-            .into());
+        if !open.is_empty()
+            && para
+                .child("w:pPr")
+                .and_then(|p| p.child("w:sectPr"))
+                .is_some()
+        {
+            return Err(at_paragraph("comments cannot cross a section boundary").into());
         }
+    }
+    if let Some((body, inline)) = open.values().min() {
+        return Err(Diagnostic::new(
+            Rule::UnsupportedProfile,
+            "comment start requires a matching end",
+        )
+        .at(format!("body block {body} inline {inline}"))
+        .into());
     }
     found.sort_unstable_by_key(|anchor| (anchor.body, anchor.start));
     Ok(found)
@@ -189,6 +210,7 @@ pub(super) fn resolve(doc: &ImportedDocument, body: &Node) -> Result<Vec<Resolve
         result.push(ResolvedCommentRange {
             body_index: anchor.body,
             start_inline: anchor.start,
+            end_body_index: anchor.end_body,
             end_inline: anchor.end,
             reference_inline: anchor.end + 1,
             id: anchor.id,

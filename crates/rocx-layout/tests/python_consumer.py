@@ -175,6 +175,7 @@ def check(args, target):
         check_overlapping_bookmarks(target)
         check_cross_bookmarks(target)
         check_comment_ranges(target)
+        check_cross_comments(session, target)
         check_inline_images(session, target)
         check_picture_links(session, target)
         check_inline_ellipses(target)
@@ -377,6 +378,30 @@ def check_cross_bookmarks(target):
         markup = rb"<w:(?:hyperlink\b.*?</w:hyperlink>|bookmark(?:Start|End)\b[^>]*/>)"
         assert re.findall(markup, a.read(main)) == re.findall(markup, b.read(main))
     check_sectioned_rejection(session, target, path.with_name("physical-cross-bookmarks-unmatched.docx"))
+
+
+def check_cross_comments(session, target):
+    folder = TESTS / "fixtures"
+    path = folder / "physical-cross-comments-linked.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    g = opened.geometry
+    ranges = json.loads(g.comment_ranges_json())
+    assert ranges == json.loads(native_output(target, "next_page_sections", path, "--comment-ranges"))
+    assert [(c["paragraph"], c["start"], c["end_paragraph"], c["end"]) for c in ranges] == [
+        (0, 1, 3, 1), (1, 1, 4, 1),
+    ]
+    for c in ranges:
+        assert g.caret_box(c["paragraph"], c["start"], downstream=True).page == c["paragraph"]
+        assert g.caret_box(c["end_paragraph"], c["end"], downstream=True).page == c["end_paragraph"]
+    caret = g.caret_box(5, 2, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--cross-comment-edit")
+    with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(edited)) as b:
+        assert a.namelist() == b.namelist()
+        assert [name for name in a.namelist() if a.read(name) != b.read(name)] == ["word/document.xml"]
+    assert json.loads(session.open_sized_section_pages(edited).geometry.comment_ranges_json()) == ranges
+    check_sectioned_rejection(session, target, folder / "physical-cross-comments-section.docx")
 
 
 def check_comment_ranges(target):

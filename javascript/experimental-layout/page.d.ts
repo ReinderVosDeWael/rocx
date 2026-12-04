@@ -287,6 +287,8 @@ export interface ExperimentalLayoutCommentRange {
   readonly part_name: string;
   readonly paragraph: number;
   readonly start: number;
+  /** End paragraph when it differs from the start paragraph. */
+  readonly end_paragraph?: number;
   readonly end: number;
   readonly author?: string;
   readonly initials?: string;

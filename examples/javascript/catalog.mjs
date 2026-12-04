@@ -15,6 +15,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // Direct external links have separate layout controls for a standalone line break or explicit left tab.
 // Picture-only links use a separate drawing control, not the mixed catalog link.
 // Default and variant header/footer link controls exercise owner-local relationship identity.
+// Overlapping cross-paragraph comment anchors have separate layout controls.
 // Standalone stacked-fraction controls are separate from the catalog's mixed inline math.
 // Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 // Square right-angle rotation controls do not qualify the combined catalog image.

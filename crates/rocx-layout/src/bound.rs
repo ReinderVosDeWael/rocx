@@ -711,12 +711,9 @@ impl BoundPages {
         if self.geometry.has_bookmark(paragraph) {
             return Err("bookmark paragraphs are read-only in this layout profile".into());
         }
-        if self
-            .geometry
-            .comment_ranges()
-            .binary_search_by_key(&paragraph, |r| r.paragraph)
-            .is_ok()
-        {
+        if self.geometry.comment_ranges().iter().any(|range| {
+            (range.paragraph..=range.end_paragraph.unwrap_or(range.paragraph)).contains(&paragraph)
+        }) {
             return Err("comment paragraphs are read-only in this layout profile".into());
         }
         if let Ok(slot) = self

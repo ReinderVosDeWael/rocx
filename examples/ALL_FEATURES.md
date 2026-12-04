@@ -121,7 +121,8 @@ add an explicit `end_paragraph` for a different endpoint paragraph.
 The [comment controls](../crates/rocx-layout/tests/fixtures/comment-ranges.md)
 exercise guarded paragraph-local ranges and separate rich story metadata
 via Rust `comment_ranges()`, Python `comment_ranges_json()`, and JavaScript
-`commentRanges()`. They do not qualify the catalog's combined cross-story
+`commentRanges()`. Cross-paragraph ranges also report `end_paragraph`.
+These controls do not qualify the catalog's combined cross-story
 comment and rich-link interactions.
 The inline PNG fixtures paint an image-only sheet and reuse its position
 when only the package pixels change. The guarded

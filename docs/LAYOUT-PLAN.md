@@ -512,8 +512,9 @@ read-only. Defer cross-section ranges and column-scoped markers.
 
 Expose guarded direct comment ranges as read-only metadata. Pair starts,
 ends, adjacent reference runs and relationship-owned definitions by ID.
-The first profile supports crossing ranges within one ordinary body
-paragraph. Check shaped endpoints and preserve body ink and hits. Expose
+Support crossing ranges within or across consecutive ordinary body
+paragraphs in one section. Keep all covered paragraphs read-only and
+retain each endpoint's paragraph. Check shaped endpoints and preserve body ink and hits. Expose
 comment paragraphs separately as plain runs with direct bold and ordinary
 line breaks; do not paint balloons or evaluate story content. Preserve
 the untouched comment part and markers in neighboring previews.

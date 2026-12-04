@@ -1722,6 +1722,35 @@ test("comment ranges and rich story metadata match native without changing body 
   }
 });
 
+test("overlapping cross-paragraph comments preserve physical endpoints and exact previews", async () => {
+  const file = kind => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-cross-comments-${kind}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const opened = session.openSizedSectionPages(await file("linked"));
+    const g = opened.geometry();
+    try {
+      const expected = fixture.commentRanges.cross;
+      assert.deepEqual(g.commentRanges(), expected.ranges);
+      for (const { paragraph, start, end_paragraph, end } of expected.ranges) {
+        assert.equal(g.caretBox({ paragraph, offset: start }, "downstream").page, paragraph);
+        assert.equal(g.caretBox({ paragraph: end_paragraph, offset: end }, "downstream").page, end_paragraph);
+      }
+      const caret = g.caretBox({ paragraph: 2, offset: 1 }, "downstream");
+      assert.throws(() => opened.previewInsert(caret.page, caret.x, caret.top, "!"), /comment paragraphs are read-only/);
+      const neighbor = g.caretBox({ paragraph: 5, offset: 2 }, "downstream");
+      assert.deepEqual([...opened.previewInsert(neighbor.page, neighbor.x, neighbor.top, "!")], expected.export);
+      const barrier = await file("section");
+      assert.throws(() => session.openSizedSectionPages(barrier), { message: expected.rejected });
+    } finally {
+      g.free();
+      opened.free();
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("a color-only revision changes paint without changing layout and byte parity", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

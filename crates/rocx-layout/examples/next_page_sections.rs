@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit",
         "|--spacing-edit|--auto-spacing|--auto-spacing-edit|--inherited-spacing-edit|--variant-link-reflow",
         "|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
-        "|--bookmark-link-edit|--cross-bookmark-edit|--comment-range-edit|--underline-edit|--tab-edit|--default-tab-edit|--field-edit|--revision-edit",
+        "|--bookmark-link-edit|--cross-bookmark-edit|--comment-range-edit|--cross-comment-edit|--underline-edit|--tab-edit|--default-tab-edit|--field-edit|--revision-edit",
         "|--control-edit|--inline-break-edit|--justify-edit|--locked-ref-edit|--fraction-edit|--keep-oversized]"
     );
     let font = std::fs::read(args.next().ok_or(usage)?)?;
@@ -34,6 +34,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some(mode) if mode == "--comment-range-edit" && args.next().is_none() => Some(TextPoint {
             paragraph: 1,
+            offset: 2,
+        }),
+        Some(mode) if mode == "--cross-comment-edit" && args.next().is_none() => Some(TextPoint {
+            paragraph: 5,
             offset: 2,
         }),
         Some(mode) if mode == "--auto-spacing" && args.next().is_none() => None,

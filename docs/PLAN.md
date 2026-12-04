@@ -2,6 +2,23 @@
 
 ## Forgejo layout merge queue
 
+**Closure focus: [#51](http://forgejo.home/reinder/rocx/issues/51).**
+Body bookmark jumps and overlapping/cross-paragraph destinations are
+already on `main`, as are the tested rich body link children and the
+read-only rich comment story policy. [#210](http://forgejo.home/reinder/rocx/pulls/210)
+finishes the first/even owner-local story link profile. Before closing
+#51, qualify overlapping cross-paragraph comment anchors and explicit
+external link actions, then audit every acceptance item against
+integrated commits. Keep unsupported combinations explicit; do not
+treat a passed slice as closure. The chart implementation worktree is
+parked while #51 is completed.
+
+The cross-paragraph comment slice passed native, installed Python,
+106 native/Wasm cases, TypeScript and 61 demo tests. Firefox matched
+207 SVGs and decoded rasters and 162 diagnostics across 81 fixtures.
+All covered paragraphs are read-only, and an edit outside the range
+preserves the comments part and the anchor geometry.
+
 [#165](http://forgejo.home/reinder/rocx/pulls/165) (bookmark navigation),
 [#166](http://forgejo.home/reinder/rocx/pulls/166) (stored metadata caches),
 and [#167](http://forgejo.home/reinder/rocx/pulls/167) (note-local hard breaks)
@@ -73,8 +90,11 @@ the available Core Python log ends during passing tests. The unchanged
 [#207](http://forgejo.home/reinder/rocx/pulls/207) checks native media and
 outline ownership. #205–#207 merged at `08d570ec`, `57eb0435`, and
 `8544fcf3` after all four exact-pair gates passed. The fraction
-implementation [#208](http://forgejo.home/reinder/rocx/pulls/208) follows
-#207; broad math coverage and desktop Word qualification remain open.
+implementation [#208](http://forgejo.home/reinder/rocx/pulls/208) reached
+`main` at `91ded145`; broad math coverage and desktop Word qualification
+remain open. #209 Documentation run 1754 and #210 Verification run 1757
+stopped without their qualification aggregates. Both unchanged pairs
+were reopened for fresh hosted gates.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact

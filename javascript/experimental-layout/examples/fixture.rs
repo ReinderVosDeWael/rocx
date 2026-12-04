@@ -1628,7 +1628,30 @@ fn comment_ranges_fixture(font: Vec<u8>, font_size: i32) -> Value {
         .as_slice(),
     ]
     .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
-    json!({ "samples": samples, "rejected": rejected })
+    let cross = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-cross-comments-linked.docx"
+        ))
+        .unwrap();
+    let g = cross.geometry();
+    let caret = g
+        .caret_box(
+            TextPoint {
+                paragraph: 5,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let cross_rejected = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-cross-comments-section.docx"
+        ))
+        .err()
+        .unwrap();
+    json!({ "samples": samples, "rejected": rejected,
+        "cross": { "ranges": g.comment_ranges(), "export": cross.preview_insert(caret.page, caret.x, caret.top, "!").unwrap(), "rejected": cross_rejected }
+    })
 }
 
 fn color_fixture(font: Vec<u8>, font_size: i32) -> Value {

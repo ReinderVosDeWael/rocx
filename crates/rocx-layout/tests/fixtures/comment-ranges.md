@@ -14,7 +14,15 @@ exact adjacent previews and rejection of a mismatched reference and a
 range that cuts the `ffi` cluster. These fixtures do not establish how
 Word displays comments or balloons.
 
+The `physical-cross-comments-*` controls put overlapping anchors on
+four different sheets. The marked and plain packages have the same
+body geometry, selection and ink. An interior unmarked paragraph is
+protected from edits, while previewing an edit after both ranges
+preserves the comments part and endpoints. The `section` control
+inserts a section break inside both ranges and remains unsupported.
+
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_comment_ranges.py
+python3 -B crates/rocx-layout/tests/fixtures/generate_cross_comments.py
 python3 -B tools/validate_ooxml.py crates/rocx-layout/tests/fixtures/physical-comment-ranges-*.docx
 ```

@@ -458,6 +458,7 @@ window.rendererQualification = (async () => {
   const plainStoryLinkInk = { header: [], footer: [] };
   const plainVariantLinkInk = [];
   const unmarkedCommentInk = [];
+  const unmarkedCrossCommentInk = [];
   try {
     for (const ref of reports) {
       const locked = ref.file.startsWith("physical-locked-weight-");
@@ -587,6 +588,16 @@ window.rendererQualification = (async () => {
               }
             }
             if (name === "comment-ranges-plain") unmarkedCommentInk[page] = svg;
+            if (name === "cross-comments-plain") unmarkedCrossCommentInk[page] = svg;
+            if (name === "cross-comments-linked") {
+              equal(svg, unmarkedCrossCommentInk[page], "cross-paragraph comments do not change paint");
+              const ranges = geometry.commentRanges();
+              equal(ranges.map(c => [c.paragraph, c.end_paragraph]), [[0, 3], [1, 4]], "crossing comment owners");
+              for (const c of ranges) {
+                equal(geometry.caretBox({ paragraph: c.paragraph, offset: c.start }, "downstream").page, c.paragraph, "start sheet");
+                equal(geometry.caretBox({ paragraph: c.end_paragraph, offset: c.end }, "downstream").page, c.end_paragraph, "end sheet");
+              }
+            }
             if (["comment-ranges-simple", "comment-ranges-rich", "comment-ranges-metadata"].includes(name)) {
               equal(svg, unmarkedCommentInk[page], "comment anchors and stories do not alter page ink");
             }

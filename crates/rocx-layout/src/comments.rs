@@ -13,13 +13,16 @@ pub struct CommentRun {
     pub bold: bool,
 }
 
-/// A read-only comment story attached to a half-open scalar range in one body paragraph.
+/// A read-only comment story attached to a half-open body scalar range.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CommentRange {
     pub id: u32,
     pub part_name: String,
     pub paragraph: usize,
     pub start: u32,
+    /// Omitted from serialized local ranges.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_paragraph: Option<usize>,
     pub end: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
@@ -38,14 +41,15 @@ impl PhysicalSnapshot {
 
     pub(crate) fn set_comment_ranges(&mut self, ranges: Vec<CommentRange>) -> Result<(), String> {
         for range in &ranges {
-            if range.start >= range.end {
+            let end_paragraph = range.end_paragraph.unwrap_or(range.paragraph);
+            if (range.paragraph, range.start) >= (end_paragraph, range.end) {
                 return Err(format!(
                     "body block {}: comment range is empty",
                     range.paragraph
                 ));
             }
             self.check_range_endpoint(range.paragraph, range.start, "comment start")?;
-            self.check_range_endpoint(range.paragraph, range.end, "comment end")?;
+            self.check_range_endpoint(end_paragraph, range.end, "comment end")?;
         }
         self.comment_ranges = ranges;
         Ok(())
@@ -76,9 +80,9 @@ impl CommentProjection {
             .flat_map(|(index, range)| {
                 [
                     ((range.body_index, range.start_inline), (index, Start)),
-                    ((range.body_index, range.end_inline), (index, End)),
+                    ((range.end_body_index, range.end_inline), (index, End)),
                     (
-                        (range.body_index, range.reference_inline),
+                        (range.end_body_index, range.reference_inline),
                         (index, Reference),
                     ),
                 ]
@@ -120,6 +124,8 @@ impl CommentProjection {
                     part_name: raw.part_name,
                     paragraph: raw.body_index,
                     start: start.ok_or(COMMENT_MISMATCH)?,
+                    end_paragraph: (raw.body_index != raw.end_body_index)
+                        .then_some(raw.end_body_index),
                     end: end.ok_or(COMMENT_MISMATCH)?,
                     author: raw.author,
                     initials: raw.initials,
