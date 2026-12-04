@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use super::{
-    Children, IGNORABLE, Profile, ResolvedParagraphSizes, attrs, content, direct_faces, paragraph,
-    resolve_sizes, size_resolver,
+    Children, IGNORABLE, Profile, ResolvedParagraphSizes, attrs, content, direct_faces, hyperlinks,
+    paragraph, resolve_sizes, size_resolver,
     stored_fields::{self, ResolvedStoredInline},
 };
 use crate::{
@@ -153,6 +153,8 @@ pub struct ResolvedStoryParagraph {
     pub theme_face: bool,
     /// Guarded read-only simple metadata caches, indexed in the story paragraph.
     pub stored_inlines: Vec<ResolvedStoredInline>,
+    /// Direct text links resolved against this physical story's relationships.
+    pub hyperlinks: Vec<hyperlinks::ResolvedBodyHyperlink>,
 }
 
 /// Resolve only the sizes from the guarded header/footer paragraph projection.
@@ -214,6 +216,7 @@ fn resolve_paragraphs(
         .map_err(|message| unsupported(part, message))?;
     let mut alignments = Vec::new();
     let mut run_count = 0;
+    let mut has_links = false;
     for (index, block) in root.elements().enumerate() {
         let location = format!("{part} block {index}");
         if block.name != "w:p" {
@@ -221,7 +224,19 @@ fn resolve_paragraphs(
         }
         if matches!(profile, Profile::StoryPaint) {
             for inline in block.elements().filter(|node| node.name != "w:pPr") {
-                run_count += if inline.name == "w:fldSimple" {
+                if inline.name == "w:hyperlink" {
+                    if story.kind != SectionStoryKind::Header
+                        || story.variant != HeaderFooterType::Default
+                    {
+                        return Err(unsupported(
+                            &location,
+                            "story hyperlinks require a default header",
+                        )
+                        .into());
+                    }
+                    has_links = true;
+                }
+                run_count += if matches!(inline.name.as_str(), "w:fldSimple" | "w:hyperlink") {
                     inline.elements().count().max(1)
                 } else {
                     1
@@ -274,11 +289,12 @@ fn resolve_paragraphs(
                     run_fonts: Some(resolved.run_fonts),
                     theme_face: resolved.theme_face,
                     stored_inlines: Vec::new(),
+                    hyperlinks: Vec::new(),
                 })
             })
             .collect();
     }
-    let sizes = resolve_sizes(doc, &root, baseline)?;
+    let sizes = resolve_sizes(doc, &root, baseline, has_links)?;
     if sizes.len() != alignments.len() {
         return Err(unsupported(part, "story paragraph and size projections differ").into());
     }
@@ -287,17 +303,24 @@ fn resolve_paragraphs(
     } else {
         (0..alignments.len()).map(|_| Vec::new()).collect()
     };
+    let hyperlinks = if has_links {
+        hyperlinks::resolve_story(doc, part, &root)?
+    } else {
+        (0..alignments.len()).map(|_| Vec::new()).collect()
+    };
     Ok(alignments
         .into_iter()
         .zip(sizes)
         .zip(stored)
+        .zip(hyperlinks)
         .map(
-            |((alignment, sizes), stored_inlines)| ResolvedStoryParagraph {
+            |(((alignment, sizes), stored_inlines), hyperlinks)| ResolvedStoryParagraph {
                 alignment,
                 sizes,
                 run_fonts: None,
                 theme_face: false,
                 stored_inlines,
+                hyperlinks,
             },
         )
         .collect())

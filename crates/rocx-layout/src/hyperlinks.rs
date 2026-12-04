@@ -38,6 +38,7 @@ pub(crate) struct PageLinks {
 pub(crate) fn validate(
     paragraphs: &[Arc<Vec<Line>>],
     links: &[Vec<LinkSpan>],
+    location: &str,
 ) -> Result<(), String> {
     if links.is_empty() {
         return Ok(());
@@ -55,7 +56,7 @@ pub(crate) fn validate(
         for span in spans {
             if span.start < end || span.end <= span.start {
                 return Err(format!(
-                    "body block {paragraph}: invalid direct hyperlink range"
+                    "{location} {paragraph}: invalid direct hyperlink range"
                 ));
             }
             end = span.end;
@@ -67,12 +68,12 @@ pub(crate) fn validate(
                         .is_err()
                 }) {
                     return Err(format!(
-                        "body block {paragraph}: hyperlink scalar {offset} is not a caret stop"
+                        "{location} {paragraph}: hyperlink scalar {offset} is not a caret stop"
                     ));
                 }
                 if crate::glyph_colors::cuts_cluster(lines, offset) {
                     return Err(format!(
-                        "body block {paragraph}: hyperlink at scalar {offset} cuts a shaped cluster"
+                        "{location} {paragraph}: hyperlink at scalar {offset} cuts a shaped cluster"
                     ));
                 }
             }

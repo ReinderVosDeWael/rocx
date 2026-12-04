@@ -463,6 +463,11 @@ For a link containing only a guarded standalone inline picture, the
 existing Rust `page_images()`, Python `page_images_json()`, and JavaScript
 `pageImages()` records expose `link_target`. The target is metadata, not
 a body caret, text region, navigation action, or rendered URL.
+Plain external text links in a default header report a `links` array in
+Rust `page_story()`, Python `page_story_json()`, and JavaScript
+`pageStory()`. Regions use story-local paragraph and row indices and
+page-local coordinates, not body link coordinates. The selected part
+owns the saved target; layout never fetches or activates it.
 
 The sectioned profile exposes bookmarks whose paired markers are direct
 children of consecutive ordinary body text paragraphs in one section. Read them with

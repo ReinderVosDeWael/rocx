@@ -101,6 +101,9 @@ The [locked REF controls](../crates/rocx-layout/tests/fixtures/locked-ref.md)
 use the sectioned layout opener in all three languages. They exercise
 a saved result without resolving the target or qualifying the catalog's
 switched, nested, and rich-field combinations.
+The [header link controls](../crates/rocx-layout/tests/fixtures/header-links.md)
+expose `links` in Rust `page_story()`, Python `page_story_json()`, and
+JavaScript `pageStory()`, independent of body link regions.
 The direct bookmark fixture exposes a Unicode-scalar range spanning sheets
 with no change to glyphs or caret hits. Rust, Python, and JavaScript check a
 read-only bookmark paragraph and preserve its markers when exporting an edit

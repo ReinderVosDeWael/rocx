@@ -94,6 +94,7 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx"
         ),
     );
+    let header_links = header_link_fixtures(font.clone(), font_size);
     let aligned_stories = story_fixture(
         font.clone(),
         font_size,
@@ -567,6 +568,7 @@ fn main() {
             "equalColumns": equal_columns,
             "columnSeparator": column_separator,
             "stories": stories,
+            "headerLinks": header_links,
             "alignedStories": aligned_stories,
             "metadataStories": metadata_stories,
             "lockedStoryCache": locked_story_cache,
@@ -2064,6 +2066,28 @@ fn story_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
             offset: 0,
         },
     )
+}
+
+fn header_link_fixtures(font: Vec<u8>, font_size: i32) -> Value {
+    let cases = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-header-links-local.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-header-links-inherited.docx"
+        )
+        .as_slice(),
+    ]
+    .map(|input| story_fixture(font.clone(), font_size, input));
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let rejected = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-header-links-non-http.docx"
+        ))
+        .err()
+        .unwrap();
+    json!({ "cases": cases, "rejected": rejected })
 }
 
 fn named_story_fixture(font: Vec<u8>, font_size: i32, input: &[u8], edit: usize) -> Value {

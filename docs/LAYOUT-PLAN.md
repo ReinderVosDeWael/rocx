@@ -618,6 +618,11 @@ read-only band and no-body-hit rules still apply. Simple `PAGE` and
 `NUMPAGES` require explicit locking and display the untouched saved result
 on every sheet that selects the part. Do not evaluate any fields or admit
 complex or named-face story fields.
+Guarded text links in a default header use the selected header part's
+relationships. Return read-only story-local regions without changing
+header ink, body positions or scalar link regions. Inherited headers
+retain the selected owner's URL even when another part uses the same ID.
+Footer, first/even, internal, and rich story links stay guarded.
 
 For [#143](https://github.com/ReinderVosDeWael/rocx/issues/143), show
 plain direct insertions and omit direct deletions in the final-text

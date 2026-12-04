@@ -16,9 +16,17 @@ from generate_default_page_stories import generate as stories
 from generate_direct_hyperlinks import REL
 from generate_keep_next import W, deterministic_docx
 
-MODES = ("plain", "local", "inherited")
+MODES = ("plain", "local", "inherited", "non-http")
 URLS = ("https://example.invalid/first-header", "https://example.invalid/local-header")
 TEXT = "Alpha Delta"
+
+
+def targets(mode):
+    if mode == "non-http":
+        return URLS[0], "mailto:owner@example.invalid"
+    if mode == "inherited":
+        return (URLS[0], URLS[0])
+    return URLS
 
 
 def generate(mode):
@@ -33,7 +41,7 @@ def generate(mode):
         p.add_run(TEXT)
     if mode != "plain":
         headers = [first.header] if mode == "inherited" else [first.header, last.header]
-        for header, target in zip(headers, URLS):
+        for header, target in zip(headers, targets(mode)):
             p = header.paragraphs[0]
             run, = p.runs
             link = OxmlElement("w:hyperlink")
@@ -47,8 +55,7 @@ def verify(data, mode):
     first, last = Document(BytesIO(data)).sections
     assert last.header.is_linked_to_previous is (mode == "inherited")
     assert (first.header.part.partname == last.header.part.partname) is (mode == "inherited")
-    expected = (URLS[0], URLS[0]) if mode == "inherited" else URLS
-    for header, target in zip((first.header, last.header), expected):
+    for header, target in zip((first.header, last.header), targets(mode)):
         p, = header.paragraphs
         assert p.text == TEXT
         if mode != "plain":

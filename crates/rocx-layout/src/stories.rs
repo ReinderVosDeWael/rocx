@@ -16,6 +16,7 @@ use crate::{
     FlowAlign, FlowStyle, LayoutSession, LayoutSnapshot, PageSpec, ParagraphSize, PhysicalSnapshot,
     Row, SectionPages,
     glyph_colors::{self, ColorSpan, GlyphColorSpan},
+    hyperlinks::{self, LinkSpan},
 };
 
 pub use rocx::editor::SectionStoryKind as StoryKind;
@@ -30,6 +31,22 @@ pub struct StoryGeometry {
     pub rows: Arc<Vec<Row>>,
     /// Color overrides indexed by these story-local rows, not by body rows.
     pub glyph_colors: Arc<[GlyphColorSpan]>,
+    /// Read-only regions for owner-local external links; not body hits.
+    pub links: Arc<[StoryLinkRegion]>,
+}
+
+/// One visual portion of a link, in reusable page-local story coordinates.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StoryLinkRegion {
+    pub paragraph: usize,
+    pub start: u32,
+    pub end: u32,
+    pub target: Arc<str>,
+    pub row: usize,
+    pub left: i32,
+    pub right: i32,
+    pub top: i32,
+    pub bottom: i32,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -89,6 +106,7 @@ struct StoryContent {
     styles: Vec<FlowStyle>,
     sizes: Vec<ParagraphSize>,
     colors: Vec<Vec<ColorSpan>>,
+    links: Vec<Vec<LinkSpan>>,
 }
 
 impl LayoutSession {
@@ -197,12 +215,14 @@ impl LayoutSession {
                     .map_err(location)?;
                 let glyph_colors =
                     glyph_colors::paint_rows(&rows, &layout.paragraphs, &content.colors).into();
+                let links = story_link_regions(&layout, &rows, &content.links).map_err(location)?;
                 let geometry = StoryGeometry {
                     part_name: Arc::from(part),
                     inherited: story.inherited,
                     layout,
                     rows,
                     glyph_colors,
+                    links,
                 };
                 placements.push((kind, band, geometry.clone()));
                 geometry
@@ -215,6 +235,48 @@ impl LayoutSession {
         }
         Ok(output)
     }
+}
+
+fn story_link_regions(
+    layout: &LayoutSnapshot,
+    rows: &[Row],
+    links: &[Vec<LinkSpan>],
+) -> Result<Arc<[StoryLinkRegion]>, String> {
+    hyperlinks::validate(&layout.paragraphs, links, "story block")?;
+    let mut regions = Vec::new();
+    for (index, row) in rows.iter().enumerate() {
+        let line = &layout.paragraphs[row.paragraph][row.line];
+        for link in &links[row.paragraph] {
+            let start = line.start.max(link.start);
+            let end = line.end.min(link.end);
+            if start >= end {
+                continue;
+            }
+            let x = |offset| {
+                let stop = line
+                    .carets
+                    .binary_search_by_key(&offset, |caret| caret.offset)
+                    .ok()?;
+                row.x.checked_add(line.carets[stop].x)
+            };
+            let left = x(start).ok_or("missing story link start coordinate")?;
+            let right = x(end).ok_or("missing story link end coordinate")?;
+            if left < right {
+                regions.push(StoryLinkRegion {
+                    paragraph: row.paragraph,
+                    start: link.start,
+                    end: link.end,
+                    target: link.target.clone(),
+                    row: index,
+                    left,
+                    right,
+                    top: row.top,
+                    bottom: row.bottom,
+                });
+            }
+        }
+    }
+    Ok(regions.into())
 }
 
 fn story_band(page: PageSpec, margins: StoryMargins, kind: StoryKind) -> Result<PageSpec, String> {
@@ -259,6 +321,7 @@ fn project_story(
     let mut styles = Vec::new();
     let mut sizes = Vec::new();
     let mut colors = Vec::new();
+    let mut links = Vec::new();
     let mut byte_count = 0;
     let mut run_count = 0;
     for (index, (block, paragraph)) in story.blocks.iter().zip(&resolved).enumerate() {
@@ -280,12 +343,14 @@ fn project_story(
             return Err("too many story runs".into());
         }
         let mut run_colors = Vec::new();
+        let mut external = Vec::new();
         let (projected, size) = crate::import::project_runs_with_fonts(
             inlines,
             Some(&paragraph.sizes),
             Some(&mut run_colors),
             paragraph.run_fonts.as_deref(),
             &paragraph.stored_inlines,
+            Some((&paragraph.hyperlinks, &mut external)),
         )
         .map_err(|error| format!("story block {index}: {error}"))?;
         byte_count += projected.len();
@@ -303,11 +368,13 @@ fn project_story(
         });
         sizes.push(size.ok_or("missing resolved story size")?);
         colors.push(run_colors);
+        links.push(external);
     }
     Ok(StoryContent {
         text,
         styles,
         sizes,
         colors,
+        links,
     })
 }

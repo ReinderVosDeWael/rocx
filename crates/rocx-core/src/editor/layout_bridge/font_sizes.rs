@@ -32,10 +32,21 @@ impl<'a> SizeResolver<'a> {
     }
 
     pub(super) fn body(&mut self, body: &'a Node) -> Result<Vec<ResolvedParagraphSizes>> {
+        self.body_with_links(body, false)
+    }
+
+    pub(super) fn body_with_links(
+        &mut self,
+        body: &'a Node,
+        include_links: bool,
+    ) -> Result<Vec<ResolvedParagraphSizes>> {
         body.elements()
             .enumerate()
             .filter(|(_, node)| node.name == "w:p")
-            .map(|(index, paragraph)| self.paragraph(paragraph, &format!("body block {index}")))
+            .map(|(index, paragraph)| {
+                self.paragraph_with_links(paragraph, &format!("body block {index}"), include_links)
+                    .map(|(sizes, _)| sizes)
+            })
             .collect()
     }
 

@@ -167,6 +167,7 @@ def check(args, target):
         check_fixed_grid_table_alignment(target)
         check_direct_run_colors(session, target)
         check_direct_hyperlinks(session, target)
+        check_header_links(session, target)
         check_direct_bookmarks(session, target)
         check_bookmark_links(session, target)
         check_bookmark_links(session, target, point=True)
@@ -1405,6 +1406,38 @@ def check_inline_images(session, target):
     check_sectioned_rejection(session, target, TESTS / "fixtures/physical-inline-flip-with-crop.docx")
     for name in ("diagonal", "non-square", "with-crop", "with-flip"):
         check_sectioned_rejection(session, target, TESTS / "fixtures" / f"physical-inline-rotation-{name}.docx")
+
+
+def check_header_links(session, target):
+    from docx import Document
+
+    def path(name):
+        return TESTS / "fixtures" / f"physical-header-links-{name}.docx"
+
+    for kind in ("local", "inherited"):
+        case_session = LayoutSession(FONT.read_bytes(), 768)
+        source = path(kind).read_bytes()
+        opened = case_session.open_sized_section_pages(source)
+        g = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path(kind)))
+        for page, output in enumerate(native):
+            header = json.loads(g.page_story_json(page, "header"))
+            assert header == output["header"]
+            assert header["links"]
+            owner = "local" if page == 2 and kind == "local" else "first"
+            assert all(r["target"] == f"https://example.invalid/{owner}-header" for r in header["links"])
+            assert all(g.hit_test(page, r["left"], r["top"]) is None for r in header["links"])
+            assert json.loads(g.page_links_json(page)) == []
+        caret = g.caret_box(7, 0, downstream=True)
+        preview = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert preview == native_output(target, "next_page_sections", path(kind), "--story-edit")
+        first, last = Document(BytesIO(preview)).sections
+        assert first.header.paragraphs[0].hyperlinks[0].url == "https://example.invalid/first-header"
+        assert last.header.paragraphs[0].hyperlinks[0].url == f"https://example.invalid/{owner}-header"
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(preview)) as after:
+            assert before.namelist() == after.namelist()
+            assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+    check_sectioned_rejection(session, target, path("non-http"))
 
 
 def check_picture_links(session, target):

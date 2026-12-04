@@ -206,6 +206,7 @@ fn resolve_sizes(
     doc: &ImportedDocument,
     container: &Node,
     baseline: i32,
+    include_links: bool,
 ) -> Result<Vec<ResolvedParagraphSizes>> {
     let styles = doc.style_part()?;
     SizeResolver::new(
@@ -213,7 +214,7 @@ fn resolve_sizes(
         baseline,
         Profile::StoryFontSizes,
     )?
-    .body(container)
+    .body_with_links(container, include_links)
 }
 
 fn size_resolver<'a>(
@@ -481,6 +482,10 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
             "w:r" => run(child, profile).map_err(|e| format!("run {index}: {e}"))?,
             "w:hyperlink" if matches!(profile, Profile::SectionedTableFlow) => {
                 hyperlinks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            "w:hyperlink" if matches!(profile, Profile::StoryPaint) => {
+                hyperlinks::verify_story_shape(child)
+                    .map_err(|e| format!("inline {index}: {e}"))?;
             }
             "w:bookmarkStart" | "w:bookmarkEnd"
                 if matches!(profile, Profile::SectionedTableFlow) =>

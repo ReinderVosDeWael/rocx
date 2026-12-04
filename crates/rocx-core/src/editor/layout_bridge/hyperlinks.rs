@@ -17,7 +17,7 @@ const HYPERLINK_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 
 /// Matched physical inline and target for typed body projection.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedBodyHyperlink {
     pub inline_index: usize,
     pub run_count: usize,
@@ -25,7 +25,7 @@ pub struct ResolvedBodyHyperlink {
     pub target: ResolvedHyperlinkTarget,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum ResolvedHyperlinkTarget {
     External {
         relationship_id: String,
@@ -58,7 +58,19 @@ pub(super) fn verify_target_shape(link: &Node) -> Check {
 }
 
 pub(super) fn verify_shape(link: &Node) -> Check {
+    verify_text_shape(link, Profile::SectionedTableFlow)
+}
+
+pub(super) fn verify_story_shape(link: &Node) -> Check {
+    verify_text_shape(link, Profile::StoryPaint)
+}
+
+fn verify_text_shape(link: &Node, profile: Profile) -> Check {
     verify_target_shape(link)?;
+    let story = matches!(profile, Profile::StoryPaint);
+    if story && link.get("r:id").is_none() {
+        return Err("story hyperlinks require an external target".into());
+    }
     if link.elements().next().is_none() {
         return Err("w:hyperlink requires at least one text run".into());
     }
@@ -71,7 +83,8 @@ pub(super) fn verify_shape(link: &Node) -> Check {
             && matches!(line.name.as_str(), "w:br" | "w:tab")
         {
             let line_break = line.name == "w:br";
-            if link.get("r:id").is_none()
+            if story
+                || link.get("r:id").is_none()
                 || saw_separator
                 || !visible
                 || (line_break && !matches!(line.get("w:type"), None | Some("textWrapping")))
@@ -82,7 +95,7 @@ pub(super) fn verify_shape(link: &Node) -> Check {
                     "external hyperlink permits one standalone tab between text runs"
                 }.into());
             }
-            run(child, Profile::SectionedTableFlow)?;
+            run(child, profile)?;
             saw_separator = true;
             visible = false;
             continue;
@@ -94,7 +107,7 @@ pub(super) fn verify_shape(link: &Node) -> Check {
         {
             return Err("w:hyperlink only supports direct text runs".into());
         }
-        run(child, Profile::SectionedTableFlow)?;
+        run(child, profile)?;
         visible |= child
             .elements()
             .filter(|node| node.name == "w:t")
@@ -115,6 +128,24 @@ pub(super) fn resolve(
     body: &Node,
     bookmarks: &[ResolvedBodyBookmark],
 ) -> Result<Vec<Vec<ResolvedBodyHyperlink>>> {
+    resolve_in_owner(doc, &doc.main, "body", body, bookmarks)
+}
+
+pub(super) fn resolve_story(
+    doc: &ImportedDocument,
+    part: &str,
+    root: &Node,
+) -> Result<Vec<Vec<ResolvedBodyHyperlink>>> {
+    resolve_in_owner(doc, part, part, root, &[])
+}
+
+fn resolve_in_owner(
+    doc: &ImportedDocument,
+    owner: &str,
+    location: &str,
+    body: &Node,
+    bookmarks: &[ResolvedBodyBookmark],
+) -> Result<Vec<Vec<ResolvedBodyHyperlink>>> {
     let mut relationships = None;
     let mut resolved = BTreeMap::<&str, Arc<str>>::new();
     let names: BTreeSet<_> = bookmarks.iter().map(|range| range.name.as_str()).collect();
@@ -129,7 +160,7 @@ pub(super) fn resolve(
                 .enumerate()
                 .filter(|(_, child)| child.name == "w:hyperlink")
                 .map(|(inline_index, link)| {
-                    let location = format!("body block {body_index} inline {inline_index}");
+                    let location = format!("{location} block {body_index} inline {inline_index}");
                     let error = |message| {
                         Diagnostic::new(Rule::UnsupportedProfile, message).at(&location)
                     };
@@ -170,7 +201,7 @@ pub(super) fn resolve(
                     } else {
                         let by_id = match &relationships {
                             Some(by_id) => by_id,
-                            None => relationships.insert(main_relationships(doc)?),
+                            None => relationships.insert(owner_relationships(doc, owner)?),
                         };
                         // Package import rejects duplicate relationship IDs.
                         let (kind, mode, target) = by_id
@@ -205,8 +236,8 @@ pub(super) fn resolve(
 
 type Relationships = BTreeMap<String, (String, String, String)>;
 
-fn main_relationships(doc: &ImportedDocument) -> Result<Relationships> {
-    let (dir, name) = doc.main.rsplit_once('/').unwrap_or(("", &doc.main));
+fn owner_relationships(doc: &ImportedDocument, owner: &str) -> Result<Relationships> {
+    let (dir, name) = owner.rsplit_once('/').unwrap_or(("", owner));
     let prefix = if dir.is_empty() { "" } else { "/" };
     let path = format!("{dir}{prefix}_rels/{name}.rels");
     if !doc

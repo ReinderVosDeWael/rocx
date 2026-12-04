@@ -1496,7 +1496,7 @@ pub(crate) fn project_runs(
     metrics: Option<&ResolvedParagraphSizes>,
     colors: Option<&mut Vec<ColorSpan>>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
-    project_runs_with_fonts(inlines, metrics, colors, None, &[])
+    project_runs_with_fonts(inlines, metrics, colors, None, &[], None)
 }
 
 pub(crate) fn project_runs_with_fonts(
@@ -1505,19 +1505,30 @@ pub(crate) fn project_runs_with_fonts(
     colors: Option<&mut Vec<ColorSpan>>,
     run_fonts: Option<&[Option<String>]>,
     stored_inlines: &[ResolvedStoredInline],
+    links: Option<(&[ResolvedBodyHyperlink], &mut Vec<LinkSpan>)>,
 ) -> Result<(String, Option<ParagraphSize>), String> {
-    project_body_runs(
+    let mut bookmarks = Vec::new();
+    let text = project_body_runs(
         inlines,
         metrics,
         colors,
         None,
-        None,
+        links.map(|(guarded, external)| ParagraphLinks {
+            paragraph: 0,
+            guarded,
+            external,
+            bookmarks: &mut bookmarks,
+        }),
         stored_inlines,
         RunPolicy {
             run_fonts,
             ..RunPolicy::default()
         },
-    )
+    )?;
+    if !bookmarks.is_empty() {
+        return Err("bookmark links are not part of story paint".into());
+    }
+    Ok(text)
 }
 
 enum TextRun<'a> {

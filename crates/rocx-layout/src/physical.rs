@@ -1233,7 +1233,7 @@ impl LayoutSession {
                 )?
             };
         glyph_colors::validate(&geometry, paint.colors, "body block")?;
-        hyperlinks::validate(&geometry, paint.links)?;
+        hyperlinks::validate(&geometry, paint.links, "body block")?;
         let underline_metrics = underlines::validate(&self.font, &geometry, paint.underlines)?;
         let mut prepared_notes = Vec::with_capacity(footnotes.len());
         if !footnotes.is_empty() {

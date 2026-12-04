@@ -38,7 +38,7 @@ pub use page_numbers::PageNumberLabel;
 pub use physical::{ColumnSeparator, PageMetrics, PageSpec, PhysicalSnapshot, Row};
 pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
 pub(crate) use stories::PageStories;
-pub use stories::{StoryGeometry, StoryKind};
+pub use stories::{StoryGeometry, StoryKind, StoryLinkRegion};
 pub use table_layout::{TableCell, TableRow};
 pub use underlines::UnderlineSegment;
 

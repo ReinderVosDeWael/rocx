@@ -355,6 +355,8 @@ const metrics: ExperimentalLayoutPageMetrics | undefined = sectionedGeometry.pag
 const sectionIndex: number | undefined = metrics?.section;
 const sectionWidth: number | undefined = metrics?.spec.width;
 const story: ExperimentalLayoutPageStory | undefined = sectionedGeometry.pageStory(0, "header");
+const storyLink: string | undefined = story?.links[0]?.target;
+void storyLink;
 const footerPart: string | undefined = sectionedGeometry.pageStory(1, "footer")?.partName;
 if (story) {
   const inherited: boolean = story.inherited;

@@ -467,6 +467,7 @@ impl Physical {
 
     /// Serialize the selected "header" or "footer", or return None if absent.
     /// `glyph_colors` indexes this story's rows and glyphs, not the body's.
+    /// `links` are read-only regions in story-local coordinates.
     fn page_story_json(&self, index: usize, kind: &str) -> PyResult<Option<String>> {
         let kind = match kind {
             "header" => StoryKind::Header,
