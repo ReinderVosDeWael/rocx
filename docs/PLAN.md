@@ -1663,7 +1663,12 @@ The combined cross-host run is in
 header files then reject missing direct `w:tblCellMar`. The next
 slice at `/tmp/opencode/rocx-weighted-table-margins.0ZqZ5xcg`
 reuses explicit, inert `TableNormal` insets and compares them with
-equivalent direct values. Row splitting remains guarded.
+equivalent direct values. The original packages then reject omitted
+row properties. The next control in
+`/tmp/opencode/rocx-weighted-default-rows.grrYkQ3r` qualifies omitted
+weighted rows only when the existing uniform-band and inset checks
+pass. Native bridge, table and default-row tests pass; the combined
+cross-host check is running. Explicit `cantSplit=false` stays guarded.
 
 ## Active interface milestone: local MCP server (#52)
 

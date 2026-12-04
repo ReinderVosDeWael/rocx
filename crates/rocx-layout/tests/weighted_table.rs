@@ -11,6 +11,47 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn omitted_weighted_row_properties_split_at_validated_line_bands() {
+    let mut engine = session();
+    let omitted = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-omitted-rows.docx"
+        ))
+        .unwrap();
+    let kept = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-kept-rows.docx"
+        ))
+        .unwrap();
+    let g = omitted.geometry();
+    let first = &g.page_table_rows(0).unwrap()[0];
+    let continuation = &g.page_table_rows(1).unwrap()[0];
+    assert_eq!(
+        (first.row, first.fragment_start, first.fragment_end),
+        (0, 0, 1)
+    );
+    assert_eq!(
+        (
+            continuation.row,
+            continuation.fragment_start,
+            continuation.fragment_end
+        ),
+        (0, 1, 2)
+    );
+    assert!(kept.geometry().page_table_rows(0).unwrap().is_empty());
+    assert!(
+        first.cells[0].lines[0]
+            .glyphs
+            .iter()
+            .any(|g| g.font_slot == 1)
+    );
+    for (page, fragment) in [(0, first), (1, continuation)] {
+        let row = &fragment.cells[0].rows[0];
+        assert!(g.hit_test(page, row.x, row.top).is_none());
+    }
+}
+
+#[test]
 fn inert_table_normal_insets_match_the_equivalent_direct_weighted_insets() {
     let mut engine = session();
     let direct = engine

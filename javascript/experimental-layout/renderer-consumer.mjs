@@ -240,6 +240,21 @@ async function witness(name, geometry, page, metrics, svg) {
     equal(geometry.hitPosition(page, a.x, a.top).point, point(4), "tracked A source hit");
     check(count(dark, [pt(a.x), pt(a.top), pt(b.x), pt(a.bottom)]) > 0, "missing decoded tracked A");
     return name;
+  } else if (name === "weight-cell-kept-rows" || name === "weight-cell-omitted-rows") {
+    const rows = geometry.pageTableRows(page);
+    if (!rows.length) return "plain-body";
+    for (const row of rows) {
+      for (const cell of row.cells) for (const line of cell.rows) {
+        equal(geometry.hitTest(page, line.x, line.top), undefined, "weighted fragments do not create body hits");
+        check(count(dark, [pt(line.x), pt(line.top), pt(cell.x + cell.width), pt(line.bottom)]) > 0,
+          "missing decoded weighted cell fragment");
+      }
+      if (row.row === 0 && row.fragment_start === 0) {
+        equal(page, name.endsWith("omitted-rows") ? 0 : 1, "weighted row split sheet");
+        check(svg.includes('href="#f1g'), "missing bold outline in first weighted fragment");
+      }
+    }
+    return name;
   } else if (name.startsWith("weight-cell-")) {
     const [row] = geometry.pageTableRows(page);
     const [cell] = row.cells;
@@ -841,6 +856,7 @@ window.rendererQualification = (async () => {
     "locked-weight-bold", "locked-weight-narrow", "locked-weight-terminal", "weight-cell-regular", "weight-cell-off",
     "weight-cell-bold", "weight-cell-centered", "weight-cell-look", "format-revision-regular-tracked", "format-revision-bold-tracked",
     "weight-cell-direct-margins", "weight-cell-inherited-margins",
+    "weight-cell-kept-rows", "weight-cell-omitted-rows",
     "default-tabs-300", "default-tabs-480",
     ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);

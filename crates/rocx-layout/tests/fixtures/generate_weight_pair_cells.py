@@ -19,11 +19,11 @@ DIR = Path(__file__).resolve().parent
 WEIGHTS = {"regular": None, "off": "off", "bold": "1"}
 
 
-def generate(weight, centered=False, look=False, margins=None):
+def generate(weight, centered=False, look=False, margins=None, rows=None):
     doc = Document(BytesIO(fixed_grid()))
     doc.core_properties.title = "Pinned mixed-weight table cell (#50)"
     doc.sections[0].page_width = Twips(3000)
-    doc.sections[0].page_height = Twips(2600)
+    doc.sections[0].page_height = Twips(1160 if rows is not None else 2600)
     defaults = node("docDefaults")
     run_default = node("rPrDefault")
     props = node("rPr")
@@ -38,6 +38,8 @@ def generate(weight, centered=False, look=False, margins=None):
     for column, width in zip(table.columns, widths):
         column.width = Twips(width)
     for row in table.rows:
+        if rows == "omitted":
+            row._tr.remove(row._tr.trPr)
         for cell, width in zip(row.cells, widths):
             cell.width = Twips(width)
     if look:
@@ -101,6 +103,18 @@ def main():
     samples = {name: generate(weight) for name, weight in WEIGHTS.items()}
     verify(samples)
     for name, data in samples.items():
+        path = DIR / f"physical-weight-cell-{name}.docx"
+        if args.generate:
+            path.write_bytes(data)
+        assert path.read_bytes() == data, path
+    kept, omitted = (generate("1", centered=True, look=True, margins="inherited", rows=mode)
+                     for mode in ("kept", "omitted"))
+    with ZipFile(BytesIO(kept)) as a, ZipFile(BytesIO(omitted)) as b:
+        assert a.namelist() == b.namelist()
+        assert [n for n in a.namelist() if a.read(n) != b.read(n)] == [MAIN]
+        props = b"<w:trPr><w:cantSplit/></w:trPr>"
+        assert a.read(MAIN).count(props) == 2 and a.read(MAIN).replace(props, b"") == b.read(MAIN)
+    for name, data in (("kept-rows", kept), ("omitted-rows", omitted)):
         path = DIR / f"physical-weight-cell-{name}.docx"
         if args.generate:
             path.write_bytes(data)

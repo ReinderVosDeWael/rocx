@@ -610,21 +610,27 @@ fn discover_table_with_cells(
             minimum,
             exact,
             split,
-        } = table_row(row, &columns_twips, !direct_only, weighted, !direct_only)
-            .map_err(|error| format!("table row {index}: {error}"))?;
+        } = table_row(
+            row,
+            &columns_twips,
+            !direct_only || weighted,
+            weighted,
+            !direct_only,
+        )
+        .map_err(|error| format!("table row {index}: {error}"))?;
         if weighted
             && (alignment.is_some()
                 || header
                 || minimum != 0
                 || exact.is_some()
-                || split != TableRowSplit::Keep
+                || split == TableRowSplit::Explicit
                 || cells.len() != columns_twips.len()
                 || cells
                     .iter()
                     .any(|cell| !matches!(cell.merge, VerticalMerge::Ordinary)))
         {
             return Err(format!(
-                "table row {index}: weighted cells require unmerged, content-sized rows with explicit w:cantSplit and default table alignment"
+                "table row {index}: weighted cells require unmerged, content-sized rows with omitted row properties or explicit w:cantSplit, and default table alignment"
             ));
         }
         if alignment.is_some()

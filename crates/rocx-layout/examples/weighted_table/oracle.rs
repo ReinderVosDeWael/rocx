@@ -14,6 +14,8 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-weight-cell-direct-margins.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-inherited-margins.docx")
             .as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-kept-rows.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-omitted-rows.docx").as_slice(),
     ];
     let cases: Vec<_> = sources
         .into_iter()
@@ -24,8 +26,9 @@ pub fn report() -> Value {
                 .map(|page| g.page_table_rows(page).unwrap())
                 .collect();
             let neighbor = g.caret_box(TextPoint { paragraph: 2, offset: 2 }, Affinity::Downstream).unwrap();
-            let line = &tables[0][0].cells[0].rows[0];
-            let cell_probe = (0, line.x, line.top);
+            let page = tables.iter().position(|rows| !rows.is_empty()).unwrap();
+            let line = &tables[page][0].cells[0].rows[0];
+            let cell_probe = (page, line.x, line.top);
             assert_eq!(g.hit_test(cell_probe.0, cell_probe.1, cell_probe.2), None);
             json!({
                 "tables": tables,

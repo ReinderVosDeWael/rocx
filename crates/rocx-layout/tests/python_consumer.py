@@ -2402,7 +2402,8 @@ def check_weighted_table(target):
     bold = (TESTS / "fonts/DejaVuSans-Bold-subset.ttf").read_bytes()
     session = LayoutSession.with_weight_pair(book, bold)
     plain = LayoutSession(book, 768)
-    modes = ("regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins")
+    modes = ("regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins",
+             "kept-rows", "omitted-rows")
     for name, ref in zip(modes, expected["cases"], strict=True):
         source = (TESTS / "fixtures" / f"physical-weight-cell-{name}.docx").read_bytes()
         opened = session.open_weight_pair_table_pages(source)

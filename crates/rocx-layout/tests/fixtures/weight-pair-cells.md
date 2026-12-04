@@ -20,6 +20,12 @@ insets (0 twips vertically, 108 twips horizontally). The latter
 removes only the direct `w:tblCellMar` and reads the four values from
 an inert `TableNormal`. The weighted glyphs, rows and cell coordinates
 must agree. Missing authoring authority is still rejected.
+At the shorter page height, `kept-rows` moves the entire first
+row to the next page; `omitted-rows` removes only the two direct
+row properties and splits that row after its first visual band.
+The pinned faces have equal vertical metrics, and every cell
+must satisfy the existing uniform-band check. This does not admit
+explicit `cantSplit=false`, mixed sizes, or conditional row styles.
 
 Writer 25.8.7.3, with the system DejaVu Sans Book/Bold pair, exported each input
 as a single 150 × 130 pt sheet. The first cell's usable width is 84.5 pt.

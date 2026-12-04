@@ -573,7 +573,10 @@ enum StoryBand<'a> {
     Top,
     Bottom,
     IndependentLines,
-    WeightedCell(crate::FacePlan<'a>),
+    WeightedCell {
+        plan: crate::FacePlan<'a>,
+        independent_lines: bool,
+    },
 }
 
 impl LayoutSession {
@@ -943,6 +946,7 @@ impl LayoutSession {
         size: &ParagraphSize,
         spec: PageSpec,
         spans: &[crate::FaceSpan],
+        independent_lines: bool,
     ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
         if self.weight_pair_bold.is_none() {
             return Err("weighted cells require the pinned weight-pair session".into());
@@ -952,7 +956,10 @@ impl LayoutSession {
             &[FlowStyle::default()],
             std::slice::from_ref(size),
             spec,
-            StoryBand::WeightedCell(crate::FacePlan { default: 0, spans }),
+            StoryBand::WeightedCell {
+                plan: crate::FacePlan { default: 0, spans },
+                independent_lines,
+            },
         )
     }
 
@@ -971,7 +978,7 @@ impl LayoutSession {
         styles.validate()?;
         let band = PageGeometry::try_from(spec)?;
         let face_plans = match &mode {
-            StoryBand::WeightedCell(plan) => std::slice::from_ref(plan),
+            StoryBand::WeightedCell { plan, .. } => std::slice::from_ref(plan),
             _ => &[],
         };
         let (paragraphs, reuse) = self.paragraph_geometry_filtered(
@@ -1013,7 +1020,7 @@ impl LayoutSession {
         }
         let face =
             rustybuzz::Face::from_slice(&self.font, 0).ok_or("invalid font face at index 0")?;
-        let alt = if matches!(mode, StoryBand::WeightedCell(_)) {
+        let alt = if matches!(mode, StoryBand::WeightedCell { .. }) {
             Some(
                 self.weight_pair_bold
                     .as_ref()
@@ -1029,7 +1036,14 @@ impl LayoutSession {
             styles,
             band,
             [Some(&face), alt.as_ref()],
-            matches!(mode, StoryBand::IndependentLines),
+            matches!(
+                mode,
+                StoryBand::IndependentLines
+                    | StoryBand::WeightedCell {
+                        independent_lines: true,
+                        ..
+                    }
+            ),
         )?;
         Ok((
             LayoutSnapshot {

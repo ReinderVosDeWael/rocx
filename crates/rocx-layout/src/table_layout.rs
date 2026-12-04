@@ -457,12 +457,12 @@ impl LayoutSession {
                         None
                     };
                     let (layout, lines) = if !cell.face_spans.is_empty() {
-                        if splittable || exact.is_some() || row_span != 1 {
+                        if policy == TableRowSplit::Explicit || exact.is_some() || row_span != 1 {
                             return Err(format!(
-                                "body block {block}, table row {row}, cell {index}: weighted text requires a whole content-sized cell"
+                                "body block {block}, table row {row}, cell {index}: weighted text requires a content-sized cell with guarded row properties"
                             ));
                         }
-                        self.layout_weighted_cell(text, size, band, &cell.face_spans)
+                        self.layout_weighted_cell(text, size, band, &cell.face_spans, splittable)
                     } else if splittable {
                         self.layout_split_cell(text, size, band)
                     } else {

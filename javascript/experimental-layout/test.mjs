@@ -176,7 +176,8 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
   const session = wasm.ExperimentalLayoutSession.withWeightPair(book, bold);
   const plain = new wasm.ExperimentalLayoutSession(book, 768);
   try {
-    for (const [i, name] of ["regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins"].entries()) {
+    for (const [i, name] of ["regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins",
+      "kept-rows", "omitted-rows"].entries()) {
       const bytes = await open(name);
       const ref = expected.cases[i];
       const source = session.openWeightPairTablePages(bytes);
