@@ -1446,6 +1446,25 @@ Firefox matched 219 SVGs and decoded rasters and 186 diagnostics
 across 93 fixtures. Narrow and short boxes reject without changing
 the source or falling back to other text-box layout.
 
+### #56 acceptance evidence
+
+| Tracker acceptance | Evidence |
+| --- | --- |
+| Labeled rectangle and ellipse | #217 measures exact extents and paints RGB fill, outline, and one shaped label in the declared box. The labels do not join body offsets. |
+| Formatted multiline box | #218 qualifies explicit size and RGB per paragraph, pinned-font baselines, and clipped ink. Too-wide and too-short boxes reject rather than wrap, shrink or drop text. |
+| Floating box sample | The [floating controls](../crates/rocx-layout/tests/fixtures/labeled-shapes.md) compare a page-relative foreground `wrapNone` box to an empty anchor paragraph. Repagination moves the box with the anchor, keeping the same coordinates and source markup. |
+| Column chart and stacked fraction | #215 covers extent, signed literal bars and clipped labels. #209 covers a standalone stacked numeric fraction using a pinned TrueType MATH face. |
+| Source policy | Drawing labels, chart text and fraction operands have no body hits. The floating anchor paragraph retains normal body flow and a read-only source caret. Neighboring previews preserve the existing drawing or equation. |
+
+Close #56 only after the exact hosted gates and integration of the
+remaining drawing topics. The sample acceptance does not establish
+desktop Word fidelity, WPS layout, mixed math, or broader wrapping,
+behind-text and stacking support (#55).
+Floating-box qualification passed native assertions for exact
+baselines, installed Python byte parity, 111 native/Wasm cases,
+strict TypeScript and Clippy, and 62 demo tests. Firefox matched
+222 SVGs and decoded rasters and 190 diagnostics across 95 fixtures.
+
 ## Active interface milestone: local MCP server (#52)
 
 Build `crates/rocx-mcp` using the [implementation and acceptance plan](MCP-PLAN.md).

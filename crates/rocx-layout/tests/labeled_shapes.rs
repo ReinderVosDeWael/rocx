@@ -22,7 +22,7 @@ fn labeled_shapes_use_the_declared_extent_without_body_offsets() {
             include_bytes!("fixtures/physical-labeled-shape-floating.docx").as_slice(),
             "textBox",
             "First line\nSecond line",
-            Some("expected wp:inline, found wp:anchor"),
+            Some("text box paragraph does not fit its width"),
         ),
         (
             include_bytes!("fixtures/physical-labeled-shape-oversize.docx").as_slice(),
@@ -126,7 +126,9 @@ fn inline_text_boxes_keep_two_styled_lines_and_their_exact_atomic_extent() {
     );
     assert_eq!((first.rgb, second.rgb), ([32, 80, 176], [192, 32, 48]));
     assert_eq!((first.label.x, second.label.x), (461, 461));
-    assert!(first.label.baseline < second.label.baseline && second.label.baseline < paint.height);
+    // Pinned face hhea ascent/descent 1901/483 at 2048 UPEM; round
+    // each metric up for 10 and 11 pt, then center the 1567-unit stack.
+    assert_eq!((first.label.baseline, second.label.baseline), (1219, 2024));
     assert!(first.label.glyphs.iter().all(|g| g.font_size == 640));
     assert!(second.label.glyphs.iter().all(|g| g.font_size == 704));
     let neighbor = TextPoint {

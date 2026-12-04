@@ -168,7 +168,9 @@ boxes and broader shape formatting.
 The same controls exercise a guarded, multiline inline DrawingML box
 with separately sized and colored lines via `page_text_boxes` (Rust),
 `page_text_boxes_json` (Python), and `pageTextBoxes` (JavaScript).
-They do not establish floating or WPS text box layout.
+A separate fixture exercises one foreground page-relative `wrapNone`
+box through the same APIs. Neither profile establishes WPS or
+wrapped floating text box layout.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

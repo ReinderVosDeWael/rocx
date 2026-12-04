@@ -574,10 +574,12 @@ a centered, single-line label using the pinned face. Label coordinates
 are box-relative in 1/64 pt. The box has no body text offsets or hits.
 
 `page_text_boxes` (Rust), `page_text_boxes_json` (Python), and
-`pageTextBoxes` (JavaScript) report standalone inline DrawingML text
+`pageTextBoxes` (JavaScript) report standalone DrawingML text
 boxes and their separately sized and colored lines. Positions use
 1/64 pt with box-relative label coordinates. The text is read-only
-and not part of body source offsets.
+and not part of body source offsets. A supported page-relative,
+foreground `wrapNone` box has `floating: true` and follows its
+read-only anchor paragraph without reserving body space.
 
 Direct single underlines on eligible sectioned body runs use the pinned
 font and run size. Each visible line fragment reports a separate paint

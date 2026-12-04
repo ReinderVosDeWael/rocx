@@ -2,6 +2,7 @@
 
 mod bmp;
 mod ellipse;
+mod floating_box;
 mod gif;
 mod labeled_shape;
 mod tiff;
@@ -113,6 +114,7 @@ enum DrawingSource<'a> {
     TextBox {
         lines: Vec<labeled_shape::TextBoxLine>,
         text: String,
+        position: Option<[i32; 2]>,
     },
 }
 
@@ -199,6 +201,7 @@ struct InlineData<'a> {
     doc_properties: &'a Node,
     graphic_data: &'a Node,
     hyperlink: Option<&'a Node>,
+    floating_position: Option<[i32; 2]>,
 }
 
 fn inline_data(paragraph: &Node) -> Check<InlineData<'_>> {
@@ -219,11 +222,35 @@ fn inline_data(paragraph: &Node) -> Check<InlineData<'_>> {
     let drawing = without_empty_properties(run, "w:rPr")?;
     shape(drawing, "w:drawing", &[], Children::Elements)?;
     let [inline] = exact(drawing)?;
-    shape(inline, "wp:inline", &[], Children::Elements)?;
-
     let mut children = inline.elements();
+    let text_box_anchor = inline.name == "wp:anchor"
+        && inline
+            .child("a:graphic")
+            .and_then(|g| g.child("a:graphicData"))
+            .filter(|data| data.get("uri") == Some(ellipse::CANVAS))
+            .and_then(|data| data.elements().next())
+            .is_some_and(|canvas| canvas.child("a:txSp").is_some());
+    let floating_position = if text_box_anchor {
+        if hyperlink.is_some() {
+            return Err("linked floating text boxes are unsupported".into());
+        }
+        let simple = children.next().ok_or("missing wp:simplePos")?;
+        let h = children.next().ok_or("missing wp:positionH")?;
+        let v = children.next().ok_or("missing wp:positionV")?;
+        Some(floating_box::position(inline, simple, h, v)?)
+    } else {
+        shape(inline, "wp:inline", &[], Children::Elements)?;
+        None
+    };
     let declared_extent = children.next().ok_or("missing wp:extent")?;
     let (width_emu, height_emu) = extent(declared_extent, "wp:extent")?;
+    if floating_position.is_some() {
+        leaf(
+            children.next().ok_or("missing wp:wrapNone")?,
+            "wp:wrapNone",
+            &[],
+        )?;
+    }
     let doc_properties = children.next().ok_or("missing wp:docPr")?;
     metadata(doc_properties, "wp:docPr")?;
     let mut graphic = children.next().ok_or("missing a:graphic")?;
@@ -252,6 +279,7 @@ fn inline_data(paragraph: &Node) -> Check<InlineData<'_>> {
         doc_properties,
         graphic_data: data,
         hyperlink,
+        floating_position,
     })
 }
 
@@ -261,6 +289,7 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
         doc_properties,
         graphic_data: data,
         hyperlink,
+        floating_position,
     } = inline_data(paragraph)?;
     if data.get("uri") == Some(ellipse::CANVAS) {
         if hyperlink.is_some() {
@@ -275,7 +304,11 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
                 .map(|line| line.text.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
-            DrawingSource::TextBox { lines, text }
+            DrawingSource::TextBox {
+                lines,
+                text,
+                position: floating_position,
+            }
         } else if node.child("a:txSp").is_some() {
             DrawingSource::LabeledShape(labeled_shape::measure(node, outer)?)
         } else {
@@ -507,6 +540,17 @@ impl GuardedDrawing<'_> {
             DrawingSource::TextBox { text, .. } => Some(text.as_str()),
             _ => None,
         };
+        let placement = if matches!(
+            &self.source,
+            DrawingSource::TextBox {
+                position: Some(_),
+                ..
+            }
+        ) {
+            "floating"
+        } else {
+            "inline"
+        };
         if !paragraph.text.is_empty()
             || !is_drawing(&paragraph.inline_items)
             || !paragraph.layout.is_empty()
@@ -517,7 +561,7 @@ impl GuardedDrawing<'_> {
             || run.property_revision.is_some()
             || run.format != RunFormat::default()
             || drawing.kind != kind
-            || drawing.placement != "inline"
+            || drawing.placement != placement
             || drawing.relationship_id.as_deref() != relationship
             || drawing.width_emu != Some(self.width_emu)
             || drawing.height_emu != Some(self.height_emu)
@@ -655,13 +699,13 @@ pub(super) fn resolve(
                     labeled_shapes.push(ResolvedLabeledShape { body_index: image.body_index, width, height, paint });
                     return Ok(None);
                 }
-                DrawingSource::TextBox { lines, .. } => {
+                DrawingSource::TextBox { lines, position, .. } => {
                     if text_boxes.len() == 64 {
                         return Err(error("too many text boxes".into()).into());
                     }
                     let width = layout_extent(image.width_emu, "text box").map_err(error)?;
                     let height = layout_extent(image.height_emu, "text box").map_err(error)?;
-                    text_boxes.push(ResolvedTextBox { body_index: image.body_index, width, height, lines });
+                    text_boxes.push(ResolvedTextBox { body_index: image.body_index, width, height, lines, position });
                     return Ok(None);
                 }
             };

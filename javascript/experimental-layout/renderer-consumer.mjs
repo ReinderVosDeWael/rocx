@@ -295,6 +295,21 @@ async function witness(name, geometry, page, metrics, svg) {
     const back = count(color(32, 48, 96)) > 0;
     const front = count(color(136, 68, 34)) > 0;
     equal([back, front], [page === 0, page === 5], "section border colors/visibility");
+  } else if (name.startsWith("floating-textbox-") && geometry.pageTextBoxes(page).length) {
+    const [box] = geometry.pageTextBoxes(page);
+    equal([page, box.floating, pt(box.x), pt(box.top)], [name.endsWith("-short") ? 1 : 0, true, 112, 28],
+      "foreground box follows the anchor without changing the page-relative position");
+    const [left, top] = [pt(box.x), pt(box.top)];
+    const bounds = [left, top, left + pt(box.width), top + pt(box.height)];
+    const blue = color(32, 80, 176);
+    check(count(blue, bounds) > 0, "decoded floating box ink");
+    equal(count(blue), count(blue, bounds), "floating ink stays inside its box");
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const layer = doc.querySelector("g[data-floating-text-box]");
+    const body = doc.querySelector('svg > g[fill="black"]');
+    check(body.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING, "floating ink paints above body");
+    equal(layer.querySelectorAll("g[clip-path] > g[data-box-label]").length, 2, "clipped lines");
+    return name;
   } else if (name === "labeled-shape-textbox-mixed" && geometry.pageTextBoxes(page).length) {
     const [box] = geometry.pageTextBoxes(page);
     const [left, top] = [pt(box.x), pt(box.top)];
@@ -716,6 +731,7 @@ window.rendererQualification = (async () => {
     "column-chart-positive", "column-chart-negative", "column-chart-fractional", "column-chart-wider", "column-chart-zero",
     "labeled-shape-rectangle", "labeled-shape-ellipse",
     "labeled-shape-textbox-mixed",
+    "floating-textbox-normal", "floating-textbox-short",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",

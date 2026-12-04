@@ -20,7 +20,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // Standalone stacked-fraction controls are separate from the catalog's mixed inline math.
 // Standalone column chart layout is qualified separately from the catalog.
 // Guarded labeled rectangle and ellipse layout is tested separately.
-// Formatted inline DrawingML text box layout has separate controls.
+// Formatted inline and page-relative DrawingML text boxes have separate controls.
 // Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 // Square right-angle rotation controls do not qualify the combined catalog image.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.

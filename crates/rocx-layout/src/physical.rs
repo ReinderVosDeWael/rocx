@@ -367,7 +367,10 @@ impl<'a> FlowLines<'a> {
     }
 
     fn image(self, block: usize) -> Option<&'a ImageInput> {
-        self.images?.get(&block).copied()
+        self.images?
+            .get(&block)
+            .copied()
+            .filter(|image| image.floating_box().is_none())
     }
 
     fn next(self, (mut block, mut line): Cursor) -> Option<Cursor> {
@@ -1219,7 +1222,9 @@ impl LayoutSession {
                     face_plans,
                     |index| {
                         if tables.is_some_and(|t| t.contains_key(&index))
-                            || images.is_some_and(|i| i.contains_key(&index))
+                            || images
+                                .and_then(|i| i.get(&index))
+                                .is_some_and(|image| image.floating_box().is_none())
                         {
                             ParagraphInput::NonText
                         } else if let Some(draft) = &draft_wraps
@@ -1288,6 +1293,8 @@ impl LayoutSession {
             .any(|section| section.right_column.is_some())
             .then(|| Vec::with_capacity(count));
         let mut page_images = PageImages::default();
+        let floating =
+            images.and_then(|images| images.values().find_map(|image| image.floating_box()));
         for (section, (geometry, cached)) in plan.iter().zip(&self.physical.sections).enumerate() {
             let next_is_odd = rows.len().is_multiple_of(2);
             let needs_blank = match sections[section].start {
@@ -1371,6 +1378,13 @@ impl LayoutSession {
                 if let Some(images) = images {
                     page_images
                         .push_page(page.images.as_deref().map_or(&[], Vec::as_slice), images);
+                    if let Some(box_) = floating
+                        && placed
+                            .binary_search_by_key(&box_.body_index, |row| row.paragraph)
+                            .is_ok()
+                    {
+                        page_images.push_floating_box(box_);
+                    }
                 }
                 page_metrics.push(PageMetrics {
                     section,

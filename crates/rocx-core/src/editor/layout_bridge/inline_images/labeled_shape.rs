@@ -100,6 +100,7 @@ pub struct ResolvedTextBox {
     pub width: i32,
     pub height: i32,
     pub lines: Vec<TextBoxLine>,
+    pub position: Option<[i32; 2]>,
 }
 
 pub(super) fn measure_box(node: &Node, outer: (i64, i64)) -> Check<Vec<TextBoxLine>> {

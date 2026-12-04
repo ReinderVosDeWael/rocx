@@ -697,6 +697,11 @@ impl SectionedPages {
 
 impl BoundPages {
     fn ensure_editable_paragraph(&self, paragraph: usize) -> Result<(), String> {
+        if self.geometry.images.floating_box_anchor == Some(paragraph) {
+            return Err(
+                "floating text box anchor paragraphs are read-only in this layout profile".into(),
+            );
+        }
         if self.page_break_paragraphs.binary_search(&paragraph).is_ok() {
             return Err("inline page-break paragraphs are read-only in this layout profile".into());
         }

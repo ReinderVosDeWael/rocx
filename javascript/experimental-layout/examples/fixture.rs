@@ -455,6 +455,7 @@ fn main() {
     let fraction = fraction_fixture(font.clone(), font_size);
     let charts = column_chart_fixture(font.clone(), font_size);
     let labeled_shapes = labeled_shape_fixture(font.clone(), font_size);
+    let floating_boxes = floating_text_box_fixture(font.clone(), font_size);
     let direct_fonts = direct_font_fixture(font.clone(), font_size, false);
     let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
     let sectioned_fonts = sectioned_font_fixture(font.clone(), font_size);
@@ -649,6 +650,7 @@ fn main() {
             "fraction": fraction,
             "charts": charts,
             "labeledShapes": labeled_shapes,
+            "floatingBoxes": floating_boxes,
             "directFonts": direct_fonts,
             "inheritedFonts": inherited_fonts,
             "sectionedFonts": sectioned_fonts,
@@ -1300,6 +1302,59 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "export": edit(doc)
         })).collect::<Vec<_>>(), "linkedPictureErrors": linked_picture_errors,
     })
+}
+
+fn floating_text_box_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! specimen {
+        ($case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-floating-textbox-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let cases = [specimen!("normal"), specimen!("short")].map(|bytes| {
+        let source = session.open_sized_section_pages(bytes).unwrap();
+        let g = source.geometry();
+        let pages: Vec<_> = (0..g.rows.len())
+            .map(|i| g.page_text_boxes(i).unwrap())
+            .collect();
+        let caret = g
+            .caret_box(
+                TextPoint {
+                    paragraph: 0,
+                    offset: 1,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        let edit = source
+            .preview_insert(caret.page, caret.x, caret.top, &" Alpha".repeat(24))
+            .unwrap();
+        let moved = session.open_sized_section_pages(&edit).unwrap();
+        let new_page = moved
+            .geometry()
+            .caret_box(
+                TextPoint {
+                    paragraph: 6,
+                    offset: 0,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap()
+            .page;
+        json!({"pages": pages, "export": edit, "newPage": new_page})
+    });
+    let rejected = [
+        specimen!("behind"),
+        specimen!("square"),
+        specimen!("beyond-page"),
+    ]
+    .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    json!({"cases": cases, "rejected": rejected})
 }
 
 fn labeled_shape_fixture(font: Vec<u8>, font_size: i32) -> Value {

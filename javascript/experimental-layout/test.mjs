@@ -2526,6 +2526,51 @@ test("first/even story links retain owner URLs after a body edit moves the next 
   }
 });
 
+test("floating box sheet, source protection, and repagination match native", async () => {
+  const input = kind => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-floating-textbox-${kind}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, kind] of ["normal", "short"].entries()) {
+      const opened = session.openSizedSectionPages(await input(kind));
+      const g = opened.geometry();
+      try {
+        const native = fixture.floatingBoxes.cases[i];
+        assert.equal(g.pageCount, native.pages.length);
+        assert.deepEqual(native.pages.map((_, p) => g.pageTextBoxes(p)), native.pages);
+        const [box] = g.pageTextBoxes(i);
+        assert.equal(box.floating, true);
+        assert.equal(g.hitTest(i, box.x + box.lines[0].label.x, box.top + box.lines[0].label.baseline), undefined);
+        const anchor = g.caretBox({ paragraph: 6, offset: 0 }, "downstream");
+        assert.equal(anchor.page, i);
+        assert.throws(() => opened.previewInsert(i, anchor.x, anchor.top, "!"), /floating text box anchor paragraphs are read-only/);
+        const prefix = g.caretBox({ paragraph: 0, offset: 1 }, "downstream");
+        const edit = opened.previewInsert(prefix.page, prefix.x, prefix.top, " Alpha".repeat(24));
+        assert.deepEqual([...edit], native.export);
+        const moved = session.openSizedSectionPages(edit);
+        const movedGeometry = moved.geometry();
+        try {
+          assert.equal(movedGeometry.caretBox({ paragraph: 6, offset: 0 }, "downstream").page, native.newPage);
+          assert.deepEqual(movedGeometry.pageTextBoxes(native.newPage), [box]);
+          assert.deepEqual(movedGeometry.pageTextBoxes(0), []);
+        } finally {
+          movedGeometry.free();
+          moved.free();
+        }
+      } finally {
+        g.free();
+        opened.free();
+      }
+    }
+    for (const [i, kind] of ["behind", "square", "beyond-page"].entries()) {
+      const bytes = await input(kind);
+      assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.floatingBoxes.rejected[i] });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("shape and inline text box geometry, non-body hits and neighboring previews match native", async () => {
   const input = kind => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-labeled-shape-${kind}.docx`, import.meta.url));

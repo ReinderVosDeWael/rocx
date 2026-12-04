@@ -383,6 +383,7 @@ export interface ExperimentalLayoutTextBoxPlacement {
   readonly top: number;
   readonly width: number;
   readonly height: number;
+  readonly floating: boolean;
   readonly lines: readonly {
     readonly label: ExperimentalLayoutObjectLabel;
     readonly rgb: readonly [number, number, number];

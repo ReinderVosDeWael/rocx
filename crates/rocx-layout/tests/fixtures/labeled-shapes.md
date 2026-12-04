@@ -26,7 +26,13 @@ inline boxes use vertically centered left-aligned lines. Both
 changes the second line to 11 pt red without moving neighboring body
 text. The 72 pt-wide original and the 18 pt-high `textbox-tiny`
 controls reject rather than wrapping or clipping away a line.
-Floating placement and wrapping remain guarded.
+The equivalent 84 × 44 pt floating controls use the declared
+(112, 28) pt page position. The nominal and shorter sheets put the
+anchor on sheets one and two respectively, matching controls with
+empty anchor paragraphs. A preceding text edit moves the box with
+its anchor but retains the page-relative coordinates and source
+markup. Square wrapping, behind-body paint and a box extending
+beyond the sheet reject.
 
 The separate [Writer-authored WPS witness](application-corpus/writer-text-boxes.fodt)
 does draw both inline and floating formatted text boxes. Its floating
@@ -43,4 +49,6 @@ evidence for adding a general WPS or floating-box layout profile.
 python3 -B crates/rocx-layout/tests/fixtures/generate_labeled_shapes.py
 python3 -B tools/validate_ooxml.py crates/rocx-layout/tests/fixtures/physical-labeled-shape-*.docx
 cargo test --locked -p rocx-layout --test labeled_shapes
+python3 -B crates/rocx-layout/tests/fixtures/generate_floating_text_boxes.py
+cargo test --locked -p rocx-layout --test floating_text_boxes
 ```

@@ -812,7 +812,7 @@ centered explicitly sized regular RGB label. Shape the label with the
 pinned static face. Reject text that does not fit inside the box's
 conservative interior. Paint fill and outline below the label, clipped
 to the declared extent. Keep labels out of body text, hit and caret
-geometry. Wrapped and floating text boxes remain guarded.
+geometry. Wrapped text boxes remain guarded.
 
 ### Formatted inline DrawingML text boxes (#56)
 
@@ -825,7 +825,19 @@ run, enlarged if necessary to contain actual glyph bounds. Reject an
 oversized line or stack instead of wrapping or shrinking. Clip paint
 to the box and keep the separate label glyphs out of source hits,
 selections and edits. Writer's WPS text boxes are a separate format;
-this profile does not admit WPS markup or floating placement.
+this profile does not admit WPS markup.
+
+### Foreground page-relative floating text box (#55, #56)
+
+Allow a single standalone locked-canvas text box in a drawing-only
+body paragraph. Accept nonnegative explicit page offsets, `wrapNone`,
+foreground paint, no cell layout, and an extent entirely within the
+sheet. Use the same text layout and clipping as the inline box. Leave
+the empty anchor paragraph in normal body flow and place the box on
+the anchor's sheet after pagination. Neither the box's label ink nor
+its bounds adds source offsets; body hits still use body geometry, and
+the anchor paragraph is read-only. Other floating objects, wrapping,
+multiple drawing stacking, and WPS remain guarded.
 
 ## Delivery order and exit tests
 

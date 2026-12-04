@@ -183,6 +183,7 @@ def check(args, target):
         check_math_fraction(session, target)
         check_column_charts(session, target)
         check_labeled_shapes(session, target)
+        check_floating_text_boxes(session, target)
         check_minimum_line_spacing(session, target)
         check_auto_line_spacing(target)
         check_inherited_spacing(target)
@@ -1579,6 +1580,51 @@ def check_picture_links(session, target):
         assert before.read(image["part_name"]) == g.image_bytes(image["part_name"])
     for name in ("mixed", "non-http"):
         check_sectioned_rejection(session, target, path.with_name(f"physical-hyperlink-picture-{name}.docx"))
+
+
+def check_floating_text_boxes(session, target):
+    from lxml import etree
+
+    folder = TESTS / "fixtures"
+    for page, kind in enumerate(("normal", "short")):
+        path = folder / f"physical-floating-textbox-{kind}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        g = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        assert [json.loads(g.page_text_boxes_json(i)) for i in range(g.page_count)] == [
+            p["textBoxes"] for p in native
+        ]
+        box, = native[page]["textBoxes"]
+        assert box["floating"] and (box["x"], box["top"]) == (112 * 64, 28 * 64)
+        anchor = g.caret_box(6, 0, downstream=True)
+        assert anchor.page == page
+        try:
+            opened.preview_insert(anchor.page, anchor.x, anchor.top, "!")
+        except ValueError as error:
+            assert "floating text box anchor paragraphs are read-only" in str(error)
+        else:
+            raise AssertionError("floating text box anchor accepted an edit")
+        first = g.caret_box(0, 1, downstream=True)
+        edited = opened.preview_insert(first.page, first.x, first.top, " Alpha" * 24)
+        assert edited == native_output(target, "next_page_sections", path, "--floating-repage")
+        if kind == "normal":
+            moved = session.open_sized_section_pages(edited).geometry
+            moved_anchor = moved.caret_box(6, 0, downstream=True)
+            assert moved_anchor.page > page
+            assert json.loads(moved.page_text_boxes_json(moved_anchor.page)) == [box]
+            assert json.loads(moved.page_text_boxes_json(page)) == []
+        with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(edited)) as b:
+            main = "word/document.xml"
+            assert a.namelist() == b.namelist()
+            assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [main]
+            anchor_tag = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}anchor"
+            nodes = [next(etree.fromstring(book.read(main)).iter(anchor_tag)) for book in (a, b)]
+            assert etree.tostring(nodes[0], method="c14n", exclusive=True) == etree.tostring(
+                nodes[1], method="c14n", exclusive=True
+            )
+    for kind in ("behind", "square", "beyond-page"):
+        check_sectioned_rejection(session, target, folder / f"physical-floating-textbox-{kind}.docx")
 
 
 def check_labeled_shapes(session, target):

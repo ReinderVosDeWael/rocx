@@ -394,9 +394,10 @@ impl PagePainter {
             {
                 return Err(invalid);
             }
+            let layer = if box_.floating { "floating" } else { "inline" };
             writeln!(
                 labeled_ink,
-                r#"<g data-inline-text-box="{index}" transform="translate({x} {top})">"#
+                r#"<g data-{layer}-text-box="{index}" transform="translate({x} {top})">"#
             )
             .unwrap();
             writeln!(labeled_ink, r#"<clipPath id="box-{index}-clip"><rect width="{width}" height="{height}"/></clipPath>"#).unwrap();

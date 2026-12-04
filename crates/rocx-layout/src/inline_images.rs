@@ -35,6 +35,15 @@ pub(crate) enum DrawingPaint {
     TextBox(TextBoxPlacement),
 }
 
+impl ImageInput {
+    pub(crate) fn floating_box(&self) -> Option<&TextBoxPlacement> {
+        match &self.paint {
+            DrawingPaint::TextBox(box_) if box_.floating => Some(box_),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) type PreparedImages<'a> = BTreeMap<usize, &'a ImageInput>;
 
 pub(crate) fn prepare<'a>(
@@ -56,7 +65,20 @@ pub(crate) fn prepare<'a>(
             .spec;
         let width = i64::from(page.width) - i64::from(page.left) - i64::from(page.right);
         let height = i64::from(page.height) - i64::from(page.top) - i64::from(page.bottom);
-        if image.width <= 0
+        if let Some(box_) = image.floating_box() {
+            if input.len() != 1 {
+                return Err(format!(
+                    "body block {block}: floating text box must be the only drawing"
+                ));
+            }
+            if i64::from(box_.x) + i64::from(box_.width) > i64::from(page.width)
+                || i64::from(box_.top) + i64::from(box_.height) > i64::from(page.height)
+            {
+                return Err(format!(
+                    "body block {block}: floating text box is outside the page"
+                ));
+            }
+        } else if image.width <= 0
             || image.height <= 0
             || i64::from(image.width) > width
             || i64::from(image.height) > height
@@ -153,6 +175,7 @@ pub(crate) struct PageImages {
     charts: Vec<Vec<ChartPlacement>>,
     labeled_shapes: Vec<Vec<LabeledShapePlacement>>,
     text_boxes: Vec<Vec<TextBoxPlacement>>,
+    pub(crate) floating_box_anchor: Option<usize>,
     assets: BTreeMap<Arc<str>, Media>,
 }
 
@@ -164,6 +187,11 @@ struct Media {
 }
 
 impl PageImages {
+    pub(crate) fn push_floating_box(&mut self, box_: &TextBoxPlacement) {
+        self.floating_box_anchor = Some(box_.body_index);
+        self.text_boxes.last_mut().unwrap().push(box_.clone());
+    }
+
     pub(crate) fn push_page(&mut self, positioned: &[PlacedImage], images: &PreparedImages<'_>) {
         let mut pictures = Vec::new();
         let mut ellipses = Vec::new();
@@ -301,7 +329,7 @@ impl PhysicalSnapshot {
         )
     }
 
-    /// Standalone inline DrawingML text boxes, separate from body hits.
+    /// Standalone DrawingML text boxes, separate from body hits.
     pub fn page_text_boxes(&self, index: usize) -> Option<&[TextBoxPlacement]> {
         self.rows.get(index)?;
         Some(self.images.text_boxes.get(index).map_or(&[], Vec::as_slice))

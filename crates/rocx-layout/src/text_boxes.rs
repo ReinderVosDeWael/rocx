@@ -13,7 +13,7 @@ pub struct TextBoxLabel {
     pub rgb: [u8; 3],
 }
 
-/// A read-only inline DrawingML text box in 1/64 pt.
+/// A read-only DrawingML text box in 1/64 pt.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TextBoxPlacement {
     pub body_index: usize,
@@ -21,6 +21,7 @@ pub struct TextBoxPlacement {
     pub top: i32,
     pub width: i32,
     pub height: i32,
+    pub floating: bool,
     pub lines: Vec<TextBoxLabel>,
 }
 
@@ -30,6 +31,7 @@ pub(crate) fn prepare(input: ResolvedTextBox, font: &[u8]) -> Result<ImageInput,
         width,
         height,
         lines,
+        position,
     } = input;
     if !(1..=1024 * 64).contains(&width) || !(1..=1024 * 64).contains(&height) {
         return Err("text box extent is outside the 1024 pt per-axis limit".into());
@@ -71,16 +73,18 @@ pub(crate) fn prepare(input: ResolvedTextBox, font: &[u8]) -> Result<ImageInput,
             rgb,
         })
         .collect();
+    let [x, top] = position.unwrap_or([0, 0]);
     Ok(ImageInput {
         body_index,
         width,
         height,
         paint: DrawingPaint::TextBox(TextBoxPlacement {
             body_index,
-            x: 0,
-            top: 0,
+            x,
+            top,
             width,
             height,
+            floating: position.is_some(),
             lines,
         }),
     })
