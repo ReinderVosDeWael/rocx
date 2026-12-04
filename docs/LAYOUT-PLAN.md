@@ -694,6 +694,12 @@ is a BMP derivative with an 8 MiB distinct-part budget per opening.
 Separate paint bytes from original package media and retain the same
 geometry, preview and hit policy. Other TIFF variants stay guarded.
 
+Direct `a:srcRect` cropping of a standalone picture accepts nonnegative
+integer insets below 100 percent and a nonempty source rectangle.
+Stretch only that rectangle to the declared viewport in both painters.
+Crop-only changes reuse placement and do not alter media or add text
+hits. Rotation, flips, and drawing transforms stay guarded.
+
 ### Standalone inline ellipse (#56)
 
 The [independent fixture](../crates/rocx-layout/tests/fixtures/inline-ellipse.md)

@@ -885,6 +885,33 @@ test("image paint uses the worker MIME rather than the package part suffix", asy
   assert.equal(image.attributes.href, `data:image/jpeg;base64,${bytes.toString("base64")}`);
 });
 
+test("cropped picture uses an inert viewport without changing its paint payload", async (t) => {
+  const { controls, requests, reply, emptyPage } = await setup(t);
+  controls.pictured.click();
+  const request = requests.at(-1);
+  const part = "word/media/image1.png";
+  const bytes = Buffer.of(137, 80, 78, 71);
+  reply({
+    type: "layout", id: request.id, revision: 1, source: "physical-inline-crop.docx", editable: false,
+    imageParts: new Map([[part, { mimeType: "image/png", bytes }]]),
+    pages: [{
+      ...emptyPage,
+      images: [{ body_index: 1, part_name: part, mime_type: "image/png", x: 64, top: 128,
+        width: 2560, height: 2176, crop: [50000, 50000, 0, 0] }],
+    }],
+  });
+  const [page] = controls.pages.children;
+  const viewport = page.children.find(({ tag }) => tag === "svg");
+  assert.deepEqual(viewport.attributes, {
+    "data-body-index": "1", "pointer-events": "none", overflow: "hidden",
+    x: "64", y: "128", width: "2560", height: "2176",
+    preserveAspectRatio: "none", viewBox: "50000 50000 50000 50000",
+  });
+  const [image] = viewport.children;
+  assert.equal(image.tag, "image");
+  assert.equal(image.attributes.href, `data:image/png;base64,${bytes.toString("base64")}`);
+});
+
 test("margin stories share outlines with body ink without sharing selection layers", async (t) => {
   const { controls, requests, reply, emptyPage } = await setup(t);
   controls.stories.click();

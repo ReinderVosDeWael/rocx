@@ -28,6 +28,8 @@ the renderer does not fetch media or derive geometry from the pixels.
 Missing embedded bytes report `MissingImage`.
 A guarded baseline TIFF paints through its BMP derivative without
 replacing the source package bytes.
+Direct source crops clip inside the declared picture viewport without
+changing the shared image resource.
 Standalone solid inline ellipses use layout's bounding rectangle and fill
 as separate vector ink, without an image resource.
 The painter uses layout's selected header and footer, including inherited

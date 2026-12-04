@@ -31,7 +31,8 @@ final-view format revisions, saved margin metadata and default-tab intervals.
 `34372d73` and `134f3fc9`, with locked page-number story caches
 and TIFF decode controls. The TIFF controls did not change admission.
 [#185](http://forgejo.home/reinder/rocx/pulls/185) adds guarded TIFF
-painting as a separate BMP derivative.
+painting as a separate BMP derivative, followed by the direct crop
+controls in [#186](http://forgejo.home/reinder/rocx/pulls/186).
 Hosted runs 1485, 1486, and 1488 for #179 ran out of disk space during
 runner checkout. Reopened the unchanged `b4431dbf..87531896` PR for fresh
 qualification. Runs 1505–1508 passed on the exact unchanged pair before integration.
@@ -409,11 +410,14 @@ strip once with padded bottom-up rows and use the same derivative in both
 painters. Original TIFF bytes, part identity, and package MIME stay
 available for inspection and preview export. Bound distinct derived bytes
 per opening and check decoded Firefox pixels against the TIFF witness.
-The next [direct crop controls](../crates/rocx-layout/tests/fixtures/inline-crop.md)
+The [direct crop controls](../crates/rocx-layout/tests/fixtures/inline-crop.md)
 isolate a lower-right quadrant and an empty source rectangle. Writer's
-PDF raster confirms the expected visible color. Keep admission closed
-until both painters clip to the declared extent without replacing media
-or adding body hits.
+PDF raster confirms the expected visible color. Both painters clip
+nonempty rectangles without changing the drawing extent. Native,
+installed Python, 94 native/Wasm cases, strict TypeScript and 61 demo
+tests passed. Firefox 161 matched 98 SVGs and decoded rasters and 84
+diagnostics across 42 fixtures. Require exact-pair hosted qualification
+before merging.
 
 ## Interactive working text (#98, landed)
 

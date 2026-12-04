@@ -1236,9 +1236,9 @@ test("inline picture paint preserves source media and does not invalidate placem
     const imageDocx = (name) => readFile(new URL(
       `../../crates/rocx-layout/tests/fixtures/physical-inline-${name}.docx`, import.meta.url));
     const controls = { jpeg: ["wrong-mime", "truncated"], gif: ["animated", "truncated", "wrong-mime"],
-      bmp: ["truncated", "wrong-mime"], tiff: ["truncated", "wrong-mime"] };
+      bmp: ["truncated", "wrong-mime"], tiff: ["truncated", "wrong-mime"], crop: ["empty"] };
     const images = [["first", "png"], ["second", "png-alternate"], ["jpeg", "jpeg"],
-      ["gif", "gif"], ["bmp", "bmp"], ["tiff", "tiff"]];
+      ["gif", "gif"], ["bmp", "bmp"], ["tiff", "tiff"], ["crop", "crop"]];
     for (const [index, [key, name]] of images.entries()) {
       for (const [i, suffix] of (controls[key] ?? []).entries()) {
         const invalid = await imageDocx(`${name}-${suffix}`);
@@ -1254,7 +1254,7 @@ test("inline picture paint preserves source media and does not invalidate placem
       assert.deepEqual(native.pages.map((_, page) => geometry.pageImages(page)), native.pages);
       const [image] = geometry.pageImages(1);
       assert.deepEqual([...geometry.imageBytes(image.part_name)], native.bytes);
-      assert.equal(image.mime_type, `image/${name.split("-")[0]}`);
+      assert.equal(image.mime_type, name === "crop" ? "image/bmp" : `image/${name.split("-")[0]}`);
       const [mime, paint] = geometry.imagePaint(image.part_name);
       assert.deepEqual([mime, [...paint]], native.paint);
       assert.equal(geometry.imagePaint("word/media/absent.png"), undefined);
@@ -1267,20 +1267,22 @@ test("inline picture paint preserves source media and does not invalidate placem
       assert.equal(geometry.hitTest(1, image.x + 10, image.top + 10), undefined);
       assert.throws(() => source.previewInsert(1, image.x + 10, image.top + 10, "!"), /no text at page point/);
     }
-    const [before, after, jpeg, gif, bmp, tiff] = snapshots;
+    const [before, after, jpeg, gif, bmp, tiff, crop] = snapshots;
     assert.equal(after.reuse.pageHits, 3);
     assert.equal(jpeg.reuse.pageHits, 3);
     assert.equal(gif.reuse.pageHits, 3);
     assert.equal(bmp.reuse.pageHits, 3);
     assert.equal(tiff.reuse.pageHits, 3);
+    assert.equal(crop.reuse.pageHits, 3);
+    assert.deepEqual(crop.pageImages(1), [{ ...bmp.pageImages(1)[0], crop: [50000, 50000, 0, 0] }]);
     assert.deepEqual(after.pageImages(1), before.pageImages(1));
     const caret = before.caretBox({ paragraph: 2, offset: 2 }, "downstream");
     assert.deepEqual([...opened[0].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images.export);
-    for (const [index, key] of [[2, "jpeg"], [3, "gif"], [4, "bmp"], [5, "tiff"]]) {
+    for (const [index, key] of [[2, "jpeg"], [3, "gif"], [4, "bmp"], [5, "tiff"], [6, "crop"]]) {
       const caret = snapshots[index].caretBox({ paragraph: 2, offset: 2 }, "downstream");
       assert.deepEqual([...opened[index].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images[`${key}Export`]);
     }
-    for (const [geometry, key] of [[gif, "gif"], [bmp, "bmp"], [tiff, "tiff"]]) {
+    for (const [geometry, key] of [[gif, "gif"], [bmp, "bmp"], [tiff, "tiff"], [crop, "crop"]]) {
       const svg = session.paintPageSvg(geometry, 1);
       assert.equal(svg, fixture.images[`${key}Svg`]);
       const [mime, bytes] = fixture.images[key].paint;

@@ -307,6 +307,17 @@ async function witness(name, geometry, page, metrics, svg) {
     check(color(255, 255, 255)(...sample(left + 1, top + 1)), "ellipse paints its bounding-box corner");
     equal(geometry.hitTest(page, ellipse.x + 10, ellipse.top + 10), undefined, "no body hit in ellipse");
     return name;
+  } else if (name === "inline-crop" && geometry.pageImages(page).length) {
+    const [cropped] = geometry.pageImages(page);
+    equal(cropped.crop, [50000, 50000, 0, 0], "authored source rectangle");
+    const expected = color(144, 48, 112);
+    for (const [x, y] of [[11, 12], [48, 12], [11, 42], [48, 42]]) {
+      check(expected(...sample(x, y)), "cropped source quadrant does not fill the drawing");
+    }
+    check(color(255, 255, 255)(...sample(9, 20)) && color(255, 255, 255)(...sample(51, 20)),
+      "crop ink escapes the declared extent");
+    equal(geometry.hitTest(page, cropped.x + 10, cropped.top + 10), undefined, "crop leaked a body hit");
+    return name;
   } else if ((name === "inline-bmp" || name === "inline-tiff") && geometry.pageImages(page).length) {
     const [bmp] = geometry.pageImages(page);
     equal(bmp.mime_type, name === "inline-tiff" ? "image/tiff" : "image/bmp", "embedded bitmap MIME");
@@ -464,7 +475,7 @@ window.rendererQualification = (async () => {
     weightPair.free();
     session.free();
   }
-  for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp", "inline-tiff",
+  for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp", "inline-tiff", "inline-crop",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
     "page-cache-stories-plain", "page-cache-stories-locked",

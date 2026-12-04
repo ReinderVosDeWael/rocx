@@ -1086,6 +1086,18 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let tiff_svg = rocx_render::PagePainter::default()
         .paint_page_svg(&session, tiff.geometry(), 1)
         .unwrap();
+    let crop_error = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-crop-empty.docx"
+    );
+    let crop_errors = [session.open_sized_section_pages(crop_error).err().unwrap()];
+    let crop = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-crop.docx"
+        ))
+        .unwrap();
+    let crop_svg = rocx_render::PagePainter::default()
+        .paint_page_svg(&session, crop.geometry(), 1)
+        .unwrap();
     let describe = |geometry: &PhysicalSnapshot| {
         let pages: Vec<_> = (0..geometry.rows.len())
             .map(|page| geometry.page_images(page).unwrap())
@@ -1114,7 +1126,8 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
         "jpeg": describe(jpeg.geometry()), "jpegErrors": jpeg_errors, "jpegExport": edit(&jpeg),
         "gif": describe(gif.geometry()), "gifErrors": gif_errors, "gifExport": edit(&gif), "gifSvg": gif_svg,
         "bmp": describe(bmp.geometry()), "bmpErrors": bmp_errors, "bmpExport": edit(&bmp), "bmpSvg": bmp_svg,
-        "tiff": describe(tiff.geometry()), "tiffErrors": tiff_errors, "tiffExport": edit(&tiff), "tiffSvg": tiff_svg})
+        "tiff": describe(tiff.geometry()), "tiffErrors": tiff_errors, "tiffExport": edit(&tiff), "tiffSvg": tiff_svg,
+        "crop": describe(crop.geometry()), "cropErrors": crop_errors, "cropExport": edit(&crop), "cropSvg": crop_svg})
 }
 
 fn ellipse_fixture(font: Vec<u8>, font_size: i32) -> Value {

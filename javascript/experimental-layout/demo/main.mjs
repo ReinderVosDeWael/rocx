@@ -279,9 +279,22 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
     root.append(labelInk);
   }
   if (page.tableRows.length) root.append(paintTableRows(page.tableRows, paintGlyph));
-  for (const { body_index, part_name, x, top, width, height } of page.images) {
+  for (const { body_index, part_name, x, top, width, height, crop } of page.images) {
     const href = imageUrls.get(part_name);
-    if (!href) throw new Error("missing PNG data for a placed image");
+    if (!href) throw new Error("missing paint data for a placed image");
+    if (crop) {
+      const [l, t, r, b] = crop;
+      const viewport = svg("svg", {
+        "data-body-index": body_index, "pointer-events": "none", overflow: "hidden",
+        x, y: top, width, height, preserveAspectRatio: "none",
+        viewBox: `${l} ${t} ${100000 - l - r} ${100000 - t - b}`,
+      });
+      viewport.append(svg("image", {
+        x: 0, y: 0, width: 100000, height: 100000, href, preserveAspectRatio: "none",
+      }));
+      root.append(viewport);
+      continue;
+    }
     root.append(svg("image", {
       "data-body-index": body_index, "pointer-events": "none",
       x, y: top, width, height, href, preserveAspectRatio: "none",

@@ -109,6 +109,10 @@ The [inline TIFF controls](../crates/rocx-layout/tests/fixtures/inline-tiff.md)
 preserve the original media under `image_bytes` (Rust/Python) and
 `imageBytes` (JavaScript), while `image_paint` (Rust/Python) and
 `imagePaint` (JavaScript) provide the browser-compatible payload.
+The [inline crop controls](../crates/rocx-layout/tests/fixtures/inline-crop.md)
+show the selected source quadrant without changing the drawing extent.
+Crop metadata is exposed by `page_images` (Rust), `page_images_json`
+(Python), and `pageImages` (JavaScript).
 The [standalone inline ellipse](../crates/rocx-layout/tests/fixtures/inline-ellipse.md)
 exposes bounds and fill through `page_ellipses` (Rust), `page_ellipses_json`
 (Python), and `pageEllipses` (JavaScript). The outlined catalog shapes

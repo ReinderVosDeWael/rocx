@@ -232,11 +232,12 @@ if (image) {
   const painted: ExperimentalLayoutImagePaint | undefined = physical.imagePaint(image.part_name);
   const paintMime: "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | undefined = painted?.[0];
   const mime: "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | "image/tiff" = image.mime_type;
+  const crop: readonly [number, number, number, number] | undefined = image.crop;
   // @ts-expect-error Image placement keys follow Rust, not camelCase.
   image.partName;
   // @ts-expect-error Image placements are read-only.
   image.width = 0;
-  void [body_index, x, top, width, height, png, media, paintMime, mime];
+  void [body_index, x, top, width, height, png, media, paintMime, mime, crop];
 }
 // @ts-expect-error The image placement array is read-only.
 images?.pop();

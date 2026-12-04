@@ -5,6 +5,7 @@
 //! Point bookmark layout coverage uses separate bookmark-link fixtures, not the overlapping catalog ranges.
 //! The standalone uncompressed BMP layout fixture does not qualify the catalog's picture transforms.
 //! The baseline TIFF layout fixture preserves package bytes separately from browser paint.
+//! Direct crop layout uses isolated source-rectangle controls, not the catalog's combined transforms.
 //! The solid textless ellipse layout fixture does not qualify the outlined shape gallery.
 //! Direct bold format-revision layout uses separate tracked/current-weight controls.
 //! Saved metadata fields and locked page fields in margin stories have dedicated layout controls.

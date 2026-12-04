@@ -12,11 +12,12 @@ raster contained 5,440 pixels exactly equal to the lower-right color
 and none equal to the other three quadrant colors. This is an import
 witness, not desktop Word placement or pagination evidence.
 
-The rocx sized sectioned opener still rejects both source rectangles.
-To qualify direct crop placement, keep the original image bytes and
-extent, keep the decoration outside body hits, and compare decoded pixels
-near each new bound in both painters. Negative margins, empty crops,
-transforms and floating placement are outside the initial crop profile.
+The sized sectioned opener accepts the nonempty crop. Its optional
+`crop` metadata on `page_images` (Rust), `page_images_json` (Python),
+and `pageImages` (JavaScript) uses `[left, top, right, bottom]` in
+1/1000 percent. Source bytes, declared extent, and body hits are unchanged.
+Empty rectangles, negative insets, other transforms and floating
+placement remain outside this profile.
 
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_inline_crop.py

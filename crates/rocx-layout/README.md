@@ -504,8 +504,11 @@ Distinct TIFF derivatives are limited to 8 MiB per opening.
 Pixel dimensions are limited to 1–4096 on each edge. Encoded media is
 limited to 8 MiB per part and 16 MiB total. Within each opening, distinct
 JPEG parts and distinct GIF parts have separate 32 Mi-pixel validation
-budgets. External, floating, cropped, transformed, or mixed text/image
-content remains outside this profile.
+budgets. Direct nonnegative integer source insets in `a:srcRect` may
+crop a standalone picture as long as the visible source rectangle is
+nonempty. The crop is paint-only and still fills the original extent.
+External, floating, rotated, flipped, or mixed text/image content
+remains outside this profile.
 
 A standalone locked-canvas ellipse with solid sRGB fill and matching
 declared, group and shape extents uses the same atomic placement. It has

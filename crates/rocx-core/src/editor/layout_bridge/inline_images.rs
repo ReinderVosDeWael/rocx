@@ -59,6 +59,8 @@ pub struct ResolvedBodyImage {
     pub bytes: Arc<[u8]>,
     /// Browser-compatible paint for the original TIFF part, if needed.
     pub paint_bmp: Option<Arc<[u8]>>,
+    /// Insets in [left, top, right, bottom] order, in 1/1000 percent.
+    pub crop: Option<[i32; 4]>,
 }
 
 /// A standalone solid ellipse, measured in 1/64 point.
@@ -71,7 +73,7 @@ pub struct ResolvedBodyEllipse {
 }
 
 enum DrawingSource<'a> {
-    Picture(&'a str),
+    Picture(&'a str, Option<[i32; 4]>),
     Ellipse(ellipse::MeasuredEllipse),
 }
 
@@ -225,7 +227,33 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
     leaf(picture_properties, "pic:cNvPicPr", &[])?;
 
     shape(fill, "pic:blipFill", &[], Children::Elements)?;
-    let [blip, stretch] = exact(fill)?;
+    let mut children = fill.elements();
+    let Some(blip) = children.next() else {
+        return Err("expected a:blip followed by optional a:srcRect and a:stretch".into());
+    };
+    let next = children.next();
+    let (crop, stretch) = if let Some(source) = next.filter(|node| node.name == "a:srcRect") {
+        leaf(source, "a:srcRect", &["l", "t", "r", "b"])?;
+        let edge = |name| {
+            source
+                .get(name)
+                .unwrap_or("0")
+                .parse::<i32>()
+                .ok()
+                .filter(|value| (0..100_000).contains(value))
+                .ok_or("picture crop requires nonnegative integer insets below 100 percent")
+        };
+        let crop = [edge("l")?, edge("t")?, edge("r")?, edge("b")?];
+        if crop[0] + crop[2] >= 100_000 || crop[1] + crop[3] >= 100_000 {
+            return Err("picture crop requires a nonempty source rectangle".into());
+        }
+        (Some(crop), children.next())
+    } else {
+        (None, next)
+    };
+    let (Some(stretch), None) = (stretch, children.next()) else {
+        return Err("expected a:blip followed by optional a:srcRect and a:stretch".into());
+    };
     leaf(blip, "a:blip", &["r:embed"])?;
     let relationship_id = blip
         .get("r:embed")
@@ -259,23 +287,25 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
         width_emu,
         height_emu,
         doc_properties,
-        source: DrawingSource::Picture(relationship_id),
+        source: DrawingSource::Picture(relationship_id, crop),
     })
 }
 
 impl GuardedDrawing<'_> {
     fn verify_typed(&self, doc: &ImportedDocument) -> Check<()> {
-        let (kind, relationship, geometry, diagnostic) = match &self.source {
-            DrawingSource::Picture(id) => (
+        let (kind, relationship, geometry, crop, diagnostic) = match &self.source {
+            DrawingSource::Picture(id, crop) => (
                 "image",
                 Some(*id),
                 None,
+                *crop,
                 "raw and typed inline image projections differ",
             ),
             DrawingSource::Ellipse(_) => (
                 "shape",
                 None,
                 Some("ellipse"),
+                None,
                 "raw and typed inline ellipse projections differ",
             ),
         };
@@ -307,7 +337,7 @@ impl GuardedDrawing<'_> {
             || drawing.description.as_deref() != self.doc_properties.get("descr")
             || drawing.geometry.as_deref() != geometry
             || drawing.shape_text.is_some()
-            || drawing.crop.is_some()
+            || drawing.crop != crop
             || drawing.rotation.is_some()
             || drawing.flip_horizontal.is_some()
             || drawing.flip_vertical.is_some()
@@ -405,7 +435,7 @@ pub(super) fn resolve(
                     .at(format!("body block {}", image.body_index))
             };
             image.verify_typed(doc).map_err(error)?;
-            let DrawingSource::Picture(id) = image.source else {
+            let DrawingSource::Picture(id, crop) = image.source else {
                 let DrawingSource::Ellipse(measured) = image.source else { unreachable!() };
                 let [_, r, g, b] = measured.rgb.to_be_bytes();
                 ellipses.push(ResolvedBodyEllipse {
@@ -467,6 +497,7 @@ pub(super) fn resolve(
                 format,
                 bytes,
                 paint_bmp,
+                crop,
             }))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -635,8 +666,8 @@ mod tests {
             ),
             (
                 "<a:stretch>",
-                "<a:srcRect l=\"1\"/><a:stretch>",
-                "children in pic:blipFill",
+                "<a:srcRect l=\"50000\" r=\"50000\"/><a:stretch>",
+                "requires a nonempty source rectangle",
             ),
             ("<a:xfrm>", "<a:xfrm rot=\"1\">", "a:xfrm attribute"),
             (

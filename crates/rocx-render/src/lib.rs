@@ -523,11 +523,27 @@ fn write_images<'a>(
                 *entry.insert(next_id)
             }
         };
-        writeln!(
-            placed,
-            r##"<use href="#m{id}" transform="translate({x} {y}) scale({w} {h})"/>"##
-        )
-        .unwrap();
+        if let Some([l, t, r, b]) = image.crop {
+            if [l, t, r, b]
+                .into_iter()
+                .any(|inset| !(0..100_000).contains(&inset))
+                || l + r >= 100_000
+                || t + b >= 100_000
+            {
+                return Err(invalid);
+            }
+            let (cw, ch) = (100_000 - l - r, 100_000 - t - b);
+            writeln!(
+                placed,
+                r##"<svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="{l} {t} {cw} {ch}" preserveAspectRatio="none" overflow="hidden"><use href="#m{id}" transform="scale(100000)"/></svg>"##
+            ).unwrap();
+        } else {
+            writeln!(
+                placed,
+                r##"<use href="#m{id}" transform="translate({x} {y}) scale({w} {h})"/>"##
+            )
+            .unwrap();
+        }
     }
     Ok(placed)
 }
@@ -686,6 +702,7 @@ mod tests {
             body_index: 1,
             part_name: Arc::from("word/media/image1.png"),
             mime_type: "image/png",
+            crop: None,
             x: 1,
             top: 2,
             width: 3,

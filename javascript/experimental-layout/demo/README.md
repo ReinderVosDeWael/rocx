@@ -467,7 +467,10 @@ documents clears the destination controls. External link targets remain
 inert and are not sent to the demo's view.
 `pageImages(index)` (`page_images` in Rust; `page_images_json` in Python)
 returns `{ body_index, part_name, mime_type, x, top, width, height }` in
-page-local 1/64 pt. `imageBytes(part_name)` (`image_bytes` in Rust and
+page-local 1/64 pt. A direct crop also reports `[left, top, right, bottom]`
+in `crop`, in 1/1000 percent. The reference painter clips inside the
+declared viewport; the crop creates no hit region.
+`imageBytes(part_name)` (`image_bytes` in Rust and
 Python) looks up original embedded media; JavaScript and Python receive
 copies. `imagePng(part_name)` (`image_png` in Rust and Python) still returns
 bytes only for PNGs. The worker uses `imagePaint` (`image_paint` in Rust

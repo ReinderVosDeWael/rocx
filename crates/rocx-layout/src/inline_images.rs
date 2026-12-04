@@ -19,6 +19,7 @@ pub(crate) enum DrawingPaint {
         format: ImageFormat,
         bytes: Arc<[u8]>,
         paint_bmp: Option<Arc<[u8]>>,
+        crop: Option<[i32; 4]>,
     },
     Ellipse {
         rgb: [u8; 3],
@@ -63,6 +64,7 @@ pub(crate) fn prepare<'a>(
             format,
             bytes: payload,
             paint_bmp,
+            ..
         } = &image.paint
         else {
             continue;
@@ -95,6 +97,9 @@ pub struct ImagePlacement {
     pub part_name: Arc<str>,
     /// Canonical package media type after validation.
     pub mime_type: &'static str,
+    /// Insets in [left, top, right, bottom] order, in 1/1000 percent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crop: Option<[i32; 4]>,
     pub x: i32,
     pub top: i32,
     pub width: i32,
@@ -151,6 +156,7 @@ impl PageImages {
                     format,
                     bytes,
                     paint_bmp,
+                    crop,
                 } => {
                     if !self.assets.contains_key(part_name) {
                         self.assets.insert(
@@ -166,6 +172,7 @@ impl PageImages {
                         body_index,
                         part_name: Arc::clone(part_name),
                         mime_type: format.mime_type(),
+                        crop: *crop,
                         x,
                         top,
                         width,
@@ -266,6 +273,7 @@ mod tests {
                 format: ImageFormat::Png,
                 bytes: Arc::from([1]),
                 paint_bmp: None,
+                crop: None,
             },
         }];
         let layout = |engine: &mut LayoutSession, images: &[ImageInput]| {

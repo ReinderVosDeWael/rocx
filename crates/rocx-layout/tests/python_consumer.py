@@ -1209,8 +1209,9 @@ def check_inline_images(session, target):
         "gif": ("animated", "truncated", "wrong-mime"),
         "bmp": ("truncated", "wrong-mime"),
         "tiff": ("truncated", "wrong-mime"),
+        "crop": ("empty",),
     }
-    for name in ("png", "png-alternate", "jpeg", "gif", "bmp", "tiff"):
+    for name in ("png", "png-alternate", "jpeg", "gif", "bmp", "tiff", "crop"):
         for suffix in controls.get(name, ()):
             invalid = TESTS / "fixtures" / f"physical-inline-{name}-{suffix}.docx"
             expected = json.loads(native_output(target, "next_page_sections", invalid, "--diagnostic"))
@@ -1225,7 +1226,8 @@ def check_inline_images(session, target):
             assert json.loads(snapshot.page_images_json(page)) == output["images"]
             assert json.loads(snapshot.page_json(page)) == output["rows"]
         image, = native[1]["images"]
-        assert image["mime_type"] == f"image/{name.split('-')[0]}"
+        assert image["mime_type"] == ("image/bmp" if name == "crop" else f"image/{name.split('-')[0]}")
+        assert image.get("crop") == ([50000, 50000, 0, 0] if name == "crop" else None)
         assert snapshot.page_images_json(3) is None
         assert snapshot.image_png("word/media/absent.png") is None
         assert snapshot.image_bytes("word/media/absent.png") is None
