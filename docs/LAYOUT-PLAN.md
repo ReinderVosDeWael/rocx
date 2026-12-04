@@ -385,6 +385,13 @@ counter when a parent advances without retaining its old branch's
 ancestor context. A skipped ancestor still rejects. Positive
 custom restart levels are not part of this profile.
 
+An unformatted single literal bullet with no level indent can use
+the relationship-selected default tab on its first body row; its
+continuations remain flush with the margin. Validated reciprocal
+owner, shared concrete instance and alias may select that level.
+A positive start override has no effect on a literal bullet. Keep
+conflicting body indents and tab stops guarded.
+
 For [#111](https://github.com/ReinderVosDeWael/rocx/issues/111), add direct
 `keepNext` links. A chain includes the paragraph after the last link and
 ends before an explicit `pageBreakBefore` or a section boundary. When the

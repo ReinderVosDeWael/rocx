@@ -212,6 +212,7 @@ def check(args, target):
         check_numbering_replacement(session, target)
         check_mixed_list_labels(session, target)
         check_numbering_restart(session, target)
+        check_catalog_bullets(session, target)
         check_application_corpus(session, target)
         check_writer_inherited_fonts(target)
         check_direct_fonts(target)
@@ -3118,6 +3119,32 @@ def check_deep_decimal_lists(target):
 
 def check_numbering_alias(_session, target):
     check_deep_decimal_lists(target)
+
+
+def check_catalog_bullets(session, target):
+    folder = TESTS / "fixtures"
+    for suffix, tab in (("bullets", 36), ("bullets-tab-480", 24)):
+        path = folder / f"physical-catalog-numbering-{suffix}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        geometry = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        pages = [json.loads(geometry.page_list_labels_json(i)) for i in range(geometry.page_count)]
+        assert pages == [page["labels"] for page in native]
+        assert [label["text"] for page in pages for label in page] == ["•"] * 3
+        for page, labels in enumerate(pages):
+            for label in labels:
+                caret = geometry.caret_box(label["paragraph"], 0, downstream=True)
+                assert (label["x"], caret.x) == (10 * 64, (10 + tab) * 64)
+                assert geometry.hit_test(page, label["x"], caret.top) is None
+        caret = geometry.caret_box(1, 5, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--catalog-bullet-edit")
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
+    for suffix in ("deep", "replacement"):
+        check_sectioned_rejection(session, target, folder / f"physical-catalog-numbering-{suffix}.docx")
 
 
 def check_numbering_restart(session, target):

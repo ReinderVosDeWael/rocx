@@ -1507,6 +1507,11 @@ The fresh installed Python replay passed. The restart slice also
 passed native, 114 native/Wasm cases, strict TypeScript and Clippy,
 62 demo tests, and 252 Firefox SVG/raster comparisons and 198
 diagnostics across 99 fixtures.
+The [catalog numbering projections](../crates/rocx-layout/tests/fixtures/catalog-numbering.md)
+retain the exact numbering part and selected direct references.
+The bullet owner, shared instance and style alias can use the
+first-row-only default tab. The exact nine-level combination and
+style-owned replacement still reject, so #49 remains open.
 
 ## Active interface milestone: local MCP server (#52)
 

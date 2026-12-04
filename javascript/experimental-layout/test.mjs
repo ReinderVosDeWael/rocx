@@ -2753,6 +2753,55 @@ test("nine-level decimal lists and a numbering style alias preserve body pages",
   }
 });
 
+test("catalog bullet aliases use the first-row default tab without shifting continuations", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-catalog-numbering-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, mode] of ["bullets", "bullets-tab-480"].entries()) {
+      const opened = session.openSizedSectionPages(await input(mode));
+      const geometry = opened.geometry();
+      try {
+        const native = fixture.catalogBullets.cases[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        const seen = [];
+        for (const [page, expected] of native.labels.entries()) {
+          const actual = geometry.pageListLabels(page);
+          assert.deepEqual(actual, expected.map(({ glyphs, ...label }) => ({
+            ...label,
+            glyphs: glyphs.map(({ font_size, font_slot, ...g }) => ({
+              ...g, fontSize: font_size, fontSlot: font_slot,
+            })),
+          })));
+          for (const label of actual) {
+            assert.equal(label.text, "•");
+            seen.push(label.paragraph);
+            const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+            assert.deepEqual([label.x, caret.x], [640, (i === 0 ? 46 : 34) * 64]);
+            assert.equal(geometry.hitTest(page, label.x, caret.top), undefined);
+          }
+          const { rows } = geometry.page(page);
+          for (let r = 0; r < rows.length; r += 6) {
+            if (rows[r + 1] > 0) assert.equal(rows[r + 2], 640);
+          }
+        }
+        assert.deepEqual(seen, [0, 1, 2]);
+        const caret = geometry.caretBox({ paragraph: 1, offset: 5 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    for (const [i, mode] of ["deep", "replacement"].entries()) {
+      const bytes = await input(mode);
+      assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.catalogBullets.rejected[i] });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("explicit never-restart preserves nested counters without source offsets", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-numbering-restart-${mode}.docx`, import.meta.url));

@@ -68,3 +68,22 @@ fn check_bullet_tab(source: &[u8], tab_pt: i32) {
         3
     );
 }
+
+#[test]
+fn catalog_multi_override_and_style_owned_replacement_projections_stay_guarded() {
+    let mut session =
+        LayoutSession::new(include_bytes!("fonts/DejaVuSans-subset.ttf").to_vec(), 768).unwrap();
+    for (bytes, reason) in [
+        (
+            include_bytes!("fixtures/physical-catalog-numbering-deep.docx").as_slice(),
+            "expected at most one concrete override",
+        ),
+        (
+            include_bytes!("fixtures/physical-catalog-numbering-replacement.docx").as_slice(),
+            "style-owned numbering instance must have one owner and no overrides",
+        ),
+    ] {
+        let error = session.open_sized_section_pages(bytes).err().unwrap();
+        assert!(error.contains(reason), "{error}");
+    }
+}

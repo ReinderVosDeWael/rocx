@@ -440,6 +440,7 @@ fn main() {
     let numbering_replacements = numbering_replacement_fixture(font.clone(), font_size);
     let mixed_lists = mixed_list_fixture(font.clone(), font_size);
     let numbering_restart = numbering_restart_fixture(font.clone(), font_size);
+    let catalog_bullets = catalog_bullet_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-widow-control.docx"
@@ -667,6 +668,7 @@ fn main() {
             "numberingReplacements": numbering_replacements,
             "mixedLists": mixed_lists,
             "numberingRestart": numbering_restart,
+            "catalogBullets": catalog_bullets,
         }),
         json!({
             "writerCorpus": writer_corpus,
@@ -1327,6 +1329,25 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "export": edit(doc)
         })).collect::<Vec<_>>(), "linkedPictureErrors": linked_picture_errors,
     })
+}
+
+fn catalog_bullet_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! specimen {
+        ($case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-catalog-numbering-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let cases = [specimen!("bullets"), specimen!("bullets-tab-480")]
+        .map(|bytes| list_fixture_at(&mut session, bytes, 1));
+    let rejected = [specimen!("deep"), specimen!("replacement")]
+        .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    json!({"cases": cases, "rejected": rejected})
 }
 
 fn numbering_restart_fixture(font: Vec<u8>, font_size: i32) -> Value {
@@ -2350,6 +2371,10 @@ fn bullet_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
 }
 
 fn list_fixture(session: &mut LayoutSession, input: &[u8]) -> Value {
+    list_fixture_at(session, input, 3)
+}
+
+fn list_fixture_at(session: &mut LayoutSession, input: &[u8], paragraph: usize) -> Value {
     let source = session.open_sized_section_pages(input).unwrap();
     let geometry = source.geometry();
     let labels: Vec<_> = (0..geometry.rows.len())
@@ -2358,7 +2383,7 @@ fn list_fixture(session: &mut LayoutSession, input: &[u8]) -> Value {
     let caret = geometry
         .caret_box(
             TextPoint {
-                paragraph: 3,
+                paragraph,
                 offset: 5,
             },
             Affinity::Downstream,

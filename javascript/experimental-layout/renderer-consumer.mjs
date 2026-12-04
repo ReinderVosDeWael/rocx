@@ -492,6 +492,13 @@ async function witness(name, geometry, page, metrics, svg) {
       }
     }
     check(continuations > 0, "fixture never wrapped a list item");
+  } else if (name === "catalog-numbering-bullets") {
+    for (const label of geometry.pageListLabels(page)) {
+      const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+      equal([label.text, pt(label.x), pt(caret.x)], ["•", 10, 46], "catalog default bullet");
+      inertInk(geometry, page, image, [10, pt(caret.top), 46, pt(caret.bottom)], dark,
+        "catalog bullet gutter");
+    }
   } else if (["numbering-alias-override", "numbering-level-replacement-start",
     "mixed-list-labels-legal", "numbering-restart-never"].includes(name)) {
     const expected = new Map({
@@ -753,6 +760,7 @@ window.rendererQualification = (async () => {
     "numbering-level-replacement-start",
     "mixed-list-labels-legal",
     "numbering-restart-never",
+    "catalog-numbering-bullets",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",
