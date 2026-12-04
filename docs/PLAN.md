@@ -1612,9 +1612,16 @@ strict TypeScript and Clippy, and 313 Firefox SVG/raster pairs across
 112 fixtures. The covered cell labels stay out of body hits, and a
 shared body/table numbering ID still rejects.
 The [default margin story slice](../crates/rocx-layout/tests/fixtures/numbered-margin-story.md)
-passed native and schema checks; cross-host qualification is running
-in `/tmp/opencode/rocx-story-numbering.ZiHdF7sG`. It tests inherited
-story repetition without sharing counters with the body.
+passed native and installed Python, 125 native/Wasm checks, 62 demo
+tests, strict TypeScript and Clippy, and 316 Firefox SVG/raster
+pairs across 113 fixtures. It tests inherited story repetition
+without sharing counters with the body.
+Review #49 acceptance after these fixes reach `main`: check all
+nine catalog levels and the exact linked/replacement examples,
+across-page restarts and independent counters, and the table and
+margin fixtures' inert label paint and exact neighboring edits.
+Record host parity separately from Word fidelity. Do not count
+these isolated documents as full-catalog admissions for #57.
 
 ## Active interface milestone: local MCP server (#52)
 
