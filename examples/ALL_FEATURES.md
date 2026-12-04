@@ -92,6 +92,8 @@ placement. The demo does not follow it. Rust `page_links()`, Python
 `page_links_json()`, and JavaScript `pageLinks()` expose link regions. The
 [hard-break controls](../crates/rocx-layout/tests/fixtures/hyperlink-breaks.md)
 separately qualify one standalone ordinary break in a direct external link.
+The [linked-tab controls](../crates/rocx-layout/tests/fixtures/hyperlink-tabs.md)
+isolate a standalone tab and explicit left stop through the same APIs.
 The direct bookmark fixture exposes a Unicode-scalar range spanning sheets
 with no change to glyphs or caret hits. Rust, Python, and JavaScript check a
 read-only bookmark paragraph and preserve its markers when exporting an edit

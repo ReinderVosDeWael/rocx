@@ -1275,10 +1275,39 @@ fn hyperlink_fixture(font: Vec<u8>, font_size: i32) -> Value {
         ))
         .err()
         .unwrap();
+    session.clear_caches();
+    let tab = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-hyperlink-tab-left.docx"
+        ))
+        .unwrap();
+    let tab_caret = tab
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let tab_errors = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-hyperlink-tab-unset.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-hyperlink-tab-right.docx"
+        )
+        .as_slice(),
+    ]
+    .map(|input| session.open_sized_section_pages(input).err().unwrap());
     json!({
         "first": describe(first.geometry()), "alternate": describe(alternate.geometry()), "export": export,
         "line": describe(line.geometry()), "rejected": rejected,
         "lineExport": line.preview_insert(line_caret.page, line_caret.x, line_caret.top, "!").unwrap(),
+        "tab": describe(tab.geometry()), "tabErrors": tab_errors,
+        "tabExport": tab.preview_insert(tab_caret.page, tab_caret.x, tab_caret.top, "!").unwrap(),
     })
 }
 

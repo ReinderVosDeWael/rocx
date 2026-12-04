@@ -788,7 +788,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     || style.first_line != 0
                     || !spans.is_empty()
                     || !underline_spans.is_empty()
-                    || !guarded.is_empty()
+                    || guarded.first().is_some_and(|link| guarded.len() != 1 || !link.has_tab)
                     || doc
                         .paragraph_numbering(&paragraph.anchor)
                         .map_err(|e| contextualize(e.to_string()))?
@@ -1620,7 +1620,7 @@ fn project_body_runs(
                         ImportedInline::Break(BreakType::Line | BreakType::TextWrapping) => {
                             text.push('\n');
                         }
-                        ImportedInline::Tab if policy.allow_tabs && !linked => text.push('\t'),
+                        ImportedInline::Tab if policy.allow_tabs => text.push('\t'),
                         _ => return Err(format!("run {index}: unsupported run content")),
                     }
                 }

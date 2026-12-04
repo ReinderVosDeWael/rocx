@@ -45,9 +45,11 @@ controls [#192](http://forgejo.home/reinder/rocx/pulls/192) landed at `6d045955`
 [#193](http://forgejo.home/reinder/rocx/pulls/193) and
 [#194](http://forgejo.home/reinder/rocx/pulls/194) landed at `ea00a966`
 and `609ee202`, adding guarded comment range/story metadata and rotation
-controls. [#195](http://forgejo.home/reinder/rocx/pulls/195) adds square
-right-angle paint and [#196](http://forgejo.home/reinder/rocx/pulls/196)
-adds the hyperlink hard-break controls.
+controls. Square right-angle paint [#195](http://forgejo.home/reinder/rocx/pulls/195)
+and hard-break controls [#196](http://forgejo.home/reinder/rocx/pulls/196)
+landed at `087d7ef5` and `b8d947b9`. [#197](http://forgejo.home/reinder/rocx/pulls/197)
+projects an ordinary linked hard break. [#198](http://forgejo.home/reinder/rocx/pulls/198)
+adds opt-in Firefox forced-collection evidence.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
@@ -144,6 +146,12 @@ placement, rejection, and exact neighboring preview bytes. All 98
 native/Wasm cases and 61 demo checks passed; Firefox 161 matched 144
 SVGs and decoded rasters and 120 diagnostics across 60 fixtures. Linked
 page breaks and breaks embedded in a text run remain guarded.
+The [linked-tab controls](../crates/rocx-layout/tests/fixtures/hyperlink-tabs.md)
+isolate one explicit left stop. Layout matches plain body placement and
+caret stops, keeps one region across the tab advance, and rejects
+missing and non-left stops. Native, installed Python, 99 native/Wasm
+cases, strict TypeScript and 61 demo checks passed. Firefox matched
+146 SVGs and decoded rasters and 124 diagnostics across 62 fixtures.
 For the first cross-paragraph slice, preserve the existing start paragraph
 and scalar fields and expose a distinct end paragraph only when needed.
 Keep ranges within consecutive ordinary paragraphs in one section.

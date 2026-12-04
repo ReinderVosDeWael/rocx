@@ -1344,6 +1344,35 @@ test("an ordinary break inside a link preserves native line regions and preview 
   }
 });
 
+test("an explicit left tab inside a link preserves the source range and preview bytes", async () => {
+  const file = name => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-hyperlink-tab-${name}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openSizedSectionPages(await file("left"));
+  const g = opened.geometry();
+  try {
+    const ref = fixture.hyperlinks.tab;
+    checkPhysical(g, ref.snapshot, 1);
+    assert.deepEqual(ref.pages.map((_, page) => g.pageLinks(page)), ref.pages);
+    const [range] = ref.pages.flat();
+    assert.deepEqual([range.start, range.end], [3, 6]);
+    const a = g.caretBox({ paragraph: 0, offset: 4 }, "downstream");
+    const b = g.caretBox({ paragraph: 0, offset: 5 }, "downstream");
+    assert.ok(range.rect.left < a.x && a.x < b.x && b.x < range.rect.right);
+    assert.throws(() => opened.previewInsert(a.page, a.x, a.top, "!"), /read-only/);
+    const neighbor = g.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+    assert.deepEqual([...opened.previewInsert(neighbor.page, neighbor.x, neighbor.top, "!")], fixture.hyperlinks.tabExport);
+    for (const [i, name] of ["unset", "right"].entries()) {
+      const invalid = await file(name);
+      assert.throws(() => session.openSizedSectionPages(invalid), { message: fixture.hyperlinks.tabErrors[i] });
+    }
+  } finally {
+    g.free();
+    opened.free();
+    session.free();
+  }
+});
+
 test("wrapped hyperlinks retain scalar regions across target-only revisions", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

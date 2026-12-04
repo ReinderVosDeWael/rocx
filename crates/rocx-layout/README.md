@@ -452,8 +452,10 @@ colors and color changes inside one shaped cluster are rejected.
 Direct sectioned body hyperlinks can display eligible text using an
 external HTTP(S) relationship in the document package. The engine
 does not follow or fetch links. An ordinary standalone line break can
-separate two nonempty text segments in a direct external link. Read the
-line-local regions with Rust `page_links()`, Python `page_links_json()`,
+separate two nonempty text segments in a direct external link. A
+standalone tab can instead use one explicit left stop in an otherwise
+ordinary paragraph. Read the line-local regions with Rust
+`page_links()`, Python `page_links_json()`,
 or JavaScript `pageLinks()`; each retains the entire link's scalar range.
 A linked paragraph is selectable but read-only in this profile;
 ordinary paragraphs use the existing edit previews.

@@ -480,8 +480,11 @@ layout. Link target changes should not invalidate positioning.
 Allow one ordinary standalone line-break run between two nonempty
 segments of a direct external link. Its scalar is the same newline as
 the unlinked control. Each visual region retains the same full source
-range. Page breaks, tabs, drawings, and owner-local story links stay
-outside this slice.
+range. Alternatively a single standalone tab in the direct external
+link may use one explicit left stop in an otherwise ordinary paragraph.
+Retain the advance and both caret stops of the unlinked control, with
+one contiguous link region. Linked page breaks, default and aligned
+tabs, drawings, and owner-local story links stay outside this slice.
 
 For [#51](http://forgejo.home/reinder/rocx/issues/51), allow direct,
 same-paragraph bookmark pairs in the sectioned

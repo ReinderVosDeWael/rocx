@@ -8,7 +8,7 @@ The direct nine-level decimal layout controls are separate from the authored
 mixed-format and style-linked lists.
 Point, overlapping and guarded cross-paragraph bookmarks have dedicated controls.
 Crossing paragraph-local comment anchors have separate read-only story controls.
-A direct external link's standalone line break has a separate layout control.
+Direct external links have separate layout controls for a standalone line break or explicit left tab.
 Square right-angle rotations have separate layout controls; the combined catalog image is not qualified for layout.
 Standalone uncompressed BMP layout coverage does not include the transformed
 pictures authored here.

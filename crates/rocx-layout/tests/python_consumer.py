@@ -1299,6 +1299,32 @@ def check_direct_hyperlinks(session, target):
             assert re.findall(tag, before.read("word/document.xml")) == re.findall(tag, after.read("word/document.xml"))
     check_sectioned_rejection(session, target, TESTS / "fixtures/physical-hyperlink-break-page.docx")
 
+    path = TESTS / "fixtures" / "physical-hyperlink-tab-left.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    g = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    for page, output in enumerate(native):
+        assert json.loads(g.page_links_json(page)) == output["links"]
+        assert json.loads(g.page_json(page)) == output["rows"]
+    region, = native[0]["links"]
+    assert (region["start"], region["end"]) == (3, 6)
+    a, b = (g.caret_box(0, offset, downstream=True) for offset in (4, 5))
+    assert region["rect"]["left"] < a.x < b.x < region["rect"]["right"]
+    assert "read-only" in expect_value_error(opened.preview_insert, a.page, a.x, a.top, "!")
+    caret = g.caret_box(1, 2, downstream=True)
+    preview = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert preview == native_output(target, "next_page_sections", path, "--link-edit")
+    assert Document(BytesIO(preview)).paragraphs[0].hyperlinks[0].text == "A\tB"
+    with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(preview)) as after:
+        assert set(before.namelist()) == set(after.namelist())
+        main = "word/document.xml"
+        assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {main}
+        tag = rb"<w:hyperlink\b[^>]*>.*?</w:hyperlink>"
+        assert re.findall(tag, before.read(main)) == re.findall(tag, after.read(main))
+    for kind in ("unset", "right"):
+        check_sectioned_rejection(session, target, path.with_name(f"physical-hyperlink-tab-{kind}.docx"))
+
 
 def check_inline_images(session, target):
     from docx import Document

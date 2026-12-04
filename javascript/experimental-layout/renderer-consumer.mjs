@@ -433,6 +433,7 @@ window.rendererQualification = (async () => {
   const unmarkedBookmarkInk = [];
   const unmarkedCrossBookmarkInk = [];
   const plainLinkBreakInk = [];
+  const plainLinkTabInk = [];
   const unmarkedCommentInk = [];
   try {
     for (const ref of reports) {
@@ -493,6 +494,14 @@ window.rendererQualification = (async () => {
             if (name === "bookmarks-plain") unmarkedBookmarkInk[page] = svg;
             if (name === "cross-bookmarks-plain") unmarkedCrossBookmarkInk[page] = svg;
             if (name === "hyperlink-break-plain") plainLinkBreakInk[page] = svg;
+            if (name === "hyperlink-tab-plain") plainLinkTabInk[page] = svg;
+            if (name === "hyperlink-tab-left") {
+              equal(svg, plainLinkTabInk[page], "linked left tab preserves the plain page ink");
+              if (page === 0) {
+                const [region] = geometry.pageLinks(page);
+                equal([region.start, region.end], [3, 6], "left tab remains inside the source range");
+              }
+            }
             if (name === "hyperlink-break-line") {
               equal(svg, plainLinkBreakInk[page], "linked hard break preserves the plain page ink");
               const links = geometry.pageLinks(page);

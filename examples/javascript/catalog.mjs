@@ -12,7 +12,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // mixed-format and style-linked lists.
 // Bookmark fixtures qualify points, overlaps and guarded cross-paragraph ranges.
 // Comment layout controls separately cover crossing paragraph-local read-only stories.
-// A direct external link's standalone line break has a separate layout control.
+// Direct external links have separate layout controls for a standalone line break or explicit left tab.
 // Square right-angle rotation controls do not qualify the combined catalog image.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.
 // The baseline TIFF fixture preserves source media separately from browser paint.

@@ -21,6 +21,7 @@ const HYPERLINK_TYPE: &str =
 pub struct ResolvedBodyHyperlink {
     pub inline_index: usize,
     pub run_count: usize,
+    pub has_tab: bool,
     pub target: ResolvedHyperlinkTarget,
 }
 
@@ -56,23 +57,28 @@ pub(super) fn verify_shape(link: &Node) -> Check {
     if link.elements().next().is_none() {
         return Err("w:hyperlink requires at least one text run".into());
     }
-    let mut saw_break = false;
+    let mut saw_separator = false;
     let mut visible = false;
     for child in link.elements() {
         let mut leaves = child.elements();
         if child.name == "w:r"
             && let (Some(line), None) = (leaves.next(), leaves.next())
-            && line.name == "w:br"
+            && matches!(line.name.as_str(), "w:br" | "w:tab")
         {
+            let line_break = line.name == "w:br";
             if link.get("r:id").is_none()
-                || saw_break
+                || saw_separator
                 || !visible
-                || !matches!(line.get("w:type"), None | Some("textWrapping"))
+                || (line_break && !matches!(line.get("w:type"), None | Some("textWrapping")))
             {
-                return Err("external hyperlink permits one standalone ordinary line break between text runs".into());
+                return Err(if line_break {
+                    "external hyperlink permits one standalone ordinary line break between text runs"
+                } else {
+                    "external hyperlink permits one standalone tab between text runs"
+                }.into());
             }
             run(child, Profile::SectionedTableFlow)?;
-            saw_break = true;
+            saw_separator = true;
             visible = false;
             continue;
         }
@@ -93,8 +99,8 @@ pub(super) fn verify_shape(link: &Node) -> Check {
                     .any(|child| matches!(child, Content::Text(value) if !value.trim().is_empty()))
             });
     }
-    if saw_break && !visible {
-        return Err("external hyperlink line break requires following text".into());
+    if saw_separator && !visible {
+        return Err("external hyperlink separator requires following text".into());
     }
     Ok(())
 }
@@ -135,10 +141,25 @@ pub(super) fn resolve(
                         return Ok(ResolvedBodyHyperlink {
                             inline_index,
                             run_count: link.elements().count(),
+                            has_tab: false,
                             target: ResolvedHyperlinkTarget::Bookmark(name.into()),
                         });
                     }
                     let id = link.get("r:id").expect("guarded by verify_shape");
+                    let has_tab = link.elements().any(|run| run.child("w:tab").is_some());
+                    if has_tab {
+                        let has_left_stop = paragraph
+                            .child("w:pPr")
+                            .and_then(|props| props.child("w:tabs"))
+                            .is_some_and(|tabs| {
+                                let mut stops = tabs.elements();
+                                matches!((stops.next(), stops.next()), (Some(stop), None)
+                                    if stop.get("w:val") == Some("left"))
+                            });
+                        if !has_left_stop {
+                            return Err(error("linked tab requires one explicit left stop".into()).into());
+                        }
+                    }
                     let target = if let Some(target) = resolved.get(id) {
                         target.clone()
                     } else {
@@ -165,6 +186,7 @@ pub(super) fn resolve(
                     Ok(ResolvedBodyHyperlink {
                         inline_index,
                         run_count: link.elements().count(),
+                        has_tab,
                         target: ResolvedHyperlinkTarget::External {
                             relationship_id: id.into(),
                             url: target,
