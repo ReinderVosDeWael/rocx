@@ -75,7 +75,10 @@ fn catalog_multi_override_projection_stays_guarded() {
         LayoutSession::new(include_bytes!("fonts/DejaVuSans-subset.ttf").to_vec(), 768).unwrap();
     let bytes = include_bytes!("fixtures/physical-catalog-numbering-deep.docx");
     let error = session.open_sized_section_pages(bytes).err().unwrap();
-    assert!(error.contains("expected at most one concrete override"), "{error}");
+    assert!(
+        error.contains("expected at most one concrete override"),
+        "{error}"
+    );
 }
 
 #[test]

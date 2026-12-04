@@ -213,6 +213,7 @@ def check(args, target):
         check_mixed_list_labels(session, target)
         check_numbering_restart(session, target)
         check_catalog_bullets(session, target)
+        check_catalog_replacement(session, target)
         check_application_corpus(session, target)
         check_writer_inherited_fonts(target)
         check_direct_fonts(target)
@@ -3119,6 +3120,27 @@ def check_deep_decimal_lists(target):
 
 def check_numbering_alias(_session, target):
     check_deep_decimal_lists(target)
+
+
+def check_catalog_replacement(session, target):
+    path = TESTS / "fixtures" / "physical-catalog-numbering-replacement-ascii.docx"
+    data = path.read_bytes()
+    opened = session.open_sized_section_pages(data)
+    geometry = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    pages = [json.loads(geometry.page_list_labels_json(i)) for i in range(geometry.page_count)]
+    assert pages == [page["labels"] for page in native]
+    label, = pages[0]
+    assert label["text"] == "(vi)" and label["paragraph"] == 0
+    first = geometry.caret_box(0, 0, downstream=True)
+    assert (label["x"], first.x) == (10 * 64, 46 * 64)
+    assert geometry.hit_test(0, label["x"], first.top) is None
+    caret = geometry.caret_box(0, 5, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--catalog-replacement-edit")
+    with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+        assert before.namelist() == after.namelist()
+        assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
 
 
 def check_catalog_bullets(session, target):

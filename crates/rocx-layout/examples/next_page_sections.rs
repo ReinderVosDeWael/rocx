@@ -88,6 +88,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             paragraph: 1,
             offset: 5,
         }),
+        Some(mode) if mode == "--catalog-replacement-edit" && args.next().is_none() => {
+            Some(TextPoint {
+                paragraph: 0,
+                offset: 5,
+            })
+        }
         Some(mode) if mode == "--story-edit" && args.next().is_none() => Some(TextPoint {
             paragraph: 7,
             offset: 0,

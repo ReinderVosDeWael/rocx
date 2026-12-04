@@ -29,6 +29,7 @@
 //! The catalog's linked heading styles go beyond the guarded numbering layout controls.
 //! Single-level concrete numbering replacements also have a standalone layout control.
 //! The catalog bullet owner, shared instance and alias have a derived layout projection.
+//! The style-owned catalog replacement has a projection with equivalent numbering and ASCII body text.
 //! Includes a labeled stacked Office Math fraction between text runs.
 //! The template-edit sample uses an unsigned template and labels the signature policy.
 //! The template-edit sample also updates string and boolean custom document properties.

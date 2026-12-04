@@ -1510,14 +1510,16 @@ diagnostics across 99 fixtures.
 The [catalog numbering projections](../crates/rocx-layout/tests/fixtures/catalog-numbering.md)
 retain the exact numbering part and selected direct references.
 The bullet owner, shared instance and style alias can use the
-first-row-only default tab. The exact nine-level combination and
-style-owned replacement still reject, so #49 remains open.
+first-row-only default tab.
 The catalog bullet projection passed native and installed Python
 byte parity, 115 native/Wasm cases, strict TypeScript and Clippy,
 62 demo tests, and 253 Firefox SVG/raster pairs and 200 diagnostics
 across 100 fixtures. After a disk-full interruption, the Wasm and
 installed-consumer steps were resumed without rerunning native tests
-or Clippy.
+or Clippy. The style-owned replacement now paints
+`(vi)` in the ASCII text projection; the original emoji is outside
+the qualification face. The exact nine-level combination still
+rejects, so #49 remains open.
 
 ## Active interface milestone: local MCP server (#52)
 

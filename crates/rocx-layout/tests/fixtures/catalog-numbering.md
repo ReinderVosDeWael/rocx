@@ -20,7 +20,10 @@ full-document gates in #57.
   covered by the guarded decimal/mixed controls.
 - `replacement` retains numId 9049 and its exact style-owned
   parenthesized lower-Roman replacement with a concrete start of 6.
-  This style-owned replacement is still guarded.
+  Writer 25.8.7.3 paints `(vi)` at 10.1 pt and starts body text at
+  46.1 pt. `replacement-ascii` replaces one uncovered emoji with
+  `[note]`, leaving numbering, styles and `numPr` unchanged. Rocx
+  admits this variant and preserves the original missing-glyph guard.
 
 For a disposable output directory `scratch`, generate and compare
 the projections with:

@@ -392,6 +392,12 @@ owner, shared concrete instance and alias may select that level.
 A positive start override has no effect on a literal bullet. Keep
 conflicting body indents and tab stops guarded.
 
+The same default-tab rule applies to an exact unformatted level-0
+decimal `%1.` or lower-Roman `(%1)` declaration. A directly selected
+reciprocal style owner may replace that level without changing its
+first-row geometry. An alias does not inherit concrete overrides
+from a style-owned target.
+
 For [#111](https://github.com/ReinderVosDeWael/rocx/issues/111), add direct
 `keepNext` links. A chain includes the paragraph after the last link and
 ends before an explicit `pageBreakBefore` or a section boundary. When the

@@ -2797,6 +2797,22 @@ test("catalog bullet aliases use the first-row default tab without shifting cont
       const bytes = await input(mode);
       assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.catalogBullets.rejected[i] });
     }
+    const replacement = session.openSizedSectionPages(await input("replacement-ascii"));
+    const geometry = replacement.geometry();
+    try {
+      const native = fixture.catalogBullets.replacement;
+      checkPhysical(geometry, native.snapshot, 3);
+      const [label] = geometry.pageListLabels(0);
+      assert.equal(label.text, "(vi)");
+      const first = geometry.caretBox({ paragraph: 0, offset: 0 }, "downstream");
+      assert.deepEqual([label.x, first.x], [640, 46 * 64]);
+      assert.equal(geometry.hitTest(0, label.x, first.top), undefined);
+      const caret = geometry.caretBox({ paragraph: 0, offset: 5 }, "downstream");
+      assert.deepEqual([...replacement.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+    } finally {
+      geometry.free();
+      replacement.free();
+    }
   } finally {
     session.free();
   }

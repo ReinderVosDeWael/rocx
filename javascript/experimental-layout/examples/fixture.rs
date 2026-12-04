@@ -1347,7 +1347,8 @@ fn catalog_bullet_fixture(font: Vec<u8>, font_size: i32) -> Value {
         .map(|bytes| list_fixture_at(&mut session, bytes, 1));
     let rejected = [specimen!("deep"), specimen!("replacement")]
         .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
-    json!({"cases": cases, "rejected": rejected})
+    let replacement = list_fixture_at(&mut session, specimen!("replacement-ascii"), 0);
+    json!({"cases": cases, "rejected": rejected, "replacement": replacement})
 }
 
 fn numbering_restart_fixture(font: Vec<u8>, font_size: i32) -> Value {

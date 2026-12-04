@@ -24,6 +24,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // The catalog's linked heading styles go beyond the guarded numbering layout controls.
 // Single-level concrete numbering replacements also have a standalone layout control.
 // The catalog bullet owner, shared instance and alias have a derived layout projection.
+// The style-owned catalog replacement has a projection with equivalent numbering and ASCII body text.
 // Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 // Square right-angle rotation controls do not qualify the combined catalog image.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.
