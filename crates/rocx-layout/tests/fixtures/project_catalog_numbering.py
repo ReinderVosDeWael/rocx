@@ -12,7 +12,10 @@ from docx.shared import Twips
 
 from generate_keep_next import base_document, deterministic_docx
 
-PROJECTIONS = {"deep": {60}, "bullets": {61, 62, 63}, "bullets-tab-480": {61, 62, 63}, "replacement": {9049}}
+PROJECTIONS = {
+    "deep": {60}, "bullets": {61, 62, 63}, "bullets-tab-480": {61, 62, 63},
+    "replacement": {9049}, "replacement-ascii": {9049},
+}
 PART = "word/numbering.xml"
 STYLE_IDS = {"Heading1", "Heading2", "CatalogBullets", "ReviewedList"}
 
@@ -25,6 +28,13 @@ def numbered(doc, ids):
             if ref.numId is not None and ref.numId.val in ids:
                 assert ref.ilvl is not None
                 yield paragraph, ref
+
+
+def body_text(paragraph, mode):
+    if mode == "replacement-ascii":
+        # The qualification face does not contain the original emoji.
+        return paragraph.text.replace("📝", "[note]")
+    return paragraph.text
 
 
 def project(source, mode):
@@ -40,7 +50,7 @@ def project(source, mode):
     for paragraph, ref in selected:
         # This is an independent plain body that isolates each exact direct
         # numPr. It does not carry original paragraph/run formatting.
-        output = result.add_paragraph(paragraph.text)
+        output = result.add_paragraph(body_text(paragraph, mode))
         output._p.get_or_add_pPr().append(deepcopy(ref))
     for style in original.styles.element:
         key = style.get(qn("w:styleId"))
@@ -61,7 +71,7 @@ def project(source, mode):
         assert out.read(PART) == numbering
     reopened = Document(BytesIO(data))
     assert [(p.text, n.numId.val, n.ilvl.val) for p, n in numbered(reopened, ids)] == [
-        (p.text, n.numId.val, n.ilvl.val) for p, n in selected
+        (body_text(p, mode), n.numId.val, n.ilvl.val) for p, n in selected
     ]
     return data
 
@@ -73,7 +83,7 @@ if __name__ == "__main__":
     parser.add_argument("output_directory", type=Path)
     args = parser.parse_args()
     for mode in PROJECTIONS:
-        input_path = args.resource_edit_catalog if mode == "replacement" else args.catalog
+        input_path = args.resource_edit_catalog if mode.startswith("replacement") else args.catalog
         data = project(input_path, mode)
         output = args.output_directory / f"physical-catalog-numbering-{mode}.docx"
         output.write_bytes(data)

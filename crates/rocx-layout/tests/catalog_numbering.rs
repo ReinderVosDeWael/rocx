@@ -70,20 +70,54 @@ fn check_bullet_tab(source: &[u8], tab_pt: i32) {
 }
 
 #[test]
-fn catalog_multi_override_and_style_owned_replacement_projections_stay_guarded() {
+fn catalog_multi_override_projection_stays_guarded() {
     let mut session =
         LayoutSession::new(include_bytes!("fonts/DejaVuSans-subset.ttf").to_vec(), 768).unwrap();
-    for (bytes, reason) in [
-        (
-            include_bytes!("fixtures/physical-catalog-numbering-deep.docx").as_slice(),
-            "expected at most one concrete override",
-        ),
-        (
-            include_bytes!("fixtures/physical-catalog-numbering-replacement.docx").as_slice(),
-            "style-owned numbering instance must have one owner and no overrides",
-        ),
-    ] {
-        let error = session.open_sized_section_pages(bytes).err().unwrap();
-        assert!(error.contains(reason), "{error}");
-    }
+    let bytes = include_bytes!("fixtures/physical-catalog-numbering-deep.docx");
+    let error = session.open_sized_section_pages(bytes).err().unwrap();
+    assert!(error.contains("expected at most one concrete override"), "{error}");
+}
+
+#[test]
+fn the_catalogs_style_owned_replacement_paints_its_parenthesized_roman_start() {
+    let mut session =
+        LayoutSession::new(include_bytes!("fonts/DejaVuSans-subset.ttf").to_vec(), 768).unwrap();
+    let original = include_bytes!("fixtures/physical-catalog-numbering-replacement.docx");
+    let unavailable = session.open_sized_section_pages(original).err().unwrap();
+    assert!(
+        unavailable.contains("unsupported text character U+1F4DD"),
+        "{unavailable}"
+    );
+    let source = include_bytes!("fixtures/physical-catalog-numbering-replacement-ascii.docx");
+    let opened = session.open_sized_section_pages(source).unwrap();
+    let geometry = opened.geometry();
+    let [label] = geometry.page_list_labels(0).unwrap() else {
+        panic!("expected a single concrete replacement");
+    };
+    assert_eq!(
+        (label.paragraph, label.text.as_str(), label.x),
+        (0, "(vi)", 10 * 64)
+    );
+    let caret = geometry
+        .caret_box(
+            TextPoint {
+                paragraph: 0,
+                offset: 0,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    assert_eq!(caret.x, 46 * 64);
+    assert_eq!(geometry.hit_test(0, label.x, caret.top), None);
+    let edited = opened
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    assert_eq!(
+        geometry.page_list_labels(0),
+        session
+            .open_sized_section_pages(&edited)
+            .unwrap()
+            .geometry()
+            .page_list_labels(0)
+    );
 }

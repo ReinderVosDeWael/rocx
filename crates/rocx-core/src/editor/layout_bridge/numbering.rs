@@ -43,8 +43,10 @@ pub struct DirectListSpec {
     pub legal: bool,
     /// Keep the counter value when an ancestor advances.
     pub never_restart: bool,
-    /// Default bullet spacing affects only the first body row.
+    /// Default label spacing affects only the first body row.
     pub first_row_gutter: bool,
+    /// Wrap the current counter in parentheses instead of appending a period.
+    pub parenthesized: bool,
     pub left_twips: i32,
     pub hanging_twips: i32,
 }
@@ -121,7 +123,7 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
             _ => return Err("raw and typed numbering start overrides disagree".into()),
         }
         let linked = style.or(terminal_style);
-        let abstract_num = if let Some(linked_style) = linked {
+        let (abstract_num, direct_owner) = if let Some(linked_style) = linked {
             if style.is_some() {
                 if terminal_style.is_some() || !selected.levels.is_empty() {
                     return Err(
@@ -143,10 +145,12 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
             let owner = instances
                 .get(&owner_id)
                 .ok_or("missing style-owned numbering instance")?;
+            let direct_owner = terminal_style.is_some() && owner_id == num_id;
             if owner.style_ids.as_slice() != [linked_style]
-                || !owner.level_overrides.is_empty()
-                || !owner.start_overrides.is_empty()
-                || raw.verify_instance(owner_id, false)?.is_some()
+                || (!direct_owner
+                    && (!owner.level_overrides.is_empty()
+                        || !owner.start_overrides.is_empty()
+                        || raw.verify_instance(owner_id, false)?.is_some()))
             {
                 return Err(
                     "style-owned numbering instance must have one owner and no overrides".into(),
@@ -163,9 +167,9 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                     "numbering style links require a reciprocal terminal definition".into(),
                 );
             }
-            concrete
+            (concrete, direct_owner)
         } else {
-            selected
+            (selected, false)
         };
         // A paragraph selects one validated level, not a partially checked list.
         let raw_levels = raw.levels(abstract_num.abstract_id, linked)?;
@@ -183,7 +187,7 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
             let mut spec = read_spec(num_id, level, raw_level, multilevel)?;
             if terminal_style.is_some() && !spec.first_row_gutter {
                 return Err(
-                    "direct style-owned numbering requires the default literal bullet profile"
+                    "direct style-owned numbering requires the unformatted default-tab profile"
                         .into(),
                 );
             }
@@ -203,15 +207,20 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                 if index != usize::from(typed.level) {
                     return Err("numbering replacement level differs from its override slot".into());
                 }
-                if index != 0 || multilevel || linked.is_some() {
+                if index != 0 || multilevel || (linked.is_some() && !direct_owner) {
                     return Err(
-                        "numbering replacement requires an unlinked single-level list".into(),
+                        "numbering replacement requires a single level on the direct instance"
+                            .into(),
                     );
                 }
                 let mut paint = read_spec(num_id, typed, node, false)?;
                 let original = specs[0].ok_or("missing numbering level 0")?;
-                if (paint.left_twips, paint.hanging_twips)
-                    != (original.left_twips, original.hanging_twips)
+                if paint.first_row_gutter && original.first_row_gutter {
+                    paint.hanging_twips = original.hanging_twips;
+                }
+                if paint.first_row_gutter != original.first_row_gutter
+                    || (paint.left_twips, paint.hanging_twips)
+                        != (original.left_twips, original.hanging_twips)
                 {
                     return Err(
                         "numbering replacement must preserve the original indent and tab".into(),
@@ -233,12 +242,13 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
             let target = specs[level]
                 .as_mut()
                 .ok_or("start override selects a missing numbering level")?;
-            if !target.first_row_gutter
+            let inert_bullet = target.first_row_gutter && target.format == ListLabelFormat::Bullet;
+            if !inert_bullet
                 && (target.format != ListLabelFormat::Decimal || (multilevel && style.is_none()))
             {
                 return Err("start override requires a single-level decimal list".into());
             }
-            if !target.first_row_gutter {
+            if !inert_bullet {
                 target.start = start;
             }
         }
@@ -490,28 +500,36 @@ fn read_spec(
         .start
         .filter(|&v| v > 0)
         .ok_or("expected positive w:start")?;
+    let default_format = match (level.format.as_deref(), level.text.as_deref()) {
+        (Some("bullet"), Some("•")) => Some((ListLabelFormat::Bullet, false)),
+        (Some("decimal"), Some("%1.")) => Some((ListLabelFormat::Decimal, false)),
+        (Some("lowerRoman"), Some("(%1)")) if start <= 3999 => {
+            Some((ListLabelFormat::LowerRoman, true))
+        }
+        _ => None,
+    };
     if !multilevel
         && level.level == 0
-        && level.format.as_deref() == Some("bullet")
-        && level.text.as_deref() == Some("•")
         && level.suffix.is_none()
         && level.alignment.is_none()
         && level.paragraph_format.is_none()
+        && let Some((format, parenthesized)) = default_format
     {
         attrs(raw, &["w:ilvl"])?;
         content(raw, Children::Elements)?;
-        let [start_node, format, label] = exact(raw)?;
+        let [start_node, format_node, label] = exact(raw)?;
         leaf(start_node, "w:start", &["w:val"])?;
-        leaf(format, "w:numFmt", &["w:val"])?;
+        leaf(format_node, "w:numFmt", &["w:val"])?;
         leaf(label, "w:lvlText", &["w:val"])?;
         return Ok(DirectListSpec {
-            format: ListLabelFormat::Bullet,
+            format,
             num_id,
             level: 0,
             start,
             cumulative: false,
             legal: false,
             first_row_gutter: true,
+            parenthesized,
             never_restart: false,
             left_twips: 0,
             hanging_twips: 0,
@@ -654,6 +672,7 @@ fn read_spec(
         legal: level.is_legal.unwrap_or(false),
         never_restart: level.restart == Some(0),
         first_row_gutter: false,
+        parenthesized: false,
         left_twips,
         hanging_twips,
     })
@@ -683,11 +702,11 @@ fn verify_body_properties(
         return Err("paragraph alignment conflicts with left-aligned numbering".into());
     }
     if spec.first_row_gutter && props.child("w:tabs").is_some() {
-        return Err("paragraph tabs conflict with default bullet placement".into());
+        return Err("paragraph tabs conflict with default label placement".into());
     }
     if let Some(ind) = props.child("w:ind") {
         if spec.first_row_gutter {
-            return Err("paragraph indents conflict with default bullet placement".into());
+            return Err("paragraph indents conflict with default label placement".into());
         }
         let disagrees = |key, value| {
             ind.get(key)
@@ -728,6 +747,7 @@ mod tests {
         legal: false,
         never_restart: false,
         first_row_gutter: false,
+        parenthesized: false,
         left_twips: 600,
         hanging_twips: 300,
     };

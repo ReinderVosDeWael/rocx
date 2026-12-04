@@ -88,7 +88,18 @@ fn next_label(
         format: spec.format,
         never_restart: spec.never_restart,
     };
-    text.push_str(&render(counter)?);
+    let current = render(counter)?;
+    if spec.parenthesized {
+        text.push('(');
+        text.push_str(
+            current
+                .strip_suffix('.')
+                .ok_or("invalid parenthesized counter")?,
+        );
+        text.push(')');
+    } else {
+        text.push_str(&current);
+    }
     list.counters[level] = Some(counter);
     list.active_depth = level + 1;
     for descendant in &mut list.counters[level + 1..] {
@@ -149,7 +160,7 @@ impl LayoutSession {
                     .map_err(context)?
                 };
                 let hanging = if spec.first_row_gutter {
-                    crate::import::layout_measure(spec.hanging_twips, "default bullet tab")
+                    crate::import::layout_measure(spec.hanging_twips, "default label tab")
                         .map_err(context)?
                 } else {
                     left - origin
@@ -316,6 +327,7 @@ mod tests {
             legal: false,
             never_restart: false,
             first_row_gutter: false,
+            parenthesized: false,
             left_twips: 720,
             hanging_twips: 360,
         }
