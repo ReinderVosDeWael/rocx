@@ -40,8 +40,10 @@ impl RgbStrip<'_> {
             .rev()
             .zip(out[HEADER..].chunks_exact_mut(stride))
         {
-            for (from, to) in rgb.chunks_exact(3).zip(bgr.chunks_exact_mut(3)) {
-                to.copy_from_slice(&[from[2], from[1], from[0]]);
+            let (source, _) = rgb.as_chunks::<3>();
+            let (paint, _) = bgr.as_chunks_mut::<3>();
+            for (from, to) in source.iter().zip(paint) {
+                *to = [from[2], from[1], from[0]];
             }
         }
         Ok(out)
