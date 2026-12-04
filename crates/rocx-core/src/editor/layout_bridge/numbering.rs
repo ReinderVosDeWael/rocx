@@ -49,6 +49,7 @@ pub struct DirectListSpec {
     pub parenthesized: bool,
     /// Non-source separator before the first body glyph.
     pub suffix: NumberingSuffix,
+    pub alignment: NumberingAlignment,
     pub left_twips: i32,
     pub hanging_twips: i32,
 }
@@ -564,7 +565,6 @@ fn read_spec(
     };
     if !multilevel
         && level.level == 0
-        && level.alignment.is_none()
         && level.paragraph_format.is_none()
         && let Some((format, parenthesized)) = default_format
     {
@@ -584,8 +584,21 @@ fn read_spec(
             label = children.next().ok_or("missing w:lvlText")?;
         }
         leaf(label, "w:lvlText", &["w:val"])?;
+        if let Some(alignment) = children.next() {
+            leaf(alignment, "w:lvlJc", &["w:val"])?;
+            if level.alignment.is_none() {
+                return Err("raw and typed numbering alignment disagree".into());
+            }
+        }
         if children.next().is_some() {
             return Err("unsupported formatting in default-tab list level".into());
+        }
+        let alignment = level.alignment.unwrap_or(NumberingAlignment::Left);
+        if matches!(
+            alignment,
+            NumberingAlignment::Start | NumberingAlignment::End
+        ) {
+            return Err("unsupported logical numbering alignment".into());
         }
         return Ok(DirectListSpec {
             format,
@@ -597,6 +610,7 @@ fn read_spec(
             first_row_gutter: true,
             parenthesized,
             suffix: level.suffix.unwrap_or(NumberingSuffix::Tab),
+            alignment,
             never_restart: false,
             left_twips: 0,
             hanging_twips: 0,
@@ -747,6 +761,7 @@ fn read_spec(
         first_row_gutter: false,
         parenthesized: false,
         suffix: NumberingSuffix::Tab,
+        alignment: NumberingAlignment::Left,
         left_twips,
         hanging_twips,
     })
@@ -823,6 +838,7 @@ mod tests {
         first_row_gutter: false,
         parenthesized: false,
         suffix: NumberingSuffix::Tab,
+        alignment: NumberingAlignment::Left,
         left_twips: 600,
         hanging_twips: 300,
     };

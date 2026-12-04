@@ -492,6 +492,14 @@ async function witness(name, geometry, page, metrics, svg) {
       }
     }
     check(continuations > 0, "fixture never wrapped a list item");
+  } else if (name === "numbering-alignment-right") {
+    for (const label of geometry.pageListLabels(page)) {
+      const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+      check(pt(label.x) >= 0 && pt(label.x) < 36, "right-aligned label precedes the anchor");
+      equal(pt(caret.x), 72, "right-aligned label keeps the default tab");
+      inertInk(geometry, page, image, [pt(label.x), pt(caret.top), 36, pt(caret.bottom)],
+        dark, "right-aligned numbering label");
+    }
   } else if (name === "list-suffix-space" || name === "list-suffix-nothing") {
     for (const label of geometry.pageListLabels(page)) {
       const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
@@ -778,6 +786,7 @@ window.rendererQualification = (async () => {
     "multilevel-overrides-ordered",
     "list-suffix-space", "list-suffix-nothing",
     "numbering-heading-associated",
+    "numbering-alignment-right",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",

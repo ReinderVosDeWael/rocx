@@ -1,11 +1,11 @@
 //! Direct list labels, deliberately outside the editable body text.
 use std::collections::BTreeMap;
 
-use rocx::NumberingSuffix;
 use rocx::editor::{
     ImportedDocument,
     layout_bridge::{DirectListSpec, ListLabelFormat, direct_list_specs},
 };
+use rocx::{NumberingAlignment, NumberingSuffix};
 use serde::Serialize;
 
 use crate::{FlowAlign, FlowStyle, Glyph, LayoutSession, ParagraphSize, PhysicalSnapshot, Widths};
@@ -177,8 +177,14 @@ impl LayoutSession {
                 let [line] = shaped[0].as_slice() else {
                     return Err(context("list label exceeds its gutter".into()));
                 };
-                let hanging = if spec.first_row_gutter {
-                    match spec.suffix {
+                let (hanging, first_line, fit_origin) = if spec.first_row_gutter {
+                    let label_origin = match spec.alignment {
+                        NumberingAlignment::Left | NumberingAlignment::Start => 0,
+                        NumberingAlignment::Center => -(line.width / 2),
+                        NumberingAlignment::Right | NumberingAlignment::End => -line.width,
+                    };
+                    let label_end = label_origin + line.width;
+                    let first_line = match spec.suffix {
                         NumberingSuffix::Tab => {
                             crate::import::layout_measure(spec.hanging_twips, "default label tab")
                                 .map_err(context)?
@@ -191,21 +197,27 @@ impl LayoutSession {
                             if space.width <= 0 {
                                 return Err(context("invalid numbering space advance".into()));
                             }
-                            line.width.checked_add(space.width).ok_or_else(|| {
+                            label_end.checked_add(space.width).ok_or_else(|| {
                                 context("numbering suffix advance overflows".into())
                             })?
                         }
-                        NumberingSuffix::Nothing => line.width,
-                    }
+                        NumberingSuffix::Nothing => label_end,
+                    };
+                    let hanging = first_line
+                        .checked_sub(label_origin)
+                        .ok_or_else(|| context("numbering label offset overflows".into()))?;
+                    // Aligned labels may extend left of the body margin.
+                    // The final page placement checks the physical bound.
+                    (hanging, first_line, None)
                 } else {
-                    left - origin
+                    (left - origin, 0, Some(-origin))
                 };
                 let too_wide = if spec.suffix == NumberingSuffix::Nothing {
                     line.width > hanging
                 } else {
                     line.width >= hanging
                 };
-                if too_wide || !label_fits(&self.font, &line.glyphs, origin, hanging) {
+                if too_wide || !label_fits(&self.font, &line.glyphs, fit_origin, hanging) {
                     let message = if spec.suffix == NumberingSuffix::Tab {
                         "list label does not fit before its tab stop"
                     } else {
@@ -215,7 +227,7 @@ impl LayoutSession {
                 }
                 style.left = left;
                 if spec.first_row_gutter {
-                    style.first_line = hanging;
+                    style.first_line = first_line;
                 }
                 style.first_line_min_size = size.default;
                 Ok(Some(PreparedLabel {
@@ -292,7 +304,7 @@ pub(crate) fn roman_text(mut value: u32, lower: bool) -> Option<String> {
     Some(text)
 }
 
-fn label_fits(font: &[u8], glyphs: &[Glyph], origin: i32, hanging: i32) -> bool {
+fn label_fits(font: &[u8], glyphs: &[Glyph], min: Option<i32>, max: i32) -> bool {
     let face = rustybuzz::Face::from_slice(font, 0).expect("validated session font");
     let em = i64::from(face.units_per_em());
     glyphs.iter().all(|glyph| {
@@ -302,8 +314,8 @@ fn label_fits(font: &[u8], glyphs: &[Glyph], origin: i32, hanging: i32) -> bool 
                 .is_some_and(|bounds| {
                     let x = i64::from(glyph.x) * em;
                     let size = i64::from(glyph.font_size);
-                    x + i64::from(bounds.x_min) * size >= -i64::from(origin) * em
-                        && x + i64::from(bounds.x_max) * size <= i64::from(hanging) * em
+                    min.is_none_or(|min| x + i64::from(bounds.x_min) * size >= i64::from(min) * em)
+                        && x + i64::from(bounds.x_max) * size <= i64::from(max) * em
                 })
     })
 }
@@ -315,29 +327,50 @@ impl PhysicalSnapshot {
         Some(self.list_labels.get(page).map_or(&[], Vec::as_slice))
     }
 
-    pub(crate) fn place_list_labels(&mut self, inputs: &[Option<PreparedLabel>]) {
+    pub(crate) fn place_list_labels(
+        &mut self,
+        inputs: &[Option<PreparedLabel>],
+        font: &[u8],
+    ) -> Result<(), String> {
         if !inputs.iter().any(Option::is_some) {
-            return;
+            return Ok(());
         }
         self.list_labels = self
             .rows
             .iter()
-            .map(|rows| {
+            .enumerate()
+            .map(|(page, rows)| {
+                let width = self
+                    .page_metrics(page)
+                    .ok_or("list page is missing physical metrics")?
+                    .spec
+                    .width;
                 rows.iter()
                     .filter(|row| row.line == 0)
                     .filter_map(|row| {
                         let label = inputs[row.paragraph].as_ref()?;
-                        Some(ListLabel {
+                        let x = row.x - label.hanging;
+                        if x < 0
+                            || x >= width
+                            || !label_fits(font, &label.glyphs, Some(-x), width - x)
+                        {
+                            return Some(Err(format!(
+                                "body block {}: list label extends outside the page",
+                                row.paragraph
+                            )));
+                        }
+                        Some(Ok(ListLabel {
                             paragraph: row.paragraph,
                             text: label.text.clone(),
-                            x: row.x - label.hanging,
+                            x,
                             baseline: row.baseline,
                             glyphs: label.glyphs.clone(),
-                        })
+                        }))
                     })
                     .collect()
             })
-            .collect();
+            .collect::<Result<_, String>>()?;
+        Ok(())
     }
 }
 
@@ -357,6 +390,7 @@ mod tests {
             first_row_gutter: false,
             parenthesized: false,
             suffix: NumberingSuffix::Tab,
+            alignment: NumberingAlignment::Left,
             left_twips: 720,
             hanging_twips: 360,
         }

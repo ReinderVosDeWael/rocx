@@ -1553,6 +1553,11 @@ and 263 Firefox SVG/raster pairs and 204 diagnostics over 102
 fixtures. The first browser run was interrupted by disk pressure;
 the successful retry kept Firefox Snap's profile under the home
 directory and the disposable build outputs in scratch where possible.
+The heading association is queued as
+[#228](http://forgejo.home/reinder/rocx/pulls/228). The next physical
+alignment controls passed the native alignment, heading and suffix
+regressions and independent OOXML validation. Cross-host qualification
+is running in `/tmp/opencode/rocx-numbering-alignment.0MpJTp8P`.
 
 ## Active interface milestone: local MCP server (#52)
 

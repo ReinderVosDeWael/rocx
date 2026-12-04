@@ -30,6 +30,7 @@
 //! Single-level concrete numbering replacements also have a standalone layout control.
 //! The catalog bullet owner, shared instance and alias have a derived layout projection.
 //! The style-owned catalog replacement has a projection with equivalent numbering and ASCII body text.
+//! Independent controls isolate physical label alignment from the body tab.
 //! Includes a labeled stacked Office Math fraction between text runs.
 //! The template-edit sample uses an unsigned template and labels the signature policy.
 //! The template-edit sample also updates string and boolean custom document properties.

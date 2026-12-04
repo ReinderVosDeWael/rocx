@@ -391,7 +391,7 @@ impl LayoutSession {
         geometry.set_page_numbering(&section_numbering)?;
         geometry.stories = stories;
         geometry.place_page_borders(&borders);
-        geometry.place_list_labels(&list_labels);
+        geometry.place_list_labels(&list_labels, &self.font)?;
         if let Some(numbering) = line_numbering {
             self.place_line_numbers(&mut geometry, &numbering)?;
         }

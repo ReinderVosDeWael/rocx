@@ -444,6 +444,7 @@ fn main() {
     let multilevel_overrides = multilevel_override_fixture(font.clone(), font_size);
     let list_suffixes = list_suffix_fixture(font.clone(), font_size);
     let associated_heading = numbering_heading_fixture(font.clone(), font_size);
+    let numbering_alignment = numbering_alignment_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-widow-control.docx"
@@ -675,6 +676,7 @@ fn main() {
             "multilevelOverrides": multilevel_overrides,
             "listSuffixes": list_suffixes,
             "associatedHeading": associated_heading,
+            "numberingAlignment": numbering_alignment,
         }),
         json!({
             "writerCorpus": writer_corpus,
@@ -1373,6 +1375,27 @@ fn list_suffix_fixture(font: Vec<u8>, font_size: i32) -> Value {
         [specimen!("tab"), specimen!("space"), specimen!("nothing")]
             .map(|bytes| list_fixture(&mut session, bytes))
     )
+}
+
+fn numbering_alignment_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! specimen {
+        ($case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-numbering-alignment-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let cases = [specimen!("left"), specimen!("center"), specimen!("right")]
+        .map(|bytes| list_fixture(&mut session, bytes));
+    let rejection = session
+        .open_sized_section_pages(specimen!("outside"))
+        .err()
+        .unwrap();
+    json!({"cases": cases, "rejection": rejection})
 }
 
 fn numbering_heading_fixture(font: Vec<u8>, font_size: i32) -> Value {

@@ -2850,6 +2850,42 @@ test("list separators place first-row text without adding source characters", as
   }
 });
 
+test("physical numbering alignment keeps the first-row tab and body hits fixed", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-numbering-alignment-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const origins = [];
+    for (const [i, mode] of ["left", "center", "right"].entries()) {
+      const opened = session.openSizedSectionPages(await input(mode));
+      const geometry = opened.geometry();
+      try {
+        const native = fixture.numberingAlignment.cases[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        const first = geometry.caretBox({ paragraph: 1, offset: 0 }, "downstream");
+        const label = geometry.pageListLabels(first.page).find(value => value.paragraph === 1);
+        origins.push(label.x);
+        assert.equal(label.x, native.labels[first.page].find(value => value.paragraph === 1).x);
+        assert.equal(first.x, 72 * 64);
+        assert.equal(geometry.hitTest(first.page, label.x, first.top), undefined);
+        assert.deepEqual(geometry.hitPosition(first.page, first.x, first.top)?.point, { paragraph: 1, offset: 0 });
+        const edit = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(edit.page, edit.x, edit.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    assert.equal(origins[0], 36 * 64);
+    assert(origins[0] > origins[1] && origins[1] > origins[2]);
+    assert.equal(origins[0] - origins[1], Math.floor((origins[0] - origins[2]) / 2));
+    const outside = await input("outside");
+    assert.throws(() => session.openSizedSectionPages(outside), { message: fixture.numberingAlignment.rejection });
+  } finally {
+    session.free();
+  }
+});
+
 test("implicit numbering depth and a heading association do not restyle direct paragraphs", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-numbering-heading-${mode}.docx`, import.meta.url));

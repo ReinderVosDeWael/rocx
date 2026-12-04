@@ -193,6 +193,8 @@ XML is preserved. These projections do not establish layout of the
 full catalog.
 The [multilevel override controls](../crates/rocx-layout/tests/fixtures/multilevel-overrides.md)
 exercise independent concrete slots and a zero-start decimal level.
+The [physical alignment controls](../crates/rocx-layout/tests/fixtures/numbering-alignment.md)
+keep the body tab fixed while generated label alignment changes.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

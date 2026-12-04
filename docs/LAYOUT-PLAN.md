@@ -408,6 +408,11 @@ indents, the separator may be a default tab, one shaped space, or
 nothing. Only the first row moves. For space and nothing use the
 measured label advance, check that its outline does not cross the
 body origin, and keep the separator out of the source text.
+For the same default-indent profile, center and right alignment use
+half the label advance and the full advance before the margin anchor,
+respectively. They do not move the first-row tab. Reject labels whose
+ink falls outside the physical page; logical alignment and authored
+indent combinations remain guarded.
 
 For [#111](https://github.com/ReinderVosDeWael/rocx/issues/111), add direct
 `keepNext` links. A chain includes the paragraph after the last link and
