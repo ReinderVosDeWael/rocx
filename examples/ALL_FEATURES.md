@@ -113,6 +113,9 @@ The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and
 `openWeightPairFormatRevisionPages` (JavaScript).
+The [margin field controls](../crates/rocx-layout/tests/fixtures/margin-fields.md)
+compare saved metadata results via `open_sized_section_pages` (Rust and
+Python) and `openSizedSectionPages` (JavaScript) without evaluating them.
 The minimum-line-spacing fixture reserves more physical row space
 without changing glyph wraps or caret bounds.
 The [direct automatic line-spacing fixtures](../crates/rocx-layout/tests/fixtures/auto-line-spacing.md)

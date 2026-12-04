@@ -22,6 +22,8 @@ at `2c449274` and [#176](http://forgejo.home/reinder/rocx/pulls/176) at
 `b1940146`, after all four exact-pair gates passed. The remaining stack
 starts with [#177](http://forgejo.home/reinder/rocx/pulls/177), followed by
 [#178](http://forgejo.home/reinder/rocx/pulls/178).
+[#179](http://forgejo.home/reinder/rocx/pulls/179) follows with weighted
+final-view format revisions.
 Require fresh hosted checks for each exact base/head
 pair before merging. Desktop Word and physical-display IME qualification
 are separate from these gates.
@@ -528,6 +530,14 @@ physical part supplies formatting, while each effective section supplies
 the width. Story selection, body pagination and body hit testing are
 unchanged. Inherited alignment, justification and richer story content
 remain outside this slice.
+The #48 metadata slice paints clean saved field results in existing
+read-only margin stories, without evaluating their instructions or
+changing body geometry. Both fixture packages pass schema/OPC. After
+recovering from a full build disk, native, installed Python, and 91
+native/Wasm cases passed including exact preview bytes. Firefox 161
+matched 84 SVGs and decoded rasters and 72 diagnostics across 36 fixtures,
+including the inherited metadata and plain-text control. Keep complex,
+page-number, and named-face margin fields guarded.
 The next #48 increment adds explicit RGB on ordinary story runs, with
 story-local glyph paint in Rust, Python and Wasm. Reuse body placement on a
 color-only change; repaint the selected first/even/default or inherited

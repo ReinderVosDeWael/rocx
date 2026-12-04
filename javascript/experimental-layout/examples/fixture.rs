@@ -101,6 +101,20 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-aligned-page-stories.docx"
         ),
     );
+    let metadata_stories = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-metadata-page-stories.docx"
+        ),
+    );
+    let rejected_story_metadata = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-metadata-page-stories-dirty.docx"
+        ))
+        .err()
+        .expect("dirty margin cache must be rejected");
     let rejected_story_alignment = LayoutSession::new(font.clone(), font_size)
         .unwrap()
         .open_sized_section_pages(include_bytes!(
@@ -522,6 +536,8 @@ fn main() {
             "columnSeparator": column_separator,
             "stories": stories,
             "alignedStories": aligned_stories,
+            "metadataStories": metadata_stories,
+            "rejectedStoryMetadata": rejected_story_metadata,
             "rejectedStoryAlignment": rejected_story_alignment,
             "coloredStories": colored_stories,
             "rejectedStoryColor": rejected_story_color,

@@ -22,7 +22,7 @@ WASM = ROOT / "javascript/experimental-layout"
 FIXTURES = ROOT / "crates/rocx-layout/tests"
 SCENES = (
     "renderer-mixed-sections", "direct-run-colors", "direct-underlines",
-    "default-page-stories", "variant-page-stories", "colored-page-stories",
+    "default-page-stories", "metadata-page-stories", "variant-page-stories", "colored-page-stories",
     "odd-page-section", "page-borders",
     "inline-png", "inline-jpeg", "inline-bmp", "equal-columns-separator", "decimal-lists",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",

@@ -142,6 +142,8 @@ def check(args, target):
         check_next_page_sections(session, target)
         check_page_stories(session, target, "default")
         check_page_stories(session, target, "aligned")
+        check_page_stories(session, target, "metadata")
+        check_sectioned_rejection(session, target, TESTS / "fixtures/physical-metadata-page-stories-dirty.docx")
         check_rejected_story_alignment(session, target)
         for variant in ("variant", "colored"):
             check_variant_page_stories(session, target, variant)
@@ -608,6 +610,7 @@ def check_next_page_sections(session, target):
 def check_page_stories(session, target, variant):
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml.ns import qn
 
     path = TESTS / "fixtures" / f"physical-{variant}-page-stories.docx"
     source = path.read_bytes()
@@ -634,8 +637,16 @@ def check_page_stories(session, target, variant):
     assert edited == native_output(target, "next_page_sections", path, "--story-edit")
     document = Document(BytesIO(edited))
     assert document.paragraphs[7].text == "!Row 8"
-    assert document.sections[1].header.paragraphs[0].text == "Alpha Delta"
-    assert document.sections[1].footer.paragraphs[0].text == "Footer"
+    margin = document.sections[1]
+    if variant == "metadata":
+        for kind, code, cached in (("header", "AUTHOR", "Alpha Delta"), ("footer", "SUBJECT", "Footer")):
+            paragraph = getattr(margin, kind).paragraphs[0]
+            field, = paragraph._p.xpath("./w:fldSimple")
+            assert field.get(qn("w:instr")).strip() == code
+            assert field.find(f"{qn('w:r')}/{qn('w:t')}").text == cached
+    else:
+        assert margin.header.paragraphs[0].text == "Alpha Delta"
+        assert margin.footer.paragraphs[0].text == "Footer"
     expected_alignment = (
         (WD_ALIGN_PARAGRAPH.CENTER, WD_ALIGN_PARAGRAPH.RIGHT)
         if variant == "aligned" else (None, None)

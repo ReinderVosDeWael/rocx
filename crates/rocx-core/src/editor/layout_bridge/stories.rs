@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use super::{
     Children, IGNORABLE, Profile, ResolvedParagraphSizes, attrs, content, direct_faces, paragraph,
     resolve_sizes, size_resolver,
+    stored_fields::{self, ResolvedStoredInline},
 };
 use crate::{
     Diagnostic, HeaderFooterType, Result, Rule,
@@ -150,6 +151,8 @@ pub struct ResolvedStoryParagraph {
     pub run_fonts: Option<Vec<Option<String>>>,
     /// The primary face must also match the exact theme family in its bytes.
     pub theme_face: bool,
+    /// Guarded read-only simple metadata caches, indexed in the story paragraph.
+    pub stored_inlines: Vec<ResolvedStoredInline>,
 }
 
 /// Resolve only the sizes from the guarded header/footer paragraph projection.
@@ -210,10 +213,23 @@ fn resolve_paragraphs(
         .and_then(|()| content(&root, Children::Elements))
         .map_err(|message| unsupported(part, message))?;
     let mut alignments = Vec::new();
+    let mut run_count = 0;
     for (index, block) in root.elements().enumerate() {
         let location = format!("{part} block {index}");
         if block.name != "w:p" {
             return Err(unsupported(&location, format!("unsupported {}", block.name)).into());
+        }
+        if matches!(profile, Profile::StoryPaint) {
+            for inline in block.elements().filter(|node| node.name != "w:pPr") {
+                run_count += if inline.name == "w:fldSimple" {
+                    inline.elements().count().max(1)
+                } else {
+                    1
+                };
+                if run_count > 512 {
+                    return Err(unsupported(&location, "too many story runs").into());
+                }
+            }
         }
         paragraph(block, profile).map_err(|message| unsupported(&location, message))?;
         let align = block
@@ -257,6 +273,7 @@ fn resolve_paragraphs(
                     sizes: resolved.sizes,
                     run_fonts: Some(resolved.run_fonts),
                     theme_face: resolved.theme_face,
+                    stored_inlines: Vec::new(),
                 })
             })
             .collect();
@@ -265,15 +282,24 @@ fn resolve_paragraphs(
     if sizes.len() != alignments.len() {
         return Err(unsupported(part, "story paragraph and size projections differ").into());
     }
+    let stored = if matches!(profile, Profile::StoryPaint) {
+        stored_fields::collect(&root)
+    } else {
+        (0..alignments.len()).map(|_| Vec::new()).collect()
+    };
     Ok(alignments
         .into_iter()
         .zip(sizes)
-        .map(|(alignment, sizes)| ResolvedStoryParagraph {
-            alignment,
-            sizes,
-            run_fonts: None,
-            theme_face: false,
-        })
+        .zip(stored)
+        .map(
+            |((alignment, sizes), stored_inlines)| ResolvedStoryParagraph {
+                alignment,
+                sizes,
+                run_fonts: None,
+                theme_face: false,
+                stored_inlines,
+            },
+        )
         .collect())
 }
 

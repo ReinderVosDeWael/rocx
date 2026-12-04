@@ -481,6 +481,10 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
             "w:fldSimple" if matches!(profile, Profile::SectionedTableFlow) => {
                 stored_fields::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
             }
+            "w:fldSimple" if matches!(profile, Profile::StoryPaint) => {
+                stored_fields::verify_story_metadata(child)
+                    .map_err(|e| format!("inline {index}: {e}"))?;
+            }
             "w:ins" | "w:del" if matches!(profile, Profile::SectionedTableFlow) => {
                 final_revisions::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
             }

@@ -3,7 +3,7 @@ use super::{Check, Children, Node, Profile, RUN_IDS, attrs, content, run};
 use crate::xml::Content;
 
 /// Guarded stored text in a direct field or content control.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedStoredInline {
     pub inline_index: usize,
     pub text: String,
@@ -34,6 +34,16 @@ pub(super) fn verify_shape(field: &Node) -> Check {
         return Err("w:fldSimple requires a clean stored result".into());
     }
     verify_plain_text(field)
+}
+
+pub(super) fn verify_story_metadata(field: &Node) -> Check {
+    if !matches!(
+        field.get("w:instr").map(str::trim),
+        Some("AUTHOR" | "TITLE" | "SUBJECT")
+    ) {
+        return Err("story field requires a bare AUTHOR, TITLE or SUBJECT instruction".into());
+    }
+    verify_shape(field)
 }
 
 fn is_static_instruction(instruction: &str) -> bool {
@@ -226,6 +236,20 @@ mod tests {
         assert!(verify_shape(&field("w:instr=' DATE ' w:dirty='0'", text)).is_ok());
         for instruction in ["AUTHOR", "TITLE", "SUBJECT"] {
             assert!(verify_shape(&field(&format!("w:instr=' {instruction} '"), text)).is_ok());
+            assert!(
+                verify_story_metadata(&field(&format!("w:instr=' {instruction} '"), text)).is_ok()
+            );
+        }
+        for attrs in [
+            "w:instr='PAGE' w:fldLock='1'",
+            "w:instr='DATE'",
+            "w:instr='AUTHOR' w:dirty='1'",
+            "w:instr='TITLE \\* MERGEFORMAT'",
+        ] {
+            assert!(
+                verify_story_metadata(&field(attrs, text)).is_err(),
+                "{attrs}"
+            );
         }
         for attrs in [
             "",

@@ -285,6 +285,7 @@ fn project_story(
             Some(&paragraph.sizes),
             Some(&mut run_colors),
             paragraph.run_fonts.as_deref(),
+            &paragraph.stored_inlines,
         )
         .map_err(|error| format!("story block {index}: {error}"))?;
         byte_count += projected.len();

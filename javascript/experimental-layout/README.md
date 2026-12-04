@@ -261,6 +261,9 @@ paragraph and line indices. Their x origins include direct left, center or
 right paragraph alignment within the effective section's margins.
 Paint them separately from `geometry.page`;
 body hit testing and edits do not target them.
+With `openSizedSectionPages` (Rust/Python `open_sized_section_pages`),
+clean simple `AUTHOR`, `TITLE`, and `SUBJECT` caches in the selected
+story paint their saved result rather than evaluating the field.
 
 `geometry.pageListLabels(index)` returns generated decimal, Roman, alphabetic, and literal bullet labels
 with page-local origins and label-relative glyphs. Existing sheets with
