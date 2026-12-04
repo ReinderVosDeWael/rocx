@@ -67,6 +67,8 @@ def stage(dest):
         "physical-table-row-fragments.docx",
         "physical-direct-run-colors.docx",
         "physical-direct-hyperlink.docx",
+        "physical-variant-story-links-linked.docx",
+        "physical-hyperlink-picture-linked.docx",
         "physical-bookmark-link.docx",
         "physical-inline-png.docx",
         "physical-inline-jpeg.docx",

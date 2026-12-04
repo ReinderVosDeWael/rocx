@@ -108,7 +108,11 @@ to margin stories, list labels, or table cells.
 Choose **Open hyperlink DOCX sample** to see the rectangles of a direct link
 that wraps across body rows. The read-only sample uses shared SVG glyphs and
 a separate inert cyan backdrop. Click and drag place ordinary body carets and
-selections; the demo never visits, fetches, or sends targets to the page view.
+selections without following the target. The **External link actions**
+panel can list destinations on one sheet. It also works with the
+**header and footer links** and **linked picture** samples. Inspecting
+the list does not fetch or follow a URL; activate a destination button
+to open it explicitly in a separate tab.
 
 Choose **Open inline PNG DOCX sample** or **Open inline JPEG DOCX sample**
 to see a 40 × 34 pt picture on its own sheet between two text sheets. Both
@@ -151,6 +155,7 @@ cp crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx "$scratch/ph
 cp crates/rocx-layout/tests/fixtures/physical-table-row-fragments.docx "$scratch/physical-table-row-fragments.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-run-colors.docx "$scratch/physical-direct-run-colors.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-hyperlink.docx "$scratch/physical-direct-hyperlink.docx"
+cp crates/rocx-layout/tests/fixtures/physical-{variant-story-links,hyperlink-picture}-linked.docx "$scratch/"
 cp crates/rocx-layout/tests/fixtures/physical-inline-png.docx "$scratch/physical-inline-png.docx"
 cp crates/rocx-layout/tests/fixtures/physical-inline-jpeg.docx "$scratch/physical-inline-jpeg.docx"
 cp crates/rocx-layout/tests/fixtures/physical-direct-underlines.docx "$scratch/physical-direct-underlines.docx"
@@ -472,8 +477,11 @@ in Rust; `bookmark_links_json` in Python) to offer one keyboard-operable
 button per resolved destination. It jumps to the bookmark's starting row
 and focuses the sheet, without moving the text selection, changing the URL,
 or treating an ordinary click on linked text as navigation. Switching
-documents clears the destination controls. External link targets remain
-inert and are not sent to the demo's view.
+documents clears the destination controls. External link targets stay
+out of SVG and normal pointer hits. The worker reports the selected
+sheet's validated body, picture and margin-story URLs only on request.
+The panel discards stale replies and uses a trusted click or keyboard
+activation to open HTTP(S) in a new tab with no opener or referrer.
 `pageImages(index)` (`page_images` in Rust; `page_images_json` in Python)
 returns `{ body_index, part_name, mime_type, x, top, width, height }` in
 page-local 1/64 pt. A direct crop also reports `[left, top, right, bottom]`

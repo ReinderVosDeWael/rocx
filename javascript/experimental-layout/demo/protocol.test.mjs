@@ -51,6 +51,7 @@ async function setup(t, {
     "editor", "replacement", "apply", "cancel", "download", "status", "diagnostic", "native-input", "editing-surface",
     "source-text", "source-paragraphs",
     "bookmarked", "bookmark-navigation", "bookmark-targets", "bookmark-status",
+    "story-linked", "picture-linked", "external-links", "link-page", "show-link-actions", "link-actions", "link-actions-status",
   ].map((id) => [id, element()]));
   const root = {
     dataset: { page: "0" },
@@ -183,6 +184,53 @@ test("bookmark controls cannot navigate while switching layouts or after replace
   assert.deepEqual(targets.children, []);
   old.emit("click");
   assert.equal(controls["bookmark-status"].textContent, "");
+});
+
+test("external actions are requested on one sheet and require trusted, current activation", async (t) => {
+  const { controls, reply, requests, emptyPage, window } = await setup(t);
+  const opened = [];
+  window.open = (...args) => opened.push(args);
+  const panel = controls["external-links"];
+  const results = controls["link-actions"];
+  assert.equal(panel.hidden, true);
+  controls["story-linked"].click();
+  const readOnly = requests.at(-1);
+  assert.equal(readOnly.hyperlinks, "story");
+  reply({ type: "layout", id: readOnly.id, revision: 5, pages: [emptyPage, emptyPage],
+    source: "story-linked.docx" });
+  assert.equal(panel.hidden, false);
+  assert.deepEqual(results.children, []);
+  const input = controls["link-page"];
+  input.value = "2";
+  controls["show-link-actions"].click();
+  const request = requests.at(-1);
+  assert.deepEqual(request, { type: "link-actions", id: readOnly.id + 1, page: 1, layoutId: readOnly.id, revision: 5 });
+  const actions = [
+    { kind: "Header", target: "https://example.invalid/header" },
+    { kind: "Footer", target: "http://example.invalid/footer" },
+    { kind: "Body text", target: "javascript:alert(1)" },
+    { kind: "Picture", target: "https://fake.example@real.example/" },
+  ];
+  reply({ ...request, page: 0, actions });
+  assert.deepEqual(results.children, []);
+  reply({ ...request, actions });
+  assert.deepEqual(results.children.map(node => node.textContent),
+    ["Header: https://example.invalid/header", "Footer: http://example.invalid/footer"]);
+  const [header, footer] = results.children;
+  header.emit("click", { isTrusted: false });
+  assert.deepEqual(opened, []);
+  footer.emit("click", { isTrusted: true });
+  assert.deepEqual(opened, [["http://example.invalid/footer", "_blank", "noopener,noreferrer"]]);
+  input.emit("input", {});
+  reply({ ...request, actions });
+  assert.deepEqual(results.children, []);
+  header.emit("click", { isTrusted: true });
+  assert.equal(opened.length, 1);
+  controls["show-link-actions"].click();
+  const old = requests.at(-1);
+  controls["picture-linked"].click();
+  reply({ ...old, actions });
+  assert.deepEqual(results.children, []);
 });
 
 test("source reading order and clipboard follow only accepted layout and selection replies", async (t) => {

@@ -489,6 +489,10 @@ a direct external hyperlink whose only child is a guarded picture run,
 retain the verified destination with its drawing placement. Preserve
 the media relationship and extent independently. Do not create scalar
 link regions, hit targets, or automatic actions in the page SVG.
+The demo can inspect one sheet's body, picture and margin-story
+destinations out of band. Only a trusted click or keyboard activation
+of a destination button opens the displayed HTTP(S) URL. Inspecting,
+opening, hitting or repainting a sheet must not navigate or fetch it.
 
 For [#51](http://forgejo.home/reinder/rocx/issues/51), allow direct,
 same-paragraph bookmark pairs in the sectioned

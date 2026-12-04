@@ -22,6 +22,13 @@ const verticalmerge = document.querySelector("#verticalmerge");
 const tablefragments = document.querySelector("#tablefragments");
 const colored = document.querySelector("#colored");
 const linked = document.querySelector("#linked");
+const storyLinked = document.querySelector("#story-linked");
+const pictureLinked = document.querySelector("#picture-linked");
+const externalLinks = document.querySelector("#external-links");
+const linkPage = document.querySelector("#link-page");
+const showLinkActions = document.querySelector("#show-link-actions");
+const linkActions = document.querySelector("#link-actions");
+const linkActionsStatus = document.querySelector("#link-actions-status");
 const bookmarked = document.querySelector("#bookmarked");
 const bookmarkNavigation = document.querySelector("#bookmark-navigation");
 const bookmarkTargets = document.querySelector("#bookmark-targets");
@@ -32,7 +39,7 @@ const underlined = document.querySelector("#underlined");
 const footnoted = document.querySelector("#footnoted");
 const bordered = document.querySelector("#bordered");
 const directfonts = document.querySelector("#directfonts");
-const layoutButtons = [change, open, styled, sections, columns, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, bookmarked, pictured, jpeg, underlined, footnoted, bordered, directfonts];
+const layoutButtons = [change, open, styled, sections, columns, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, storyLinked, pictureLinked, bookmarked, pictured, jpeg, underlined, footnoted, bordered, directfonts];
 const editor = document.querySelector("#editor");
 const replace = document.querySelector("#replacement");
 const apply = document.querySelector("#apply");
@@ -51,6 +58,7 @@ let current;
 let pending;
 let unpaintedLayout;
 let pendingDownload;
+let linkRequest;
 let pointId = 0;
 let picked;
 let selectedText;
@@ -372,6 +380,7 @@ function syncEditor() {
   cancel.disabled = editor.hidden || !!pending || pointer !== undefined;
   download.disabled = editor.hidden || !!pending || !!pendingDownload;
   bookmarkNavigation.disabled = !current || !!pending;
+  externalLinks.disabled = !current?.source || !!current.editable || !!pending;
 }
 
 function positionInput() {
@@ -439,6 +448,7 @@ function requestLayout({
   resetNativeInput();
   nativeInput.blur();
   pending = { type: "layout", id: ++requestId };
+  clearLinkActions();
   presentation.setSnapshot();
   diagnostic.textContent = "";
   syncEditor();
@@ -458,6 +468,8 @@ function fail(message) {
   presentation.setSnapshot();
   showSourceText();
   showBookmarkTargets();
+  clearLinkActions();
+  externalLinks.hidden = true;
   unpaintedLayout = pendingDownload = undefined;
   syncEditor();
   worker.terminate();
@@ -504,6 +516,40 @@ function showBookmarkTargets(targets = [], layoutId, revision) {
   }));
 }
 
+function clearLinkActions(message = "") {
+  linkRequest = undefined;
+  linkActions.replaceChildren();
+  linkActionsStatus.textContent = message;
+}
+
+function matchesLinkRequest(data) {
+  return !pending && isCurrent(data) && linkRequest && linkRequest.id === data.id;
+}
+
+function showExternalActions(data) {
+  const request = linkRequest;
+  const buttons = [];
+  for (const { kind, target } of data.actions) {
+    if (typeof target !== "string" || !/^https?:\/\//i.test(target)) continue;
+    let url;
+    try { url = new URL(target); } catch { continue; }
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `${kind}: ${url.href}`;
+    button.addEventListener("click", (event) => {
+      if (event?.isTrusted && linkRequest === request && matchesLinkRequest(data)) {
+        window.open(url.href, "_blank", "noopener,noreferrer");
+      }
+    });
+    buttons.push(button);
+  }
+  linkActions.replaceChildren(...buttons);
+  linkActionsStatus.textContent = buttons.length
+    ? `${buttons.length} external destination${buttons.length === 1 ? "" : "s"} on page ${data.page + 1}.`
+    : `No supported external links on page ${data.page + 1}.`;
+}
+
 function paintLayout(data) {
   if (data.renderer === "svg") {
     views = data.pages.map((page) => imagePage(page, data.source));
@@ -518,6 +564,10 @@ function paintLayout(data) {
   showSourceText(data.sourceParagraphs);
   const { id, revision, source, editable, edition } = data;
   current = { id, revision, source, editable, edition };
+  clearLinkActions();
+  externalLinks.hidden = !source || !!editable;
+  linkPage.value = "1";
+  linkPage.max = String(views.length);
   showBookmarkTargets(data.bookmarkTargets, id, revision);
   pages.dataset.revision = revision;
   status.textContent = `${sourceStatus()} · ${views.length} pages`;
@@ -595,6 +645,8 @@ worker.addEventListener("message", ({ data }) => {
       presentation.accept(data).catch((error) => {
         if (isCurrent(data)) fail(`SVG page ${data.page + 1}: ${error.message}`);
       });
+    } else if (data.type === "link-actions" && matchesLinkRequest(data) && data.page === linkRequest.page) {
+      showExternalActions(data);
     } else if (data.type === "point" && !pending && isCurrent(data) && data.id === pointId) {
       awaitingPoint = undefined;
       showGeometry(data);
@@ -610,6 +662,8 @@ worker.addEventListener("message", ({ data }) => {
         pendingDownload = undefined;
         showDiagnostic(data);
         syncEditor();
+      } else if (data.request === "link-actions" && matchesLinkRequest(data)) {
+        clearLinkActions("Could not inspect links on this page.");
       } else if ((data.request === pending?.type && data.id === pending.id &&
                   (data.request === "layout" || isCurrent(data))) ||
                  (!pending && isCurrent(data) && data.request === "point" && data.id === pointId)) {
@@ -651,6 +705,20 @@ verticalmerge.addEventListener("click", () => requestLayout({ docx: true, vertic
 tablefragments.addEventListener("click", () => requestLayout({ docx: true, tableRowFragments: true }));
 colored.addEventListener("click", () => requestLayout({ docx: true, runColors: true }));
 linked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: true }));
+storyLinked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: "story" }));
+pictureLinked.addEventListener("click", () => requestLayout({ docx: true, hyperlinks: "picture" }));
+linkPage.addEventListener("input", () => clearLinkActions());
+showLinkActions.addEventListener("click", () => {
+  if (externalLinks.hidden || externalLinks.disabled) return;
+  const page = Number(linkPage.value) - 1;
+  clearLinkActions();
+  if (!Number.isSafeInteger(page) || page < 0 || page >= views.length) {
+    linkActionsStatus.textContent = `Enter a page from 1 to ${views.length}.`;
+    return;
+  }
+  linkRequest = { type: "link-actions", id: ++requestId, page, layoutId: current.id, revision: current.revision };
+  worker.postMessage(linkRequest);
+});
 bookmarked.addEventListener("click", () => requestLayout({ docx: true, bookmarkLinks: true }));
 pictured.addEventListener("click", () => requestLayout({ docx: true, inlinePng: true }));
 jpeg.addEventListener("click", () => requestLayout({ docx: true, inlineJpeg: true }));

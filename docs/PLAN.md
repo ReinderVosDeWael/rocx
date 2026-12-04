@@ -19,6 +19,23 @@ The cross-paragraph comment slice passed native, installed Python,
 All covered paragraphs are read-only, and an edit outside the range
 preserves the comments part and the anchor geometry.
 
+### #51 acceptance evidence
+
+| Tracker acceptance | Evidence |
+| --- | --- |
+| Internal bookmark navigation | #165 verifies a keyboard jump to the destination sheet without moving the source caret or changing the URL. |
+| Cross-paragraph and overlapping ranges | #189/#191 cover nested and crossing bookmarks and cross-sheet endpoints. [#211](http://forgejo.home/reinder/rocx/pulls/211) qualifies overlapping comments across four sheets, including edit protection for the unmarked interior paragraph. |
+| Rich link children | #197 compares a linked hard line break to plain geometry; #199 does the same for an explicit left tab. #201 preserves the target and source media of a picture-only link without making it a text range. |
+| Owner-local links and explicit actions | #204/#205/#210 test local and inherited margins with repeated relationship IDs, including first/even selection after repagination. The demo's on-demand action panel uses only the requested sheet's resolved body, picture and margin destinations. A trusted Firefox key activates the inherited first-footer URL; the probe intercepts the browser call and makes no network request. |
+| Comment story policy and layout invariance | #193 covers bold/multiline read-only story paragraphs, crossing scalar anchors and unchanged body ink for metadata-only changes. #211 also compares unchanged paint to the unmarked cross-sheet neighbor and exact edited DOCX bytes across hosts. |
+
+The action protocol passed 62 Node demo checks and the full Firefox
+smoke. Open and paint remain inert; a stale reply cannot revive a
+previous link button. Do not close #51 until the remaining hosted gates
+pass and each evidence commit is on `main`. Broader rich margin
+content (#48), notes (#53), mixed text and picture placement (#55),
+and catalog combinations (#57) still have independent acceptance.
+
 [#165](http://forgejo.home/reinder/rocx/pulls/165) (bookmark navigation),
 [#166](http://forgejo.home/reinder/rocx/pulls/166) (stored metadata caches),
 and [#167](http://forgejo.home/reinder/rocx/pulls/167) (note-local hard breaks)

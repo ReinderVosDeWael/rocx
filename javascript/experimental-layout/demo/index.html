@@ -23,6 +23,8 @@
   <button id="tablefragments" disabled>Open split table row DOCX sample</button>
   <button id="colored" disabled>Open run color DOCX sample</button>
   <button id="linked" disabled>Open hyperlink DOCX sample</button>
+  <button id="story-linked" disabled>Open header and footer links sample</button>
+  <button id="picture-linked" disabled>Open linked picture sample</button>
   <button id="bookmarked" disabled>Open bookmark-link DOCX sample</button>
   <button id="pictured" disabled>Open inline PNG DOCX sample</button>
   <button id="jpeg" disabled>Open inline JPEG DOCX sample</button>
@@ -47,6 +49,14 @@
     <legend>Bookmark destinations</legend>
     <div id="bookmark-targets"></div>
     <p id="bookmark-status" role="status"></p>
+  </fieldset>
+  <fieldset id="external-links" hidden disabled>
+    <legend>External link actions (open in a new tab)</legend>
+    <label for="link-page">Page</label>
+    <input id="link-page" type="number" value="1" min="1" step="1">
+    <button id="show-link-actions" type="button">Show links on this page</button>
+    <p id="link-actions-status" role="status"></p>
+    <div id="link-actions"></div>
   </fieldset>
   <div id="editing-surface">
     <div id="pages" role="group" aria-label="Document pages"></div>

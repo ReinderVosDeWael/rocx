@@ -1351,6 +1351,57 @@ try {
   }, page), "hit and selection retain the displayed image");
   console.log("Firefox SVG hyperlinks: composited wrap markings, real scalar hit and selection, no navigation");
 
+  const inspectActions = async (page, expected) => {
+    await evaluate((page) => {
+      const input = document.querySelector("#link-page");
+      input.value = page;
+      input.dispatchEvent(new Event("input"));
+    }, String(page));
+    await click("#show-link-actions");
+    await waitFor(() => document.querySelector("#link-actions-status").textContent.includes("destination"),
+      `external action metadata on page ${page}`);
+    assert.deepEqual(await evaluate(() => Array.from(
+      document.querySelectorAll("#link-actions button"), button => button.textContent,
+    )), expected);
+  };
+  await evaluate(() => {
+    window.realOpenForLinkProbe = window.open;
+    window.linkProbeCalls = [];
+    window.open = (...args) => { window.linkProbeCalls.push(args); };
+  });
+  await inspectActions(page + 1, [`Body text: ${target}`]);
+  assert.deepEqual(await evaluate(() => window.linkProbeCalls), []);
+  await click("#story-linked");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-variant-story-links-linked.docx"),
+    "opened owner-local story link sample");
+  await inspectActions(4, [
+    "Header: https://example.invalid/1-first-header", "Footer: https://example.invalid/0-first-footer",
+  ]);
+  // A genuine keyboard event activates only the selected owner-local URL.
+  await session("/window", "POST", { handle: await session("/window") });
+  await evaluate(() => document.querySelectorAll("#link-actions button")[1].focus());
+  await waitFor(() => document.hasFocus() && document.activeElement === document.querySelectorAll("#link-actions button")[1],
+    "external link action focused");
+  await keyboard(...tap(" "));
+  await waitFor(() => window.linkProbeCalls.length === 1, "trusted footer link action");
+  assert.deepEqual(await evaluate(() => window.linkProbeCalls), [
+    ["https://example.invalid/0-first-footer", "_blank", "noopener,noreferrer"],
+  ]);
+  await click("#picture-linked");
+  await waitFor(() => document.querySelector("#status").textContent.includes("physical-hyperlink-picture-linked.docx"),
+    "opened linked picture sample");
+  await inspectActions(2, ["Picture: https://example.invalid/picture"]);
+  assert.deepEqual(await evaluate(() => {
+    window.open = window.realOpenForLinkProbe;
+    const calls = window.linkProbeCalls;
+    delete window.realOpenForLinkProbe;
+    delete window.linkProbeCalls;
+    return calls;
+  }), [["https://example.invalid/0-first-footer", "_blank", "noopener,noreferrer"]]);
+  assert.equal(await session("/url"), pageUrl);
+  assert.deepEqual(await session("/window/handles"), windows);
+  console.log("Firefox explicit external link actions: wrapped body, selected header/footer owner, and picture");
+
   await click("#bookmarked");
   await waitFor(() => document.querySelector("#status").textContent.includes("physical-bookmark-link.docx · read-only"),
     "opened bookmark-link DOCX");

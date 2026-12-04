@@ -20,6 +20,8 @@ const verticalmerge = "physical-vertical-table-merge.docx";
 const tablefragments = "physical-table-row-fragments.docx";
 const colored = "physical-direct-run-colors.docx";
 const linked = "physical-direct-hyperlink.docx";
+const storyLinked = "physical-variant-story-links-linked.docx";
+const pictureLinked = "physical-hyperlink-picture-linked.docx";
 const bookmarked = "physical-bookmark-link.docx";
 const pictured = "physical-inline-png.docx";
 const jpeg = "physical-inline-jpeg.docx";
@@ -34,6 +36,7 @@ const svgSources = new Set([
   undefined, sample, styled, sections, columns, stories, storyvariants, oddsection,
   numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments,
   colored, linked, bookmarked, underlined, bordered, pictured, jpeg, footnoted, stackedNotes,
+  storyLinked, pictureLinked,
 ]);
 const lineStride = 9;
 const spec = {
@@ -67,6 +70,8 @@ function layoutSource({
   if (runUnderlines) return underlined;
   if (inlinePng) return pictured;
   if (inlineJpeg) return jpeg;
+  if (hyperlinks === "story") return storyLinked;
+  if (hyperlinks === "picture") return pictureLinked;
   if (hyperlinks) return linked;
   if (bookmarkLinks) return bookmarked;
   if (runColors) return colored;
@@ -122,7 +127,7 @@ async function start() {
     const sourceParagraphs = state.sourceParagraphs = draft?.sourceParagraphs(snapshot);
     const transfer = [];
     const imageParts = new Map();
-    // The view gets only page-local rectangles, never relationship targets.
+    // Paint gets only page-local rectangles. Actions query targets on demand.
     // Fixed text and working drafts do not admit hyperlinks.
     const linkPages = opened ? Array.from({ length: snapshot.pageCount }, (_, i) =>
       snapshot.pageLinks(i)?.map(({ rect }) => rect) ?? []) : [];
@@ -237,7 +242,7 @@ async function start() {
       } else {
         docxSession ??= new ExperimentalLayoutSession(bytes, docxFontSize);
         next.session = docxSession;
-        if ([sections, columns, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, bookmarked, pictured, jpeg, underlined, footnoted, stackedNotes, bordered].includes(source)) {
+        if ([sections, columns, stories, storyvariants, oddsection, numbered, tabled, spanned, tableheaders, verticalmerge, tablefragments, colored, linked, storyLinked, pictureLinked, bookmarked, pictured, jpeg, underlined, footnoted, stackedNotes, bordered].includes(source)) {
           next.opened = docxSession.openSizedSectionPages(sourceBytes);
           next.snapshot = next.opened.geometry();
         } else {
@@ -330,6 +335,19 @@ async function start() {
     }
   }
 
+  function linkActions({ id, page, layoutId, revision }, snapshot) {
+    const actions = new Map();
+    const add = (kind, target) => {
+      if (target !== undefined) actions.set(JSON.stringify([kind, target]), { kind, target });
+    };
+    for (const { target } of snapshot.pageLinks(page) ?? []) add("Body text", target);
+    for (const { link_target } of snapshot.pageImages(page) ?? []) add("Picture", link_target);
+    for (const [role, label] of [["header", "Header"], ["footer", "Footer"]]) {
+      for (const { target } of snapshot.pageStory(page, role)?.links ?? []) add(label, target);
+    }
+    self.postMessage({ type: "link-actions", id, page, layoutId, revision, actions: [...actions.values()] });
+  }
+
   self.onmessage = async ({ data }) => {
     try {
       if (data.type === "layout") {
@@ -365,6 +383,12 @@ async function start() {
         if (current.renderer === "svg" && matchesPageSnapshot({
           layoutId, revision: snapshot.revision, pageCount: snapshot.pageCount,
         }, data)) renderPage(data, snapshot, layoutId);
+        return;
+      }
+      if (data.type === "link-actions") {
+        if (current.opened && matchesPageSnapshot({
+          layoutId, revision: snapshot.revision, pageCount: snapshot.pageCount,
+        }, data)) linkActions(data, snapshot);
         return;
       }
       if (data.type === "edit") {
