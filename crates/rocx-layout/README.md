@@ -599,11 +599,13 @@ justification slice.
 
 The same sized sectioned opener displays unformatted stored result text
 for clean direct simple or complex `DATE`, `TIME`, `AUTHOR`, `TITLE`, and
-`SUBJECT`, plus bare simple or complex `PAGE` and `NUMPAGES` with an explicit lock.
+`SUBJECT`, plus bare simple or complex `PAGE`, `NUMPAGES`, and
+`REF Name` with an explicit lock. A locked body REF displays the saved text
+even when its named bookmark is missing.
 A complex field must fit in one body paragraph and use standalone begin,
 instruction, separator, and end runs, with a nonempty plain-text cache.
-Nested, dirty, rich, and malformed fields, instructions with arguments or
-switches, and unlocked page field caches remain outside this profile.
+Nested, dirty, rich, and malformed fields, switches and extra arguments,
+and unlocked page or REF caches remain outside this profile.
 The layout engine never evaluates the instruction or reads metadata to
 replace the cache, even after repagination. Only the stored text contributes
 to scalar offsets; the field paragraph is selectable but read-only in previews.

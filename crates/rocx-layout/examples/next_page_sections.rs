@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "|--spacing-edit|--auto-spacing|--auto-spacing-edit|--inherited-spacing-edit",
         "|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
         "|--bookmark-link-edit|--cross-bookmark-edit|--comment-range-edit|--underline-edit|--tab-edit|--default-tab-edit|--field-edit|--revision-edit",
-        "|--control-edit|--inline-break-edit|--justify-edit|--keep-oversized]"
+        "|--control-edit|--inline-break-edit|--justify-edit|--locked-ref-edit|--keep-oversized]"
     );
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
@@ -93,6 +93,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(mode)
             if (mode == "--table-edit"
                 || mode == "--image-edit"
+                || mode == "--locked-ref-edit"
                 || mode == "--default-tab-edit"
                 || mode == "--spacing-edit"
                 || mode == "--bookmark-link-edit"

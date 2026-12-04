@@ -333,6 +333,7 @@ fn main() {
         .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap())
     };
     let fields = field_fixture(font.clone(), font_size);
+    let locked_refs = locked_ref_fixture(font.clone(), font_size);
     let complex_fields = read_only_inline_fixture(
         font.clone(),
         font_size,
@@ -611,6 +612,7 @@ fn main() {
             "decimalTabs": decimal_tabs,
             "decimalTabErrors": decimal_tab_errors,
             "fields": fields,
+            "lockedRefs": locked_refs,
             "complexFields": complex_fields,
             "metadataFields": metadata_fields,
             "lockedPageFields": locked_page_fields,
@@ -785,6 +787,37 @@ fn field_fixture(font: Vec<u8>, font_size: i32) -> Value {
     read_only_inline_fixture(font, font_size, sources)
 }
 
+fn locked_ref_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! ref_docx {
+        ($case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-locked-ref-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+    let rejected = [
+        ref_docx!("unlocked"),
+        ref_docx!("dirty"),
+        ref_docx!("switch"),
+    ]
+    .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    let revisions = read_only_inline_fixture_at(
+        font,
+        font_size,
+        [
+            ref_docx!("simple"),
+            ref_docx!("complex"),
+            ref_docx!("unresolved"),
+        ],
+        (1, 4, 16),
+    );
+    json!({ "revisions": revisions, "rejected": rejected })
+}
+
 fn final_text_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let sources = [
         &include_bytes!(
@@ -834,6 +867,15 @@ fn read_only_inline_fixture<const N: usize>(
     font_size: i32,
     sources: [&[u8]; N],
 ) -> Value {
+    read_only_inline_fixture_at(font, font_size, sources, (0, 4, 15))
+}
+
+fn read_only_inline_fixture_at<const N: usize>(
+    font: Vec<u8>,
+    font_size: i32,
+    sources: [&[u8]; N],
+    range: (usize, u32, u32),
+) -> Value {
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let revisions: Vec<_> = sources
         .into_iter()
@@ -841,14 +883,14 @@ fn read_only_inline_fixture<const N: usize>(
             let opened = session.open_sized_section_pages(input).unwrap();
             let geometry = opened.geometry();
             let point = |offset| TextPoint {
-                paragraph: 0,
+                paragraph: range.0,
                 offset,
             };
-            let regions = geometry.selection_rects(point(4), point(15));
+            let regions = geometry.selection_rects(point(range.1), point(range.2));
             let caret = geometry
                 .caret_box(
                     TextPoint {
-                        paragraph: 1,
+                        paragraph: range.0 + 1,
                         offset: 2,
                     },
                     Affinity::Downstream,

@@ -176,6 +176,12 @@ For [stored field results (#52)](http://forgejo.home/reinder/rocx/issues/52),
 complex form. The [simple-field controls](../crates/rocx-layout/tests/fixtures/stored-simple-fields.md)
 prove that neither page placement nor an unrelated preview evaluates or
 updates the cache. Rich, nested and arbitrary raw instructions remain open.
+The [locked REF controls](../crates/rocx-layout/tests/fixtures/locked-ref.md)
+give a real bookmark and a missing destination the same cached words.
+The body slice accepts clean simple and complex `REF Name` only with
+an explicit lock and an unquoted bookmark name. Native tests preserve
+literal placement and guard unsafe cache states; qualify exact previews
+and unchanged paint across binding hosts before merging.
 
 ## Core crate directory move
 

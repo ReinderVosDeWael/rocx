@@ -1,6 +1,6 @@
 //! Display only package-stored text. No instruction is evaluated.
 use super::{Check, Children, Node, Profile, RUN_IDS, attrs, content, run};
-use crate::xml::Content;
+use crate::{BookmarkName, xml::Content};
 
 /// Guarded stored text in a direct field or content control.
 #[derive(Debug, PartialEq, Eq)]
@@ -25,9 +25,10 @@ pub(super) fn verify_shape(field: &Node) -> Check {
     content(field, Children::Elements)?;
     match field.get("w:instr").map(str::trim) {
         Some(code) if is_static_instruction(code) => {}
-        Some("PAGE" | "NUMPAGES") => require_locked(field, "simple")?,
+        Some("PAGE" | "NUMPAGES") => require_locked(field, "simple", "PAGE and NUMPAGES")?,
+        Some(code) if is_bare_ref(code) => require_locked(field, "simple", "REF")?,
         _ => {
-            return Err("w:fldSimple requires a bare DATE, TIME, AUTHOR, TITLE, SUBJECT, PAGE or NUMPAGES instruction".into());
+            return Err("w:fldSimple requires a bare DATE, TIME, AUTHOR, TITLE, SUBJECT, PAGE, NUMPAGES or REF instruction".into());
         }
     }
     if !clean_flags(field) {
@@ -56,12 +57,18 @@ fn is_static_instruction(instruction: &str) -> bool {
     )
 }
 
-fn require_locked(field: &Node, kind: &str) -> Check {
+fn is_bare_ref(instruction: &str) -> bool {
+    let mut tokens = instruction.split_ascii_whitespace();
+    matches!((tokens.next(), tokens.next(), tokens.next()),
+        (Some("REF"), Some(name), None) if BookmarkName::new(name).is_ok())
+}
+
+fn require_locked(field: &Node, kind: &str, instruction: &str) -> Check {
     if matches!(field.get("w:fldLock"), Some("true" | "1" | "on")) {
         Ok(())
     } else {
         Err(format!(
-            "{kind} PAGE and NUMPAGES require an explicitly locked cache"
+            "{kind} {instruction} require an explicitly locked cache"
         ))
     }
 }
@@ -131,9 +138,10 @@ pub(super) fn complex<'a>(
     }
     match instruction.trim() {
         code if is_static_instruction(code) => {}
-        "PAGE" | "NUMPAGES" => require_locked(begin, "complex")?,
+        "PAGE" | "NUMPAGES" => require_locked(begin, "complex", "PAGE and NUMPAGES")?,
+        code if is_bare_ref(code) => require_locked(begin, "complex", "REF")?,
         _ => {
-            return Err("complex field requires a bare DATE, TIME, AUTHOR, TITLE, SUBJECT, PAGE or NUMPAGES instruction".into());
+            return Err("complex field requires a bare DATE, TIME, AUTHOR, TITLE, SUBJECT, PAGE, NUMPAGES or REF instruction".into());
         }
     }
     marker(remaining.next().ok_or_else(missing)?, "separate")?;

@@ -186,6 +186,7 @@ def check(args, target):
         check_decimal_tabs(target)
         check_stored_simple_fields(session, target)
         check_stored_complex_fields(session, target)
+        check_locked_ref(session, target)
         check_stored_metadata_fields(target)
         check_final_text_revisions(session, target)
         check_inline_controls(session, target)
@@ -1837,6 +1838,40 @@ def check_stored_complex_fields(session, target):
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
+
+
+def check_locked_ref(session, target):
+    from docx import Document
+    from xml.etree import ElementTree as ET
+
+    def path(name):
+        return TESTS / "fixtures" / f"physical-locked-ref-{name}.docx"
+
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    for kind in ("simple", "complex", "unresolved"):
+        source = path(kind).read_bytes()
+        opened = session.open_sized_section_pages(source)
+        g = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path(kind)))
+        for page, output in enumerate(native):
+            assert json.loads(g.page_json(page)) == output["rows"]
+        assert g.selection_rects((1, 4), (1, 16))
+        assert json.loads(g.bookmark_links_json()) == []
+        assert "field paragraphs are read-only" in expect_value_error(opened.preview_replace, (1, 4), (1, 16), "!")
+        caret = g.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path(kind), "--locked-ref-edit")
+        assert Document(BytesIO(edited)).paragraphs[2].text == "Af!ter"
+        with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            main = "word/document.xml"
+            assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {main}
+            field_before = ET.fromstring(before.read(main)).findall("./w:body/w:p", ns)[1]
+            field_after = ET.fromstring(after.read(main)).findall("./w:body/w:p", ns)[1]
+            assert ET.canonicalize(ET.tostring(field_before)) == ET.canonicalize(ET.tostring(field_after))
+            assert "".join(node.text or "" for node in field_after.findall(".//w:t", ns)) == "See Cached words now"
+    for kind in ("unlocked", "dirty", "switch"):
+        check_sectioned_rejection(session, target, path(kind))
 
 
 def check_stored_metadata_fields(target):

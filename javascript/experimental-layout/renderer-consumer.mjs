@@ -435,6 +435,7 @@ window.rendererQualification = (async () => {
   const plainLinkBreakInk = [];
   const plainLinkTabInk = [];
   const plainLinkPictureInk = [];
+  const literalRefInk = [];
   const unmarkedCommentInk = [];
   try {
     for (const ref of reports) {
@@ -505,6 +506,11 @@ window.rendererQualification = (async () => {
                 equal(image.link_target, "https://example.invalid/picture", "picture retains guarded destination");
                 equal(geometry.hitTest(page, image.x + 1, image.top + 1), undefined, "linked picture has no body hit");
               }
+            }
+            if (name === "locked-ref-literal") literalRefInk[page] = svg;
+            if (["locked-ref-simple", "locked-ref-complex", "locked-ref-unresolved"].includes(name)) {
+              equal(svg, literalRefInk[page], "locked REF paints literal saved text independently of the target");
+              equal(geometry.bookmarkLinks(), [], "locked REF does not create a navigation target");
             }
             if (name === "hyperlink-tab-left") {
               equal(svg, plainLinkTabInk[page], "linked left tab preserves the plain page ink");

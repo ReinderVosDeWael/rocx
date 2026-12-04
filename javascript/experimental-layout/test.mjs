@@ -864,6 +864,37 @@ test("note height reflows body while note and marker paint match native", async 
   }
 });
 
+test("locked REF fields display saved results without following the bookmark", async () => {
+  const file = name => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-locked-ref-${name}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [index, name] of ["simple", "complex", "unresolved"].entries()) {
+      const opened = session.openSizedSectionPages(await file(name));
+      const g = opened.geometry();
+      try {
+        const ref = fixture.lockedRefs.revisions[index];
+        checkPhysical(g, ref.snapshot, index + 1);
+        const a = { paragraph: 1, offset: 4 }, b = { paragraph: 1, offset: 16 };
+        assert.deepEqual(g.selectionRects(a, b), ref.regions);
+        assert.deepEqual(g.bookmarkLinks(), []);
+        assert.throws(() => opened.previewReplace(a, b, "!"), /field paragraphs are read-only/);
+        const caret = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], ref.export);
+      } finally {
+        g.free();
+        opened.free();
+      }
+    }
+    for (const [index, name] of ["unlocked", "dirty", "switch"].entries()) {
+      const invalid = await file(name);
+      assert.throws(() => session.openSizedSectionPages(invalid), { message: fixture.lockedRefs.rejected[index] });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 for (const [name, file, key, error] of [
   ["simple fields display stored results", "stored-simple-field", "fields", /simple field paragraphs are read-only/],
   ["complex fields display stored results", "stored-complex-field", "complexFields", /complex field paragraphs are read-only/],
