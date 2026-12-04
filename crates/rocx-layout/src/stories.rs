@@ -181,12 +181,15 @@ impl LayoutSession {
                     return Err(location("too many physical story parts".into()));
                 }
                 let primary = if named_faces {
-                    Some((
-                        self.direct_font_names()
-                            .ok_or("missing named story catalog")?
-                            .0,
-                        self.theme_verified_slots()[0],
-                    ))
+                    if let Some((name, _)) = self.direct_font_names() {
+                        Some((name, self.theme_verified_slots()[0]))
+                    } else if self.weight_pair_bold.is_some() {
+                        // The constructor verifies the exact Book subset; it
+                        // cannot resolve a story requesting another family.
+                        Some(("DejaVu Sans", true))
+                    } else {
+                        return Err(location("missing named story catalog".into()));
+                    }
                 } else {
                     None
                 };

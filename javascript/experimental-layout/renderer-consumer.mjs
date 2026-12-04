@@ -257,6 +257,19 @@ async function witness(name, geometry, page, metrics, svg) {
     return name;
   } else if (name.startsWith("weight-cell-")) {
     const [row] = geometry.pageTableRows(page);
+    if (name === "weight-cell-stories") {
+      for (const kind of ["header", "footer"]) {
+        const story = geometry.pageStory(page, kind);
+        equal(story.inherited, page === 1, "weighted story inheritance");
+        const [, , x, top, , bottom] = story.geometry.rows;
+        inertInk(geometry, page, image, [pt(x), pt(top), image.w, pt(bottom)],
+          dark, "weighted margin story");
+      }
+      if (page === 1) {
+        equal(row, undefined, "weighted table stays on the first sheet");
+        return name;
+      }
+    }
     if (name === "weight-cell-next-page") {
       equal(metrics.spec.width, (page === 0 ? 150 : 165) * 64, "weighted section width");
       if (page !== 0) {
@@ -865,6 +878,7 @@ window.rendererQualification = (async () => {
     "weight-cell-direct-margins", "weight-cell-inherited-margins",
     "weight-cell-kept-rows", "weight-cell-omitted-rows",
     "weight-cell-next-page",
+    "weight-cell-stories",
     "default-tabs-300", "default-tabs-480",
     ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);

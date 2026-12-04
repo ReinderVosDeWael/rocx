@@ -68,6 +68,7 @@ SCENES = (
     "weight-cell-direct-margins", "weight-cell-inherited-margins",
     "weight-cell-kept-rows", "weight-cell-omitted-rows",
     "weight-cell-next-page",
+    "weight-cell-stories",
     "format-revision-regular-tracked", "format-revision-bold-tracked",
     "default-tabs-300", "default-tabs-480",
 )

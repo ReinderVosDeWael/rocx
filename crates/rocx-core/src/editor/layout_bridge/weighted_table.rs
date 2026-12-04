@@ -32,6 +32,7 @@ pub struct ResolvedWeightedTableFlow {
     pub centered: Vec<bool>,
     pub table: FixedGridTable,
     pub cells: Vec<Vec<ResolvedWeightedCell>>,
+    pub even_page_stories: bool,
 }
 
 pub(super) fn verify_text_runs(paragraph: &Node, cell: bool) -> super::Check {
@@ -93,7 +94,8 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
             "expected one fixed-grid table in weighted cell profile",
         )
     })?;
-    sectioned::verify_settings(doc, profile, true, false, false)?;
+    let even_page_stories = sectioned::verify_settings(doc, profile, true, false, false)?;
+    super::stories::verify_references(doc, body)?;
     let styles = doc.style_part()?;
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut sizes = size_resolver(doc, styles, SIZE, profile)?;
@@ -195,6 +197,7 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
         centered,
         table,
         cells,
+        even_page_stories,
     })
 }
 

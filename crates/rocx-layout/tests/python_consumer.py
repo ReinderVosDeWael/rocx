@@ -2403,13 +2403,23 @@ def check_weighted_table(target):
     session = LayoutSession.with_weight_pair(book, bold)
     plain = LayoutSession(book, 768)
     modes = ("regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins",
-             "kept-rows", "omitted-rows", "next-page")
+             "kept-rows", "omitted-rows", "next-page", "stories")
     for name, ref in zip(modes, expected["cases"], strict=True):
         source = (TESTS / "fixtures" / f"physical-weight-cell-{name}.docx").read_bytes()
         opened = session.open_weight_pair_table_pages(source)
         g = opened.geometry
         assert [json.loads(g.page_table_rows_json(i)) for i in range(g.page_count)] == ref["tables"]
         assert [g.page_metrics(i).spec.width for i in range(g.page_count)] == ref["pages"]
+        for page, pair in enumerate(ref["stories"]):
+            for kind, story in zip(("header", "footer"), pair, strict=True):
+                raw = g.page_story_json(page, kind)
+                if story is None:
+                    assert raw is None
+                else:
+                    selected = json.loads(raw)
+                    assert selected["part_name"] == story["partName"]
+                    assert selected["inherited"] == story["inherited"]
+                    assert g.hit_test(page, *story["probe"]) is None
         reuse = ref["reuse"]
         assert g.reuse == (reuse["shaped_hits"], reuse["line_hits"], reuse["page_hits"])
         assert g.hit_test(*ref["cellProbe"]) is None
@@ -2434,6 +2444,8 @@ def check_weighted_table(target):
     bold_source = (TESTS / "fixtures" / "physical-weight-cell-bold.docx").read_bytes()
     assert expect_value_error(plain.open_weight_pair_table_pages, bold_source) == expected["plainError"]
     assert expect_value_error(session.open_sized_section_pages, bold_source) == expected["legacyError"]
+    wrong_face = (TESTS / "fixtures" / "physical-weight-cell-stories-wrong-face.docx").read_bytes()
+    assert expect_value_error(session.open_weight_pair_table_pages, wrong_face) == expected["storyFaceError"]
 
 
 def check_inline_controls(session, target):

@@ -1,4 +1,4 @@
-use rocx_layout::{Affinity, LayoutSession, TextPoint};
+use rocx_layout::{Affinity, LayoutSession, StoryKind, TextPoint};
 
 const BOOK: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const HEAVY: &[u8] = include_bytes!("fonts/DejaVuSans-Bold-subset.ttf");
@@ -8,6 +8,41 @@ const BOLD: &[u8] = include_bytes!("fixtures/physical-weight-cell-bold.docx");
 
 fn session() -> LayoutSession {
     LayoutSession::with_weight_pair(BOOK.to_vec(), HEAVY.to_vec()).unwrap()
+}
+
+#[test]
+fn weighted_layout_keeps_variant_stories_in_the_book_face_and_out_of_body_hits() {
+    let mut engine = session();
+    let opened = engine
+        .open_weight_pair_table_pages(include_bytes!("fixtures/physical-weight-cell-stories.docx"))
+        .unwrap();
+    let g = opened.geometry();
+    assert_eq!(g.rows.len(), 2);
+    let first = g.page_story(0, StoryKind::Header).unwrap();
+    let even = g.page_story(1, StoryKind::Header).unwrap();
+    assert_ne!(first.part_name, even.part_name);
+    assert!(!first.inherited && even.inherited);
+    for page in 0..2 {
+        for kind in [StoryKind::Header, StoryKind::Footer] {
+            let story = g.page_story(page, kind).unwrap();
+            for row in story.rows.iter() {
+                assert!(g.hit_test(page, row.x, row.top).is_none());
+                assert!(
+                    story.layout.paragraphs[row.paragraph][row.line]
+                        .glyphs
+                        .iter()
+                        .all(|glyph| glyph.font_slot == 0)
+                );
+            }
+        }
+    }
+    let error = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-stories-wrong-face.docx"
+        ))
+        .err()
+        .unwrap();
+    assert!(error.contains("Unpinned"), "{error}");
 }
 
 #[test]

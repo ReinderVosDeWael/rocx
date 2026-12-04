@@ -126,12 +126,12 @@ pub(crate) fn weight_pair_page(doc: &ImportedDocument, profile: &str) -> Result<
     page_spec(section, 0, false)
 }
 
-pub(crate) fn weighted_table_sections(doc: &ImportedDocument) -> Result<Vec<SectionPages>, String> {
+pub(crate) fn weighted_table_sections(
+    doc: &ImportedDocument,
+) -> Result<(Vec<SectionPages>, Vec<crate::stories::StoryMargins>), String> {
     let sections = doc.sections().map_err(|error| error.to_string())?;
-    if !doc.stories().map_err(|error| error.to_string())?.is_empty() {
-        return Err("unsupported margin stories in weighted table profile".into());
-    }
     let mut end = 0;
+    let mut margins = Vec::new();
     let pages = sections
         .iter()
         .enumerate()
@@ -144,13 +144,34 @@ pub(crate) fn weighted_table_sections(doc: &ImportedDocument) -> Result<Vec<Sect
             }
             section_start(section, index, false)?;
             end = section.body_end;
-            Ok(SectionPages::next(end, page_spec(section, index, false)?))
+            margins.push(section_story_margins(section, index)?);
+            Ok(SectionPages::next(end, page_spec(section, index, true)?))
         })
         .collect::<Result<Vec<_>, String>>()?;
     if pages.is_empty() || end != doc.body().len() {
         return Err("weighted section ranges do not cover the body".into());
     }
-    Ok(pages)
+    Ok((pages, margins))
+}
+
+fn section_story_margins(
+    section: &ImportedSection,
+    index: usize,
+) -> Result<crate::stories::StoryMargins, String> {
+    let distance = |field| match section.layout.get(&field) {
+        Some(LayoutValue::Integer(twips)) => layout_measure(*twips, &field.name())
+            .map(Some)
+            .map_err(|error| format!("section {index}: {error}")),
+        _ => Ok(None),
+    };
+    Ok(crate::stories::StoryMargins {
+        header: distance(LayoutField::MarginHeader)?,
+        footer: distance(LayoutField::MarginFooter)?,
+        title_page: matches!(
+            section.layout.get(&LayoutField::TitlePage),
+            Some(LayoutValue::Boolean(true))
+        ),
+    })
 }
 
 /// The bound DOCX profile adds direct `left`, `center`, and `right` alignment
@@ -245,20 +266,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 start: section_start(section, index, layered)?,
                 columns,
             });
-            let distance = |field| match section.layout.get(&field) {
-                Some(LayoutValue::Integer(twips)) => layout_measure(*twips, &field.name())
-                    .map(Some)
-                    .map_err(|error| format!("section {index}: {error}")),
-                _ => Ok(None),
-            };
-            story_margins.push(crate::stories::StoryMargins {
-                header: distance(LayoutField::MarginHeader)?,
-                footer: distance(LayoutField::MarginFooter)?,
-                title_page: matches!(
-                    section.layout.get(&LayoutField::TitlePage),
-                    Some(LayoutValue::Boolean(true))
-                ),
-            });
+            story_margins.push(section_story_margins(section, index)?);
             start = section.body_end;
         }
         if start != doc.body().len() {

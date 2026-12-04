@@ -29,8 +29,10 @@ explicit `cantSplit=false`, mixed sizes, or conditional row styles.
 The `next-page` fixture ends the table's section with a direct
 boundary and sets a different width for the following section.
 The table remains in its first section, and the neighboring edit
-uses the second section's source positions and width. The weighted
-opener still rejects margin stories and non-NextPage breaks.
+uses the second section's source positions and width. Non-NextPage breaks
+are still rejected. The `stories` fixture adds first/even selection and
+inheritance with no margin-story body hit; `stories-wrong-face` requests
+an unpinned family and is rejected.
 
 Writer 25.8.7.3, with the system DejaVu Sans Book/Bold pair, exported each input
 as a single 150 × 130 pt sheet. The first cell's usable width is 84.5 pt.

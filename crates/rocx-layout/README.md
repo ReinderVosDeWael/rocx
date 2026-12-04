@@ -765,13 +765,17 @@ Use the same pinned pair through `with_weight_pair` (Rust/Python) or
 or Python, or `openWeightPairTablePages` in JavaScript. The locked-control
 opener and the sized sectioned opener keep their existing restrictions.
 
-This profile requires one table in one basic physical section. The table
-has a fixed rectangular grid, direct table-wide cell margins, default
-alignment and explicit unsplittable, content-sized rows. Each cell has one
+This profile requires one table in single-column `NextPage` flow. The table
+has a fixed rectangular grid, direct table-wide cell margins or insets from
+an inert `TableNormal`, and default alignment. Content-sized rows either
+stay together with `cantSplit` or use guarded uniform line bands when row
+properties are omitted. Each cell has one
 ordinary paragraph with printable ASCII runs; only cells can select direct
 regular or bold with `w:b`. The effective font is 12 pt DejaVu Sans without
-explicit shaping language. Reject merges, explicit row heights, split rows,
-header rows, active table styles, rich inlines, controls and margin stories.
+explicit shaping language. Reject merges, explicit row heights, explicit
+split requests, header rows, active table styles, rich cell inlines and controls.
+Supported header and footer variants compose separately using the Book face;
+they remain read-only and do not create body hits.
 
 Cell geometry exposes face slots per glyph, but cell scalars never become
 body caret, selection or edit positions. Adjacent body paragraphs still

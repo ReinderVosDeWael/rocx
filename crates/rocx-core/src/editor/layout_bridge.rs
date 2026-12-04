@@ -136,7 +136,7 @@ impl Profile {
     fn allows_story_variants(self) -> bool {
         matches!(
             self,
-            Self::SectionedTableFlow | Self::SectionedDirectFontFaces
+            Self::SectionedTableFlow | Self::SectionedDirectFontFaces | Self::WeightedTable
         )
     }
 
@@ -932,6 +932,16 @@ fn section(props: &Node, profile: Profile) -> Check {
     // produced a value for each explicit attribute rather than omitting it.
     let values = layout::inspect(Some(props), true);
     for prop in props.elements() {
+        if matches!(profile, Profile::WeightedTable) {
+            if stories::reference_kind(prop).is_some() {
+                // The slot-aware pass above already checked this reference.
+                continue;
+            }
+            if prop.name == "w:titlePg" {
+                sectioned::on_off_switch(prop, "section property")?;
+                continue;
+            }
+        }
         if profile.allows_sections() {
             if stories::reference_kind(prop).is_some() {
                 if !profile.allows_story_variants() {

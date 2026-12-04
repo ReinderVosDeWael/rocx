@@ -168,7 +168,8 @@ read-only. The names in Rust and Python are `with_weight_pair` and
 For one guarded fixed-grid table, call `openWeightPairTablePages(docx)` with
 the same pinned session; Rust and Python call `open_weight_pair_table_pages`.
 Read face-local IDs and `font_slot` from `pageTableRows` cell glyphs. Cell
-scalars stay out of body caret, selection and edit positions. This is a
+scalars stay out of body caret, selection and edit positions. `pageStory`
+exposes supported Book-face margin stories without adding body hits. This is a
 [separate profile](../../crates/rocx-layout/README.md#pinned-regularbold-table-profile),
 not an extension of either the locked-control or named-face opener.
 

@@ -177,7 +177,7 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
   const plain = new wasm.ExperimentalLayoutSession(book, 768);
   try {
     for (const [i, name] of ["regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins",
-      "kept-rows", "omitted-rows", "next-page"].entries()) {
+      "kept-rows", "omitted-rows", "next-page", "stories"].entries()) {
       const bytes = await open(name);
       const ref = expected.cases[i];
       const source = session.openWeightPairTablePages(bytes);
@@ -190,6 +190,18 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
         });
         assert.equal(g.hitTest(...ref.cellProbe), undefined);
         assert.deepEqual(ref.pages.map((_, page) => g.pageMetrics(page).spec.width), ref.pages);
+        for (const [page, pair] of ref.stories.entries()) {
+          for (const [index, kind] of ["header", "footer"].entries()) {
+            const wanted = pair[index];
+            const story = g.pageStory(page, kind);
+            if (wanted === null) assert.equal(story, undefined);
+            else {
+              assert.equal(story.partName, wanted.partName);
+              assert.equal(story.inherited, wanted.inherited);
+              assert.equal(g.hitTest(page, ...wanted.probe), undefined);
+            }
+          }
+        }
         const caret = g.caretBox({ paragraph: ref.neighborParagraph, offset: 2 }, "downstream");
         assert.deepEqual(caret, ref.neighbor);
         const first = g.caretBox({ paragraph: 0, offset: 2 }, "downstream");
@@ -204,6 +216,8 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
     const bytes = await open("bold");
     assert.throws(() => plain.openWeightPairTablePages(bytes), { message: expected.plainError });
     assert.throws(() => session.openSizedSectionPages(bytes), { message: expected.legacyError });
+    const wrongFace = await open("stories-wrong-face");
+    assert.throws(() => session.openWeightPairTablePages(wrongFace), { message: expected.storyFaceError });
   } finally {
     session.free();
     plain.free();

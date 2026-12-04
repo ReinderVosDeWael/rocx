@@ -265,8 +265,9 @@ The published `.template.docx` and its theme font remain outside this profile.
 The [pinned weighted-cell controls](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md)
 qualify direct regular and bold in a read-only table using
 `open_weight_pair_table_pages` (Rust/Python) or `openWeightPairTablePages`
-(JavaScript). The authored catalog packages are unchanged and are still
-audited through the sized sectioned opener, not this separate pinned profile.
+(JavaScript). The controls also check read-only Book-face margin stories in
+this profile, without admitting either unchanged header catalog. The full
+catalog audit still uses the sized sectioned opener.
 The direct footnote fixtures compare a one-row and two-row note band.
 An independent hard-break variant keeps both note rows in one paragraph
 without adding a body text stop. The catalogs author the same break type

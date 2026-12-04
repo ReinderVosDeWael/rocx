@@ -1542,10 +1542,9 @@ on each exact pair. Their worktrees and topic branches are retired.
 #226 cleared all gates on an unchanged-pair retry after Debian
 repository signature verification failed in run 1899
 ([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1589)).
-#236 is the next merge candidate. Packed JavaScript run 1983 failed
-while installing browser dependencies because the runner's apt cache
-ran out of space. Requeued the unchanged pair; keep all four gates
-([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1650)).
+#236 and #237 reached `main` through `b69bb9be` after all four hosted
+gates. #236 passed on its unchanged-pair retry after the runner's apt
+cache ran out of space; #238 is next in the merge queue.
 Keep the authored numId 60 projection as the end-to-end target:
 qualify bounded punctuation templates and aligned tab, space and no
 separator at nested levels. The effective root replacement uses italic
@@ -1621,12 +1620,12 @@ tests, strict TypeScript and Clippy, and 316 Firefox SVG/raster
 pairs across 113 fixtures. It tests inherited story repetition
 without sharing counters with the body.
 The margin-story change is [#236](http://forgejo.home/reinder/rocx/pulls/236).
-Review #49 acceptance after these fixes reach `main`: check all
-nine catalog levels and the exact linked/replacement examples,
+[#49 closed](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1665)
+after checking all nine catalog levels, style aliases and replacements,
 across-page restarts and independent counters, and the table and
-margin fixtures' inert label paint and exact neighboring edits.
-Record host parity separately from Word fidelity. Do not count
-these isolated documents as full-catalog admissions for #57.
+margin fixtures' inert label paint and exact neighboring edits on
+`main`. This is host parity, not Word fidelity or full-catalog
+admission for #57.
 While #236 qualifies on the hosted queue, check the two
 `header-shared`/`header-local` variants and the `template` variant
 through their existing pinned Book/Bold openers. This is a
@@ -1691,6 +1690,15 @@ default, first and even slots are distinct, but the weighted
 profile does not yet recognize variant relationships. Compose the
 existing story selector and Book face authority before relaxing this
 guard. Neither catalog is admitted.
+The next slice in `/tmp/opencode/rocx-weighted-margin-stories.1LXpfHb4`
+uses the existing selector for weighted first/even and inherited
+stories. The independent Book-face control and unpinned-face rejection
+passed native and schema checks; cross-host qualification is pending.
+Both unchanged catalogs now stop at `styles: unsupported w:spacing
+in w:pPr`. Their defaults are 200 twips after and 276 automatic
+line units, with 11 pt theme text and explicit language. Their default
+header adds a named style, link and drawing. Do not treat the spacing
+as inert or substitute the pinned Book face for the catalog font.
 
 ## Active interface milestone: local MCP server (#52)
 

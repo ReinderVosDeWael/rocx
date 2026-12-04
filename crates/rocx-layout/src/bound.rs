@@ -270,7 +270,9 @@ impl LayoutSession {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
         let flow =
             layout_bridge::resolve_weighted_table_flow(&source).map_err(|e| e.to_string())?;
-        let sections = crate::import::weighted_table_sections(&source)?;
+        let (sections, margins) = crate::import::weighted_table_sections(&source)?;
+        let stories =
+            self.prepare_page_stories(&source, &sections, &margins, flow.even_page_stories, true)?;
         let table = crate::import::project_weighted_table(flow.table, flow.cells)?;
         let count = flow.text.len();
         let styles: Vec<_> = flow
@@ -285,16 +287,17 @@ impl LayoutSession {
                 ..FlowStyle::default()
             })
             .collect();
-        let geometry = Arc::new(self.layout_sectioned_table_pages(
+        let mut geometry = self.layout_sectioned_table_pages(
             &flow.text,
             &sections,
             &styles,
             &vec![ParagraphSize::uniform(12 * 64); count],
             &[table],
-        )?);
+        )?;
+        geometry.stories = stories;
         Ok(SectionedPages(BoundPages {
             source,
-            geometry,
+            geometry: Arc::new(geometry),
             field_paragraphs: Vec::new(),
             control_paragraphs: Vec::new(),
             revision_paragraphs: Vec::new(),
