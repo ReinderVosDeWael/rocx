@@ -8,7 +8,7 @@
 //! Picture-only links use a separate drawing control, not the mixed catalog link.
 //! Default and variant header/footer link controls exercise owner-local relationship identity.
 //! Overlapping cross-paragraph comment anchors have separate layout controls.
-//! Nested simple field cache layout has separate locked RGB and rejection controls.
+//! Nested simple and complex field caches have separate locked RGB layout controls.
 //! Standalone stacked-fraction controls are separate from the catalog's mixed inline math.
 //! Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 //! The standalone uncompressed BMP layout fixture does not qualify the catalog's picture transforms.

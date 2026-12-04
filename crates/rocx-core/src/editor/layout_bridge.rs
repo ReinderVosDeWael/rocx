@@ -54,7 +54,7 @@ pub use locked_weight_control::{
 pub use math_fractions::ResolvedBodyFraction;
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
 pub use spacing::{ResolvedLineSpacing, ResolvedParagraphSpacing};
-pub use stored_fields::{ResolvedStoredInline, StoredColor, StoredInlineKind};
+pub use stored_fields::{ResolvedStoredInline, StoredColor, StoredInlineKind, StoredRunKind};
 pub use stories::{
     ResolvedStoryParagraph, StoryAlignment, resolve_primary_face_story_paragraphs,
     resolve_story_font_sizes, resolve_story_paragraphs,

@@ -455,7 +455,7 @@ window.rendererQualification = (async () => {
   const plainLinkTabInk = [];
   const plainLinkPictureInk = [];
   const literalRefInk = [];
-  const literalNestedCacheInk = [];
+  const literalNestedCacheInk = new Map();
   const plainStoryLinkInk = { header: [], footer: [] };
   const plainVariantLinkInk = [];
   const unmarkedCommentInk = [];
@@ -532,11 +532,16 @@ window.rendererQualification = (async () => {
               }
             }
             if (name === "locked-ref-literal") literalRefInk[page] = svg;
-            if (name === "nested-cache-literal") literalNestedCacheInk[page] = svg;
-            if (name === "nested-cache-nested") {
-              equal(svg, literalNestedCacheInk[page], "nested cache paints only saved RGB text");
-              const spans = geometry.pageGlyphColors(page);
-              equal(spans.map(({ rgb }) => rgb), [[32, 80, 176]], "saved result RGB");
+            const cache = /^(nested-(?:complex-)?cache)-(literal|nested)$/.exec(name);
+            if (cache) {
+              const [, profile, variant] = cache;
+              const key = `${profile}:${page}`;
+              if (variant === "literal") literalNestedCacheInk.set(key, svg);
+              else {
+                equal(svg, literalNestedCacheInk.get(key), "nested cache paints only saved RGB text");
+                const rgb = profile === "nested-cache" ? [32, 80, 176] : [192, 32, 48];
+                equal(geometry.pageGlyphColors(page).map(span => span.rgb), [rgb], "saved result RGB");
+              }
             }
             const storyLinkCase = /^(header|footer)-links-(plain|local|inherited)$/.exec(name);
             if (name === "variant-story-links-plain") plainVariantLinkInk[page] = svg;

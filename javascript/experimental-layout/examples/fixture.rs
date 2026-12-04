@@ -828,31 +828,37 @@ fn locked_ref_fixture(font: Vec<u8>, font_size: i32) -> Value {
 
 fn nested_cache_fixture(font: Vec<u8>, font_size: i32) -> Value {
     macro_rules! specimen {
-        ($case:literal) => {
+        ($prefix:literal, $case:literal) => {
             include_bytes!(concat!(
-                "../../../crates/rocx-layout/tests/fixtures/physical-nested-cache-",
+                "../../../crates/rocx-layout/tests/fixtures/physical-nested-",
+                $prefix,
                 $case,
                 ".docx"
             ))
             .as_slice()
         };
     }
-    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
-    let rejected = [
-        specimen!("dirty"),
-        specimen!("unlocked"),
-        specimen!("toc"),
-        specimen!("raw"),
-        specimen!("deep"),
-    ]
-    .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
-    let opened = session
-        .open_sized_section_pages(specimen!("nested"))
-        .unwrap();
-    let geometry = opened.geometry();
-    let colors = geometry.page_glyph_colors(0).unwrap();
-    let result = read_only_inline_fixture_at(font, font_size, [specimen!("nested")], (0, 2, 6));
-    json!({"rejected": rejected, "colors": colors, "result": result[0]})
+    let probe = |input: &[u8], rejected: &[&[u8]]| {
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        let rejected: Vec<_> = rejected
+            .iter()
+            .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap())
+            .collect();
+        let opened = session.open_sized_section_pages(input).unwrap();
+        let colors = opened.geometry().page_glyph_colors(0).unwrap();
+        let result = read_only_inline_fixture_at(font.clone(), font_size, [input], (0, 2, 6));
+        json!({"rejected": rejected, "colors": colors, "result": result[0]})
+    };
+    json!({
+        "simple": probe(specimen!("cache-", "nested"), &[
+            specimen!("cache-", "dirty"), specimen!("cache-", "unlocked"),
+            specimen!("cache-", "toc"), specimen!("cache-", "raw"), specimen!("cache-", "deep"),
+        ]),
+        "complex": probe(specimen!("complex-cache-", "nested"), &[
+            specimen!("complex-cache-", "dirty"), specimen!("complex-cache-", "unlocked"),
+            specimen!("complex-cache-", "missing-inner-end"),
+        ]),
+    })
 }
 
 fn final_text_fixture(font: Vec<u8>, font_size: i32) -> Value {

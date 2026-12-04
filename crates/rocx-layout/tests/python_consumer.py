@@ -382,10 +382,18 @@ def check_cross_bookmarks(target):
 
 
 def check_nested_cache(session, target):
+    for prefix, negatives in (
+        ("nested-cache", ("dirty", "unlocked", "toc", "raw", "deep")),
+        ("nested-complex-cache", ("dirty", "unlocked", "missing-inner-end")),
+    ):
+        check_nested_cache_kind(session, target, prefix, negatives)
+
+
+def check_nested_cache_kind(session, target, prefix, negatives):
     from lxml import etree
 
     folder = TESTS / "fixtures"
-    path = folder / "physical-nested-cache-nested.docx"
+    path = folder / f"physical-{prefix}-nested.docx"
     source = path.read_bytes()
     opened = session.open_sized_section_pages(source)
     g = opened.geometry
@@ -402,13 +410,13 @@ def check_nested_cache(session, target):
         main = "word/document.xml"
         assert a.namelist() == b.namelist()
         assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [main]
-        field = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}fldSimple"
-        cached = [next(etree.fromstring(book.read(main)).iter(field)) for book in (a, b)]
+        w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        cached = [etree.fromstring(book.read(main)).find(f"{w}body/{w}p") for book in (a, b)]
         assert etree.tostring(cached[0], method="c14n", exclusive=True) == etree.tostring(
             cached[1], method="c14n", exclusive=True
         )
-    for kind in ("dirty", "unlocked", "toc", "raw", "deep"):
-        check_sectioned_rejection(session, target, folder / f"physical-nested-cache-{kind}.docx")
+    for kind in negatives:
+        check_sectioned_rejection(session, target, folder / f"physical-{prefix}-{kind}.docx")
 
 
 def check_cross_comments(session, target):

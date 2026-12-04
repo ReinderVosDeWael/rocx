@@ -1722,23 +1722,26 @@ test("comment ranges and rich story metadata match native without changing body 
   }
 });
 
-test("nested simple field keeps saved RGB text and rejects unsupported result policy", async () => {
+for (const [mode, prefix, negatives] of [
+  ["simple", "nested-cache", ["dirty", "unlocked", "toc", "raw", "deep"]],
+  ["complex", "nested-complex-cache", ["dirty", "unlocked", "missing-inner-end"]],
+]) test(`nested ${mode} field keeps saved RGB text and rejects unsupported result policy`, async () => {
   const file = kind => readFile(new URL(
-    `../../crates/rocx-layout/tests/fixtures/physical-nested-cache-${kind}.docx`, import.meta.url));
+    `../../crates/rocx-layout/tests/fixtures/physical-${prefix}-${kind}.docx`, import.meta.url));
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
     const opened = session.openSizedSectionPages(await file("nested"));
     const g = opened.geometry();
     try {
-      const { result, colors, rejected } = fixture.nestedCache;
+      const { result, colors, rejected } = fixture.nestedCache[mode];
       checkPhysical(g, result.snapshot, 1);
       assert.deepEqual(g.pageGlyphColors(0), colors);
       const [a, b] = [2, 6].map(offset => ({ paragraph: 0, offset }));
       assert.deepEqual(g.selectionRects(a, b), result.regions);
-      assert.throws(() => opened.previewReplace(a, b, "Now"), /simple field paragraphs are read-only/);
+      assert.throws(() => opened.previewReplace(a, b, "Now"), new RegExp(`${mode} field paragraphs are read-only`));
       const edit = g.caretBox({ paragraph: 1, offset: 2 }, "downstream");
       assert.deepEqual([...opened.previewInsert(edit.page, edit.x, edit.top, "!")], result.export);
-      for (const [i, kind] of ["dirty", "unlocked", "toc", "raw", "deep"].entries()) {
+      for (const [i, kind] of negatives.entries()) {
         const input = await file(kind);
         assert.throws(() => session.openSizedSectionPages(input), { message: rejected[i] });
       }

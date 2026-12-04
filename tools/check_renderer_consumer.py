@@ -38,6 +38,7 @@ SCENES = (
     "hyperlink-picture-plain", "hyperlink-picture-linked",
     "locked-ref-literal", "locked-ref-simple", "locked-ref-complex", "locked-ref-unresolved",
     "nested-cache-literal", "nested-cache-nested",
+    "nested-complex-cache-literal", "nested-complex-cache-nested",
     "header-links-plain", "header-links-local", "header-links-inherited",
     "footer-links-plain", "footer-links-local", "footer-links-inherited",
     "variant-story-links-plain", "variant-story-links-linked",

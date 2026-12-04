@@ -617,10 +617,10 @@ for clean direct simple or complex `DATE`, `TIME`, `AUTHOR`, `TITLE`, and
 `REF Name` with an explicit lock. A locked body REF displays the saved text
 even when its named bookmark is missing.
 A complex field must fit in one body paragraph and use standalone begin,
-instruction, separator, and end runs, with a nonempty plain-text cache.
-For simple body fields, saved text can use direct RGB. One nested
-simple-field level is supported when both fields explicitly lock
-their clean saved results. Complex and story nesting, other rich
+instruction, separator, and end runs, with a nonempty text cache.
+Saved body text in either encoding can use direct RGB and one
+nested same-encoding level when both fields explicitly lock their clean
+saved results. Mixed or deeper nesting, story nesting, other rich
 formatting, dirty or malformed results, switches and extra arguments,
 and unlocked page or REF caches remain outside this profile.
 The layout engine never evaluates the instruction or reads metadata to

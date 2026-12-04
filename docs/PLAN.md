@@ -2,16 +2,13 @@
 
 ## Forgejo layout merge queue
 
-**Closure focus: [#51](http://forgejo.home/reinder/rocx/issues/51).**
-Body bookmark jumps and overlapping/cross-paragraph destinations are
-already on `main`, as are the tested rich body link children and the
-read-only rich comment story policy. [#210](http://forgejo.home/reinder/rocx/pulls/210)
-finishes the first/even owner-local story link profile. Before closing
-#51, qualify overlapping cross-paragraph comment anchors and explicit
-external link actions, then audit every acceptance item against
-integrated commits. Keep unsupported combinations explicit; do not
-treat a passed slice as closure. The chart implementation worktree is
-parked while #51 is completed.
+**Closed:** [#51](http://forgejo.home/reinder/rocx/issues/51#issuecomment-1431).
+[#210](http://forgejo.home/reinder/rocx/pulls/210), #211 and #212
+reached `main` at `5ab521f5`, `874c0927` and `5e64f544` after all four
+exact-pair gates passed. The closure audit also verified every earlier
+acceptance commit on `main`. The chart implementation worktree
+`/tmp/opencode/rocx-column-chart-layout.RBLjpWNT` is the next #56 slice
+while the final #52 PRs run their hosted gates; remove it once integrated.
 
 The cross-paragraph comment slice passed native, installed Python,
 106 native/Wasm cases, TypeScript and 61 demo tests. Firefox matched
@@ -31,17 +28,31 @@ preserves the comments part and the anchor geometry.
 
 The action protocol passed 62 Node demo checks and the full Firefox
 smoke. Open and paint remain inert; a stale reply cannot revive a
-previous link button. Do not close #51 until the remaining hosted gates
-pass and each evidence commit is on `main`. Broader rich margin
+previous link button. Broader rich margin
 content (#48), notes (#53), mixed text and picture placement (#55),
 and catalog combinations (#57) still have independent acceptance.
 
-While the #51 stack is in hosted qualification, the next closure
-candidate is [#52](http://forgejo.home/reinder/rocx/issues/52).
-Its [nested-result controls](../crates/rocx-layout/tests/fixtures/nested-cache.md)
-compare a clean locked simple result and one locked child with
-literal RGB text. Keep the TOC/raw, dirty/unlocked and too-deep
-rejections explicit; check rich complex cache coverage separately.
+**Closure focus: [#52](http://forgejo.home/reinder/rocx/issues/52).**
+[#213](http://forgejo.home/reinder/rocx/pulls/213) compares a clean
+locked simple result and one locked child with literal RGB text.
+The next slice does the same for a complex result. Keep the TOC/raw,
+dirty/unlocked, unbalanced and deeper-cache rejections explicit.
+
+### #52 acceptance evidence
+
+| Tracker acceptance | Evidence |
+| --- | --- |
+| Simple and complex caches | The sectioned opener has clean bare `DATE`, `TIME`, `AUTHOR`, `TITLE` and `SUBJECT` controls for both encodings. Instructions and marker runs are not selectable. |
+| PAGE, NUMPAGES and REF policy | `73d74127`, `31b31f88`, #183 and #202 require a clean explicit lock for page counts and body REF. Opening, pagination and neighboring previews preserve the authored result; missing REF destinations are not resolved. |
+| Nested and rich results | The [nested cache controls](../crates/rocx-layout/tests/fixtures/nested-cache.md) compare one locked same-encoding child in both forms and a saved direct RGB run with an ordinary literal. They compare source selection, byte-identical previews and unchanged field XML. |
+| Dirty/malformed and unsupported instructions | Dirty or unlocked nested caches, missing complex end markers, deeper or mixed nesting, `TOC`, unknown instructions and switches stay guarded. There is no evaluation, linked fetch, bookmark navigation or automatic cache refresh. |
+
+Close #52 only after both nested/cache PRs pass the hosted gates and are
+on `main`. Page-dependent evaluation, broader authoring/editing of fields
+and mixed catalog combinations are not implied by this stored-result policy.
+The complex cache passed native, installed Python, 108 native/Wasm cases,
+strict Clippy and TypeScript, and 62 demo checks locally. Firefox matched
+211 SVGs and decoded rasters and 170 diagnostics across 85 fixtures.
 
 [#165](http://forgejo.home/reinder/rocx/pulls/165) (bookmark navigation),
 [#166](http://forgejo.home/reinder/rocx/pulls/166) (stored metadata caches),
@@ -119,6 +130,9 @@ implementation [#208](http://forgejo.home/reinder/rocx/pulls/208) reached
 remain open. #209 Documentation run 1754 and #210 Verification run 1757
 stopped without their qualification aggregates. Both unchanged pairs
 were reopened for fresh hosted gates.
+The #209 retry landed at `8ffd8035`. The #210 MCP retry (1772)
+failed at `sh.rustup.rs` toolchain bootstrap; the exact pair was retried
+on `main`. No gate was waived.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact

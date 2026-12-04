@@ -17,7 +17,7 @@ use rocx::editor::{
     layout_bridge::{
         FixedGridTable, ResolvedBodyHyperlink, ResolvedFixedGridTable, ResolvedHyperlinkTarget,
         ResolvedLineSpacing, ResolvedParagraphSizes, ResolvedParagraphSpacing,
-        ResolvedStoredInline, ResolvedWeightedCell, StoredColor, StoredInlineKind,
+        ResolvedStoredInline, ResolvedWeightedCell, StoredColor, StoredInlineKind, StoredRunKind,
         resolve_direct_font_faces, resolve_font_sizes, resolve_sectioned_direct_font_flow,
         resolve_sectioned_table_flow, verify_direct_flow, verify_plain_flow,
     },
@@ -1780,33 +1780,52 @@ fn project_body_runs(
             }
             let direct_runs = match field.kind {
                 StoredInlineKind::ComplexField { run_count } => {
-                    if !opaque_run(node, "w:fldChar")
-                        || !inlines
-                            .next()
-                            .is_some_and(|(_, n)| opaque_run(n, "w:instrText"))
-                        || !inlines
-                            .next()
-                            .is_some_and(|(_, n)| opaque_run(n, "w:fldChar"))
-                    {
+                    if field.complex_runs.len() != run_count {
                         return Err(mismatch());
                     }
                     let mut stored = String::new();
-                    for _ in 0..run_count - 4 {
-                        let Some((_, ImportedInlineNode::Run(run))) = inlines.next() else {
-                            return Err(mismatch());
+                    let mut scalars = 0u32;
+                    let mut typed_colors = Vec::new();
+                    for (i, role) in field.complex_runs.iter().enumerate() {
+                        let entry = if i == 0 {
+                            node
+                        } else {
+                            inlines.next().ok_or_else(mismatch)?.1
                         };
-                        for item in &run.items {
-                            let ImportedInline::Text(text) = item else {
+                        match role {
+                            StoredRunKind::Marker if opaque_run(entry, "w:fldChar") => {}
+                            StoredRunKind::Instruction if opaque_run(entry, "w:instrText") => {}
+                            StoredRunKind::Text => {
+                                let ImportedInlineNode::Run(run) = entry else {
+                                    return Err(mismatch());
+                                };
+                                let start = scalars;
+                                for item in &run.items {
+                                    let ImportedInline::Text(text) = item else {
+                                        return Err(mismatch());
+                                    };
+                                    scalars = u32::try_from(text.chars().count())
+                                        .ok()
+                                        .and_then(|n| scalars.checked_add(n))
+                                        .ok_or_else(mismatch)?;
+                                    stored.push_str(text);
+                                }
+                                if let Some(Color::Rgb(rgb)) = run.format.color
+                                    && start < scalars
+                                {
+                                    typed_colors.push(StoredColor {
+                                        start,
+                                        end: scalars,
+                                        rgb,
+                                    });
+                                }
+                            }
+                            _ => {
                                 return Err(mismatch());
-                            };
-                            stored.push_str(text);
+                            }
                         }
                     }
-                    if stored != field.text
-                        || !inlines
-                            .next()
-                            .is_some_and(|(_, n)| opaque_run(n, "w:fldChar"))
-                    {
+                    if stored != field.text || typed_colors != field.colors {
                         return Err(mismatch());
                     }
                     run_count

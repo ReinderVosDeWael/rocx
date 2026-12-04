@@ -600,9 +600,9 @@ keys.
 For [Forgejo #52](http://forgejo.home/reinder/rocx/issues/52), extend
 the same policy to one guarded complex-field form: direct sibling runs in
 a single body paragraph with a begin marker, one bare `DATE` or `TIME`
-instruction run, a separator, a nonempty unformatted text cache, and an
-end marker. Reject dirty, nested, unbalanced, cross-paragraph, or non-text
-fields. Instruction and marker runs add no scalar offsets. A preview edit
+instruction run, a separator, a nonempty text cache, and an end marker.
+Reject dirty, unbalanced, cross-paragraph, or non-text fields. Instruction
+and marker runs add no scalar offsets. A preview edit
 to an ordinary neighboring paragraph preserves the field markup.
 
 A separate #52 increment admits bare `AUTHOR`, `TITLE`, and `SUBJECT`
@@ -615,12 +615,12 @@ An explicitly locked, clean body `REF Name` with one unquoted bookmark
 name also paints its stored cache. Do not resolve the name, follow it,
 or replace the cache with current bookmark text. Reject REF switches,
 extra arguments and unlocked caches; leave story REF outside the profile.
-Direct simple body results also admit direct RGB and one nested simple
-field level when both fields explicitly lock the saved result. The
-inner field contributes only saved text and paint, even when the current
-date or document metadata differs. Keep richer formatting, complex
-nesting, story nesting, TOC and arbitrary instructions guarded; do not
-evaluate, refresh or navigate any field.
+Direct body results in both encodings also admit direct RGB and one
+nested same-encoding level when both fields explicitly lock the saved
+result. The inner field contributes only saved text and paint, even when
+the current date or document metadata differs. Keep mixed encodings,
+deeper nesting, other rich formatting, story nesting, TOC and arbitrary
+instructions guarded; do not evaluate, refresh or navigate any field.
 
 For [#48](http://forgejo.home/reinder/rocx/issues/48), the sized sectioned
 profile also admits simple bare `AUTHOR`, `TITLE`, and `SUBJECT` caches

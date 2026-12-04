@@ -101,8 +101,8 @@ The [locked REF controls](../crates/rocx-layout/tests/fixtures/locked-ref.md)
 use the sectioned layout opener in all three languages. They exercise
 a saved result without resolving the target or qualifying the catalog's
 switched, nested, and rich-field combinations.
-The [nested simple field controls](../crates/rocx-layout/tests/fixtures/nested-cache.md)
-exercise one locked child and a direct RGB saved result through
+The [nested field controls](../crates/rocx-layout/tests/fixtures/nested-cache.md)
+exercise locked same-encoding children and direct RGB saved results through
 `open_sized_section_pages` (Rust and Python) and
 `openSizedSectionPages` (JavaScript).
 The [default and variant header/footer link controls](../crates/rocx-layout/tests/fixtures/header-links.md)

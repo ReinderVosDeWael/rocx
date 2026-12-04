@@ -9,6 +9,14 @@ pub struct ResolvedStoredInline {
     pub text: String,
     pub kind: StoredInlineKind,
     pub colors: Vec<StoredColor>,
+    pub complex_runs: Vec<StoredRunKind>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoredRunKind {
+    Marker,
+    Instruction,
+    Text,
 }
 
 /// A half-open scalar paint range relative to the saved result.
@@ -65,20 +73,20 @@ pub(super) fn verify_story_field(field: &Node) -> Check {
 }
 
 #[derive(Default)]
-struct SavedSimple {
+struct SavedResult {
     text: String,
     scalars: u32,
     runs: usize,
     colors: Vec<StoredColor>,
 }
 
-fn saved_simple(field: &Node) -> Result<SavedSimple, String> {
-    let mut saved = SavedSimple::default();
+fn saved_simple(field: &Node) -> Result<SavedResult, String> {
+    let mut saved = SavedResult::default();
     append_simple(field, false, &mut saved)?;
     Ok(saved)
 }
 
-fn append_simple(field: &Node, nested: bool, saved: &mut SavedSimple) -> Check {
+fn append_simple(field: &Node, nested: bool, saved: &mut SavedResult) -> Check {
     simple_flags(field)?;
     let initial = saved.scalars;
     for result in field.elements() {
@@ -88,55 +96,58 @@ fn append_simple(field: &Node, nested: bool, saved: &mut SavedSimple) -> Check {
             append_simple(result, true, saved)?;
             continue;
         }
-        if saved.runs == 512 {
-            return Err("too many runs in a simple field cache".into());
-        }
-        saved.runs += 1;
-        let mut children = result.elements().peekable();
-        let rgb = if children.peek().is_some_and(|p| p.name == "w:rPr") {
-            let props = children.next().unwrap();
-            attrs(props, &[])?;
-            content(props, Children::Elements)?;
-            let mut properties = props.elements();
-            let Some(color) = properties.next().filter(|p| p.name == "w:color") else {
-                return Err("expected ordinary unformatted stored text or direct RGB".into());
-            };
-            if properties.next().is_some()
-                || result.name != "w:r"
-                || !children.all(|n| n.name == "w:t")
-            {
-                return Err("expected only direct RGB and stored text in a cache run".into());
-            }
-            super::direct_rgb(color)?;
-            // This profile admits only the color property already checked above.
-            run(result, Profile::SectionedTableFlow)?;
-            let [_, r, g, b] = u32::from_str_radix(color.get("w:val").unwrap(), 16)
-                .unwrap()
-                .to_be_bytes();
-            Some([r, g, b])
-        } else {
-            verify_text_run(result)?;
-            None
-        };
-        let start = saved.scalars;
-        for text in run_text_parts(result) {
-            saved.scalars = u32::try_from(text.chars().count())
-                .ok()
-                .and_then(|n| saved.scalars.checked_add(n))
-                .filter(|&n| n <= 32768)
-                .ok_or("simple field cache exceeds the saved scalar limit")?;
-            saved.text.push_str(text);
-        }
-        if let Some(rgb) = rgb.filter(|_| start < saved.scalars) {
-            saved.colors.push(StoredColor {
-                start,
-                end: saved.scalars,
-                rgb,
-            });
-        }
+        append_result_run(result, saved)?;
     }
     if saved.scalars == initial {
         return Err("expected nonempty stored text".into());
+    }
+    Ok(())
+}
+
+fn append_result_run(result: &Node, saved: &mut SavedResult) -> Check {
+    if saved.runs == 512 {
+        return Err("too many saved result runs".into());
+    }
+    saved.runs += 1;
+    let mut children = result.elements().peekable();
+    let rgb = if children.peek().is_some_and(|p| p.name == "w:rPr") {
+        let props = children.next().unwrap();
+        attrs(props, &[])?;
+        content(props, Children::Elements)?;
+        let mut properties = props.elements();
+        let Some(color) = properties.next().filter(|p| p.name == "w:color") else {
+            return Err("expected ordinary unformatted stored text or direct RGB".into());
+        };
+        if properties.next().is_some() || result.name != "w:r" || !children.all(|n| n.name == "w:t")
+        {
+            return Err("expected only direct RGB and stored text in a cache run".into());
+        }
+        super::direct_rgb(color)?;
+        // This profile admits only the color property already checked above.
+        run(result, Profile::SectionedTableFlow)?;
+        let [_, r, g, b] = u32::from_str_radix(color.get("w:val").unwrap(), 16)
+            .unwrap()
+            .to_be_bytes();
+        Some([r, g, b])
+    } else {
+        verify_text_run(result)?;
+        None
+    };
+    let start = saved.scalars;
+    for text in run_text_parts(result) {
+        saved.scalars = u32::try_from(text.chars().count())
+            .ok()
+            .and_then(|n| saved.scalars.checked_add(n))
+            .filter(|&n| n <= 32768)
+            .ok_or("field cache exceeds the saved scalar limit")?;
+        saved.text.push_str(text);
+    }
+    if let Some(rgb) = rgb.filter(|_| start < saved.scalars) {
+        saved.colors.push(StoredColor {
+            start,
+            end: saved.scalars,
+            rgb,
+        });
     }
     Ok(())
 }
@@ -208,11 +219,32 @@ fn marker<'a>(node: &'a Node, kind: &str) -> Result<&'a Node, String> {
     Ok(leaf)
 }
 
+#[derive(Default)]
+pub(super) struct SavedComplex {
+    result: SavedResult,
+    runs: Vec<StoredRunKind>,
+}
+
 pub(super) fn complex<'a>(
     begin: &Node,
     mut remaining: impl Iterator<Item = &'a Node>,
-) -> Result<(usize, String), String> {
+) -> Result<SavedComplex, String> {
+    let mut saved = SavedComplex::default();
+    append_complex(begin, &mut remaining, false, &mut saved)?;
+    Ok(saved)
+}
+
+fn append_complex<'a>(
+    begin: &Node,
+    remaining: &mut impl Iterator<Item = &'a Node>,
+    nested: bool,
+    saved: &mut SavedComplex,
+) -> Check {
+    use StoredRunKind::*;
     let begin = marker(begin, "begin")?;
+    if nested {
+        require_locked(begin, "nested complex", "fields")?;
+    }
     let missing = || "incomplete complex field in body paragraph".to_owned();
     let code = standalone_leaf(remaining.next().ok_or_else(missing)?, "w:instrText")?;
     attrs(code, &["xml:space"])?;
@@ -236,20 +268,30 @@ pub(super) fn complex<'a>(
         }
     }
     marker(remaining.next().ok_or_else(missing)?, "separate")?;
-    let mut text = String::new();
-    let mut run_count = 3;
-    for node in remaining {
-        run_count += 1;
+    saved.runs.extend([Marker, Instruction, Marker]);
+    let first_scalar = saved.result.scalars;
+    let mut has_nested = false;
+    while let Some(node) = remaining.next() {
+        if starts_complex(node) {
+            if nested || has_nested {
+                return Err("complex field permits one nested result field".into());
+            }
+            require_locked(begin, "nested complex", "fields")?;
+            append_complex(node, remaining, true, saved)?;
+            has_nested = true;
+            continue;
+        }
         if node.name == "w:r" && node.child("w:fldChar").is_some() {
             marker(node, "end")?;
-            return if text.is_empty() {
+            saved.runs.push(Marker);
+            return if saved.result.scalars == first_scalar {
                 Err("complex field requires nonempty stored text".into())
             } else {
-                Ok((run_count, text))
+                Ok(())
             };
         }
-        verify_text_run(node)?;
-        text.extend(run_text_parts(node));
+        append_result_run(node, &mut saved.result)?;
+        saved.runs.push(Text);
     }
     Err(missing())
 }
@@ -281,23 +323,32 @@ pub(super) fn collect(body: &Node) -> Vec<Vec<ResolvedStoredInline>> {
                 .enumerate();
             let mut stored = Vec::new();
             while let Some((inline_index, node)) = inlines.next() {
-                let (kind, text, colors) = match node.name.as_str() {
+                let (kind, text, colors, complex_runs) = match node.name.as_str() {
                     "w:fldSimple" => {
                         let saved = saved_simple(node).expect("guarded simple field");
-                        (StoredInlineKind::SimpleField, saved.text, saved.colors)
+                        (
+                            StoredInlineKind::SimpleField,
+                            saved.text,
+                            saved.colors,
+                            Vec::new(),
+                        )
                     }
                     "w:sdt" => (
                         StoredInlineKind::Control,
                         super::inline_controls::stored_text(node),
                         Vec::new(),
+                        Vec::new(),
                     ),
                     _ if starts_complex(node) => {
-                        let (run_count, text) = complex(node, inlines.by_ref().map(|(_, n)| n))
+                        let saved = complex(node, inlines.by_ref().map(|(_, n)| n))
                             .expect("guarded complex field");
                         (
-                            StoredInlineKind::ComplexField { run_count },
-                            text,
-                            Vec::new(),
+                            StoredInlineKind::ComplexField {
+                                run_count: saved.runs.len(),
+                            },
+                            saved.result.text,
+                            saved.result.colors,
+                            saved.runs,
                         )
                     }
                     _ => continue,
@@ -307,6 +358,7 @@ pub(super) fn collect(body: &Node) -> Vec<Vec<ResolvedStoredInline>> {
                     text,
                     kind,
                     colors,
+                    complex_runs,
                 });
             }
             stored
@@ -413,10 +465,9 @@ mod tests {
         let node = parse(clean.clone());
         assert!(paragraph(&node, Profile::SectionedTableFlow).is_ok());
         assert!(paragraph(&node, Profile::Plain).is_err());
-        assert_eq!(
-            complex(node.elements().next().unwrap(), node.elements().skip(1)),
-            Ok((6, "StoredStored".into()))
-        );
+        let saved = complex(node.elements().next().unwrap(), node.elements().skip(1)).unwrap();
+        assert_eq!(saved.runs.len(), 6);
+        assert_eq!(saved.result.text, "StoredStored");
         for markup in [
             clean.replace("w:dirty='0'", "w:dirty='1'"),
             clean.replace("w:dirty='0'", "w:fldLock='unknown'"),
@@ -461,7 +512,10 @@ mod tests {
             )
             .unwrap()
         };
-        let qualify = |p: &Node| complex(p.elements().next().unwrap(), p.elements().skip(1));
+        let qualify = |p: &Node| {
+            complex(p.elements().next().unwrap(), p.elements().skip(1))
+                .map(|saved| (saved.runs.len(), saved.result.text))
+        };
         const CACHE: &str = "<w:r><w:t>Snapshot</w:t></w:r>";
         for instruction in ["AUTHOR", "TITLE", "SUBJECT"] {
             assert_eq!(
@@ -493,7 +547,7 @@ mod tests {
         );
         assert_eq!(
             qualify(&span("AUTHOR", "0", &nested_cache)).unwrap_err(),
-            "complex field requires an empty end marker"
+            "nested complex fields require an explicitly locked cache"
         );
         let rich = span(
             "AUTHOR",
@@ -502,7 +556,7 @@ mod tests {
         );
         assert_eq!(
             qualify(&rich).unwrap_err(),
-            "expected ordinary unformatted stored text"
+            "expected ordinary unformatted stored text or direct RGB"
         );
     }
 
@@ -525,6 +579,7 @@ mod tests {
                 paragraph.elements().next().unwrap(),
                 paragraph.elements().skip(1),
             )
+            .map(|saved| (saved.runs.len(), saved.result.text))
         };
         const CACHE: &str = "<w:r><w:t>Saved value</w:t></w:r>";
         for code in ["PAGE", "NUMPAGES"] {
