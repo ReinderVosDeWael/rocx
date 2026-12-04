@@ -54,6 +54,8 @@ landed at `087d7ef5` and `b8d947b9`. Linked hard breaks
 left linked tab and [#200](http://forgejo.home/reinder/rocx/pulls/200) adds
 picture hyperlink controls. [#201](http://forgejo.home/reinder/rocx/pulls/201)
 projects the picture-only destination as drawing metadata.
+[#202](http://forgejo.home/reinder/rocx/pulls/202) projects clean locked
+body REF caches without resolving bookmark names.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
@@ -164,6 +166,11 @@ installed Python, 100 native/Wasm cases, strict TypeScript and 61 demo
 checks passed. Firefox matched 152 SVGs and rasters and 128 diagnostics
 across 64 fixtures. Keep mixed text/image and story-owned link placement
 guarded; explicit UI actions are separate.
+The [header link controls](../crates/rocx-layout/tests/fixtures/header-links.md)
+then isolate two story owners that reuse `rId1` for different targets.
+Keep the current guard until layout resolves the selected owner's
+relationships, places read-only regions in story coordinates, and
+preserves all story parts on unrelated body previews.
 For the first cross-paragraph slice, preserve the existing start paragraph
 and scalar fields and expose a distinct end paragraph only when needed.
 Keep ranges within consecutive ordinary paragraphs in one section.
