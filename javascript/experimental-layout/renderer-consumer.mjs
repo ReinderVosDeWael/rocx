@@ -886,7 +886,7 @@ window.rendererQualification = (async () => {
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "locked-weight-terminal", "weight-cell-regular", "weight-cell-off",
-    "locked-weight-final-text", "locked-weight-tracked-text",
+    "locked-weight-final-text", "locked-weight-tracked-text", "locked-weight-moved-text",
     "weight-cell-bold", "weight-cell-centered", "weight-cell-look", "format-revision-regular-tracked", "format-revision-bold-tracked",
     "weight-cell-direct-margins", "weight-cell-inherited-margins",
     "weight-cell-kept-rows", "weight-cell-omitted-rows",

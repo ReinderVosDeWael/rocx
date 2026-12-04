@@ -84,7 +84,9 @@ test("pinned locked control matches native geometry, switches and preview bytes"
   assert.throws(() => wasm.ExperimentalLayoutSession.withWeightPair(bold, book), { message: expected.badPair });
   const session = wasm.ExperimentalLayoutSession.withWeightPair(book, bold);
   try {
-    for (const [i, name] of ["regular", "off", "bold", "narrow", "terminal", "final-text", "tracked-text"].entries()) {
+    for (const [i, name] of [
+      "regular", "off", "bold", "narrow", "terminal", "final-text", "tracked-text", "moved-text",
+    ].entries()) {
       const ref = expected.cases[i];
       const source = session.openWeightPairSectionPages(await read(`locked-weight-${name}`));
       const g = source.geometry();

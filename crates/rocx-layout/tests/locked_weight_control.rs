@@ -13,6 +13,65 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn matched_move_paints_once_and_keeps_the_paragraph_read_only() {
+    let mut engine = session();
+    let plain = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-final-text.docx"
+        ))
+        .unwrap();
+    let moved = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-moved-text.docx"
+        ))
+        .unwrap();
+    assert_eq!(moved.geometry().rows, plain.geometry().rows);
+    assert_eq!(
+        moved.geometry().layout.paragraphs,
+        plain.geometry().layout.paragraphs
+    );
+    let edit = |paragraph| {
+        moved
+            .geometry()
+            .caret_box(
+                TextPoint {
+                    paragraph,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap()
+    };
+    let point = edit(1);
+    assert!(
+        moved
+            .preview_insert(point.page, point.x, point.top, "!")
+            .unwrap_err()
+            .contains("revision")
+    );
+    let point = edit(2);
+    let preview = moved
+        .preview_insert(point.page, point.x, point.top, "!")
+        .unwrap();
+    let doc = ImportedDocument::open(&preview).unwrap();
+    let BodyBlock::Paragraph(p) = &doc.body()[1] else {
+        panic!("missing move paragraph")
+    };
+    let kinds: Vec<_> = p
+        .inline_structure
+        .iter()
+        .filter_map(|node| {
+            if let rocx::editor::ImportedInlineNode::Revision(revision) = node {
+                Some(revision.kind)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(kinds, ["moveSource", "moveDestination"]);
+}
+
+#[test]
 fn locked_control_composes_separate_read_only_final_text_revisions() {
     let mut engine = session();
     let direct = engine

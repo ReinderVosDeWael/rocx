@@ -2,6 +2,7 @@
 
 import argparse
 from io import BytesIO
+import re
 from zipfile import ZipFile
 
 from docx import Document
@@ -10,11 +11,11 @@ from generate_keep_next import deterministic_docx
 from generate_weight_pair_controls import CASES, DIR, generate as locked, node
 
 
-def generate(tracked):
+def generate(mode):
     doc = Document(BytesIO(locked(*CASES["terminal"])))
     paragraph = doc.paragraphs[-1].insert_paragraph_before("Lead ")
     result = paragraph.add_run("new")
-    if tracked:
+    if mode == "tracked":
         insertion = node("ins", id="10", author="Reviewer")
         insertion.append(result._r)
         paragraph._p.append(insertion)
@@ -25,6 +26,26 @@ def generate(tracked):
         run.append(stored)
         deletion.append(run)
         paragraph._p.append(deletion)
+    elif mode == "move":
+        stamp = "2026-11-19T00:00:00Z"
+        for tag, ids in (("moveFrom", (12, 13)), ("moveTo", (14, 15))):
+            start = node(f"{tag}RangeStart", id=str(ids[0]), name="FinalTextMove",
+                         author="Reviewer", date=stamp)
+            wrapper = node(tag, id=str(ids[1]), author="Reviewer", date=stamp)
+            end = node(f"{tag}RangeEnd", id=str(ids[0]))
+            if tag == "moveFrom":
+                run = node("r")
+                text = node("t")
+                text.text = "new"
+                run.append(text)
+                lead = paragraph.runs[0]._r
+                lead.addprevious(start)
+                lead.addprevious(wrapper)
+                lead.addprevious(end)
+                wrapper.append(run)
+            else:
+                wrapper.append(result._r)
+                paragraph._p.extend((start, wrapper, end))
     return deterministic_docx(doc)
 
 
@@ -32,8 +53,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--generate", action="store_true")
     args = parser.parse_args()
-    plain, tracked = generate(False), generate(True)
-    for name, data in (("final-text", plain), ("tracked-text", tracked)):
+    plain, tracked, move = map(generate, ("plain", "tracked", "move"))
+    for name, data in (("final-text", plain), ("tracked-text", tracked), ("moved-text", move)):
         path = DIR / f"physical-locked-weight-{name}.docx"
         if args.generate:
             path.write_bytes(data)
@@ -46,3 +67,10 @@ if __name__ == "__main__":
             b'</w:ins><w:del w:id="11" w:author="Reviewer"><w:r>'
             b"<w:delText>obsolete</w:delText></w:r></w:del>", b""
         ) == a.read(main)
+    with ZipFile(BytesIO(plain)) as a, ZipFile(BytesIO(move)) as b:
+        assert a.namelist() == b.namelist()
+        assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [main]
+        final = re.sub(rb"<w:move(?:From|To)Range(?:Start|End)\b[^>]*/>", b"", b.read(main))
+        final = re.sub(rb"<w:moveFrom\b[^>]*>.*?</w:moveFrom>", b"", final)
+        final = re.sub(rb"<w:moveTo\b[^>]*>|</w:moveTo>", b"", final)
+        assert final == a.read(main)

@@ -754,9 +754,10 @@ body runs stay guarded.
 The cache participates in body hits and selection, but the entire
 containing paragraph remains read-only. Separate paragraphs with direct
 unformatted text insertions or deletions are also read-only: inserted
-text appears in final view, and deleted text does not. Moves and
-mixed revision/control paragraphs are not admitted. A neighboring ordinary paragraph
-still supports a source-bound preview. No activation, evaluation,
+text appears in final view, and deleted text does not. A separately
+validated pair within one paragraph paints only its move destination.
+The profile rejects mixed revision/control paragraphs and unpaired moves.
+A neighboring ordinary paragraph still supports a source-bound preview. No activation, evaluation,
 control editing, or working draft is supported. The
 [independent fixtures](tests/fixtures/locked-weight-controls.md)
 exercise the three experimental hosts, not the published authoring API.

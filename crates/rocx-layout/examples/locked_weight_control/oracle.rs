@@ -13,6 +13,7 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-locked-weight-terminal.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-final-text.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-tracked-text.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-moved-text.docx").as_slice(),
     ];
     let at = |paragraph, offset| TextPoint { paragraph, offset };
     let cases: Vec<_> = sources
@@ -50,7 +51,7 @@ pub fn report() -> Value {
             let edit_paragraph = g.layout.paragraphs.len() - 1;
             let edit = g.caret_box(at(edit_paragraph, 2), Affinity::Downstream).unwrap();
             let selection_end = if index >= 4 { 7 } else { 9 };
-            let revision = (index == 6).then(|| {
+            let revision = (index >= 6).then(|| {
                 let caret = g.caret_box(at(1, 6), Affinity::Downstream).unwrap();
                 json!({
                     "caret": caret,

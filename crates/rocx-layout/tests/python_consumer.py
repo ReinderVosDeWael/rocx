@@ -2325,7 +2325,7 @@ def check_locked_weight_control(target, keep_preview=None):
     bold = (TESTS / "fonts/DejaVuSans-Bold-subset.ttf").read_bytes()
     assert expect_value_error(LayoutSession.with_weight_pair, bold, book) == expected["badPair"]
     session = LayoutSession.with_weight_pair(book, bold)
-    modes = ("regular", "off", "bold", "narrow", "terminal", "final-text", "tracked-text")
+    modes = ("regular", "off", "bold", "narrow", "terminal", "final-text", "tracked-text", "moved-text")
     for name, ref in zip(modes, expected["cases"], strict=True):
         source = (TESTS / "fixtures" / f"physical-locked-weight-{name}.docx").read_bytes()
         opened = session.open_weight_pair_section_pages(source)
