@@ -1682,8 +1682,9 @@ admitted by these local slices.
 In `/tmp/opencode/rocx-weighted-sections.w05LHiGC`, the independent
 NextPage fixture puts the weighted table in its first section and
 a neighboring edit in a second section of a different width.
-Native tests and schema validation passed; cross-host tests are
-running. The weighted opener still refuses margin stories and other
+Native tests, schema validation, installed Python, 125 native/Wasm
+cases, 62 demo tests and 329 Firefox SVG/raster pairs passed.
+The weighted opener still refuses margin stories and other
 section starts. Both unmodified catalog packages now reach
 `body block 2: duplicate w:footerReference in w:sectPr`: their
 default, first and even slots are distinct, but the weighted
