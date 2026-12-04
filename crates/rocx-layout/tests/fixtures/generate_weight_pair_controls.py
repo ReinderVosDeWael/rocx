@@ -16,7 +16,7 @@ from generate_keep_next import base_document, deterministic_docx
 DIR = Path(__file__).resolve().parent
 MAIN = "word/document.xml"
 CASES = {"regular": (None, 1459), "bold": ("1", 1459), "off": ("off", 1459),
-         "narrow": ("1", 1458)}
+          "narrow": ("1", 1458), "terminal": ("1", 1459, False)}
 
 
 def node(tag, **attributes):
@@ -26,7 +26,7 @@ def node(tag, **attributes):
     return element
 
 
-def generate(weight, width):
+def generate(weight, width, suffix=True):
     doc = base_document("Pinned locked control (#54)")
     doc.sections[0].page_width = Twips(width + 400)
     doc.sections[0].page_height = Twips(959)
@@ -47,7 +47,8 @@ def generate(weight, width):
     payload.append(run._r)
     control.extend([properties, payload])
     p._p.append(control)
-    p.add_run(" now")
+    if suffix:
+        p.add_run(" now")
     doc.add_paragraph("After")
     return deterministic_docx(doc)
 
@@ -85,7 +86,7 @@ def main():
             path.write_bytes(data)
         assert path.read_bytes() == data
         doc = Document(BytesIO(data))
-        assert [p.text for p in doc.paragraphs] == ["See  now", "After"]
+        assert [p.text for p in doc.paragraphs] == ["See " if name == "terminal" else "See  now", "After"]
         assert doc.element.xpath("//w:sdtContent/w:r/w:t")[0].text == "Afi"
     for name in ("bold", "off"):
         a, b = compare(samples["regular"], samples[name])
@@ -93,6 +94,9 @@ def main():
         assert b.count(prop) == 1 and b.replace(prop, b"") == a
     a, b = compare(samples["bold"], samples["narrow"])
     assert b.replace(b'w:w="1858"', b'w:w="1859"') == a
+    a, b = compare(samples["bold"], samples["terminal"])
+    suffix = b'<w:r><w:t xml:space="preserve"> now</w:t></w:r>'
+    assert a.count(suffix) == 1 and a.replace(suffix, b"") == b
     if args.preview:
         verify_preview(samples["bold"], args.preview.read_bytes())
     print("Locked-control inputs are reproducible; verified requested preview preservation.")

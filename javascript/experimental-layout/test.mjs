@@ -84,7 +84,7 @@ test("pinned locked control matches native geometry, switches and preview bytes"
   assert.throws(() => wasm.ExperimentalLayoutSession.withWeightPair(bold, book), { message: expected.badPair });
   const session = wasm.ExperimentalLayoutSession.withWeightPair(book, bold);
   try {
-    for (const [i, name] of ["regular", "off", "bold", "narrow"].entries()) {
+    for (const [i, name] of ["regular", "off", "bold", "narrow", "terminal"].entries()) {
       const ref = expected.cases[i];
       const source = session.openWeightPairSectionPages(await read(`locked-weight-${name}`));
       const g = source.geometry();
@@ -107,8 +107,9 @@ test("pinned locked control matches native geometry, switches and preview bytes"
           const { paragraph, offset: actual } = g.hitTest(caret.page, caret.x, caret.top);
           assert.deepEqual([paragraph, actual], hit);
         }
-        assert.deepEqual(g.selectionRects(p(9), p(2)), ref.regions);
-        assert.throws(() => source.previewReplace(p(2), p(9), "!"), { message: ref.readOnly });
+        const end = p(name === "terminal" ? 7 : 9);
+        assert.deepEqual(g.selectionRects(end, p(2)), ref.regions);
+        assert.throws(() => source.previewReplace(p(2), end, "!"), { message: ref.readOnly });
         const c = g.caretBox({ paragraph: 1, offset: 2 }, "downstream");
         assert.deepEqual([...source.previewInsert(c.page, c.x, c.top, "!")], ref.preview);
       } finally {

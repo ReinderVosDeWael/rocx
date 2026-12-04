@@ -200,7 +200,7 @@ async function witness(name, geometry, page, metrics, svg) {
   check(count(dark) > 0, "unexpected empty sheet");
   if (name.startsWith("locked-weight-")) {
     if (page !== 0) return "plain-body";
-    const isBold = name.endsWith("-bold") || name.endsWith("-narrow");
+    const isBold = name.endsWith("-bold") || name.endsWith("-narrow") || name.endsWith("-terminal");
     equal(svg.includes('href="#f1g34"'), isBold, "cache A slot");
     equal(svg.includes('href="#f1g326"'), isBold, "cache ligature slot");
     check(!/<a\b|selection|caret|sdt|content-control/.test(svg), "control interaction leaked into paint");
@@ -838,7 +838,7 @@ window.rendererQualification = (async () => {
     "catalog-numbering-deep-wide",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
-    "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",
+    "locked-weight-bold", "locked-weight-narrow", "locked-weight-terminal", "weight-cell-regular", "weight-cell-off",
     "weight-cell-bold", "format-revision-regular-tracked", "format-revision-bold-tracked",
     "default-tabs-300", "default-tabs-480",
     ...Object.keys(tableScenes)]) {

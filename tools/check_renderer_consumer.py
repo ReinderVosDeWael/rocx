@@ -63,7 +63,7 @@ SCENES = (
     "multiple-footnotes", "multiple-footnotes-spill", "direct-hyperlink", "direct-hyperlink-alternate",
     "fixed-grid-table", "horizontal-table-span", "vertical-table-merge",
     "repeated-table-headers", "table-row-fragments", "renderer-table-layers",
-    "locked-weight-regular", "locked-weight-off", "locked-weight-bold", "locked-weight-narrow",
+    "locked-weight-regular", "locked-weight-off", "locked-weight-bold", "locked-weight-narrow", "locked-weight-terminal",
     "weight-cell-regular", "weight-cell-off", "weight-cell-bold",
     "format-revision-regular-tracked", "format-revision-bold-tracked",
     "default-tabs-300", "default-tabs-480",

@@ -1,5 +1,27 @@
 # Formatted stored control text (Forgejo #54)
 
+## Terminal control checkpoint
+
+On the numbering stack at `c7793246`, the unmodified catalog template
+regenerated with the SHA-256 below. The separate Book/Bold opener
+reached body block 2 and rejected the terminal control because there
+was no trailing regular run. After admitting the terminal position,
+the same bytes reached body block 3 and rejected `w:ins`. This is a
+first-diagnostic probe; it does not qualify the catalog theme face,
+revisions, or the full template.
+
+The independent `terminal` fixture removes only the ordinary ` now`
+run from the bold witness, leaving `See ` and the locked bold cache.
+There is no zero-length regular face span after the final bold glyph.
+The terminal caret remains source-mapped and the paragraph remains
+read-only; a neighboring edit leaves the locked payload intact.
+
+Generate the unchanged catalog with `all_features` as below and run
+`cargo run --locked -p rocx-layout --example catalog_weight_probe -- control <catalog.template.docx>`.
+The same oracle's `table` mode reports first outcomes for the original
+`header-shared` and `header-local` variants: both stop earlier at
+`body block 0: unsupported w:pPr in weighted table text` (#50).
+
 ## Exact catalog blocker on `3d412d9`
 
 The untouched Rust `.template.docx` (SHA-256

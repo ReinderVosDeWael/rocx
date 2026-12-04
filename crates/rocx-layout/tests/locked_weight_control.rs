@@ -13,6 +13,33 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn terminal_locked_cache_keeps_its_bold_glyphs_and_final_caret() {
+    let opened = session()
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-terminal.docx"
+        ))
+        .unwrap();
+    let g = opened.geometry();
+    let line = &g.layout.paragraphs[0][0];
+    assert_eq!(line.end, 7);
+    assert_eq!(line.glyphs.last().unwrap().font_slot, 1);
+    let endpoint = g
+        .caret_box(
+            TextPoint {
+                paragraph: 0,
+                offset: 7,
+            },
+            Affinity::Upstream,
+        )
+        .unwrap();
+    assert!(
+        opened
+            .preview_insert(endpoint.page, endpoint.x, endpoint.top, "!")
+            .is_err()
+    );
+}
+
+#[test]
 fn locked_cache_changes_width_wrap_and_ink_without_changing_source_offsets() {
     let mut layout = session();
     let plain = layout.open_weight_pair_section_pages(REGULAR).unwrap();

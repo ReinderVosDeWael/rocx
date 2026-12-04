@@ -1537,12 +1537,12 @@ qualify implicit depth and existing paragraph-style associations without
 restyling direct paragraphs. They passed native and installed Python,
 118 native/Wasm checks, 62 demo checks, strict TypeScript and Clippy,
 and 274 Firefox SVG/raster pairs across 105 fixtures.
-#222–#230 reached `main` through `da28760d` after all four hosted gates
+#222–#234 reached `main` through `0e48331c` after all four hosted gates
 on each exact pair. Their worktrees and topic branches are retired.
 #226 cleared all gates on an unchanged-pair retry after Debian
 repository signature verification failed in run 1899
 ([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1589)).
-#231 is the next merge candidate; keep all four exact-pair gates.
+#235 is the next merge candidate; keep all four exact-pair gates.
 Keep the authored numId 60 projection as the end-to-end target:
 qualify bounded punctuation templates and aligned tab, space and no
 separator at nested levels. The effective root replacement uses italic
@@ -1617,12 +1617,30 @@ passed native and installed Python, 125 native/Wasm checks, 62 demo
 tests, strict TypeScript and Clippy, and 316 Firefox SVG/raster
 pairs across 113 fixtures. It tests inherited story repetition
 without sharing counters with the body.
+The margin-story change is [#236](http://forgejo.home/reinder/rocx/pulls/236).
 Review #49 acceptance after these fixes reach `main`: check all
 nine catalog levels and the exact linked/replacement examples,
 across-page restarts and independent counters, and the table and
 margin fixtures' inert label paint and exact neighboring edits.
 Record host parity separately from Word fidelity. Do not count
 these isolated documents as full-catalog admissions for #57.
+While #235–#236 qualify on the hosted queue, check the two
+`header-shared`/`header-local` variants and the `template` variant
+through their existing pinned Book/Bold openers. This is a
+native-only diagnostic probe in
+`/tmp/opencode/rocx-weighted-catalog-probe.4vTDs7CI`, not a rerun of
+the standard 15-file admission baseline or a new font substitution.
+Both unmodified header variants reject a centered first body
+paragraph (`w:pPr` contains just `w:jc="center"`) in the weighted
+table opener. The unchanged template reaches its
+inline control and rejects the missing trailing regular run.
+The next #54 control isolates that terminal position and verifies
+that its final glyph and caret retain the cached weight and
+read-only source policy. Native tests and schema validation passed.
+The byte-identical template then rejects `body block 3: unsupported
+w:ins in locked control profile`. Cross-host checks are pending.
+Do not count the probe as an admission of the Cambria template
+or either header variant.
 
 ## Active interface milestone: local MCP server (#52)
 

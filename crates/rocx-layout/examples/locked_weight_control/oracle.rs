@@ -10,15 +10,18 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-locked-weight-off.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-bold.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-narrow.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-terminal.docx").as_slice(),
     ];
     let at = |paragraph, offset| TextPoint { paragraph, offset };
     let cases: Vec<_> = sources
         .into_iter()
-        .map(|source| {
+        .enumerate()
+        .map(|(index, source)| {
             let opened = session.open_weight_pair_section_pages(source).unwrap();
             let g = opened.geometry();
             let probes: Vec<_> = [4, 5, 6, 7, 8]
                 .into_iter()
+                .filter(|&offset| index != 4 || offset <= 7)
                 .flat_map(|offset| {
                     [Affinity::Upstream, Affinity::Downstream]
                         .map(|affinity| (at(0, offset), affinity))
@@ -43,13 +46,14 @@ pub fn report() -> Value {
                 })
                 .collect();
             let edit = g.caret_box(at(1, 2), Affinity::Downstream).unwrap();
+            let selection_end = if index == 4 { 7 } else { 9 };
             json!({
                 "rows": rows,
                 "probes": probes,
                 "reuse": g.layout.reuse,
                 "slot": g.paragraph_font_slot(0),
-                "regions": g.selection_rects(at(0, 2), at(0, 9)),
-                "readOnly": opened.preview_replace(at(0, 2), at(0, 9), "!").unwrap_err(),
+                "regions": g.selection_rects(at(0, 2), at(0, selection_end)),
+                "readOnly": opened.preview_replace(at(0, 2), at(0, selection_end), "!").unwrap_err(),
                 "preview": opened.preview_insert(edit.page, edit.x, edit.top, "!").unwrap(),
             })
         })

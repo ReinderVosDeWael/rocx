@@ -227,15 +227,11 @@ pub(super) fn verify_paragraph(paragraph: &Node) -> Check {
         match child.name.as_str() {
             "w:r" => regular = true,
             "w:sdt" if regular && !control => {
-                regular = false;
                 control = true;
             }
-            "w:sdt" => return Err("expected one inline control between regular text runs".into()),
+            "w:sdt" => return Err("expected one inline control after regular text".into()),
             name => return Err(format!("unsupported {name} in locked control profile")),
         }
-    }
-    if control && !regular {
-        return Err("expected a regular text run after the inline control".into());
     }
     Ok(())
 }

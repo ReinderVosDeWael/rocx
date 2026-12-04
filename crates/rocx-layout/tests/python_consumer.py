@@ -2313,6 +2313,10 @@ def check_final_text_revisions(session, target):
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
 
 
+def check_terminal_locked_weight(_session, target):
+    check_locked_weight_control(target)
+
+
 def check_locked_weight_control(target, keep_preview=None):
     from docx import Document
 
@@ -2321,7 +2325,7 @@ def check_locked_weight_control(target, keep_preview=None):
     bold = (TESTS / "fonts/DejaVuSans-Bold-subset.ttf").read_bytes()
     assert expect_value_error(LayoutSession.with_weight_pair, bold, book) == expected["badPair"]
     session = LayoutSession.with_weight_pair(book, bold)
-    for name, ref in zip(("regular", "off", "bold", "narrow"), expected["cases"], strict=True):
+    for name, ref in zip(("regular", "off", "bold", "narrow", "terminal"), expected["cases"], strict=True):
         source = (TESTS / "fixtures" / f"physical-locked-weight-{name}.docx").read_bytes()
         opened = session.open_weight_pair_section_pages(source)
         g = opened.geometry
@@ -2333,10 +2337,11 @@ def check_locked_weight_control(target, keep_preview=None):
             caret = g.caret_box(0, offset, downstream=affinity == "downstream")
             assert {k: getattr(caret, k) for k in rect} == rect
             assert g.hit_test(caret.page, caret.x, caret.top) == tuple(hit)
-        regions = g.selection_rects((0, 9), (0, 2))
+        end = 7 if name == "terminal" else 9
+        regions = g.selection_rects((0, end), (0, 2))
         assert [{k: getattr(r, k) for k in ("page", "row", "left", "right", "top", "bottom")}
                 for r in regions] == ref["regions"]
-        assert expect_value_error(opened.preview_replace, (0, 2), (0, 9), "!") == ref["readOnly"]
+        assert expect_value_error(opened.preview_replace, (0, 2), (0, end), "!") == ref["readOnly"]
         point = g.caret_box(1, 2, downstream=True)
         preview = opened.preview_insert(point.page, point.x, point.top, "!")
         assert preview == bytes(ref["preview"])

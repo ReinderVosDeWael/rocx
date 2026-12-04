@@ -639,8 +639,10 @@ impl LayoutSession {
                     end: range.end,
                     slot: 1,
                 },
-                crate::FaceSpan { end, slot: 0 },
             ]);
+            if range.end < end {
+                spans.push(crate::FaceSpan { end, slot: 0 });
+            }
             plans[paragraph].spans = &spans;
         }
         self.layout_page_plan(
