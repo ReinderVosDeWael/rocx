@@ -58,7 +58,8 @@ projects the picture-only destination as drawing metadata.
 body REF caches without resolving bookmark names. [#203](http://forgejo.home/reinder/rocx/pulls/203)
 adds header-local relationship controls.
 [#204](http://forgejo.home/reinder/rocx/pulls/204) qualifies guarded
-default-header links. A complete #57 replay at `9b659851` compared all
+default-header links and [#205](http://forgejo.home/reinder/rocx/pulls/205)
+extends that profile to default footers. A complete #57 replay at `9b659851` compared all
 15 archives and the exact cold rejections across the three bindings.
 The [catalog record](CATALOG-LAYOUT-AUDIT.md) keeps package identity
 separate from layout qualification: none of the archives opened.
@@ -1314,6 +1315,12 @@ Writer paints it between the neighboring text lines; rocx still rejects the
 `mc:AlternateContent` run. Its WPS choice is not a locked canvas and its
 declared and transform heights differ by one layout unit. Keep admission
 closed for the Writer form until choice and extent handling are qualified.
+The [Office Math fraction controls](../crates/rocx-layout/tests/fixtures/math-fraction.md)
+isolate a direct stacked fraction, an explicit linear form and a mixed
+inline case. Writer's PDF positions distinguish stacked operands from
+literal or linear text; native layout still rejects all three OMML
+packages. Establish an atomic fraction box, pinned font, operand
+baselines and bar geometry before admitting the standalone subset.
 
 ## Active interface milestone: local MCP server (#52)
 
