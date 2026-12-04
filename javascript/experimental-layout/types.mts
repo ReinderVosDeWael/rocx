@@ -4,6 +4,7 @@ import init, {
   type ExperimentalLayoutCaretBox,
   type ExperimentalLayoutGlyphColorSpan,
   type ExperimentalLayoutImagePlacement,
+  type ExperimentalLayoutImagePaint,
   type ExperimentalLayoutEllipsePlacement,
   type ExperimentalLayoutLinkRegion,
   type ExperimentalLayoutBookmarkLink,
@@ -228,12 +229,14 @@ if (image) {
   const { body_index, x, top, width, height }: Record<"body_index" | "x" | "top" | "width" | "height", number> = image;
   const png: Uint8Array<ArrayBuffer> | undefined = physical.imagePng(image.part_name);
   const media: Uint8Array<ArrayBuffer> | undefined = physical.imageBytes(image.part_name);
-  const mime: "image/png" | "image/jpeg" | "image/gif" | "image/bmp" = image.mime_type;
+  const painted: ExperimentalLayoutImagePaint | undefined = physical.imagePaint(image.part_name);
+  const paintMime: "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | undefined = painted?.[0];
+  const mime: "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | "image/tiff" = image.mime_type;
   // @ts-expect-error Image placement keys follow Rust, not camelCase.
   image.partName;
   // @ts-expect-error Image placements are read-only.
   image.width = 0;
-  void [body_index, x, top, width, height, png, media, mime];
+  void [body_index, x, top, width, height, png, media, paintMime, mime];
 }
 // @ts-expect-error The image placement array is read-only.
 images?.pop();

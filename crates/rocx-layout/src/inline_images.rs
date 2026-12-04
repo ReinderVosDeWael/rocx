@@ -18,6 +18,7 @@ pub(crate) enum DrawingPaint {
         part_name: Arc<str>,
         format: ImageFormat,
         bytes: Arc<[u8]>,
+        paint_bmp: Option<Arc<[u8]>>,
     },
     Ellipse {
         rgb: [u8; 3],
@@ -61,6 +62,7 @@ pub(crate) fn prepare<'a>(
             part_name,
             format,
             bytes: payload,
+            paint_bmp,
         } = &image.paint
         else {
             continue;
@@ -71,10 +73,10 @@ pub(crate) fn prepare<'a>(
                 if bytes > 16 * 1024 * 1024 {
                     return Err("inline image media exceeds 16 MiB for this layout profile".into());
                 }
-                entry.insert((*format, payload.as_ref()));
+                entry.insert((*format, payload.as_ref(), paint_bmp.as_deref()));
             }
             std::collections::btree_map::Entry::Occupied(entry)
-                if *entry.get() != (*format, payload.as_ref()) =>
+                if *entry.get() != (*format, payload.as_ref(), paint_bmp.as_deref()) =>
             {
                 return Err(format!(
                     "body block {block}: conflicting embedded image identity"
@@ -121,7 +123,14 @@ pub(crate) struct PlacedImage {
 pub(crate) struct PageImages {
     pages: Vec<Vec<ImagePlacement>>,
     ellipses: Vec<Vec<EllipsePlacement>>,
-    assets: BTreeMap<Arc<str>, (ImageFormat, Arc<[u8]>)>,
+    assets: BTreeMap<Arc<str>, Media>,
+}
+
+#[derive(Clone, Debug)]
+struct Media {
+    format: ImageFormat,
+    bytes: Arc<[u8]>,
+    paint_bmp: Option<Arc<[u8]>>,
 }
 
 impl PageImages {
@@ -141,10 +150,17 @@ impl PageImages {
                     part_name,
                     format,
                     bytes,
+                    paint_bmp,
                 } => {
                     if !self.assets.contains_key(part_name) {
-                        self.assets
-                            .insert(Arc::clone(part_name), (*format, Arc::clone(bytes)));
+                        self.assets.insert(
+                            Arc::clone(part_name),
+                            Media {
+                                format: *format,
+                                bytes: Arc::clone(bytes),
+                                paint_bmp: paint_bmp.clone(),
+                            },
+                        );
                     }
                     pictures.push(ImagePlacement {
                         body_index,
@@ -191,7 +207,17 @@ impl PhysicalSnapshot {
         self.images
             .assets
             .get(part_name)
-            .map(|(_, bytes)| bytes.as_ref())
+            .map(|asset| asset.bytes.as_ref())
+    }
+
+    /// Borrow the paint MIME type and bytes. Supported TIFF uses a separate
+    /// BMP payload; browser-native formats keep their original bytes.
+    pub fn image_paint(&self, part_name: &str) -> Option<(&'static str, &[u8])> {
+        let asset = self.images.assets.get(part_name)?;
+        Some(match asset.paint_bmp.as_deref() {
+            Some(bmp) => ("image/bmp", bmp),
+            None => (asset.format.mime_type(), asset.bytes.as_ref()),
+        })
     }
 
     /// Borrow the original bytes only if the reported part is a PNG.
@@ -199,7 +225,7 @@ impl PhysicalSnapshot {
         self.images
             .assets
             .get(part_name)
-            .and_then(|(format, bytes)| (*format == ImageFormat::Png).then_some(bytes.as_ref()))
+            .and_then(|asset| (asset.format == ImageFormat::Png).then_some(asset.bytes.as_ref()))
     }
 }
 
@@ -239,6 +265,7 @@ mod tests {
                 part_name: Arc::from("word/media/image.png"),
                 format: ImageFormat::Png,
                 bytes: Arc::from([1]),
+                paint_bmp: None,
             },
         }];
         let layout = |engine: &mut LayoutSession, images: &[ImageInput]| {

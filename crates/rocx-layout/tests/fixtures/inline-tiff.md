@@ -10,9 +10,11 @@ changes the package MIME declaration to PNG.
 Writer 25.8.7.3 imported the baseline DOCX. The PDF's extracted 17×16
 image matched all 272 decoded TIFF pixels. This is a decode witness, not
 desktop Word or matching pagination evidence. The sized sectioned rocx
-opener rejects TIFF. A future browser paint path will need a supported
-representation distinct from the original package media, which must be
-preserved in exported previews.
+opener preserves the TIFF media but paints a derived BMP. Inspect the two
+with `image_bytes` / `image_paint` (Rust and Python) or
+`imageBytes` / `imagePaint` (JavaScript). The misplaced MIME and truncated
+strip fail admission. An edit to `After` preserves all package parts
+except the main story. The painted picture provides no body text hits.
 
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_inline_tiff.py

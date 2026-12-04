@@ -1208,8 +1208,9 @@ def check_inline_images(session, target):
         "jpeg": ("wrong-mime", "truncated"),
         "gif": ("animated", "truncated", "wrong-mime"),
         "bmp": ("truncated", "wrong-mime"),
+        "tiff": ("truncated", "wrong-mime"),
     }
-    for name in ("png", "png-alternate", "jpeg", "gif", "bmp"):
+    for name in ("png", "png-alternate", "jpeg", "gif", "bmp", "tiff"):
         for suffix in controls.get(name, ()):
             invalid = TESTS / "fixtures" / f"physical-inline-{name}-{suffix}.docx"
             expected = json.loads(native_output(target, "next_page_sections", invalid, "--diagnostic"))
@@ -1228,6 +1229,7 @@ def check_inline_images(session, target):
         assert snapshot.page_images_json(3) is None
         assert snapshot.image_png("word/media/absent.png") is None
         assert snapshot.image_bytes("word/media/absent.png") is None
+        assert snapshot.image_paint("word/media/absent.png") is None
         assert snapshot.hit_test(1, image["x"], image["top"]) is None
         expect_value_error(opened.preview_insert, 1, image["x"], image["top"], "!")
         if name != "png":
@@ -1244,6 +1246,14 @@ def check_inline_images(session, target):
             media = before.read(image["part_name"])
             assert snapshot.image_bytes(image["part_name"]) == media == after.read(image["part_name"])
             assert snapshot.image_png(image["part_name"]) == (media if name.startswith("png") else None)
+            mime, paint = snapshot.image_paint(image["part_name"])
+            if name == "tiff":
+                assert mime == "image/bmp" and paint.startswith(b"BM")
+                bmp_control = TESTS / "fixtures/physical-inline-bmp.docx"
+                with ZipFile(bmp_control) as bmp:
+                    assert paint[54:] == bmp.read("word/media/image1.bmp")[54:]
+            else:
+                assert (mime, paint) == (image["mime_type"], media)
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
         original_picture, = Document(BytesIO(source)).inline_shapes
         assert picture_markup(picture._inline) == picture_markup(original_picture._inline)

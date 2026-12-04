@@ -26,10 +26,10 @@ and `b4431dbf`. [#179](http://forgejo.home/reinder/rocx/pulls/179)
 through [#182](http://forgejo.home/reinder/rocx/pulls/182) subsequently
 landed at `87531896`, `064a690a`, `64cc9905`, and `64b1539d`. These add
 final-view format revisions, saved margin metadata and default-tab intervals.
-The remaining queue starts at [#183](http://forgejo.home/reinder/rocx/pulls/183)
-with locked simple page-number caches in margin stories.
-[#184](http://forgejo.home/reinder/rocx/pulls/184) follows with TIFF
-decode controls, without changing admission.
+[#183](http://forgejo.home/reinder/rocx/pulls/183) and
+[#184](http://forgejo.home/reinder/rocx/pulls/184) then landed at
+`34372d73` and `134f3fc9`, with locked page-number story caches
+and TIFF decode controls. The TIFF controls did not change admission.
 Hosted runs 1485, 1486, and 1488 for #179 ran out of disk space during
 runner checkout. Reopened the unchanged `b4431dbf..87531896` PR for fresh
 qualification. Runs 1505–1508 passed on the exact unchanged pair before integration.
@@ -390,29 +390,23 @@ For [inline pictures (#55)](http://forgejo.home/reinder/rocx/issues/55),
 the [BMP controls](../crates/rocx-layout/tests/fixtures/inline-bmp.md) in
 [#175](http://forgejo.home/reinder/rocx/pulls/175)
 exercise one uncompressed bottom-up 24-bit bitmap without widening the
-standalone picture's geometry or hit policy. Keep TIFF, mixed inlines,
+standalone picture's geometry or hit policy. Keep mixed inlines,
 transforms and floating placement open.
 The [TIFF controls](../crates/rocx-layout/tests/fixtures/inline-tiff.md)
 isolate an uncompressed, single-strip RGB image. Writer's PDF export
-matches all original pixels; rocx still rejects it. Before admission,
-qualify bounded validation and browser-compatible paint without rewriting
-the package media. Keep transforms, multiple strips and extended TIFF
-variants outside that initial profile.
-The validator-only follow-up on `layout/issue-55-tiff-validation` checks
-the directory, metadata bounds, one RGB strip, and the exact payload
-length. Its focused native test passed, including all truncations,
-unsupported layouts, and exact pixel rows in the BMP derivative. Keep it
-test-only while resolving how to share a browser-compatible
-paint derivative across hosts without changing the original media API.
-Retain `/tmp/opencode/rocx-tiff-validate.b0GMhjuq` until that follow-up is
-qualified and pushed; remove it once clean and no session is using it.
-Use the existing qualified 24-bit BMP data URI as the first transport
-candidate: re-encode the admitted strip once with padded bottom-up rows
-and use the same derivative in both painters. Original TIFF bytes, part
-identity, and package MIME stay available for inspection and preview
-export. Bound distinct decoded/derived bytes per opening, and compare
-decoded Firefox pixels against the original TIFF, not just native/Wasm SVG
-serialization.
+matches all original pixels. The next admission slice qualifies bounded
+validation and browser-compatible paint without rewriting package media.
+Keep transforms, multiple strips and extended TIFF variants guarded.
+The TIFF follow-up checks directory and metadata bounds, one RGB strip
+and exact payload length. Native, installed Python, 94 native/Wasm cases,
+strict TypeScript, and 60 demo tests passed. Firefox 161 matched 95 SVGs
+and decoded rasters and 82 diagnostics across 41 fixtures. Require all
+four exact-pair hosted gates before merging.
+Use the existing qualified 24-bit BMP data URI: re-encode the admitted
+strip once with padded bottom-up rows and use the same derivative in both
+painters. Original TIFF bytes, part identity, and package MIME stay
+available for inspection and preview export. Bound distinct derived bytes
+per opening and check decoded Firefox pixels against the TIFF witness.
 
 ## Interactive working text (#98, landed)
 

@@ -1228,7 +1228,7 @@ test("inherited body spacing matches native geometry, scalar hits, and preview b
   }
 });
 
-test("inline PNG, JPEG, GIF and BMP paint use original package bytes without invalidating placement", async () => {
+test("inline picture paint preserves source media and does not invalidate placement", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];
   const snapshots = [];
@@ -1236,8 +1236,9 @@ test("inline PNG, JPEG, GIF and BMP paint use original package bytes without inv
     const imageDocx = (name) => readFile(new URL(
       `../../crates/rocx-layout/tests/fixtures/physical-inline-${name}.docx`, import.meta.url));
     const controls = { jpeg: ["wrong-mime", "truncated"], gif: ["animated", "truncated", "wrong-mime"],
-      bmp: ["truncated", "wrong-mime"] };
-    const images = [["first", "png"], ["second", "png-alternate"], ["jpeg", "jpeg"], ["gif", "gif"], ["bmp", "bmp"]];
+      bmp: ["truncated", "wrong-mime"], tiff: ["truncated", "wrong-mime"] };
+    const images = [["first", "png"], ["second", "png-alternate"], ["jpeg", "jpeg"],
+      ["gif", "gif"], ["bmp", "bmp"], ["tiff", "tiff"]];
     for (const [index, [key, name]] of images.entries()) {
       for (const [i, suffix] of (controls[key] ?? []).entries()) {
         const invalid = await imageDocx(`${name}-${suffix}`);
@@ -1254,6 +1255,10 @@ test("inline PNG, JPEG, GIF and BMP paint use original package bytes without inv
       const [image] = geometry.pageImages(1);
       assert.deepEqual([...geometry.imageBytes(image.part_name)], native.bytes);
       assert.equal(image.mime_type, `image/${name.split("-")[0]}`);
+      const [mime, paint] = geometry.imagePaint(image.part_name);
+      assert.deepEqual([mime, [...paint]], native.paint);
+      assert.equal(geometry.imagePaint("word/media/absent.png"), undefined);
+      if (key !== "tiff") assert.deepEqual([...paint], native.bytes);
       const png = geometry.imagePng(image.part_name);
       assert.deepEqual(png && [...png], name.startsWith("png") ? native.bytes : undefined);
       assert.equal(geometry.imagePng("word/media/absent.png"), undefined);
@@ -1262,22 +1267,24 @@ test("inline PNG, JPEG, GIF and BMP paint use original package bytes without inv
       assert.equal(geometry.hitTest(1, image.x + 10, image.top + 10), undefined);
       assert.throws(() => source.previewInsert(1, image.x + 10, image.top + 10, "!"), /no text at page point/);
     }
-    const [before, after, jpeg, gif, bmp] = snapshots;
+    const [before, after, jpeg, gif, bmp, tiff] = snapshots;
     assert.equal(after.reuse.pageHits, 3);
     assert.equal(jpeg.reuse.pageHits, 3);
     assert.equal(gif.reuse.pageHits, 3);
     assert.equal(bmp.reuse.pageHits, 3);
+    assert.equal(tiff.reuse.pageHits, 3);
     assert.deepEqual(after.pageImages(1), before.pageImages(1));
     const caret = before.caretBox({ paragraph: 2, offset: 2 }, "downstream");
     assert.deepEqual([...opened[0].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images.export);
-    for (const [index, key] of [[2, "jpeg"], [3, "gif"], [4, "bmp"]]) {
+    for (const [index, key] of [[2, "jpeg"], [3, "gif"], [4, "bmp"], [5, "tiff"]]) {
       const caret = snapshots[index].caretBox({ paragraph: 2, offset: 2 }, "downstream");
       assert.deepEqual([...opened[index].previewInsert(caret.page, caret.x, caret.top, "!")], fixture.images[`${key}Export`]);
     }
-    for (const [geometry, key] of [[gif, "gif"], [bmp, "bmp"]]) {
+    for (const [geometry, key] of [[gif, "gif"], [bmp, "bmp"], [tiff, "tiff"]]) {
       const svg = session.paintPageSvg(geometry, 1);
       assert.equal(svg, fixture.images[`${key}Svg`]);
-      assert.ok(svg.includes(`href="data:image/${key};base64,${Buffer.from(fixture.images[key].bytes).toString("base64")}"`));
+      const [mime, bytes] = fixture.images[key].paint;
+      assert.ok(svg.includes(`href="data:${mime};base64,${Buffer.from(bytes).toString("base64")}"`));
     }
   } finally {
     snapshots.forEach((geometry) => geometry.free());

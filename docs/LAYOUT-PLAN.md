@@ -685,8 +685,14 @@ profile also admits bottom-up, uncompressed 24-bit BMP. Require the related
 package part to be `image/bmp`; check that the full four-byte-padded rows
 match both the declared file length and the actual media bytes. Keep the
 same body slot, intrinsic extent, placement keys and no-body-hit policy as
-PNG/JPEG/GIF. TIFF, compression, palettes, alternate BMP headers, mixed
+PNG/JPEG/GIF. Compression, palettes, alternate BMP headers, mixed
 inlines and floating objects stay guarded.
+
+The baseline TIFF slice accepts classic little-endian, one-directory
+8-bit RGB in one complete contiguous, uncompressed strip. The paint asset
+is a BMP derivative with an 8 MiB distinct-part budget per opening.
+Separate paint bytes from original package media and retain the same
+geometry, preview and hit policy. Other TIFF variants stay guarded.
 
 ### Standalone inline ellipse (#56)
 

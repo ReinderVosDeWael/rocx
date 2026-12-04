@@ -105,6 +105,10 @@ when only the package pixels change. The guarded
 [inline BMP](../crates/rocx-layout/tests/fixtures/inline-bmp.md) fixtures
 use the same placement and original-byte paint layer. See the [layout API
 spellings](../crates/rocx-layout/README.md) for Rust, Python and JavaScript.
+The [inline TIFF controls](../crates/rocx-layout/tests/fixtures/inline-tiff.md)
+preserve the original media under `image_bytes` (Rust/Python) and
+`imageBytes` (JavaScript), while `image_paint` (Rust/Python) and
+`imagePaint` (JavaScript) provide the browser-compatible payload.
 The [standalone inline ellipse](../crates/rocx-layout/tests/fixtures/inline-ellipse.md)
 exposes bounds and fill through `page_ellipses` (Rust), `page_ellipses_json`
 (Python), and `pageEllipses` (JavaScript). The outlined catalog shapes

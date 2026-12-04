@@ -161,11 +161,12 @@ async function start() {
       }
       // Image placements are copied metadata; buffers are transferred once per internal part.
       const images = snapshot.pageImages(i) ?? [];
-      for (const { part_name, mime_type } of images) {
+      for (const { part_name } of images) {
         if (imageParts.has(part_name)) continue;
-        const bytes = snapshot.imageBytes(part_name);
-        if (!bytes) throw new Error("missing internal media for a placed image");
-        imageParts.set(part_name, { mimeType: mime_type, bytes });
+        const paint = snapshot.imagePaint(part_name);
+        if (!paint) throw new Error("missing internal media for a placed image");
+        const [mimeType, bytes] = paint;
+        imageParts.set(part_name, { mimeType, bytes });
         transfer.push(bytes.buffer);
       }
       // Other paint layers are copied JS data, not transferable geometry buffers.

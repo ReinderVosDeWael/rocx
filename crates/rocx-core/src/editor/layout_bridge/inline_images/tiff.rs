@@ -1,5 +1,5 @@
 //! Bounded validation for the single-strip little-endian RGB control.
-//! The decoder is test-only until both browser and native paint are qualified.
+//! Preserve TIFF bytes and produce a separate browser-compatible BMP.
 
 #[derive(Debug, PartialEq, Eq)]
 struct RgbStrip<'a> {
@@ -9,7 +9,7 @@ struct RgbStrip<'a> {
 }
 
 impl RgbStrip<'_> {
-    fn bmp_paint(&self) -> Result<Vec<u8>, &'static str> {
+    fn bmp_paint(&self, budget: &mut usize) -> Result<Vec<u8>, &'static str> {
         const HEADER: usize = 54;
         let width = self.width as usize;
         let height = self.height as usize;
@@ -18,6 +18,9 @@ impl RgbStrip<'_> {
         if len > super::MAX_IMAGE_BYTES {
             return Err("derived TIFF paint exceeds the image byte limit");
         }
+        *budget = budget
+            .checked_sub(len)
+            .ok_or("derived TIFF paint exceeds the opening byte limit")?;
         let mut out = vec![0; len];
         let mut put = |offset, value: u32| {
             out[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
@@ -43,6 +46,13 @@ impl RgbStrip<'_> {
         }
         Ok(out)
     }
+}
+
+pub(super) fn paint(bytes: &[u8], budget: &mut usize) -> Result<Vec<u8>, &'static str> {
+    if bytes.len() > super::MAX_IMAGE_BYTES {
+        return Err("TIFF exceeds the image byte limit");
+    }
+    decode(bytes)?.bmp_paint(budget)
 }
 
 fn decode(bytes: &[u8]) -> Result<RgbStrip<'_>, &'static str> {
@@ -154,7 +164,10 @@ fn checks_complete_rgb_strip_and_rejects_bad_offsets_or_unsupported_features() {
     .unwrap();
     let bytes = &doc.package.parts["word/media/image1.tiff"];
     let strip = decode(bytes).unwrap();
-    let derivative = strip.bmp_paint().unwrap();
+    let mut budget = super::MAX_IMAGE_BYTES;
+    let derivative = paint(bytes, &mut budget).unwrap();
+    assert_eq!(budget, super::MAX_IMAGE_BYTES - derivative.len());
+    assert!(paint(bytes, &mut 10).is_err());
     super::bmp::verify(&derivative).unwrap();
     let bmp_doc = crate::editor::ImportedDocument::open(include_bytes!(concat!(
         env!("CARGO_MANIFEST_DIR"),

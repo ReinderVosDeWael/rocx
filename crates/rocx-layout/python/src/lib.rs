@@ -629,6 +629,17 @@ impl Physical {
             .map(|bytes| PyBytes::new(py, bytes))
     }
 
+    /// Copy the browser-compatible paint MIME and payload, independently of the source bytes.
+    fn image_paint<'py>(
+        &self,
+        py: Python<'py>,
+        part_name: &str,
+    ) -> Option<(&'static str, Bound<'py, PyBytes>)> {
+        self.0
+            .image_paint(part_name)
+            .map(|(mime, bytes)| (mime, PyBytes::new(py, bytes)))
+    }
+
     fn hit_test(&self, page: usize, x: i32, y: i32) -> Option<(usize, u32)> {
         self.0.hit_test(page, x, y)
     }

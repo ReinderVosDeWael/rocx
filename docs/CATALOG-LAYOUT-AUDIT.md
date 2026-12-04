@@ -34,6 +34,9 @@ stack (`e0b80c2`) still matched all 15 expected rejections using freshly
 generated Rust packages: seven active grids, five inherited font selections,
 two bold table cells through the standard sized opener, and one bold inline
 control. This replay did not regenerate the Python or JavaScript catalogs.
+A fresh native-only replay at `64b1539d` (the default-tab integration)
+again matched the same 15 first rejections. It did not regenerate the
+Python or JavaScript catalogs or qualify later guards.
 
 ## Earlier baseline (#117)
 

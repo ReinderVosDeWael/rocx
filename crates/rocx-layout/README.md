@@ -134,7 +134,8 @@ reading-order or accessibility API.
 | Read fixed-grid table row paint geometry | `page_table_rows` | `page_table_rows_json` | `pageTableRows` |
 | Read direct RGB glyph paint ranges | `page_glyph_colors` | `page_glyph_colors_json` | `pageGlyphColors` |
 | Read inline hyperlink regions | `page_links` | `page_links_json` | `pageLinks` |
-| Read atomic inline PNG/JPEG paint | `page_images`, `image_bytes` | `page_images_json`, `image_bytes` | `pageImages`, `imageBytes` |
+| Read atomic inline picture placement and original bytes | `page_images`, `image_bytes` | `page_images_json`, `image_bytes` | `pageImages`, `imageBytes` |
+| Read browser-compatible picture MIME and paint bytes | `image_paint` | `image_paint` | `imagePaint` |
 | Read only PNG bytes (compatibility) | `image_png` | `image_png` | `imagePng` |
 | Read direct single underline paint | `page_underlines` | `page_underlines_json` | `pageUnderlines` |
 | Read footnote and reference marker paint | `page_footnote` | `page_footnote_json` | `pageFootnoteJson` |
@@ -479,11 +480,11 @@ links, additional internal link attributes, and links in other stories
 are outside the profile. Bookmark destinations still require ordinary
 direct text runs, so a source link cannot share its destination paragraph.
 
-A body paragraph containing exactly one plain embedded inline PNG, JPEG, GIF, or BMP can
+A body paragraph containing exactly one plain embedded inline PNG, JPEG, GIF, BMP, or TIFF can
 occupy its own extent in the sectioned flow. Image-only sheets have no
 text-position rows. The placement reports page-local coordinates, an internal
-part name and canonical `mime_type`. Paint uses the original media bytes;
-changing the pixels or format without changing the declared extent reuses placement.
+part name and canonical package `mime_type`. Changing the pixels or
+format without changing the declared extent reuses placement.
 JPEG admission requires a decodable sequential grayscale or RGB stream,
 matching `image/jpeg` content type, and no bytes after the end marker.
 GIF admission requires matching `image/gif` content type and a decodable
@@ -493,6 +494,13 @@ the trailer. Animated and other GIF variants are unsupported.
 BMP admission requires `image/bmp`, a 40-byte Windows bitmap information
 header, and complete padded, bottom-up 24-bit uncompressed rows. Palettes,
 compression and alternate headers stay guarded.
+TIFF admission requires `image/tiff` and a classic little-endian directory
+describing one top-left, contiguous, uncompressed 8-bit RGB strip with
+the baseline tags. `image_bytes` (Rust/Python) and `imageBytes` (JavaScript)
+return the original media. `image_paint` (Rust/Python) and `imagePaint`
+(JavaScript) return a MIME/payload pair: TIFF uses a padded bottom-up
+BMP derivative, and the browser-native formats use their original media.
+Distinct TIFF derivatives are limited to 8 MiB per opening.
 Pixel dimensions are limited to 1–4096 on each edge. Encoded media is
 limited to 8 MiB per part and 16 MiB total. Within each opening, distinct
 JPEG parts and distinct GIF parts have separate 32 Mi-pixel validation

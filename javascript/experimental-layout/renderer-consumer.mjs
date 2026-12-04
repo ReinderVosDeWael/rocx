@@ -307,9 +307,10 @@ async function witness(name, geometry, page, metrics, svg) {
     check(color(255, 255, 255)(...sample(left + 1, top + 1)), "ellipse paints its bounding-box corner");
     equal(geometry.hitTest(page, ellipse.x + 10, ellipse.top + 10), undefined, "no body hit in ellipse");
     return name;
-  } else if (name === "inline-bmp" && geometry.pageImages(page).length) {
+  } else if ((name === "inline-bmp" || name === "inline-tiff") && geometry.pageImages(page).length) {
     const [bmp] = geometry.pageImages(page);
-    equal(bmp.mime_type, "image/bmp", "embedded bitmap MIME");
+    equal(bmp.mime_type, name === "inline-tiff" ? "image/tiff" : "image/bmp", "embedded bitmap MIME");
+    equal(geometry.imagePaint(bmp.part_name)[0], "image/bmp", "browser bitmap MIME");
     check(color(24, 96, 180)(...sample(11, 12)) && color(224, 104, 48)(...sample(48, 12)) &&
       color(40, 144, 72)(...sample(11, 42)) && color(144, 48, 112)(...sample(48, 42)),
     "BMP padding, vertical row order or stretched bounds differ");
@@ -463,7 +464,7 @@ window.rendererQualification = (async () => {
     weightPair.free();
     session.free();
   }
-  for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp",
+  for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp", "inline-tiff",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
     "page-cache-stories-plain", "page-cache-stories-locked",

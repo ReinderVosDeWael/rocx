@@ -369,7 +369,7 @@ impl PagePainter {
             writeln!(svg, r#"<path id="f{slot}g{id}" d="{path}"/>"#).unwrap();
         }
         let images = snapshot.page_images(page).ok_or_else(|| invalid.clone())?;
-        let image_ink = write_images(&mut svg, images, |part| snapshot.image_bytes(part), page)?;
+        let image_ink = write_images(&mut svg, images, |part| snapshot.image_paint(part), page)?;
         svg.push_str("</defs>\n<rect width=\"100%\" height=\"100%\" fill=\"white\"/>\n");
         let borders = snapshot.page_borders(page).ok_or_else(|| invalid.clone())?;
         write_page_borders(&mut svg, borders, true, page)?;
@@ -488,7 +488,7 @@ fn write_tables(
 fn write_images<'a>(
     defs: &mut String,
     images: &[ImagePlacement],
-    image_bytes: impl Fn(&str) -> Option<&'a [u8]>,
+    image_paint: impl Fn(&str) -> Option<(&'static str, &'a [u8])>,
     page: usize,
 ) -> Result<String, RenderError> {
     let invalid = RenderError::InvalidPageGeometry { page };
@@ -499,27 +499,21 @@ fn write_images<'a>(
         if w <= 0 || h <= 0 {
             return Err(invalid);
         }
-        let mime = match image.mime_type {
-            "image/png" => "image/png",
-            "image/jpeg" => "image/jpeg",
-            "image/gif" => "image/gif",
-            "image/bmp" => "image/bmp",
-            _ => {
-                return Err(RenderError::UnsupportedLayer {
-                    page,
-                    layer: Layer::Images,
-                });
-            }
-        };
         let next_id = parts.len();
         let id = match parts.entry(image.part_name.as_ref()) {
             Entry::Occupied(entry) => *entry.get(),
             Entry::Vacant(entry) => {
-                let bytes =
-                    image_bytes(image.part_name.as_ref()).ok_or(RenderError::MissingImage {
+                let (mime, bytes) =
+                    image_paint(image.part_name.as_ref()).ok_or(RenderError::MissingImage {
                         page,
                         body_index: image.body_index,
                     })?;
+                if !matches!(mime, "image/png" | "image/jpeg" | "image/gif" | "image/bmp") {
+                    return Err(RenderError::UnsupportedLayer {
+                        page,
+                        layer: Layer::Images,
+                    });
+                }
                 let payload = Base64Display::new(bytes, &STANDARD);
                 writeln!(
                     defs,
@@ -703,8 +697,13 @@ mod tests {
             ..first.clone()
         };
         let mut defs = String::new();
-        let ink =
-            write_images(&mut defs, &[first.clone(), second], |_| Some(b"fixture"), 0).unwrap();
+        let ink = write_images(
+            &mut defs,
+            &[first.clone(), second],
+            |_| Some(("image/png", b"fixture")),
+            0,
+        )
+        .unwrap();
         assert_eq!(defs.matches("<image ").count(), 1);
         assert_eq!(ink.matches(r##"href="#m0""##).count(), 2);
         assert!(ink.contains("scale(3 4)") && ink.contains("scale(5 4)"));

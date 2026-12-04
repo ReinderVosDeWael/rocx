@@ -422,6 +422,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                         part_name: image.part_name,
                         format: image.format,
                         bytes: image.bytes,
+                        paint_bmp: image.paint_bmp,
                     },
                 })
                 .chain(resolved.ellipses.into_iter().map(|ellipse| ImageInput {

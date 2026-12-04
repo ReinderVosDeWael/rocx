@@ -12,6 +12,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // mixed-format and style-linked lists.
 // The point bookmark layout fixtures do not qualify the catalog's overlapping ranges.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.
+// The baseline TIFF fixture preserves source media separately from browser paint.
 // The solid textless ellipse fixture does not qualify the outlined shape gallery.
 // Direct bold format-revision layout uses separate tracked/current-weight controls.
 // Saved metadata fields and locked page fields in margin stories have dedicated layout controls.

@@ -1050,6 +1050,14 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let bmp_wrong_mime = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-inline-bmp-wrong-mime.docx"
     );
+    let tiff =
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-inline-tiff.docx");
+    let tiff_truncated = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-tiff-truncated.docx"
+    );
+    let tiff_wrong_mime = include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-inline-tiff-wrong-mime.docx"
+    );
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let first = session.open_sized_section_pages(original).unwrap();
     let second = session.open_sized_section_pages(alternate).unwrap();
@@ -1072,13 +1080,20 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let bmp_svg = rocx_render::PagePainter::default()
         .paint_page_svg(&session, bmp.geometry(), 1)
         .unwrap();
+    let tiff_errors = [tiff_truncated.as_slice(), tiff_wrong_mime.as_slice()]
+        .map(|input| session.open_sized_section_pages(input).err().unwrap());
+    let tiff = session.open_sized_section_pages(tiff).unwrap();
+    let tiff_svg = rocx_render::PagePainter::default()
+        .paint_page_svg(&session, tiff.geometry(), 1)
+        .unwrap();
     let describe = |geometry: &PhysicalSnapshot| {
         let pages: Vec<_> = (0..geometry.rows.len())
             .map(|page| geometry.page_images(page).unwrap())
             .collect();
         let image = &pages[1][0];
         json!({"snapshot": physical_result(geometry), "pages": pages,
-            "bytes": geometry.image_bytes(&image.part_name).unwrap()})
+            "bytes": geometry.image_bytes(&image.part_name).unwrap(),
+            "paint": geometry.image_paint(&image.part_name).unwrap()})
     };
     let edit = |source: &rocx_layout::SectionedPages| {
         let caret = source
@@ -1098,7 +1113,8 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": edit(&first),
         "jpeg": describe(jpeg.geometry()), "jpegErrors": jpeg_errors, "jpegExport": edit(&jpeg),
         "gif": describe(gif.geometry()), "gifErrors": gif_errors, "gifExport": edit(&gif), "gifSvg": gif_svg,
-        "bmp": describe(bmp.geometry()), "bmpErrors": bmp_errors, "bmpExport": edit(&bmp), "bmpSvg": bmp_svg})
+        "bmp": describe(bmp.geometry()), "bmpErrors": bmp_errors, "bmpExport": edit(&bmp), "bmpSvg": bmp_svg,
+        "tiff": describe(tiff.geometry()), "tiffErrors": tiff_errors, "tiffExport": edit(&tiff), "tiffSvg": tiff_svg})
 }
 
 fn ellipse_fixture(font: Vec<u8>, font_size: i32) -> Value {

@@ -3,7 +3,6 @@
 mod bmp;
 mod ellipse;
 mod gif;
-#[cfg(test)]
 mod tiff;
 
 use std::{
@@ -33,6 +32,7 @@ pub enum ImageFormat {
     Jpeg,
     Gif,
     Bmp,
+    Tiff,
 }
 
 impl ImageFormat {
@@ -42,6 +42,7 @@ impl ImageFormat {
             Self::Jpeg => "image/jpeg",
             Self::Gif => "image/gif",
             Self::Bmp => "image/bmp",
+            Self::Tiff => "image/tiff",
         }
     }
 }
@@ -56,6 +57,8 @@ pub struct ResolvedBodyImage {
     pub part_name: Arc<str>,
     pub format: ImageFormat,
     pub bytes: Arc<[u8]>,
+    /// Browser-compatible paint for the original TIFF part, if needed.
+    pub paint_bmp: Option<Arc<[u8]>>,
 }
 
 /// A standalone solid ellipse, measured in 1/64 point.
@@ -374,7 +377,7 @@ fn verify_jpeg(bytes: &[u8], pixels_left: &mut usize) -> Check<()> {
     Ok(())
 }
 
-type Asset = (Arc<str>, ImageFormat, Arc<[u8]>);
+type Asset = (Arc<str>, ImageFormat, Arc<[u8]>, Option<Arc<[u8]>>);
 
 pub(super) fn resolve(
     doc: &ImportedDocument,
@@ -392,6 +395,7 @@ pub(super) fn resolve(
     let mut assets = BTreeMap::<String, Asset>::new();
     let mut jpeg_pixels_left = MAX_JPEG_PIXELS;
     let mut gif_pixels_left = gif::MAX_GIF_PIXELS;
+    let mut tiff_paint_bytes_left = MAX_IMAGE_BYTES;
     let mut ellipses = Vec::new();
     let images = images
         .into_iter()
@@ -423,32 +427,35 @@ pub(super) fn resolve(
                     ))
                 })?
                 .ok_or_else(|| error(format!("missing image relationship {id:?}")))?;
-            let (part_name, format, bytes) = if let Some(asset) = assets.get(&part) {
+            let (part_name, format, bytes, paint_bmp) = if let Some(asset) = assets.get(&part) {
                 asset.clone()
             } else {
                 let mime = doc.package.content_type_for(&part)?;
-                let format = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Gif, ImageFormat::Bmp]
+                let format = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Gif, ImageFormat::Bmp, ImageFormat::Tiff]
                     .into_iter()
                     .find(|format| {
                         mime.as_ref()
                             .is_some_and(|mime| mime.eq_ignore_ascii_case(format.mime_type()))
                     })
                     .ok_or_else(|| {
-                        error("embedded image requires image/png, image/jpeg, image/gif or image/bmp content type".into())
+                        error("embedded image requires image/png, image/jpeg, image/gif, image/bmp or image/tiff content type".into())
                     })?;
                 let bytes = doc
                     .package
                     .parts
                     .get(&part)
                     .ok_or_else(|| error(format!("missing embedded image part {part:?}")))?;
-                match format {
-                    ImageFormat::Png => verify_png(bytes),
-                    ImageFormat::Jpeg => verify_jpeg(bytes, &mut jpeg_pixels_left),
-                    ImageFormat::Gif => gif::verify(bytes, &mut gif_pixels_left),
-                    ImageFormat::Bmp => bmp::verify(bytes),
+                let paint_bmp = match format {
+                    ImageFormat::Png => verify_png(bytes).map(|()| None),
+                    ImageFormat::Jpeg => verify_jpeg(bytes, &mut jpeg_pixels_left).map(|()| None),
+                    ImageFormat::Gif => gif::verify(bytes, &mut gif_pixels_left).map(|()| None),
+                    ImageFormat::Bmp => bmp::verify(bytes).map(|()| None),
+                    ImageFormat::Tiff => tiff::paint(bytes, &mut tiff_paint_bytes_left)
+                        .map(|bmp| Some(Arc::from(bmp)))
+                        .map_err(str::to_owned),
                 }
                 .map_err(error)?;
-                let asset = (Arc::from(part.as_str()), format, Arc::clone(bytes));
+                let asset = (Arc::from(part.as_str()), format, Arc::clone(bytes), paint_bmp);
                 assets.insert(part, asset.clone());
                 asset
             };
@@ -459,6 +466,7 @@ pub(super) fn resolve(
                 part_name,
                 format,
                 bytes,
+                paint_bmp,
             }))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -735,10 +743,10 @@ mod tests {
         assert_rejected(&reopen(external), "must select internal media");
 
         let mut wrong_type = package.clone();
-        wrong_type.content_type(alternate, "image/tiff").unwrap();
+        wrong_type.content_type(alternate, "image/webp").unwrap();
         assert_rejected(
             &reopen(wrong_type),
-            "requires image/png, image/jpeg, image/gif or image/bmp",
+            "requires image/png, image/jpeg, image/gif, image/bmp or image/tiff",
         );
 
         let mut png_as_jpeg = package.clone();

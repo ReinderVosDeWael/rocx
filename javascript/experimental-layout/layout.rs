@@ -709,6 +709,16 @@ impl ExperimentalPhysicalLayoutSnapshot {
             .map_or(JsValue::UNDEFINED, |bytes| Uint8Array::from(bytes).into())
     }
 
+    /// Copy the browser-compatible paint MIME and payload, independently of source bytes.
+    #[wasm_bindgen(js_name = imagePaint, unchecked_return_type = "ExperimentalLayoutImagePaint | undefined")]
+    pub fn image_paint(&self, part_name: &str) -> JsValue {
+        self.snapshot
+            .image_paint(part_name)
+            .map_or(JsValue::UNDEFINED, |(mime, bytes)| {
+                Array::of2(&JsValue::from_str(mime), &Uint8Array::from(bytes).into()).into()
+            })
+    }
+
     /// True if a sheet exists only to satisfy section-start parity, or undefined if missing.
     #[wasm_bindgen(js_name = isParityBlank)]
     pub fn is_parity_blank(
