@@ -97,6 +97,16 @@ export interface ExperimentalLayoutPageStory {
   /** Direct RGB overrides, indexed by this story's rows and glyphs, not the body's. */
   readonly glyphColors: readonly ExperimentalLayoutGlyphColorSpan[];
   readonly links: readonly ExperimentalLayoutStoryLinkRegion[];
+  readonly listLabels?: readonly ExperimentalLayoutStoryListLabel[];
+}
+
+/** Generated label; its paragraph and clusters are local to the story and label, respectively. */
+export interface ExperimentalLayoutStoryListLabel {
+  readonly paragraph: number;
+  readonly text: string;
+  readonly x: number;
+  readonly baseline: number;
+  readonly glyphs: readonly ExperimentalLayoutTableCellGlyph[];
 }
 
 /** Read-only label geometry, separate from body rows, caret offsets and stories. */

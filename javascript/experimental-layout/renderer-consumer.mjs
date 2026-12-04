@@ -492,6 +492,22 @@ async function witness(name, geometry, page, metrics, svg) {
       }
     }
     check(continuations > 0, "fixture never wrapped a list item");
+  } else if (name === "numbered-margin-story") {
+    for (const [kind, expected] of [["header", ["4.", "5."]], ["footer", ["4."]]]) {
+      const story = geometry.pageStory(page, kind);
+      equal(story.listLabels.map(label => label.text), expected, "owner-local numbering");
+      const rows = story.geometry.rows;
+      for (const label of story.listLabels) {
+        for (let i = 0; i < rows.length; i += 6) {
+          const [paragraph, line, x, top, baseline, bottom] = rows.slice(i, i + 6);
+          if (label.paragraph !== paragraph || line !== 0) continue;
+          equal(label.baseline, baseline, "numbered story baseline");
+          inertInk(geometry, page, image, [pt(label.x), pt(top), pt(x), pt(bottom)],
+            dark, "margin story number");
+          break;
+        }
+      }
+    }
   } else if (name === "numbered-table-cells-separate") {
     for (const row of geometry.pageTableRows(page)) {
       for (const { rows, label } of row.cells) {
@@ -817,6 +833,7 @@ window.rendererQualification = (async () => {
     "numbering-restart-custom",
     "nested-list-gutters-replacement",
     "numbered-table-cells-separate",
+    "numbered-margin-story",
     "catalog-numbering-deep-wide-unstyled",
     "catalog-numbering-deep-wide",
     "page-cache-stories-plain", "page-cache-stories-locked",

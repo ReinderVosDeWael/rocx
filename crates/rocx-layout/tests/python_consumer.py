@@ -157,6 +157,7 @@ def check(args, target):
         check_decimal_lists(session, target, override=True)
         check_fixed_grid_tables(session, target)
         check_numbered_table_cells(session, target)
+        check_numbered_margin_story(session, target)
         check_horizontal_table_span(session, target)
         check_repeated_table_headers(session, target)
         check_inert_table_look(session, target)
@@ -941,6 +942,30 @@ def check_widow_control(session, target):
             assert json.loads(snapshot.page_json(index)) == page["rows"]
         row, line = native[1]["rows"][0]
         assert snapshot.hit_test(1, row["x"], row["top"]) == (0, line["start"])
+
+
+def check_numbered_margin_story(session, target):
+    path = TESTS / "fixtures" / "physical-numbered-margin-story.docx"
+    data = path.read_bytes()
+    opened = session.open_sized_section_pages(data)
+    g = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    assert g.page_count == len(native) > 1
+    for page, expected in enumerate(native):
+        for kind, numbers in (("header", ["4.", "5."]), ("footer", ["4."])):
+            story = json.loads(g.page_story_json(page, kind))
+            del story["layout"]["reuse"], expected[kind]["layout"]["reuse"]
+            assert story == expected[kind]
+            assert [label["text"] for label in story["list_labels"]] == numbers
+            for label in story["list_labels"]:
+                row = next(row for row in story["rows"] if row["paragraph"] == label["paragraph"] and row["line"] == 0)
+                assert g.hit_test(page, label["x"], row["top"]) is None
+    edit = g.caret_box(7, 0, downstream=True)
+    result = opened.preview_insert(edit.page, edit.x, edit.top, "!")
+    assert result == native_output(target, "next_page_sections", path, "--story-edit")
+    with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(result)) as after:
+        assert before.namelist() == after.namelist()
+        assert [n for n in before.namelist() if before.read(n) != after.read(n)] == ["word/document.xml"]
 
 
 def check_numbered_table_cells(session, target):

@@ -6,7 +6,8 @@ use rocx::{
     editor::{
         ImportedDocument, ImportedStory, ImportedStoryBlock,
         layout_bridge::{
-            StoryAlignment, resolve_primary_face_story_paragraphs, resolve_story_paragraphs,
+            DirectListSpec, StoryAlignment, resolve_primary_face_story_paragraphs,
+            resolve_story_paragraphs,
         },
     },
 };
@@ -17,6 +18,7 @@ use crate::{
     Row, SectionPages,
     glyph_colors::{self, ColorSpan, GlyphColorSpan},
     hyperlinks::{self, LinkSpan},
+    list_labels::{ListLabel, place_resolved_labels},
 };
 
 pub use rocx::editor::SectionStoryKind as StoryKind;
@@ -33,6 +35,9 @@ pub struct StoryGeometry {
     pub glyph_colors: Arc<[GlyphColorSpan]>,
     /// Read-only regions for owner-local external links; not body hits.
     pub links: Arc<[StoryLinkRegion]>,
+    /// Generated label paint in this story's paragraph coordinates.
+    #[serde(skip_serializing_if = "<[ListLabel]>::is_empty")]
+    pub list_labels: Arc<[ListLabel]>,
 }
 
 /// One visual portion of a link, in reusable page-local story coordinates.
@@ -107,6 +112,7 @@ struct StoryContent {
     sizes: Vec<ParagraphSize>,
     colors: Vec<Vec<ColorSpan>>,
     links: Vec<Vec<LinkSpan>>,
+    numbering: Vec<Option<DirectListSpec>>,
 }
 
 impl LayoutSession {
@@ -202,10 +208,19 @@ impl LayoutSession {
                 }
             } else {
                 let content = &contents[&key];
+                let mut styles = content.styles.clone();
+                let labels = self
+                    .prepare_resolved_labels(
+                        &content.numbering,
+                        &mut styles,
+                        &content.sizes,
+                        "story",
+                    )
+                    .map_err(location)?;
                 let (layout, rows) = self
                     .layout_story_band(
                         &content.text,
-                        &content.styles,
+                        &styles,
                         &content.sizes,
                         band,
                         kind == StoryKind::Footer,
@@ -216,6 +231,9 @@ impl LayoutSession {
                 let glyph_colors =
                     glyph_colors::paint_rows(&rows, &layout.paragraphs, &content.colors).into();
                 let links = story_link_regions(&layout, &rows, &content.links).map_err(location)?;
+                let list_labels = place_resolved_labels(&rows, &labels, self, band.width, "story")
+                    .map_err(location)?
+                    .into();
                 let geometry = StoryGeometry {
                     part_name: Arc::from(part),
                     inherited: story.inherited,
@@ -223,6 +241,7 @@ impl LayoutSession {
                     rows,
                     glyph_colors,
                     links,
+                    list_labels,
                 };
                 placements.push((kind, band, geometry.clone()));
                 geometry
@@ -322,6 +341,7 @@ fn project_story(
     let mut sizes = Vec::new();
     let mut colors = Vec::new();
     let mut links = Vec::new();
+    let mut numbering = Vec::new();
     let mut byte_count = 0;
     let mut run_count = 0;
     for (index, (block, paragraph)) in story.blocks.iter().zip(&resolved).enumerate() {
@@ -369,6 +389,7 @@ fn project_story(
         sizes.push(size.ok_or("missing resolved story size")?);
         colors.push(run_colors);
         links.push(external);
+        numbering.push(paragraph.numbering);
     }
     Ok(StoryContent {
         text,
@@ -376,5 +397,6 @@ fn project_story(
         sizes,
         colors,
         links,
+        numbering,
     })
 }

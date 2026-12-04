@@ -204,6 +204,9 @@ italic label uses the oblique face; the body remains regular.
 Independent [numbered table cells](../crates/rocx-layout/tests/fixtures/numbered-table-cells.md)
 keep generated numbers out of body hits. Inspect cell labels with Rust
 `page_table_rows`, Python `page_table_rows_json`, or JavaScript `pageTableRows`.
+The [numbered margin-story controls](../crates/rocx-layout/tests/fixtures/numbered-margin-story.md)
+expose their separate label layer with Rust `page_story`, Python
+`page_story_json`, or JavaScript `pageStory`.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

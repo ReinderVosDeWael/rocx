@@ -106,6 +106,7 @@ impl LayoutSession {
             marker,
             marker_gap,
             story: StoryGeometry {
+                list_labels: Arc::from([]),
                 glyph_colors: Arc::from([]),
                 links: Arc::from([]),
                 part_name: Arc::from(note.part_name.as_str()),

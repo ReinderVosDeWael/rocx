@@ -1604,12 +1604,17 @@ existing level resolver and counter implementation rather than
 duplicating them for table layout. Keep shared body/cell scope and
 other stories explicit until independently qualified.
 [#234](http://forgejo.home/reinder/rocx/pulls/234) carries the qualified
-styled catalog control. The
+styled catalog control. [#235](http://forgejo.home/reinder/rocx/pulls/235)
+carries the
 [fixed-grid cell slice](../crates/rocx-layout/tests/fixtures/numbered-table-cells.md)
 passed native, installed Python, 124 native/Wasm cases, 62 demo tests,
 strict TypeScript and Clippy, and 313 Firefox SVG/raster pairs across
 112 fixtures. The covered cell labels stay out of body hits, and a
 shared body/table numbering ID still rejects.
+The [default margin story slice](../crates/rocx-layout/tests/fixtures/numbered-margin-story.md)
+passed native and schema checks; cross-host qualification is running
+in `/tmp/opencode/rocx-story-numbering.ZiHdF7sG`. It tests inherited
+story repetition without sharing counters with the body.
 
 ## Active interface milestone: local MCP server (#52)
 

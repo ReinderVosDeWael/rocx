@@ -28,6 +28,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // Independent controls isolate physical label alignment from the body tab.
 // ExperimentalLayoutSession.withNumberingOblique projects the catalog's effective italic label.
 // Independent numbered cell controls expose read-only labels through pageTableRows.
+// Numbered margin-story controls expose read-only labels through pageStory.
 // Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 // Square right-angle rotation controls do not qualify the combined catalog image.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.

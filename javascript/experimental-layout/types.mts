@@ -111,6 +111,7 @@ physical.pageListLabels("0");
 // @ts-expect-error Only physical snapshots have list labels.
 snapshot.pageListLabels(0);
 const tableRows: readonly ExperimentalLayoutTableRow[] | undefined = physical.pageTableRows(0);
+const cellLabelText: string | undefined = tableRows?.[0]?.cells[0]?.label?.text;
 const blank: boolean | undefined = physical.isParityBlank(0);
 void blank;
 // @ts-expect-error The page index is numeric.
@@ -366,6 +367,7 @@ const metrics: ExperimentalLayoutPageMetrics | undefined = sectionedGeometry.pag
 const sectionIndex: number | undefined = metrics?.section;
 const sectionWidth: number | undefined = metrics?.spec.width;
 const story: ExperimentalLayoutPageStory | undefined = sectionedGeometry.pageStory(0, "header");
+const storyLabelText: string | undefined = story?.listLabels?.[0]?.text;
 const storyLink: string | undefined = story?.links[0]?.target;
 void storyLink;
 const footerPart: string | undefined = sectionedGeometry.pageStory(1, "footer")?.partName;

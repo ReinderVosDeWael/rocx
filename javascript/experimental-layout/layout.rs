@@ -507,6 +507,7 @@ impl ExperimentalPhysicalLayoutSnapshot {
             inherited: story.inherited,
             glyph_colors: &story.glyph_colors,
             links: &story.links,
+            list_labels: &story.list_labels,
             geometry: encode_page(
                 &story.layout,
                 page,
@@ -1289,6 +1290,8 @@ struct PageStory<'a> {
     inherited: bool,
     glyph_colors: &'a [GlyphColorSpan],
     links: &'a [rocx_layout::StoryLinkRegion],
+    #[serde(skip_serializing_if = "<[rocx_layout::ListLabel]>::is_empty")]
+    list_labels: &'a [rocx_layout::ListLabel],
     geometry: PackedPage,
 }
 

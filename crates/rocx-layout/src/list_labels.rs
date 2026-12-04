@@ -142,17 +142,28 @@ impl LayoutSession {
         sizes: &[ParagraphSize],
     ) -> Result<Vec<Option<PreparedLabel>>, String> {
         let specs = direct_list_specs(doc).map_err(|error| error.to_string())?;
+        self.prepare_resolved_labels(&specs, styles, sizes, "body")
+    }
+
+    pub(crate) fn prepare_resolved_labels(
+        &mut self,
+        specs: &[Option<DirectListSpec>],
+        styles: &mut [FlowStyle],
+        sizes: &[ParagraphSize],
+        location: &str,
+    ) -> Result<Vec<Option<PreparedLabel>>, String> {
         if specs.len() != styles.len() || specs.len() != sizes.len() {
-            return Err("numbering and body projections differ".into());
+            return Err(format!("numbering and {location} projections differ"));
         }
         let mut lists = BTreeMap::new();
         specs
-            .into_iter()
+            .iter()
+            .copied()
             .zip(styles.iter_mut().zip(sizes))
             .enumerate()
             .map(|(index, (spec, (style, size)))| {
                 let Some(spec) = spec else { return Ok(None) };
-                let context = |error| format!("body block {index}: {error}");
+                let context = |error| format!("{location} block {index}: {error}");
                 if style.align != FlowAlign::Left
                     || style.left != 0
                     || style.right != 0
@@ -389,36 +400,43 @@ impl PhysicalSnapshot {
                     .ok_or("list page is missing physical metrics")?
                     .spec
                     .width;
-                rows.iter()
-                    .filter(|row| row.line == 0)
-                    .filter_map(|row| {
-                        let label = inputs[row.paragraph].as_ref()?;
-                        let font = session
-                            .font_for_slot(label.slot)
-                            .expect("prepared numbering face");
-                        let x = row.x - label.hanging;
-                        if x < 0
-                            || x >= width
-                            || !label_fits(font, &label.glyphs, Some(-x), width - x)
-                        {
-                            return Some(Err(format!(
-                                "body block {}: list label extends outside the page",
-                                row.paragraph
-                            )));
-                        }
-                        Some(Ok(ListLabel {
-                            paragraph: row.paragraph,
-                            text: label.text.clone(),
-                            x,
-                            baseline: row.baseline,
-                            glyphs: label.glyphs.clone(),
-                        }))
-                    })
-                    .collect()
+                place_resolved_labels(rows, inputs, session, width, "body")
             })
             .collect::<Result<_, String>>()?;
         Ok(())
     }
+}
+
+pub(crate) fn place_resolved_labels(
+    rows: &[crate::Row],
+    inputs: &[Option<PreparedLabel>],
+    session: &LayoutSession,
+    width: i32,
+    location: &str,
+) -> Result<Vec<ListLabel>, String> {
+    rows.iter()
+        .filter(|row| row.line == 0)
+        .filter_map(|row| {
+            let label = inputs[row.paragraph].as_ref()?;
+            let font = session
+                .font_for_slot(label.slot)
+                .expect("prepared numbering face");
+            let x = row.x - label.hanging;
+            if x < 0 || x >= width || !label_fits(font, &label.glyphs, Some(-x), width - x) {
+                return Some(Err(format!(
+                    "{location} block {}: list label extends outside the page",
+                    row.paragraph,
+                )));
+            }
+            Some(Ok(ListLabel {
+                paragraph: row.paragraph,
+                text: label.text.clone(),
+                x,
+                baseline: row.baseline,
+                glyphs: label.glyphs.clone(),
+            }))
+        })
+        .collect()
 }
 
 #[cfg(test)]

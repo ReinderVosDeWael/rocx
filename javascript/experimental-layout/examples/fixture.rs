@@ -448,6 +448,7 @@ fn main() {
     let numbering_punctuation = numbering_punctuation_fixture(font.clone(), font_size);
     let nested_list_gutters = nested_list_gutter_fixture(font.clone(), font_size);
     let numbered_table_cells = numbered_table_fixture(font.clone(), font_size);
+    let numbered_margin_story = numbered_margin_fixture(font.clone(), font_size);
     let catalog_indent_only = catalog_indent_only_fixture(font.clone(), font_size);
     let catalog_oblique = catalog_oblique_fixture(font.clone());
     let widow_control = {
@@ -685,6 +686,7 @@ fn main() {
             "numberingPunctuation": numbering_punctuation,
             "nestedListGutters": nested_list_gutters,
             "numberedTableCells": numbered_table_cells,
+            "numberedMarginStory": numbered_margin_story,
             "catalogIndentOnly": catalog_indent_only,
             "catalogOblique": catalog_oblique,
         }),
@@ -2110,6 +2112,34 @@ fn color_fixture(font: Vec<u8>, font_size: i32) -> Value {
         .preview_insert(caret.page, caret.x, caret.top, "!")
         .unwrap();
     json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": export})
+}
+
+fn numbered_margin_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let opened = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-numbered-margin-story.docx"
+        ))
+        .unwrap();
+    let g = opened.geometry();
+    let pages: Vec<_> = (0..g.rows.len())
+        .map(|page| {
+            [StoryKind::Header, StoryKind::Footer].map(|kind| g.page_story(page, kind).unwrap())
+        })
+        .collect();
+    let caret = g
+        .caret_box(
+            TextPoint {
+                paragraph: 7,
+                offset: 0,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = opened
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    json!({"snapshot": physical_result(g), "pages": pages, "export": export})
 }
 
 fn numbered_table_fixture(font: Vec<u8>, font_size: i32) -> Value {

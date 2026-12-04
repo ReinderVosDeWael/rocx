@@ -24,6 +24,7 @@ The style-owned catalog replacement has a projection with equivalent numbering a
 Independent controls isolate physical label alignment from the body tab.
 The experimental LayoutSession.with_numbering_oblique projects the catalog's effective italic label.
 Independent numbered cell controls expose read-only labels through page_table_rows_json.
+Numbered margin-story controls expose read-only labels through page_story_json.
 Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 Square right-angle rotations have separate layout controls; the combined catalog image is not qualified for layout.
 Standalone uncompressed BMP layout coverage does not include the transformed

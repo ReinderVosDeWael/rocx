@@ -305,6 +305,23 @@ impl PagePainter {
             if !colors.is_empty() {
                 return Err(invalid);
             }
+            let mut first_rows = story.rows.iter().filter(|row| row.line == 0);
+            for label in story.list_labels.iter() {
+                let row = first_rows
+                    .find(|row| row.paragraph == label.paragraph)
+                    .ok_or_else(|| invalid.clone())?;
+                if row.baseline != label.baseline || row.x <= label.x {
+                    return Err(invalid);
+                }
+                margin_ink.push_str("<g data-story-list-label=\"true\">\n");
+                write_glyphs(
+                    &mut margin_ink,
+                    (label.x, label.baseline),
+                    &label.glyphs,
+                    &[],
+                )?;
+                margin_ink.push_str("</g>\n");
+            }
             margin_ink.push_str("</g>\n");
         }
         let mut list_ink = String::new();

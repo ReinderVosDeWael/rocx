@@ -146,6 +146,7 @@ pub(super) fn alignment(prop: &Node) -> std::result::Result<StoryAlignment, Stri
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedStoryParagraph {
     pub alignment: StoryAlignment,
+    pub numbering: Option<super::DirectListSpec>,
     pub sizes: ResolvedParagraphSizes,
     /// Raw direct face declarations for the named-face profile's typed join.
     pub run_fonts: Option<Vec<Option<String>>>,
@@ -276,6 +277,7 @@ fn resolve_paragraphs(
                 }
                 Ok(ResolvedStoryParagraph {
                     alignment,
+                    numbering: None,
                     sizes: resolved.sizes,
                     run_fonts: Some(resolved.run_fonts),
                     theme_face: resolved.theme_face,
@@ -299,19 +301,66 @@ fn resolve_paragraphs(
     } else {
         (0..alignments.len()).map(|_| Vec::new()).collect()
     };
+    let mut requests = Vec::new();
+    for (index, paragraph) in root.elements().enumerate() {
+        let location = format!("{part} block {index}");
+        let reference = if paragraph
+            .child("w:pPr")
+            .and_then(|props| props.child("w:numPr"))
+            .is_some()
+        {
+            if !paragraph
+                .elements()
+                .all(|node| matches!(node.name.as_str(), "w:pPr" | "w:r"))
+            {
+                return Err(
+                    unsupported(&location, "numbered stories require ordinary text runs").into(),
+                );
+            }
+            Some(
+                super::numbering::direct_reference(paragraph)
+                    .map_err(|message| unsupported(&location, message))?,
+            )
+        } else {
+            None
+        };
+        requests.push((paragraph, reference, location));
+    }
+    let numbers = if requests.iter().any(|(_, reference, _)| reference.is_some()) {
+        let specs = super::numbering::resolve_list_specs(doc, requests)?;
+        if specs.iter().flatten().any(|spec| {
+            spec.level != 0
+                || spec.format != super::ListLabelFormat::Decimal
+                || spec.template != super::ListLabelTemplate::CurrentDot
+                || spec.first_row_gutter
+        }) {
+            return Err(unsupported(
+                part,
+                "expected level-0 decimal story numbers with an explicit hanging tab",
+            )
+            .into());
+        }
+        specs
+    } else {
+        vec![None; alignments.len()]
+    };
     Ok(alignments
         .into_iter()
         .zip(sizes)
         .zip(stored)
         .zip(hyperlinks)
+        .zip(numbers)
         .map(
-            |(((alignment, sizes), stored_inlines), hyperlinks)| ResolvedStoryParagraph {
-                alignment,
-                sizes,
-                run_fonts: None,
-                theme_face: false,
-                stored_inlines,
-                hyperlinks,
+            |((((alignment, sizes), stored_inlines), hyperlinks), numbering)| {
+                ResolvedStoryParagraph {
+                    alignment,
+                    numbering,
+                    sizes,
+                    run_fonts: None,
+                    theme_face: false,
+                    stored_inlines,
+                    hyperlinks,
+                }
             },
         )
         .collect())

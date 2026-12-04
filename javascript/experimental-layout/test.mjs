@@ -2917,6 +2917,38 @@ test("the unstyled catalog geometry paints all nine levels without making labels
   }
 });
 
+test("a repeated numbered header and footer keep local labels out of body hits", async () => {
+  const input = await readFile(new URL("../../crates/rocx-layout/tests/fixtures/physical-numbered-margin-story.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openSizedSectionPages(input);
+  const geometry = opened.geometry();
+  try {
+    const native = fixture.numberedMarginStory;
+    checkPhysical(geometry, native.snapshot, 1);
+    for (const [page, expected] of native.pages.entries()) {
+      for (const [i, kind] of ["header", "footer"].entries()) {
+        const story = geometry.pageStory(page, kind);
+        assert.deepEqual([...story.geometry.rows], expected[i].rows.flatMap(
+          ({ paragraph, line, x, top, baseline, bottom }) => [paragraph, line, x, top, baseline, bottom]));
+        assert.deepEqual(story.listLabels, expected[i].list_labels);
+        assert.equal(story.partName, expected[i].part_name);
+        assert.equal(story.inherited, expected[i].inherited);
+        assert.deepEqual(story.listLabels.map(label => label.text), i === 0 ? ["4.", "5."] : ["4."]);
+        for (const label of story.listLabels) {
+          const row = expected[i].rows.find(row => row.paragraph === label.paragraph && row.line === 0);
+          assert.equal(geometry.hitTest(page, label.x, row.top), undefined);
+        }
+      }
+    }
+    const edit = geometry.caretBox({ paragraph: 7, offset: 0 }, "downstream");
+    assert.deepEqual([...opened.previewInsert(edit.page, edit.x, edit.top, "!")], native.export);
+  } finally {
+    geometry.free();
+    opened.free();
+    session.free();
+  }
+});
+
 test("numbered table cells paint separate counters without body hits", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-numbered-table-cells-${mode}.docx`, import.meta.url));

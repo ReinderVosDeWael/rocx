@@ -573,7 +573,11 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
             )
         {
             let kind = if profile.is_story() { "story" } else { "cell" };
-            if matches!(profile, Profile::NumberedCellFontSizes) && prop.name == "w:numPr" {
+            if matches!(
+                profile,
+                Profile::NumberedCellFontSizes | Profile::StoryPaint
+            ) && prop.name == "w:numPr"
+            {
                 attrs(prop, &[])?;
                 content(prop, Children::Elements)?;
                 continue;

@@ -446,6 +446,12 @@ within a table, with concrete IDs distinct from the body and from
 other tables. Paint the label only on the first cell line and keep
 the label and cell text out of body source hits.
 
+The same level-0 decimal profile can paint ordinary text paragraphs in
+headers and footers. Each selected relationship part has its own
+counter stream. Repeat its existing labels across sheets and section
+inheritance; repetition does not advance counters. Do not convert
+the labels or story text into body hits.
+
 An explicit-indent numeric label may end the current counter with
 `)` or enclose it in `(` and `)`. Only the current level's
 placeholder is allowed in these shapes. The stored numeric value and
