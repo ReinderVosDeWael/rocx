@@ -52,7 +52,8 @@ landed at `087d7ef5` and `b8d947b9`. Linked hard breaks
 [#198](http://forgejo.home/reinder/rocx/pulls/198) landed at `6dcd6e66` and
 `a966a51b`. [#199](http://forgejo.home/reinder/rocx/pulls/199) projects an explicit
 left linked tab and [#200](http://forgejo.home/reinder/rocx/pulls/200) adds
-picture hyperlink controls.
+picture hyperlink controls. [#201](http://forgejo.home/reinder/rocx/pulls/201)
+projects the picture-only destination as drawing metadata.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
@@ -179,9 +180,11 @@ updates the cache. Rich, nested and arbitrary raw instructions remain open.
 The [locked REF controls](../crates/rocx-layout/tests/fixtures/locked-ref.md)
 give a real bookmark and a missing destination the same cached words.
 The body slice accepts clean simple and complex `REF Name` only with
-an explicit lock and an unquoted bookmark name. Native tests preserve
-literal placement and guard unsafe cache states; qualify exact previews
-and unchanged paint across binding hosts before merging.
+an explicit lock and an unquoted bookmark name. Native, installed Python,
+101 native/Wasm cases, strict TypeScript and 61 demo checks passed.
+Firefox matched 164 SVGs and rasters and 136 diagnostics across 68
+fixtures. Preview bytes matched across bindings; locked REF remains
+read-only and does not produce a bookmark link.
 
 ## Core crate directory move
 

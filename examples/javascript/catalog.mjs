@@ -14,6 +14,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // Comment layout controls separately cover crossing paragraph-local read-only stories.
 // Direct external links have separate layout controls for a standalone line break or explicit left tab.
 // Picture-only links use a separate drawing control, not the mixed catalog link.
+// Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 // Square right-angle rotation controls do not qualify the combined catalog image.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.
 // The baseline TIFF fixture preserves source media separately from browser paint.

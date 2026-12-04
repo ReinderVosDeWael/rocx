@@ -606,6 +606,10 @@ current core property differs. Reject arguments, switches, and nested,
 dirty, or rich caches. Bare simple and complex `PAGE` and `NUMPAGES` use the same stored-text rule
 only with an explicitly locked clean cache. Neither pagination nor
 editing a neighboring paragraph updates that cache.
+An explicitly locked, clean body `REF Name` with one unquoted bookmark
+name also paints its stored cache. Do not resolve the name, follow it,
+or replace the cache with current bookmark text. Reject REF switches,
+extra arguments and unlocked caches; leave story REF outside the profile.
 
 For [#48](http://forgejo.home/reinder/rocx/issues/48), the sized sectioned
 profile also admits simple bare `AUTHOR`, `TITLE`, and `SUBJECT` caches

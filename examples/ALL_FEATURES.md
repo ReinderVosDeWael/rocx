@@ -97,6 +97,10 @@ isolate a standalone tab and explicit left stop through the same APIs.
 The [linked-picture controls](../crates/rocx-layout/tests/fixtures/hyperlink-pictures.md)
 use Rust `page_images()`, Python `page_images_json()`, and JavaScript
 `pageImages()` for separate drawing target metadata rather than a text range.
+The [locked REF controls](../crates/rocx-layout/tests/fixtures/locked-ref.md)
+use the sectioned layout opener in all three languages. They exercise
+a saved result without resolving the target or qualifying the catalog's
+switched, nested, and rich-field combinations.
 The direct bookmark fixture exposes a Unicode-scalar range spanning sheets
 with no change to glyphs or caret hits. Rust, Python, and JavaScript check a
 read-only bookmark paragraph and preserve its markers when exporting an edit
