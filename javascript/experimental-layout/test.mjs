@@ -86,7 +86,7 @@ test("pinned locked control matches native geometry, switches and preview bytes"
   try {
     for (const [i, name] of [
       "regular", "off", "bold", "narrow", "terminal", "final-text", "tracked-text", "moved-text",
-      "spaced-text", "metadata-text", "english-text",
+      "spaced-text", "metadata-text", "english-text", "theme-text",
     ].entries()) {
       const ref = expected.cases[i];
       const source = session.openWeightPairSectionPages(await read(`locked-weight-${name}`));
@@ -129,6 +129,8 @@ test("pinned locked control matches native geometry, switches and preview bytes"
     }
     const missing = await read("inline-locked-text-control-bold");
     assert.throws(() => session.openWeightPairSectionPages(missing), { message: expected.missingFamily });
+    const wrong = await read("locked-weight-theme-wrong-face");
+    assert.throws(() => session.openWeightPairSectionPages(wrong), { message: expected.wrongTheme });
   } finally {
     session.free();
   }

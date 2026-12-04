@@ -17,6 +17,7 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-locked-weight-spaced-text.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-metadata-text.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-english-text.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-theme-text.docx").as_slice(),
     ];
     let at = |paragraph, offset| TextPoint { paragraph, offset };
     let cases: Vec<_> = sources
@@ -85,5 +86,11 @@ pub fn report() -> Value {
     let bad_pair = LayoutSession::with_weight_pair(heavy.to_vec(), book.to_vec())
         .err()
         .unwrap();
-    json!({"cases": cases, "missingFamily": missing_family, "badPair": bad_pair})
+    let wrong_theme = session
+        .open_weight_pair_section_pages(include_bytes!(
+            "../../tests/fixtures/physical-locked-weight-theme-wrong-face.docx"
+        ))
+        .err()
+        .unwrap();
+    json!({"cases": cases, "missingFamily": missing_family, "badPair": bad_pair, "wrongTheme": wrong_theme})
 }

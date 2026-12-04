@@ -1706,6 +1706,16 @@ native/Wasm cases, 62 demo tests and 346 Firefox SVG/raster pairs
 passed. The unchanged template reaches `styles: unsupported w:rFonts
 attribute w:asciiTheme`. The next theme control must match the exact
 resolved family to the pinned pair, never render Cambria as DejaVu Sans.
+The theme control in `/tmp/opencode/rocx-locked-minor-theme.zOvm1Hco`
+uses the existing main-part relationship resolver and changes only the
+minor Latin family between its accepted and rejected inputs. The named
+family must equal the already verified pair; no OS lookup or fallback.
+Native and schema checks passed. The unchanged catalog now reaches
+`styles: theme requests Cambria; locked control requires the pinned
+DejaVu Sans pair`. Cross-host checks are running. A real-template
+qualification requires genuine, authorized Cambria Regular and Bold
+bytes at the authored 11 pt and a separate caller-supplied pair
+authority; font substitution is not an acceptance result.
 For weighted cells, `uniform_bands` currently requires contiguous
 line boxes. An automatic multiplier adds reservation rather than ink
 height. Qualify fragment advances and the last-line/after gap before

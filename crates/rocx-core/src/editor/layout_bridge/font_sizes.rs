@@ -61,6 +61,22 @@ impl<'a> SizeResolver<'a> {
         Ok(())
     }
 
+    pub(super) fn require_locked_document_face(
+        &self,
+        family: &str,
+        theme: &super::theme::MinorLatin<'_>,
+    ) -> Result<()> {
+        let defaults = self.document_defaults.font;
+        if defaults.minor_theme_latin {
+            defaults
+                .require_locked_theme_face(family, theme)
+                .map_err(|message| unsupported("styles", message))?;
+            Ok(())
+        } else {
+            self.require_document_face(family)
+        }
+    }
+
     pub(super) fn sectioned_body_paragraph(
         &mut self,
         paragraph: &'a Node,
@@ -306,6 +322,25 @@ pub(super) struct InheritedFont<'a> {
     pub(super) has_inactive_slots: bool,
     pub(super) has_complex_size: bool,
     language: Option<LatinLanguage>,
+}
+
+impl InheritedFont<'_> {
+    pub(super) fn require_locked_theme_face(
+        self,
+        family: &str,
+        theme: &super::theme::MinorLatin<'_>,
+    ) -> Check<()> {
+        if self.latin.is_some() {
+            return Err("unsupported mixed inherited theme and literal font declarations".into());
+        }
+        let selected = theme.face()?;
+        if selected != family {
+            return Err(format!(
+                "theme requests {selected}; locked control requires the pinned {family} pair"
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -617,11 +652,7 @@ fn inherited_run_properties(
     let size = run_size(props)?;
     let language = one(props, "w:lang")?.map(latin_language).transpose()?;
     let mut font = match (one(props, "w:rFonts")?, inherited_faces) {
-        (Some(fonts), InheritedFaces::LatinOnly | InheritedFaces::LiteralAscii) => InheritedFont {
-            latin: Some(direct_faces::declaration(fonts)?),
-            ..InheritedFont::default()
-        },
-        (Some(fonts), InheritedFaces::WithInactiveSlots)
+        (Some(fonts), InheritedFaces::WithInactiveSlots | InheritedFaces::LiteralAscii)
             if super::theme::uses_font_slots(fonts) =>
         {
             super::theme::verify_font_slots(fonts)?;
@@ -630,6 +661,10 @@ fn inherited_run_properties(
                 ..InheritedFont::default()
             }
         }
+        (Some(fonts), InheritedFaces::LatinOnly | InheritedFaces::LiteralAscii) => InheritedFont {
+            latin: Some(direct_faces::declaration(fonts)?),
+            ..InheritedFont::default()
+        },
         (Some(fonts), InheritedFaces::WithInactiveSlots) => {
             let (latin, has_inactive_slots) = direct_faces::inherited_with_inactive_slots(fonts)?;
             InheritedFont {

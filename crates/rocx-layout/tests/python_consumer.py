@@ -2326,7 +2326,7 @@ def check_locked_weight_control(target, keep_preview=None):
     assert expect_value_error(LayoutSession.with_weight_pair, bold, book) == expected["badPair"]
     session = LayoutSession.with_weight_pair(book, bold)
     modes = ("regular", "off", "bold", "narrow", "terminal", "final-text", "tracked-text",
-             "moved-text", "spaced-text", "metadata-text", "english-text")
+             "moved-text", "spaced-text", "metadata-text", "english-text", "theme-text")
     for name, ref in zip(modes, expected["cases"], strict=True):
         source = (TESTS / "fixtures" / f"physical-locked-weight-{name}.docx").read_bytes()
         opened = session.open_weight_pair_section_pages(source)
@@ -2365,6 +2365,8 @@ def check_locked_weight_control(target, keep_preview=None):
             keep_preview.write_bytes(preview)
     missing = (TESTS / "fixtures/physical-inline-locked-text-control-bold.docx").read_bytes()
     assert expect_value_error(session.open_weight_pair_section_pages, missing) == expected["missingFamily"]
+    wrong = (TESTS / "fixtures/physical-locked-weight-theme-wrong-face.docx").read_bytes()
+    assert expect_value_error(session.open_weight_pair_section_pages, wrong) == expected["wrongTheme"]
 
 
 def check_format_revision(target):

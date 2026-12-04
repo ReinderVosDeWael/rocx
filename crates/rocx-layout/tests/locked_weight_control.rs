@@ -13,6 +13,38 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn locked_minor_theme_requires_the_exact_family_of_the_pinned_pair() {
+    let mut engine = session();
+    let literal = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-english-text.docx"
+        ))
+        .unwrap();
+    let themed = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-theme-text.docx"
+        ))
+        .unwrap();
+    assert_eq!(literal.geometry().rows, themed.geometry().rows);
+    assert_eq!(
+        literal.geometry().layout.paragraphs,
+        themed.geometry().layout.paragraphs
+    );
+    let wrong = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-theme-wrong-face.docx"
+        ))
+        .err()
+        .unwrap();
+    assert!(
+        wrong.contains(
+            "theme requests Cambria; locked control requires the pinned DejaVu Sans pair"
+        ),
+        "{wrong}"
+    );
+}
+
+#[test]
 fn inherited_english_participates_in_cached_shaping() {
     let mut engine = session();
     let base = include_bytes!("fixtures/physical-locked-weight-metadata-text.docx");

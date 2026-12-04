@@ -146,7 +146,8 @@ pub fn resolve_locked_weight_control_flow(
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut sizes = size_resolver(doc, styles, SIZE, profile)?;
     sizes.verify_default_character_style(styles)?;
-    sizes.require_document_face(LOCKED_CONTROL_FAMILY)?;
+    let theme = super::theme::MinorLatin::new(doc, &doc.main);
+    sizes.require_locked_document_face(LOCKED_CONTROL_FAMILY, &theme)?;
 
     let paragraphs = body.elements().filter(|node| node.name == "w:p");
     let mut text = Vec::new();
@@ -159,7 +160,13 @@ pub fn resolve_locked_weight_control_flow(
         let location = format!("body block {index}");
         let error = |message| fail(&location, message);
         let (effective, face, inherited_spacing) = sizes.locked_body_paragraph(raw, &location)?;
-        if effective.default_size != SIZE || face.latin != Some(LOCKED_CONTROL_FAMILY) {
+        if face.minor_theme_latin {
+            face.require_locked_theme_face(LOCKED_CONTROL_FAMILY, &theme)
+                .map_err(error)?;
+        }
+        if effective.default_size != SIZE
+            || (!face.minor_theme_latin && face.latin != Some(LOCKED_CONTROL_FAMILY))
+        {
             return Err(error("expected effective 12 pt DejaVu Sans".into()).into());
         }
         let Some(BodyBlock::Paragraph(typed)) = doc.body().get(index) else {

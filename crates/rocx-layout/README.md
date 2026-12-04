@@ -742,17 +742,22 @@ metrics and scale. The session uses 12 pt; there is no host font lookup,
 substitution, or synthesized bold.
 
 The opt-in opener requires a basic single-column section with explicit
-page geometry and literal `DejaVu Sans` in both Latin document run-default
-font slots at an effective 12 pt. It displays one direct, unbound
+page geometry and effective 12 pt DejaVu Sans. Document defaults must
+either name `DejaVu Sans` in both Latin slots or use the guarded minor
+theme tuple whose relationship resolves to exactly `DejaVu Sans`.
+It displays one direct, unbound
 `sdtLocked` inline plain-text control after an ordinary regular run.
 Each run contains one nonempty printable-ASCII text leaf; only the cache
 may contain direct `w:b`, whose on/off value selects bold or regular.
 Only soft wrapping is supported. Tables, stories, fields, lists, bindings,
 placeholders, other control types, other font routing, and bold ordinary
-body runs stay guarded.
+body runs stay guarded. A theme that names Cambria or another family
+does not fall back to the pinned pair.
 Inherited nonnegative paragraph gaps and explicit automatic line spacing
 at or above one line use the existing physical spacing rules. Direct
 paragraph formatting and inherited exact line height remain guarded.
+The validated English language triple participates in Latin shaping;
+the stored complex-script size has no effect on admitted ASCII text.
 
 The cache participates in body hits and selection, but the entire
 containing paragraph remains read-only. Separate paragraphs with direct

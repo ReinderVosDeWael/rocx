@@ -54,3 +54,7 @@ and must reuse the same geometry. Direct script forcing remains rejected.
 `english-text` adds only the catalog's exact English Latin language
 declaration to `metadata-text`. The first open takes a new shaping-cache
 key; warm and fresh English opens agree on geometry and hits.
+`generate_locked_minor_theme.py` creates two controls that differ only in
+the related theme's minor Latin family. The `theme-text` control selects
+the same pinned DejaVu pair and matches the literal control. The
+`theme-wrong-face` control requests Cambria and rejects without fallback.
