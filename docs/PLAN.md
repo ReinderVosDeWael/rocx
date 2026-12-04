@@ -1339,6 +1339,12 @@ installed Python, 104 native/Wasm cases, strict TypeScript and 61 demo
 checks passed locally. Firefox matched 187 SVGs and decoded rasters and
 154 diagnostics across 77 fixtures. Linear, mixed and small-fraction
 settings stay guarded; this does not establish Word fidelity.
+The [standalone column chart controls](../crates/rocx-layout/tests/fixtures/column-chart.md)
+exercise literal positive and signed values and a wider plot. Writer's
+PDF and raster show the zero-axis shift and stable neighboring text,
+while native readback resolves the literal chart but layout rejects it.
+Keep admission closed until deterministic plot/axis geometry, label
+placement, clipping and paint order are qualified.
 
 ## Active interface milestone: local MCP server (#52)
 
