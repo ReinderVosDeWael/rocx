@@ -2407,6 +2407,35 @@ test("atomic ellipses match native bounds, paint slots and preview bytes", async
   }
 });
 
+test("stacked fraction geometry, non-body hits and neighboring preview match native", async () => {
+  const input = kind => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-math-fraction-${kind}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const opened = session.openSizedSectionPages(await input("stacked"));
+    const g = opened.geometry();
+    try {
+      const native = fixture.fraction;
+      assert.equal(g.pageCount, native.pages.length);
+      assert.deepEqual(native.pages.map((_, i) => g.pageFractions(i)), native.pages);
+      assert.equal(g.pageFractions(g.pageCount), undefined);
+      const [fraction] = g.pageFractions(0);
+      assert.equal(g.hitTest(0, fraction.x + Math.floor(fraction.width / 2), fraction.top + fraction.rule_top), undefined);
+      const caret = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+      assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      for (const [i, kind] of ["linear", "mixed", "small"].entries()) {
+        const bytes = await input(kind);
+        assert.throws(() => session.openSizedSectionPages(bytes), { message: native.rejected[i] });
+      }
+    } finally {
+      g.free();
+      opened.free();
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("two-level lists restart per parent and repaint without repaginating", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {

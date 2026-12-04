@@ -450,6 +450,7 @@ fn main() {
     let writer_corpus = writer_corpus(font.clone(), font_size);
     let writer_inherited_fonts = writer_inherited_fonts(font.clone(), font_size);
     let ellipses = ellipse_fixture(font.clone(), font_size);
+    let fraction = fraction_fixture(font.clone(), font_size);
     let direct_fonts = direct_font_fixture(font.clone(), font_size, false);
     let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
     let sectioned_fonts = sectioned_font_fixture(font.clone(), font_size);
@@ -639,6 +640,7 @@ fn main() {
             "writerCorpus": writer_corpus,
             "writerInheritedFonts": writer_inherited_fonts,
             "ellipses": ellipses,
+            "fraction": fraction,
             "directFonts": direct_fonts,
             "inheritedFonts": inherited_fonts,
             "sectionedFonts": sectioned_fonts,
@@ -1255,6 +1257,45 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "export": edit(doc)
         })).collect::<Vec<_>>(), "linkedPictureErrors": linked_picture_errors,
     })
+}
+
+fn fraction_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let opened = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-math-fraction-stacked.docx"
+        ))
+        .unwrap();
+    let g = opened.geometry();
+    let caret = g
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = opened
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let rejected = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-math-fraction-linear.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-math-fraction-mixed.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-math-fraction-small.docx"
+        )
+        .as_slice(),
+    ]
+    .map(|input| session.open_sized_section_pages(input).err().unwrap());
+    json!({"pages": (0..g.rows.len()).map(|page| g.page_fractions(page).unwrap()).collect::<Vec<_>>(),
+        "export": export, "rejected": rejected})
 }
 
 fn ellipse_fixture(font: Vec<u8>, font_size: i32) -> Value {

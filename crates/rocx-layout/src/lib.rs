@@ -10,6 +10,7 @@ mod import;
 mod inline_images;
 mod line_numbers;
 mod list_labels;
+mod math_fractions;
 mod navigation;
 #[doc(hidden)]
 pub mod outline;
@@ -32,6 +33,7 @@ pub use import::plain_section;
 pub use inline_images::{EllipsePlacement, ImagePlacement};
 pub use line_numbers::LineNumberLabel;
 pub use list_labels::ListLabel;
+pub use math_fractions::{FractionOperand, FractionPlacement};
 pub use navigation::{CaretMove, VisualPosition};
 pub use page_borders::{PageBorderPaint, PageBorderSide, PageBorderStyle};
 pub use page_numbers::PageNumberLabel;

@@ -28,6 +28,7 @@ SCENES = (
     "inline-png", "inline-jpeg", "inline-bmp", "inline-tiff", "inline-crop",
     "equal-columns-separator", "decimal-lists",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
+    "math-fraction-stacked", "math-fraction-spill", "math-fraction-literal",
     "inline-flip-horizontal", "inline-flip-vertical", "inline-flip-off",
     "inline-rotation-zero", "inline-rotation-quarter", "inline-rotation-half", "inline-rotation-three-quarter",
     "bookmarks-plain", "bookmarks-overlap", "bookmarks-nested",

@@ -4,7 +4,9 @@ The standalone equation is one direct `m:oMath` with `m:f`, an unformatted
 `12` numerator and `345` denominator. The linear control adds
 `m:fPr/m:type="lin"`; the mixed control places the stacked equation
 after ordinary text in the same paragraph. The literal control uses
-ordinary `12/345` text. `Before` and `After` bracket each case.
+ordinary `12/345` text. `Before` and `After` bracket each case. `spill`
+uses a shorter sheet to exercise atomic pagination. `small` requests
+active `m:smallFrac` through the settings part and is rejected.
 
 Writer 25.8.7.3 exported the standalone operands at the following PDF
 text boxes (points, measured with `pdftotext -bbox`):
@@ -22,11 +24,12 @@ control. These bounds are one Writer font and export configuration,
 not desktop Word evidence or a prescribed layout algorithm. They do
 not measure the fraction bar, baseline, or visible pixel extents.
 
-Native layout currently rejects all three OMML packages. Before adding
-a standalone profile, retain an atomic layout box and paint its
-operands and bar with a pinned math or explicitly selected font.
-Do not convert the equation to body text or invent caret stops.
-Linear, mixed, nested and styled math require separate qualification.
+The sized section opener paints only the standalone stacked fraction,
+using the caller's static TrueType MATH font. The test font is the
+checked-in DejaVu Sans subset; the geometry is not a match claim against
+Writer's or Word's font. Linear and mixed forms stay guarded, and the
+literal control remains editable text. No fraction operand becomes a
+body caret stop.
 
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_math_fraction.py

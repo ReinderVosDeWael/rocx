@@ -177,6 +177,7 @@ def check(args, target):
         check_inline_images(session, target)
         check_picture_links(session, target)
         check_inline_ellipses(target)
+        check_math_fraction(session, target)
         check_minimum_line_spacing(session, target)
         check_auto_line_spacing(target)
         check_inherited_spacing(target)
@@ -1479,6 +1480,46 @@ def check_picture_links(session, target):
         assert before.read(image["part_name"]) == g.image_bytes(image["part_name"])
     for name in ("mixed", "non-http"):
         check_sectioned_rejection(session, target, path.with_name(f"physical-hyperlink-picture-{name}.docx"))
+
+
+def check_math_fraction(session, target):
+    from docx import Document
+    from lxml import etree
+
+    folder = TESTS / "fixtures"
+    path = folder / "physical-math-fraction-stacked.docx"
+    source = path.read_bytes()
+    opened = session.open_sized_section_pages(source)
+    g = opened.geometry
+    expected = json.loads(native_output(target, "next_page_sections", path))
+    assert [json.loads(g.page_fractions_json(i)) for i in range(g.page_count)] == [
+        page["fractions"] for page in expected
+    ]
+    assert g.page_fractions_json(g.page_count) is None
+    fraction, = expected[0]["fractions"]
+    assert g.hit_test(0, fraction["x"] + fraction["width"] // 2, fraction["top"] + fraction["rule_top"]) is None
+    caret = g.caret_box(2, 2, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--fraction-edit")
+    assert Document(BytesIO(edited)).paragraphs[2].text == "Af!ter"
+    main = "word/document.xml"
+    math = "{http://schemas.openxmlformats.org/officeDocument/2006/math}oMath"
+    with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(edited)) as b:
+        assert a.namelist() == b.namelist()
+        assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [main]
+        nodes = [list(etree.fromstring(book.read(main)).iter(math)) for book in (a, b)]
+        assert all(len(n) == 1 for n in nodes)
+        assert etree.tostring(nodes[0][0], method="c14n", exclusive=True) == etree.tostring(
+            nodes[1][0], method="c14n", exclusive=True
+        )
+    spill = folder / "physical-math-fraction-spill.docx"
+    spill_geometry = session.open_sized_section_pages(spill.read_bytes()).geometry
+    spill_expected = json.loads(native_output(target, "next_page_sections", spill))
+    assert [json.loads(spill_geometry.page_fractions_json(i)) for i in range(spill_geometry.page_count)] == [
+        page["fractions"] for page in spill_expected
+    ]
+    for kind in ("linear", "mixed", "small"):
+        check_sectioned_rejection(session, target, folder / f"physical-math-fraction-{kind}.docx")
 
 
 def check_inline_ellipses(target):

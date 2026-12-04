@@ -347,6 +347,30 @@ export interface ExperimentalLayoutEllipsePlacement {
   readonly height: number;
 }
 
+/** Offsets are box-relative in 1/64 pt; clusters are operand-local. */
+export interface ExperimentalLayoutFractionOperand {
+  readonly text: string;
+  readonly x: number;
+  readonly baseline: number;
+  readonly glyphs: readonly (Omit<ExperimentalLayoutTableCellGlyph, "cluster" | "font_slot"> & {
+    readonly cluster: number;
+    readonly font_slot: 0;
+  })[];
+}
+
+/** A page-local atomic fraction with a box-relative full-width rule, in 1/64 pt. */
+export interface ExperimentalLayoutFractionPlacement {
+  readonly body_index: number;
+  readonly x: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly numerator: ExperimentalLayoutFractionOperand;
+  readonly denominator: ExperimentalLayoutFractionOperand;
+  readonly rule_top: number;
+  readonly rule_thickness: number;
+}
+
 /** Display metadata, independent of zero-based physical sheet indices. */
 export interface ExperimentalLayoutPageNumberLabel {
   readonly number: number;

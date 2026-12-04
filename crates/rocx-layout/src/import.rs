@@ -36,14 +36,14 @@ enum Profile<'a> {
         theme_verified: [bool; 2],
         sectioned: bool,
     },
-    Sectioned(i32),
+    Sectioned(i32, &'a [u8]),
 }
 
 impl Profile<'_> {
     fn uses_resolved_sizes(self) -> bool {
         matches!(
             self,
-            Self::Sized(_) | Self::DirectFaces { .. } | Self::Sectioned(_)
+            Self::Sized(_) | Self::DirectFaces { .. } | Self::Sectioned(..)
         )
     }
 }
@@ -169,8 +169,12 @@ pub(crate) fn section_direct_font_flow(
     )
 }
 
-pub(crate) fn sectioned_flow(doc: &ImportedDocument, baseline: i32) -> Result<Projection, String> {
-    project_section(doc, Profile::Sectioned(baseline))
+pub(crate) fn sectioned_flow(
+    doc: &ImportedDocument,
+    baseline: i32,
+    font: &[u8],
+) -> Result<Projection, String> {
+    project_section(doc, Profile::Sectioned(baseline, font))
 }
 
 fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Projection, String> {
@@ -179,7 +183,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let mut section_numbering = Vec::new();
     let mut section_line_numbering = Vec::new();
     let mut story_margins = Vec::new();
-    let layered = matches!(profile, Profile::Sectioned(_));
+    let layered = matches!(profile, Profile::Sectioned(..));
     let sectioned = layered
         || matches!(
             profile,
@@ -391,7 +395,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 None,
             )
         }
-        Profile::Sectioned(baseline) => {
+        Profile::Sectioned(baseline, font) => {
             let resolved =
                 resolve_sectioned_table_flow(doc, baseline).map_err(|e| e.to_string())?;
             if resolved.paragraphs.len() + resolved.tables.len() != body.len()
@@ -409,6 +413,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                         .any(|section| section.start != SectionStart::Next)
                     || !resolved.images.is_empty()
                     || !resolved.ellipses.is_empty()
+                    || !resolved.fractions.is_empty()
                     || !resolved.tables.is_empty()
                     || !resolved.footnotes.is_empty()
                     || !resolved.trailing_page_breaks.is_empty())
@@ -440,6 +445,13 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     paint: DrawingPaint::Ellipse { rgb: ellipse.rgb },
                 }))
                 .collect();
+            for fraction in resolved.fractions {
+                let body_index = fraction.body_index;
+                drawings.push(
+                    crate::math_fractions::prepare(fraction, font)
+                        .map_err(|error| format!("body block {body_index}: {error}"))?,
+                );
+            }
             drawings.sort_unstable_by_key(|drawing| drawing.body_index);
             (
                 resolved.paragraphs,
@@ -510,7 +522,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         let paragraph = match block {
             BodyBlock::Paragraph(p) => p,
             BodyBlock::Table(table) => {
-                let Profile::Sectioned(baseline) = profile else {
+                let Profile::Sectioned(baseline, _) = profile else {
                     return Err(contextualize("unsupported table".into()));
                 };
                 let checked = checked_tables
@@ -547,7 +559,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 "sized source and body projection differ".into(),
             ));
         }
-        if let Profile::Sectioned(baseline) = profile
+        if let Profile::Sectioned(baseline, _) = profile
             && checked_images
                 .peek()
                 .is_some_and(|image| image.body_index == index)
@@ -903,7 +915,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     match profile {
         Profile::Plain => verify_plain_flow(doc),
         Profile::Direct => verify_direct_flow(doc),
-        Profile::Sized(_) | Profile::DirectFaces { .. } | Profile::Sectioned(_) => Ok(()),
+        Profile::Sized(_) | Profile::DirectFaces { .. } | Profile::Sectioned(..) => Ok(()),
     }
     .map_err(|e| e.to_string())?;
     Ok(Projection {
@@ -1363,7 +1375,7 @@ fn paragraph_style(
     let align = match (profile, paragraph.alignment_xml.as_deref()) {
         (_, None | Some("left")) => FlowAlign::Left,
         (
-            Profile::Sectioned(_)
+            Profile::Sectioned(..)
             | Profile::DirectFaces {
                 sectioned: true, ..
             },
@@ -1371,7 +1383,7 @@ fn paragraph_style(
         ) if paragraph.layout.get(&ParagraphBidi) == Some(&Boolean(false)) => FlowAlign::Left,
         (_, Some("center")) if profile != Profile::Plain => FlowAlign::Center,
         (_, Some("right")) if profile != Profile::Plain => FlowAlign::Right,
-        (Profile::Sectioned(_), Some("both")) => FlowAlign::Justify,
+        (Profile::Sectioned(..), Some("both")) => FlowAlign::Justify,
         (Profile::Plain, _) => return Err("unsupported paragraph alignment (expected left)".into()),
         (_, _) => {
             return Err("unsupported paragraph alignment (expected left, center, or right)".into());
@@ -1440,8 +1452,8 @@ fn paragraph_style(
                     && rule == "auto"
                     && matches!(paragraph.layout.get(&LineHeight), Some(Integer(height)) if *height >= 240) =>
                 {}
-            (TabStops, LayoutValue::Tabs(_)) if matches!(profile, Profile::Sectioned(_)) => (),
-            (SuppressLineNumbers, Boolean(true)) if matches!(profile, Profile::Sectioned(_)) => (),
+            (TabStops, LayoutValue::Tabs(_)) if matches!(profile, Profile::Sectioned(..)) => (),
+            (SuppressLineNumbers, Boolean(true)) if matches!(profile, Profile::Sectioned(..)) => (),
             (LeftIndent, Integer(twips)) if profile != Profile::Plain => {
                 style.left = layout_measure(*twips, "paragraph leftIndent")?;
             }
@@ -1973,7 +1985,7 @@ mod tests {
         let doc =
             ImportedDocument::open(include_bytes!("../tests/fixtures/physical-font-sizes.docx"))
                 .unwrap();
-        let baseline = sectioned_flow(&doc, 640).unwrap();
+        let baseline = sectioned_flow(&doc, 640, &[]).unwrap();
         let section = doc.sections().unwrap().remove(0);
         let decimal = Token("decimal".into());
         let bytes = doc
@@ -1990,7 +2002,7 @@ mod tests {
             doc.sections().unwrap()[0].layout.get(&PageFormat),
             Some(&decimal)
         );
-        let flow = sectioned_flow(&doc, 640).unwrap();
+        let flow = sectioned_flow(&doc, 640, &[]).unwrap();
         assert_eq!(flow.page, baseline.page);
         assert_eq!(flow.text, baseline.text);
         assert_eq!(flow.styles, baseline.styles);
@@ -2074,7 +2086,7 @@ mod tests {
             .to_docx()
             .unwrap();
         let doc = ImportedDocument::open(&edited).unwrap();
-        let flow = sectioned_flow(&doc, 640).unwrap();
+        let flow = sectioned_flow(&doc, 640, &[]).unwrap();
         assert_eq!(flow.text[0], "small 😀e\u{301}");
         assert_eq!(flow.colors.len(), flow.text.len());
         let [span] = flow.colors[0].as_slice() else {
@@ -2144,7 +2156,7 @@ mod tests {
             .to_docx()
             .unwrap();
         let doc = ImportedDocument::open(&bytes).unwrap();
-        let flow = sectioned_flow(&doc, 640).unwrap();
+        let flow = sectioned_flow(&doc, 640, &[]).unwrap();
         assert_eq!(flow.text[0], "small éxword");
         assert_eq!(flow.links.len(), flow.text.len());
         let [first, second] = flow.links[0].as_slice() else {
@@ -2199,7 +2211,7 @@ mod tests {
         let doc =
             ImportedDocument::open(include_bytes!("../tests/fixtures/physical-inline-png.docx"))
                 .unwrap();
-        let flow = sectioned_flow(&doc, 640).unwrap();
+        let flow = sectioned_flow(&doc, 640, &[]).unwrap();
         assert_eq!(flow.text, ["Before", "", "After"]);
         assert_eq!(flow.sections[0].end, 3);
         let [image] = flow.images.as_slice() else {
@@ -2243,7 +2255,7 @@ mod tests {
                 "{error}"
             );
         }
-        let flow = sectioned_flow(&doc, 640).unwrap();
+        let flow = sectioned_flow(&doc, 640, &[]).unwrap();
         assert_eq!(flow.text, ["Before", "", "After"]);
         assert_eq!(flow.colors.len(), 3);
         assert!(flow.colors.iter().all(Vec::is_empty));
@@ -2279,7 +2291,7 @@ mod tests {
             "../tests/fixtures/physical-vertical-table-merge.docx"
         ))
         .unwrap();
-        let flow = sectioned_flow(&doc, 640).unwrap();
+        let flow = sectioned_flow(&doc, 640, &[]).unwrap();
         assert_eq!(flow.text, ["Before", "", "After"]);
         let table = &flow.tables[0];
         let rows = table

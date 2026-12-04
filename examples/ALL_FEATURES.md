@@ -146,6 +146,11 @@ The [standalone inline ellipse](../crates/rocx-layout/tests/fixtures/inline-elli
 exposes bounds and fill through `page_ellipses` (Rust), `page_ellipses_json`
 (Python), and `pageEllipses` (JavaScript). The outlined catalog shapes
 remain outside this profile.
+The separate [Office Math controls](../crates/rocx-layout/tests/fixtures/math-fraction.md)
+qualify one standalone stacked numeric fraction. Read the atomic
+paint box via `page_fractions` (Rust), `page_fractions_json` (Python),
+or `pageFractions` (JavaScript). The catalog's mixed inline math is
+not covered by this standalone profile.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

@@ -59,13 +59,22 @@ body REF caches without resolving bookmark names. [#203](http://forgejo.home/rei
 adds header-local relationship controls.
 [#204](http://forgejo.home/reinder/rocx/pulls/204) qualifies guarded
 default-header links and [#205](http://forgejo.home/reinder/rocx/pulls/205)
-extends that profile to default footers. A complete #57 replay at `9b659851` compared all
+extends that profile to default footers. #199–#203 merged through
+`c0fb7402` after the unchanged #199 pair passed all four gates on retry.
+#204 merged at `8805486e` after all four exact-pair gates passed.
+A complete #57 replay at `9b659851` compared all
 15 archives and the exact cold rejections across the three bindings.
 The [catalog record](CATALOG-LAYOUT-AUDIT.md) keeps package identity
 separate from layout qualification: none of the archives opened.
 Verification 1665 on #199 failed without its qualification aggregate;
 the available Core Python log ends during passing tests. The unchanged
-`a966a51b..0968c6a0` pair was reopened for fresh hosted qualification.
+`a966a51b..0968c6a0` pair replayed successfully.
+[#206](http://forgejo.home/reinder/rocx/pulls/206) adds Office Math controls;
+[#207](http://forgejo.home/reinder/rocx/pulls/207) checks native media and
+outline ownership. #205–#207 merged at `08d570ec`, `57eb0435`, and
+`8544fcf3` after all four exact-pair gates passed. The fraction
+implementation follows #207; broad math coverage and desktop Word
+qualification remain open.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
@@ -1323,9 +1332,13 @@ closed for the Writer form until choice and extent handling are qualified.
 The [Office Math fraction controls](../crates/rocx-layout/tests/fixtures/math-fraction.md)
 isolate a direct stacked fraction, an explicit linear form and a mixed
 inline case. Writer's PDF positions distinguish stacked operands from
-literal or linear text; native layout still rejects all three OMML
-packages. Establish an atomic fraction box, pinned font, operand
-baselines and bar geometry before admitting the standalone subset.
+literal or linear text. The local layout slice uses an atomic box,
+the explicitly supplied MATH face, operand ink bounds and a separate
+rule. Cold and warm spill checks, exact neighboring preview bytes,
+installed Python, 104 native/Wasm cases, strict TypeScript and 61 demo
+checks passed locally. Firefox matched 187 SVGs and decoded rasters and
+154 diagnostics across 77 fixtures. Linear, mixed and small-fraction
+settings stay guarded; this does not establish Word fidelity.
 
 ## Active interface milestone: local MCP server (#52)
 

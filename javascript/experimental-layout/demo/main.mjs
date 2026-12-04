@@ -279,6 +279,16 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
     root.append(labelInk);
   }
   if (page.tableRows.length) root.append(paintTableRows(page.tableRows, paintGlyph));
+  for (const { body_index, x, top, width, numerator, denominator, rule_top, rule_thickness } of page.fractions ?? []) {
+    const group = svg("g", { "data-fraction": body_index, "pointer-events": "none", fill: "black" });
+    for (const operand of [numerator, denominator]) {
+      for (const glyph of operand.glyphs) {
+        paintGlyph(group, glyph.id, x + operand.x + glyph.x, top + operand.baseline + glyph.y, glyph.font_size);
+      }
+    }
+    group.append(svg("rect", { x, y: top + rule_top, width, height: rule_thickness }));
+    root.append(group);
+  }
   for (const { body_index, part_name, x, top, width, height, crop, flip_horizontal, flip_vertical, rotation_degrees } of page.images) {
     const href = imageUrls.get(part_name);
     if (!href) throw new Error("missing paint data for a placed image");

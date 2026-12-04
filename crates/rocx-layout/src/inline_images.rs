@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rocx::editor::layout_bridge::ImageFormat;
 use serde::Serialize;
 
+use crate::math_fractions::{FractionInk, FractionPlacement};
 use crate::{PhysicalSnapshot, SectionPages};
 
 pub(crate) struct ImageInput {
@@ -27,6 +28,7 @@ pub(crate) enum DrawingPaint {
     Ellipse {
         rgb: [u8; 3],
     },
+    Fraction(FractionInk),
 }
 
 pub(crate) type PreparedImages<'a> = BTreeMap<usize, &'a ImageInput>;
@@ -143,6 +145,7 @@ pub(crate) struct PlacedImage {
 pub(crate) struct PageImages {
     pages: Vec<Vec<ImagePlacement>>,
     ellipses: Vec<Vec<EllipsePlacement>>,
+    fractions: Vec<Vec<FractionPlacement>>,
     assets: BTreeMap<Arc<str>, Media>,
 }
 
@@ -157,6 +160,7 @@ impl PageImages {
     pub(crate) fn push_page(&mut self, positioned: &[PlacedImage], images: &PreparedImages<'_>) {
         let mut pictures = Vec::new();
         let mut ellipses = Vec::new();
+        let mut fractions = Vec::new();
         for &PlacedImage { body_index, x, top } in positioned {
             let ImageInput {
                 width,
@@ -211,10 +215,22 @@ impl PageImages {
                         height,
                     });
                 }
+                DrawingPaint::Fraction(ink) => fractions.push(FractionPlacement {
+                    body_index,
+                    x,
+                    top,
+                    width,
+                    height,
+                    numerator: ink.numerator.clone(),
+                    denominator: ink.denominator.clone(),
+                    rule_top: ink.rule_top,
+                    rule_thickness: ink.rule_thickness,
+                }),
             }
         }
         self.pages.push(pictures);
         self.ellipses.push(ellipses);
+        self.fractions.push(fractions);
     }
 }
 
@@ -229,6 +245,12 @@ impl PhysicalSnapshot {
     pub fn page_ellipses(&self, index: usize) -> Option<&[EllipsePlacement]> {
         self.rows.get(index)?;
         Some(self.images.ellipses.get(index).map_or(&[], Vec::as_slice))
+    }
+
+    /// Standalone fractions on this sheet, separate from body hits.
+    pub fn page_fractions(&self, index: usize) -> Option<&[FractionPlacement]> {
+        self.rows.get(index)?;
+        Some(self.images.fractions.get(index).map_or(&[], Vec::as_slice))
     }
 
     /// Borrow the original bytes of a supported image behind a reported part name.

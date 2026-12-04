@@ -549,6 +549,13 @@ fill with `page_ellipses` (Rust), `page_ellipses_json` (Python), or
 `pageEllipses` (JavaScript). Ellipses have no body caret or edit positions;
 recoloring an ellipse with unchanged extent preserves body placement.
 
+The sized section opener reports guarded standalone stacked fractions
+through `page_fractions` (Rust), `page_fractions_json` (Python), or
+`pageFractions` (JavaScript). A caller-supplied static TrueType MATH
+face shapes the two numerical operands. The box, operand glyphs, and
+rule are read-only paint geometry in 1/64 pt; there are no body hits or
+caret stops inside the box. Linear, mixed, and styled math stay guarded.
+
 Direct single underlines on eligible sectioned body runs use the pinned
 font and run size. Each visible line fragment reports a separate paint
 rectangle with a half-open source scalar range. An absent RGB override

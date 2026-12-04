@@ -295,6 +295,25 @@ async function witness(name, geometry, page, metrics, svg) {
     const back = count(color(32, 48, 96)) > 0;
     const front = count(color(136, 68, 34)) > 0;
     equal([back, front], [page === 0, page === 5], "section border colors/visibility");
+  } else if (/^math-fraction-(stacked|spill)$/.test(name) && geometry.pageFractions(page).length) {
+    const [fraction] = geometry.pageFractions(page);
+    equal(page, name.endsWith("-spill") ? 1 : 0, "atomic fraction page");
+    const [left, top] = [pt(fraction.x), pt(fraction.top)];
+    const right = left + pt(fraction.width);
+    const bottom = top + pt(fraction.height);
+    const rule = top + pt(fraction.rule_top);
+    const ruleBottom = rule + pt(fraction.rule_thickness);
+    check(count(dark, [left, top, right, rule]) > 0, "missing numerator ink");
+    check(count(dark, [left, ruleBottom, right, bottom]) > 0, "missing denominator ink");
+    check(dark(...sample((left + right) / 2, (rule + ruleBottom) / 2)), "missing fraction rule ink");
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    equal(doc.querySelectorAll("g[data-fraction] use").length, 5, "five operand glyphs");
+    equal(geometry.hitTest(page, fraction.x + 1, fraction.top + fraction.rule_top), undefined, "fraction is not a body hit");
+    return name;
+  } else if (name === "math-fraction-literal") {
+    equal(geometry.pageFractions(page), [], "ordinary slash text has no fraction box");
+    check(!svg.includes("data-fraction"), "fraction ink leaked into literal control");
+    return name;
   } else if (name.startsWith("inline-ellipse-")) {
     if (!geometry.pageEllipses(page).length) return "plain-body";
     const [ellipse] = geometry.pageEllipses(page);
@@ -483,6 +502,7 @@ window.rendererQualification = (async () => {
               [paragraph, text, x, baseline]), expected.listLabels, "list label geometry");
             equal(geometry.pageTableRows(page), expected.tableRows, "table fragment and cell geometry");
             equal(geometry.pageEllipses(page), expected.ellipses, "ellipse geometry");
+            equal(geometry.pageFractions(page), expected.fractions, "fraction geometry");
             equal(geometry.pageLinks(page), expected.links, "page link metadata");
             equal(geometry.isParityBlank(page), expected.parityBlank, "parity");
             const svg = engine.paintPageSvg(geometry, page);
@@ -589,6 +609,7 @@ window.rendererQualification = (async () => {
     "inline-flip-horizontal", "inline-flip-vertical", "inline-flip-off",
     "inline-rotation-zero", "inline-rotation-quarter", "inline-rotation-half", "inline-rotation-three-quarter",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
+    "math-fraction-stacked", "math-fraction-spill", "math-fraction-literal",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",

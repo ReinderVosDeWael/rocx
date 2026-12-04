@@ -14,7 +14,7 @@ from docx.shared import Twips
 from generate_direct_bookmarks import MAIN, W
 from generate_keep_next import base_document, deterministic_docx
 
-MODES = ("stacked", "linear", "mixed", "literal")
+MODES = ("stacked", "linear", "mixed", "literal", "spill", "small")
 M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 
 
@@ -40,7 +40,10 @@ def fraction(mode):
 
 def generate(mode):
     doc = base_document("Direct inline Office Math fraction controls (#56)")
-    doc.sections[0].page_height = Twips(2400)
+    doc.sections[0].page_height = Twips(720 if mode == "spill" else 2400)
+    if mode == "small":
+        value = doc.settings.element.find(f"{M}mathPr/{M}smallFrac")
+        value.set(qn("m:val"), "1")
     doc.add_paragraph("Before")
     body = doc.add_paragraph("12/345" if mode == "literal" else "")
     if mode == "mixed":
@@ -66,6 +69,8 @@ def verify(data, mode):
         assert expression.find(f"{M}den/{M}r/{M}t").text == "345"
         style = expression.find(f"{M}fPr/{M}type")
         assert (style.get(f"{M}val") if style is not None else None) == ("lin" if mode == "linear" else None)
+        settings = ET.fromstring(package.read("word/settings.xml"))
+        assert settings.find(f"{M}mathPr/{M}smallFrac").get(f"{M}val") == ("1" if mode == "small" else "0")
 
 
 if __name__ == "__main__":

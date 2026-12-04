@@ -700,6 +700,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&ellipses)
     }
 
+    /// Copy stacked fraction placements for a zero-based page.
+    #[wasm_bindgen(js_name = pageFractions, unchecked_return_type = "readonly ExperimentalLayoutFractionPlacement[] | undefined")]
+    pub fn page_fractions(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(fractions) = self.snapshot.page_fractions(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&fractions)
+    }
+
     /// Copy a supported internal PNG part by name, or return undefined if absent.
     #[wasm_bindgen(js_name = imagePng, unchecked_return_type = "Uint8Array<ArrayBuffer> | undefined")]
     pub fn image_png(&self, part_name: &str) -> JsValue {

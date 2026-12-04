@@ -290,6 +290,12 @@ of guarded standalone inline ellipses, or `[]` when the sheet has none.
 These are separate from embedded media and body text positions. Rust
 uses `page_ellipses`; Python uses `page_ellipses_json`.
 
+`geometry.pageFractions(index)` returns guarded standalone stacked
+fractions as atomic page-local boxes, with two operand glyph arrays and
+a relative rule. It returns `[]` on a page without fractions and
+`undefined` for a missing page. Fractions expose no body hit or caret.
+Rust uses `page_fractions`; Python uses `page_fractions_json`.
+
 `geometry.pageTableRows(index)` reads fixed-grid table row geometry.
 Each cell contains page-local row coordinates and its own line geometry;
 table-only sheets have an empty body row buffer. Existing pages without

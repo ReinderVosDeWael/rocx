@@ -39,6 +39,7 @@ pub use bookmarks::ResolvedBodyBookmark;
 pub use comments::{ResolvedCommentRange, ResolvedCommentRun};
 
 mod comments;
+mod math_fractions;
 pub use direct_faces::{
     ResolvedDirectFontParagraph, resolve_direct_font_faces, resolve_sectioned_direct_font_faces,
     resolve_sectioned_direct_font_flow,
@@ -50,6 +51,7 @@ pub use locked_weight_control::{
     LOCKED_CONTROL_FAMILY, ResolvedFormatWeightFlow, ResolvedLockedWeightFlow,
     resolve_format_weight_flow, resolve_locked_weight_control_flow,
 };
+pub use math_fractions::ResolvedBodyFraction;
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
 pub use spacing::{ResolvedLineSpacing, ResolvedParagraphSpacing};
 pub use stored_fields::{ResolvedStoredInline, StoredInlineKind};
@@ -337,6 +339,13 @@ fn verify_document_markup<'a>(
                     inline_images::verify_shape(block, index)
                         .map_err(|e| error_at(&format!("body block {index}"), e))?,
                 );
+            }
+            "w:p"
+                if matches!(profile, Profile::SectionedTableFlow)
+                    && math_fractions::has_direct_math(block) =>
+            {
+                math_fractions::operands(block)
+                    .map_err(|e| error_at(&format!("body block {index}"), e))?;
             }
             "w:p" => paragraph(block, profile)
                 .map_err(|e| error_at(&format!("body block {index}"), e))?,

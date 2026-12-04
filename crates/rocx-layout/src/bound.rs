@@ -353,7 +353,7 @@ impl LayoutSession {
             images,
             footnotes,
             ..
-        } = crate::import::sectioned_flow(&source, self.size)?;
+        } = crate::import::sectioned_flow(&source, self.size, &self.font)?;
         let list_labels = self.prepare_list_labels(&source, &mut styles, &sizes)?;
         let stories = self.prepare_page_stories(
             &source,

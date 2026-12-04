@@ -624,6 +624,15 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize atomic stacked fraction placements in page-local 1/64 pt.
+    fn page_fractions_json(&self, index: usize) -> PyResult<Option<String>> {
+        self.0
+            .page_fractions(index)
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// Copy a supported internal PNG part by name, or return None if absent.
     fn image_png<'py>(&self, py: Python<'py>, part_name: &str) -> Option<Bound<'py, PyBytes>> {
         self.0.image_png(part_name).map(|png| PyBytes::new(py, png))

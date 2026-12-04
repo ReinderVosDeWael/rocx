@@ -763,6 +763,21 @@ transform heights differ after rounding. Qualify branch selection and
 extent handling separately; the locked-canvas measurement does not
 justify admitting this form.
 
+### Standalone stacked fraction (#56)
+
+The [independent controls](../crates/rocx-layout/tests/fixtures/math-fraction.md)
+exercise a single direct inline `m:oMath` in its own body paragraph.
+Only an unformatted stacked `m:f` with 1–16 ASCII digits in each operand
+can use this profile. The caller supplies the static TrueType MATH
+face; there is no font discovery or resolution of the package math font.
+Use that face's MATH fraction constants and actual operand ink bounds
+to place the baselines and rule. Reserve one box in body flow and
+report its placement separately, without creating body hits, carets
+or edit offsets. Compare warm/cold layout and preserve untouched OMML
+on neighboring edits. Keep linear, mixed, styled, nested, display math
+and active `smallFrac` settings guarded. Writer text bounds distinguish
+the controls but do not qualify Word geometry.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

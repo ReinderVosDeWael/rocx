@@ -336,6 +336,47 @@ impl PagePainter {
             // Cell glyphs retain their own face slots. No run color is projected here.
             write_glyphs(ink, (row.x, row.baseline), &line.glyphs, &[])
         })?;
+        let mut fraction_ink = String::new();
+        for fraction in snapshot
+            .page_fractions(page)
+            .ok_or_else(|| invalid.clone())?
+        {
+            let (x, top, width, height) =
+                (fraction.x, fraction.top, fraction.width, fraction.height);
+            let (rule, thickness) = (fraction.rule_top, fraction.rule_thickness);
+            if width <= 0
+                || height <= 0
+                || x < 0
+                || top < 0
+                || x.checked_add(width).is_none_or(|end| end > spec.width)
+                || top.checked_add(height).is_none_or(|end| end > spec.height)
+                || rule < 0
+                || thickness <= 0
+                || rule.checked_add(thickness).is_none_or(|end| end > height)
+            {
+                return Err(invalid);
+            }
+            writeln!(
+                fraction_ink,
+                r#"<g data-fraction="{}" fill="black">"#,
+                fraction.body_index
+            )
+            .unwrap();
+            for operand in [&fraction.numerator, &fraction.denominator] {
+                let left = x.checked_add(operand.x).ok_or_else(|| invalid.clone())?;
+                let baseline = top
+                    .checked_add(operand.baseline)
+                    .ok_or_else(|| invalid.clone())?;
+                write_glyphs(&mut fraction_ink, (left, baseline), &operand.glyphs, &[])?;
+            }
+            let y = top + rule;
+            writeln!(
+                fraction_ink,
+                r#"<rect x="{x}" y="{y}" width="{width}" height="{thickness}"/>"#
+            )
+            .unwrap();
+            fraction_ink.push_str("</g>\n");
+        }
         // Match the reference painter: decoration goes over the body glyphs.
         for span in snapshot
             .page_underlines(page)
@@ -392,6 +433,7 @@ impl PagePainter {
         svg.push_str(&margin_ink);
         svg.push_str(&list_ink);
         svg.push_str(&table_ink);
+        svg.push_str(&fraction_ink);
         svg.push_str(&image_ink);
         for ellipse in snapshot
             .page_ellipses(page)

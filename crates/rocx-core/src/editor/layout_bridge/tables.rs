@@ -80,6 +80,8 @@ pub struct ResolvedSectionedFlow {
     pub tables: Vec<ResolvedFixedGridTable>,
     pub images: Vec<inline_images::ResolvedBodyImage>,
     pub ellipses: Vec<inline_images::ResolvedBodyEllipse>,
+    /// Guarded standalone stacked fractions, in physical body order.
+    pub fractions: Vec<super::ResolvedBodyFraction>,
     pub footnotes: Vec<super::ResolvedFootnote>,
     /// Direct, paintable borders in section order, including an implicit final section.
     pub page_borders: Vec<Option<crate::PageBorders>>,
@@ -175,6 +177,7 @@ pub fn resolve_sectioned_table_flow(
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let mut paragraphs = Vec::new();
     let mut paragraph_spacing = Vec::new();
+    let mut fractions = Vec::new();
     for (index, block) in body
         .elements()
         .enumerate()
@@ -182,8 +185,28 @@ pub fn resolve_sectioned_table_flow(
     {
         let (sizes, spacing) =
             resolver.sectioned_body_paragraph(block, &format!("body block {index}"))?;
+        if super::math_fractions::has_direct_math(block) {
+            if fractions.len() == 64 {
+                return Err(Diagnostic::new(
+                    Rule::UnsupportedProfile,
+                    "too many standalone fractions",
+                )
+                .at("body")
+                .into());
+            }
+            fractions.push(super::math_fractions::resolve(
+                doc,
+                block,
+                index,
+                sizes.default_size,
+            )?);
+        }
         paragraphs.push(sizes);
         paragraph_spacing.push(spacing);
+    }
+    if !fractions.is_empty() {
+        super::math_fractions::verify_settings(doc)?;
+        resolver.verify_default_character_style(styles)?;
     }
     let hyperlinks = hyperlinks::resolve(doc, body, &bookmarks)?;
     let footnotes = super::footnotes::resolve(doc, body)?;
@@ -203,6 +226,7 @@ pub fn resolve_sectioned_table_flow(
         tables,
         images,
         ellipses,
+        fractions,
         footnotes,
         page_borders,
         section_markers,
