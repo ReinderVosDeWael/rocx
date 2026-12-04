@@ -2818,6 +2818,38 @@ test("catalog bullet aliases use the first-row default tab without shifting cont
   }
 });
 
+test("list separators place first-row text without adding source characters", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-list-suffix-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const starts = [];
+    for (const [i, mode] of ["tab", "space", "nothing"].entries()) {
+      const opened = session.openSizedSectionPages(await input(mode));
+      const geometry = opened.geometry();
+      try {
+        const native = fixture.listSuffixes[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        const first = geometry.caretBox({ paragraph: 1, offset: 0 }, "downstream");
+        starts.push(first.x);
+        const label = geometry.pageListLabels(first.page).find(label => label.paragraph === 1);
+        assert.deepEqual([label.x, label.text], [640, "11."]);
+        assert.equal(geometry.hitTest(first.page, label.x, first.top), undefined);
+        assert.deepEqual(geometry.hitPosition(first.page, first.x, first.top)?.point, { paragraph: 1, offset: 0 });
+        const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    assert.equal(starts[0], 46 * 64);
+    assert.equal(starts[1] - starts[2], 244);
+  } finally {
+    session.free();
+  }
+});
+
 test("multiple concrete level overrides keep separate counters and ignore slot order", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-multilevel-overrides-${mode}.docx`, import.meta.url));

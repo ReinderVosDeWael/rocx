@@ -1,6 +1,7 @@
 //! Direct list labels, deliberately outside the editable body text.
 use std::collections::BTreeMap;
 
+use rocx::NumberingSuffix;
 use rocx::editor::{
     ImportedDocument,
     layout_bridge::{DirectListSpec, ListLabelFormat, direct_list_specs},
@@ -159,15 +160,9 @@ impl LayoutSession {
                     )
                     .map_err(context)?
                 };
-                let hanging = if spec.first_row_gutter {
-                    crate::import::layout_measure(spec.hanging_twips, "default label tab")
-                        .map_err(context)?
-                } else {
-                    left - origin
-                };
-                let (shaped, _) = self
-                    .paragraph_geometry_sized(
-                        std::slice::from_ref(&text),
+                let mut measure = |input: &String| {
+                    self.paragraph_geometry_sized(
+                        std::slice::from_ref(input),
                         |_| {
                             Ok(Widths {
                                 first: i32::MAX,
@@ -176,14 +171,47 @@ impl LayoutSession {
                         },
                         &[ParagraphSize::uniform(size.default)],
                     )
-                    .map_err(context)?;
+                    .map_err(context)
+                };
+                let (shaped, _) = measure(&text)?;
                 let [line] = shaped[0].as_slice() else {
                     return Err(context("list label exceeds its gutter".into()));
                 };
-                if line.width >= hanging || !label_fits(&self.font, &line.glyphs, origin, hanging) {
-                    return Err(context(
-                        "list label does not fit before its tab stop".into(),
-                    ));
+                let hanging = if spec.first_row_gutter {
+                    match spec.suffix {
+                        NumberingSuffix::Tab => {
+                            crate::import::layout_measure(spec.hanging_twips, "default label tab")
+                                .map_err(context)?
+                        }
+                        NumberingSuffix::Space => {
+                            let (spaces, _) = measure(&" ".to_owned())?;
+                            let [space] = spaces[0].as_slice() else {
+                                return Err(context("invalid numbering space advance".into()));
+                            };
+                            if space.width <= 0 {
+                                return Err(context("invalid numbering space advance".into()));
+                            }
+                            line.width.checked_add(space.width).ok_or_else(|| {
+                                context("numbering suffix advance overflows".into())
+                            })?
+                        }
+                        NumberingSuffix::Nothing => line.width,
+                    }
+                } else {
+                    left - origin
+                };
+                let too_wide = if spec.suffix == NumberingSuffix::Nothing {
+                    line.width > hanging
+                } else {
+                    line.width >= hanging
+                };
+                if too_wide || !label_fits(&self.font, &line.glyphs, origin, hanging) {
+                    let message = if spec.suffix == NumberingSuffix::Tab {
+                        "list label does not fit before its tab stop"
+                    } else {
+                        "list label does not fit before its first body row"
+                    };
+                    return Err(context(message.into()));
                 }
                 style.left = left;
                 if spec.first_row_gutter {
@@ -328,6 +356,7 @@ mod tests {
             never_restart: false,
             first_row_gutter: false,
             parenthesized: false,
+            suffix: NumberingSuffix::Tab,
             left_twips: 720,
             hanging_twips: 360,
         }

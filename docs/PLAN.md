@@ -1520,6 +1520,14 @@ or Clippy. The style-owned replacement now paints
 `(vi)` in the ASCII text projection; the original emoji is outside
 the qualification face. The exact nine-level combination still
 rejects, so #49 remains open.
+[PR #224](http://forgejo.home/reinder/rocx/pulls/224) carries the
+bullet projection, and [#225](http://forgejo.home/reinder/rocx/pulls/225)
+carries the style-owned replacement. #225 passed native, installed
+Python byte parity, 115 native/Wasm checks, 62 demo checks, strict
+TypeScript and Clippy, and 254 Firefox SVG/raster pairs across 101
+fixtures. The [separator controls](../crates/rocx-layout/tests/fixtures/list-suffixes.md)
+isolate first-row tab, space and no separator next, without treating
+the separator as source text.
 The next [override-slot controls](../crates/rocx-layout/tests/fixtures/multilevel-overrides.md)
 isolate the catalog's concrete override shape from its label geometry.
 Keep the authored numId 60 projection as the end-to-end target:

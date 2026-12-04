@@ -215,6 +215,7 @@ def check(args, target):
         check_catalog_bullets(session, target)
         check_catalog_replacement(session, target)
         check_multilevel_overrides(session, target)
+        check_list_suffixes(session, target)
         check_application_corpus(session, target)
         check_writer_inherited_fonts(target)
         check_direct_fonts(target)
@@ -3168,6 +3169,31 @@ def check_catalog_bullets(session, target):
             assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
     for suffix in ("deep", "replacement"):
         check_sectioned_rejection(session, target, folder / f"physical-catalog-numbering-{suffix}.docx")
+
+
+def check_list_suffixes(session, target):
+    starts = []
+    for mode in ("tab", "space", "nothing"):
+        path = TESTS / "fixtures" / f"physical-list-suffix-{mode}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        g = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        pages = [json.loads(g.page_list_labels_json(i)) for i in range(g.page_count)]
+        assert pages == [page["labels"] for page in native]
+        first = g.caret_box(1, 0, downstream=True)
+        starts.append(first.x)
+        label = next(line for line in pages[first.page] if line["paragraph"] == 1)
+        assert (label["x"], label["text"]) == (640, "11.")
+        assert g.hit_test(first.page, label["x"], first.top) is None
+        assert g.hit_test(first.page, first.x, first.top) == (1, 0)
+        edit = g.caret_box(3, 5, downstream=True)
+        result = opened.preview_insert(edit.page, edit.x, edit.top, "!")
+        assert result == native_output(target, "next_page_sections", path, "--list-edit")
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(result)) as after:
+            assert before.namelist() == after.namelist()
+            assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
+    assert starts[0] == 46 * 64 and starts[1] - starts[2] == 244
 
 
 def check_multilevel_overrides(session, target):

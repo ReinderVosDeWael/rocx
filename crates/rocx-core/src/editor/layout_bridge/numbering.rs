@@ -47,6 +47,8 @@ pub struct DirectListSpec {
     pub first_row_gutter: bool,
     /// Wrap the current counter in parentheses instead of appending a period.
     pub parenthesized: bool,
+    /// Non-source separator before the first body glyph.
+    pub suffix: NumberingSuffix,
     pub left_twips: i32,
     pub hanging_twips: i32,
 }
@@ -197,7 +199,7 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                         .into(),
                 );
             }
-            if spec.first_row_gutter {
+            if spec.first_row_gutter && spec.suffix == NumberingSuffix::Tab {
                 spec.hanging_twips = default_tab
                     .get_or_init(|| super::sectioned::declared_default_tab_interval(doc))
                     .as_ref()
@@ -222,10 +224,14 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                     return Err("numbering replacement requires the direct instance".into());
                 }
                 let mut paint = read_spec(num_id, typed, node, multilevel)?;
-                if paint.first_row_gutter && target.first_row_gutter {
+                if paint.first_row_gutter
+                    && target.first_row_gutter
+                    && paint.suffix == target.suffix
+                {
                     paint.hanging_twips = target.hanging_twips;
                 }
                 if paint.first_row_gutter != target.first_row_gutter
+                    || paint.suffix != target.suffix
                     || (paint.left_twips, paint.hanging_twips)
                         != (target.left_twips, target.hanging_twips)
                 {
@@ -526,17 +532,29 @@ fn read_spec(
     };
     if !multilevel
         && level.level == 0
-        && level.suffix.is_none()
         && level.alignment.is_none()
         && level.paragraph_format.is_none()
         && let Some((format, parenthesized)) = default_format
     {
         attrs(raw, &["w:ilvl"])?;
         content(raw, Children::Elements)?;
-        let [start_node, format_node, label] = exact(raw)?;
+        let mut children = raw.elements();
+        let start_node = children.next().ok_or("missing w:start")?;
+        let format_node = children.next().ok_or("missing w:numFmt")?;
+        let mut label = children.next().ok_or("missing w:lvlText")?;
         leaf(start_node, "w:start", &["w:val"])?;
         leaf(format_node, "w:numFmt", &["w:val"])?;
+        if label.name == "w:suff" {
+            leaf(label, "w:suff", &["w:val"])?;
+            if level.suffix.is_none() {
+                return Err("raw and typed numbering suffix disagree".into());
+            }
+            label = children.next().ok_or("missing w:lvlText")?;
+        }
         leaf(label, "w:lvlText", &["w:val"])?;
+        if children.next().is_some() {
+            return Err("unsupported formatting in default-tab list level".into());
+        }
         return Ok(DirectListSpec {
             format,
             num_id,
@@ -546,6 +564,7 @@ fn read_spec(
             legal: false,
             first_row_gutter: true,
             parenthesized,
+            suffix: level.suffix.unwrap_or(NumberingSuffix::Tab),
             never_restart: false,
             left_twips: 0,
             hanging_twips: 0,
@@ -689,6 +708,7 @@ fn read_spec(
         never_restart: level.restart == Some(0),
         first_row_gutter: false,
         parenthesized: false,
+        suffix: NumberingSuffix::Tab,
         left_twips,
         hanging_twips,
     })
@@ -764,6 +784,7 @@ mod tests {
         never_restart: false,
         first_row_gutter: false,
         parenthesized: false,
+        suffix: NumberingSuffix::Tab,
         left_twips: 600,
         hanging_twips: 300,
     };

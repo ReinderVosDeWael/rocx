@@ -492,6 +492,14 @@ async function witness(name, geometry, page, metrics, svg) {
       }
     }
     check(continuations > 0, "fixture never wrapped a list item");
+  } else if (name === "list-suffix-space" || name === "list-suffix-nothing") {
+    for (const label of geometry.pageListLabels(page)) {
+      const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+      equal(pt(label.x), 10, "separator does not move the label");
+      check(pt(caret.x) > 10 && pt(caret.x) < 46, "non-tab separator keeps text before the default stop");
+      inertInk(geometry, page, image, [10, pt(caret.top), pt(caret.x), pt(caret.bottom)],
+        dark, "non-tab separator label");
+    }
   } else if (name === "catalog-numbering-bullets" || name === "catalog-numbering-replacement-ascii") {
     for (const label of geometry.pageListLabels(page)) {
       const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
@@ -766,6 +774,7 @@ window.rendererQualification = (async () => {
     "catalog-numbering-bullets",
     "catalog-numbering-replacement-ascii",
     "multilevel-overrides-ordered",
+    "list-suffix-space", "list-suffix-nothing",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",
