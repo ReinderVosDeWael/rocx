@@ -371,6 +371,15 @@ that instance supplies `startOverride`. The replacement applies only
 to that concrete instance. Multiple, nested or style-linked
 replacements remain guarded.
 
+For a contiguous multilevel definition, each numeric level may use
+decimal, Roman or Latin letters. Accept the current-level token or
+a cumulative prefix of all ancestor and current tokens, each
+followed by a period, with the existing left alignment and tab
+suffix. An explicit `isLgl` paints that level's placeholders in
+decimal without changing counters or formats at other levels.
+Unqualified templates, other suffixes and multilevel bullets stay
+guarded.
+
 For [#111](https://github.com/ReinderVosDeWael/rocx/issues/111), add direct
 `keepNext` links. A chain includes the paragraph after the last link and
 ends before an explicit `pageBreakBefore` or a section boundary. When the

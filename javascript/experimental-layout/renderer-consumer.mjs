@@ -492,11 +492,13 @@ async function witness(name, geometry, page, metrics, svg) {
       }
     }
     check(continuations > 0, "fixture never wrapped a list item");
-  } else if (name === "numbering-alias-override" || name === "numbering-level-replacement-start") {
+  } else if (["numbering-alias-override", "numbering-level-replacement-start", "mixed-list-labels-legal"].includes(name)) {
     const expected = name === "numbering-alias-override"
       ? new Map([[8, "2.1.1.1.1.1.1.1.7."], [12, "2.1.1.1.1.1.1.1.8."],
         [14, "2.1.1.1.1.1.1.2.7."], [15, "2.2."], [24, "3.1.1.1.1.1.1.1.7."]])
-      : new Map([[1, "vi."], [3, "vii."], [4, "1."], [5, "viii."], [6, "2."]]);
+      : name === "numbering-level-replacement-start"
+        ? new Map([[1, "vi."], [3, "vii."], [4, "1."], [5, "viii."], [6, "2."]])
+        : new Map([[1, "iv."], [2, "2.4.1."], [8, "2.iv.1.1.1.1.1.1.3."], [15, "v."], [18, "3.4.1."]]);
     for (const label of geometry.pageListLabels(page)) {
       if (expected.has(label.paragraph)) equal(label.text, expected.get(label.paragraph), "concrete counter");
       const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
@@ -746,6 +748,7 @@ window.rendererQualification = (async () => {
     "floating-textbox-normal", "floating-textbox-short",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists", "numbering-alias-override",
     "numbering-level-replacement-start",
+    "mixed-list-labels-legal",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",

@@ -891,10 +891,17 @@ mod tests {
             "duplicate abstract numbering level",
         );
         for (from, to, expected) in [
-            ("val='decimal'", "val='lowerRoman'", "decimal format"),
-            ("val='decimal'", "val='upperLetter'", "decimal format"),
-            ("val='decimal'", "val='bullet'", "decimal format"),
-            ("val='%1.%2.'", "val='%2.'", "label template %1.%2."),
+            (
+                "val='decimal'",
+                "val='ordinal'",
+                "decimal, Roman or Latin letter",
+            ),
+            (
+                "val='decimal'",
+                "val='bullet'",
+                "decimal, Roman or Latin letter",
+            ),
+            ("val='%1.%2.'", "val='%1.%3.'", "label template %1.%2."),
             ("<w:start w:val='5'/>", "", "positive w:start"),
             ("w:pos='960'", "w:pos='961'", "at w:left"),
             (

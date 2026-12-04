@@ -21,7 +21,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // Standalone column chart layout is qualified separately from the catalog.
 // Guarded labeled rectangle and ellipse layout is tested separately.
 // Formatted inline and page-relative DrawingML text boxes have separate controls.
-// Linked mixed-format catalog numbering is separate from the decimal alias layout controls.
+// The catalog's linked heading styles go beyond the guarded numbering layout controls.
 // Single-level concrete numbering replacements also have a standalone layout control.
 // Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 // Square right-angle rotation controls do not qualify the combined catalog image.

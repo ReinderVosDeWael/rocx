@@ -210,6 +210,7 @@ def check(args, target):
         check_two_level_lists(session, target)
         check_deep_decimal_lists(target)
         check_numbering_replacement(session, target)
+        check_mixed_list_labels(session, target)
         check_application_corpus(session, target)
         check_writer_inherited_fonts(target)
         check_direct_fonts(target)
@@ -3116,6 +3117,33 @@ def check_deep_decimal_lists(target):
 
 def check_numbering_alias(_session, target):
     check_deep_decimal_lists(target)
+
+
+def check_mixed_list_labels(session, target):
+    folder = TESTS / "fixtures"
+    for mode in ("mixed", "legal", "explicit-false"):
+        path = folder / f"physical-mixed-list-labels-{mode}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        geometry = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        pages = [json.loads(geometry.page_list_labels_json(i)) for i in range(geometry.page_count)]
+        assert pages == [page["labels"] for page in native]
+        texts = {label["paragraph"]: label["text"] for page in pages for label in page}
+        assert texts[1] == "iv." and texts[15] == "v."
+        assert texts[2] == ("2.4.1." if mode == "legal" else "2.iv.1.")
+        assert texts[8] == "2.iv.1.1.1.1.1.1.3."
+        for page, labels in enumerate(pages):
+            for label in labels:
+                caret = geometry.caret_box(label["paragraph"], 0, downstream=True)
+                assert geometry.hit_test(page, label["x"], caret.top) is None
+        caret = geometry.caret_box(3, 5, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--list-edit")
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
+    check_sectioned_rejection(session, target, folder / "physical-mixed-list-labels-forward-reference.docx")
 
 
 def check_numbering_replacement(session, target):

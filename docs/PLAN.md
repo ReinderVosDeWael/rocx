@@ -8,10 +8,10 @@ reached `main` at `5ab521f5`, `874c0927` and `5e64f544` after all four
 exact-pair gates passed. The closure audit also verified every earlier
 acceptance commit on `main`. For #56, [#215](http://forgejo.home/reinder/rocx/pulls/215)
 (column chart) and #216 (independent shape controls) reached `main`
-at `0c1a7103` and `ab553f42`; their topics were cleaned up. #217
-(labeled geometry), #218 (formatted inline box), and #219
-(foreground floating box) are locally qualified and await their
-hosted gates in that order.
+at `0c1a7103` and `ab553f42`. #217 (labeled geometry) and #218
+(formatted inline box) also landed at `94d11d9c` and `1fb9caba`.
+Those four topics were cleaned up. #219 (foreground floating box)
+is the remaining locally qualified branch awaiting its hosted gates.
 
 The cross-paragraph comment slice passed native, installed Python,
 106 native/Wasm cases, TypeScript and 61 demo tests. Firefox matched
@@ -1479,11 +1479,18 @@ Native and installed Python byte parity, 111 native/Wasm cases,
 strict TypeScript and Clippy, and 62 demo tests passed for the alias.
 Firefox matched 231 SVGs and decoded rasters and 192 diagnostics over
 96 fixtures. [#220](http://forgejo.home/reinder/rocx/pulls/220) carries
-that slice. The [concrete-replacement controls](../crates/rocx-layout/tests/fixtures/numbering-replacement.md)
+that slice. [#221](http://forgejo.home/reinder/rocx/pulls/221)'s
+[concrete-replacement controls](../crates/rocx-layout/tests/fixtures/numbering-replacement.md)
 qualify the local replacement of a single explicit level-0
 definition, with and without `startOverride`. Keep mixed-format
 heading links, custom restart behavior and multilevel replacements
 separate from this tested profile.
+The replacement passed native and installed Python, 112 native/Wasm
+checks, 62 demo tests, strict TypeScript and Clippy, and 234 Firefox
+SVG/raster pairs and 194 diagnostics across 97 fixtures. The next
+mixed-level controls keep numeric formats separate from legal
+decimal display. Explicit never-restart work is in
+`/tmp/opencode/rocx-numbering-restart.5G1jKpCf`.
 
 ## Active interface milestone: local MCP server (#52)
 
