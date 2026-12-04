@@ -33,13 +33,15 @@ and TIFF decode controls. The TIFF controls did not change admission.
 [#185](http://forgejo.home/reinder/rocx/pulls/185) and
 [#186](http://forgejo.home/reinder/rocx/pulls/186) landed at `22d72749`
 and `320328c2`, adding guarded TIFF paint and direct crop controls.
-[#187](http://forgejo.home/reinder/rocx/pulls/187) adds the crop painter.
-[#188](http://forgejo.home/reinder/rocx/pulls/188) adds axis-only mirrors.
-[#189](http://forgejo.home/reinder/rocx/pulls/189) adds overlapping
-paragraph-local bookmarks and [#190](http://forgejo.home/reinder/rocx/pulls/190)
-adds the cross-paragraph controls. [#191](http://forgejo.home/reinder/rocx/pulls/191)
-projects the guarded cross-paragraph ranges. Reopened #187 on `320328c2..6decdf0d`
-after installed MCP run 1568 could not resolve `index.crates.io`.
+[#187](http://forgejo.home/reinder/rocx/pulls/187) through
+[#190](http://forgejo.home/reinder/rocx/pulls/190) landed in order at
+`6decdf0d`, `8b543da0`, `45e22a56`, and `fe2a0714` after all four
+exact-pair gates passed. They add crop painting, axis-only mirrors,
+overlapping paragraph-local bookmarks, and cross-paragraph controls.
+The unchanged #187 pair passed after installed MCP run 1568 failed to
+resolve `index.crates.io`. [#191](http://forgejo.home/reinder/rocx/pulls/191)
+projects cross-paragraph bookmarks and landed at `e25f691f`. The comment
+controls [#192](http://forgejo.home/reinder/rocx/pulls/192) landed at `6d045955`.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
@@ -121,9 +123,14 @@ Strict TypeScript passed; Firefox 161 matched 124 SVGs and decoded rasters
 and 100 diagnostics across 50 fixtures. Comment stories remain separate.
 The [comment controls](../crates/rocx-layout/tests/fixtures/comment-ranges.md)
 isolate crossing anchors, rich story content, and metadata-only changes.
-Keep the existing rejection until the kernel can validate relationship
-ownership and endpoints, report comment ranges without affecting body ink
-or hits, and preserve the original story and markup in unrelated previews.
+The next slice reports paragraph-local ranges and separately exposes
+bounded story paragraphs with plain text, direct bold, and line breaks.
+Native, installed Python, strict TypeScript, and all 97 native/Wasm cases
+passed. They cover crossing anchors, cluster boundaries, unchanged layout
+and byte-identical neighboring previews. Firefox 161 matched 128 SVGs,
+128 decoded rasters and 108 diagnostics across 54 fixtures. Keep
+cross-paragraph comment ranges, rich link interactions and automatic
+margin balloons outside this slice.
 For the first cross-paragraph slice, preserve the existing start paragraph
 and scalar fields and expose a distinct end paragraph only when needed.
 Keep ranges within consecutive ordinary paragraphs in one section.

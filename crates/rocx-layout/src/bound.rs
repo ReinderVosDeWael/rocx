@@ -349,6 +349,7 @@ impl LayoutSession {
             links,
             bookmarks,
             bookmark_links,
+            comment_ranges,
             images,
             footnotes,
             ..
@@ -386,6 +387,7 @@ impl LayoutSession {
         )?;
         geometry.set_bookmarks(bookmarks)?;
         geometry.set_bookmark_links(bookmark_links)?;
+        geometry.set_comment_ranges(comment_ranges)?;
         geometry.set_page_numbering(&section_numbering)?;
         geometry.stories = stories;
         geometry.place_page_borders(&borders);
@@ -432,6 +434,7 @@ impl LayoutSession {
                 links: Vec::new(),
                 bookmarks: Vec::new(),
                 bookmark_links: Vec::new(),
+                comment_ranges: Vec::new(),
                 images: Vec::new(),
                 footnotes: Vec::new(),
             })
@@ -707,6 +710,14 @@ impl BoundPages {
         }
         if self.geometry.has_bookmark(paragraph) {
             return Err("bookmark paragraphs are read-only in this layout profile".into());
+        }
+        if self
+            .geometry
+            .comment_ranges()
+            .binary_search_by_key(&paragraph, |r| r.paragraph)
+            .is_ok()
+        {
+            return Err("comment paragraphs are read-only in this layout profile".into());
         }
         if let Ok(slot) = self
             .field_paragraphs

@@ -103,7 +103,11 @@ The [overlap and nesting controls](../crates/rocx-layout/tests/fixtures/overlapp
 exercise same-paragraph bookmark ordering through those same APIs.
 The [cross-paragraph controls](../crates/rocx-layout/tests/fixtures/cross-bookmarks.md)
 add an explicit `end_paragraph` for a different endpoint paragraph.
-They do not qualify the catalog's comment and rich-link interactions.
+The [comment controls](../crates/rocx-layout/tests/fixtures/comment-ranges.md)
+exercise guarded paragraph-local ranges and separate rich story metadata
+via Rust `comment_ranges()`, Python `comment_ranges_json()`, and JavaScript
+`commentRanges()`. They do not qualify the catalog's combined cross-story
+comment and rich-link interactions.
 The inline PNG fixtures paint an image-only sheet and reuse its position
 when only the package pixels change. The guarded
 [inline JPEG](../crates/rocx-layout/tests/fixtures/inline-jpeg.md) and

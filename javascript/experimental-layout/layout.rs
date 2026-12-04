@@ -585,6 +585,12 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&self.snapshot.bookmark_links())
     }
 
+    /// Copy read-only comment anchors and stories.
+    #[wasm_bindgen(js_name = commentRanges, unchecked_return_type = "readonly ExperimentalLayoutCommentRange[]")]
+    pub fn comment_ranges(&self) -> Result<JsValue, JsError> {
+        to_js(&self.snapshot.comment_ranges())
+    }
+
     /// Copy body underline paint: [] if empty, undefined if the sheet is missing.
     #[wasm_bindgen(js_name = pageUnderlines, unchecked_return_type = "readonly ExperimentalLayoutUnderlineSegment[] | undefined")]
     pub fn page_underlines(

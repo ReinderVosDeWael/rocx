@@ -36,6 +36,9 @@ mod theme;
 mod weighted_table;
 
 pub use bookmarks::ResolvedBodyBookmark;
+pub use comments::{ResolvedCommentRange, ResolvedCommentRun};
+
+mod comments;
 pub use direct_faces::{
     ResolvedDirectFontParagraph, resolve_direct_font_faces, resolve_sectioned_direct_font_faces,
     resolve_sectioned_direct_font_flow,
@@ -469,6 +472,12 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
             {
                 footnotes::reference(child).map_err(|e| format!("inline {index}: {e}"))?;
             }
+            "w:r"
+                if matches!(profile, Profile::SectionedTableFlow)
+                    && child.child("w:commentReference").is_some() =>
+            {
+                comments::reference(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
             "w:r" => run(child, profile).map_err(|e| format!("run {index}: {e}"))?,
             "w:hyperlink" if matches!(profile, Profile::SectionedTableFlow) => {
                 hyperlinks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
@@ -477,6 +486,11 @@ fn paragraph(node: &Node, profile: Profile) -> Check {
                 if matches!(profile, Profile::SectionedTableFlow) =>
             {
                 bookmarks::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;
+            }
+            "w:commentRangeStart" | "w:commentRangeEnd"
+                if matches!(profile, Profile::SectionedTableFlow) =>
+            {
+                comments::marker(child).map_err(|e| format!("inline {index}: {e}"))?;
             }
             "w:fldSimple" if matches!(profile, Profile::SectionedTableFlow) => {
                 stored_fields::verify_shape(child).map_err(|e| format!("inline {index}: {e}"))?;

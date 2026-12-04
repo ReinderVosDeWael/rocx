@@ -2,6 +2,7 @@ use crate::{
     BookmarkRange, FlowAlign, FlowStyle, PageSpec, ParagraphSize, SectionPages, SectionStart,
     SizeSpan,
     bookmarks::{BOOKMARK_MISMATCH, BookmarkLinkSpan, BookmarkProjection},
+    comments::{COMMENT_MISMATCH, CommentMarker, CommentProjection, CommentRange},
     glyph_colors::ColorSpan,
     hyperlinks::LinkSpan,
     inline_images::{DrawingPaint, ImageInput},
@@ -67,6 +68,7 @@ pub(crate) struct Projection {
     pub(crate) links: Vec<Vec<LinkSpan>>,
     pub(crate) bookmarks: Vec<BookmarkRange>,
     pub(crate) bookmark_links: Vec<BookmarkLinkSpan>,
+    pub(crate) comment_ranges: Vec<CommentRange>,
     pub(crate) draft_sizes: Vec<i32>,
     pub(crate) sections: Vec<SectionPages>,
     pub(crate) section_numbering: Vec<crate::page_numbers::SectionNumbering>,
@@ -305,6 +307,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         paragraph_spacing,
         checked_links,
         checked_bookmarks,
+        checked_comments,
         checked_fields,
         checked_tables,
         checked_images,
@@ -380,6 +383,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
+                Vec::new(),
                 breaks,
                 even_stories,
                 Vec::new(),
@@ -440,6 +444,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 resolved.paragraph_spacing,
                 resolved.hyperlinks,
                 resolved.bookmarks,
+                resolved.comments,
                 resolved.stored_inlines,
                 resolved.tables,
                 drawings,
@@ -452,6 +457,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             )
         }
         _ => (
+            Vec::new(),
             Vec::new(),
             Vec::new(),
             Vec::new(),
@@ -475,6 +481,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let mut checked_images = checked_images.into_iter().peekable();
     let mut checked_links = checked_links.iter();
     let mut bookmark_projection = BookmarkProjection::new(checked_bookmarks);
+    let mut comment_projection = CommentProjection::new(checked_comments);
     let mut bookmark_links = Vec::new();
     let mut checked_fields = checked_fields.iter();
     let mut field_paragraphs = Vec::new();
@@ -769,6 +776,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 RunPolicy {
                     allow_tabs: !stops.is_empty(),
                     bookmarks: has_bookmark_markers.then_some((&mut bookmark_projection, index)),
+                    comments: Some((&mut comment_projection, index)),
                     ..RunPolicy::default()
                 },
             );
@@ -827,6 +835,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         return Err("raw and typed inline image projections differ".into());
     }
     let bookmarks = bookmark_projection.finish()?;
+    let comment_ranges = comment_projection.finish()?;
     if has_line_numbering
         && (page_borders.iter().any(Option::is_some)
             || even_page_stories
@@ -902,6 +911,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
         links,
         bookmarks,
         bookmark_links,
+        comment_ranges,
         draft_sizes,
         sections: page_sections,
         section_numbering,
@@ -1510,6 +1520,7 @@ struct RunPolicy<'a> {
     allow_tabs: bool,
     run_fonts: Option<&'a [Option<String>]>,
     bookmarks: Option<(&'a mut BookmarkProjection, usize)>,
+    comments: Option<(&'a mut CommentProjection, usize)>,
 }
 
 struct ParagraphLinks<'a> {
@@ -1667,6 +1678,30 @@ fn project_body_runs(
     let mut inlines = inlines.iter().enumerate();
     while let Some((index, node)) = inlines.next() {
         let checked = guarded.next_if(|link| link.inline_index == index);
+        if let Some(marker) = policy
+            .comments
+            .as_mut()
+            .and_then(|(projection, paragraph)| projection.consume(*paragraph, index, end))
+        {
+            let matches = match marker {
+                CommentMarker::Start => {
+                    matches!(node, ImportedInlineNode::Opaque(name) if name == "w:commentRangeStart")
+                }
+                CommentMarker::End => {
+                    matches!(node, ImportedInlineNode::Opaque(name) if name == "w:commentRangeEnd")
+                }
+                CommentMarker::Reference => opaque_run(node, "w:commentReference"),
+            };
+            if !matches
+                || checked.is_some()
+                || fields
+                    .peek()
+                    .is_some_and(|field| field.inline_index == index)
+            {
+                return Err(format!("inline {index}: {COMMENT_MISMATCH}"));
+            }
+            continue;
+        }
         if let Some((bookmarks, paragraph)) = policy
             .bookmarks
             .as_mut()

@@ -10,6 +10,7 @@ from docx import Document
 from docx.oxml.ns import qn
 
 from generate_direct_bookmarks import MAIN, W
+from generate_inline_bmp import rewrite
 from generate_keep_next import base_document, deterministic_docx
 
 COMMENTS = "word/comments.xml"
@@ -82,6 +83,21 @@ if __name__ == "__main__":
     args = parser.parse_args()
     samples = {mode: generate(mode) for mode in ("plain", "simple", "rich", "metadata")}
     verify(samples)
+    simple = samples["simple"]
+    samples["bad-reference"] = rewrite(simple, MAIN, lambda xml: xml.replace(
+        b'<w:commentReference w:id="1"/>', b'<w:commentReference w:id="7"/>',
+    ))
+    samples["cluster"] = rewrite(simple, MAIN, lambda xml: xml.replace(
+        b"<w:t>A</w:t>", b"<w:t>o</w:t>",
+    ).replace(
+        b"<w:t>B</w:t>", b"<w:t>f</w:t>",
+    ).replace(
+        b"<w:t>C</w:t>", b"<w:t>f</w:t>",
+    ).replace(
+        b"<w:t>D</w:t>", b"<w:t>i</w:t>",
+    ).replace(
+        b"<w:t>E</w:t>", b"<w:t>ce</w:t>",
+    ))
     for mode, byte_content in samples.items():
         path = Path(__file__).with_name(f"physical-comment-ranges-{mode}.docx")
         if args.generate:

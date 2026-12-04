@@ -413,6 +413,7 @@ window.rendererQualification = (async () => {
   const literalPageInk = [];
   const unmarkedBookmarkInk = [];
   const unmarkedCrossBookmarkInk = [];
+  const unmarkedCommentInk = [];
   try {
     for (const ref of reports) {
       const locked = ref.file.startsWith("physical-locked-weight-");
@@ -471,6 +472,10 @@ window.rendererQualification = (async () => {
             if (name === "page-cache-stories-locked") equal(svg, literalPageInk[page], "locked page cache is not evaluated");
             if (name === "bookmarks-plain") unmarkedBookmarkInk[page] = svg;
             if (name === "cross-bookmarks-plain") unmarkedCrossBookmarkInk[page] = svg;
+            if (name === "comment-ranges-plain") unmarkedCommentInk[page] = svg;
+            if (["comment-ranges-simple", "comment-ranges-rich", "comment-ranges-metadata"].includes(name)) {
+              equal(svg, unmarkedCommentInk[page], "comment anchors and stories do not alter page ink");
+            }
             if (name === "cross-bookmarks") {
               equal(svg, unmarkedCrossBookmarkInk[page], "cross-paragraph bookmarks do not affect ink");
               for (const { target } of geometry.bookmarkLinks()) {

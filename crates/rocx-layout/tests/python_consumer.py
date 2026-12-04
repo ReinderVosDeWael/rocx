@@ -172,6 +172,7 @@ def check(args, target):
         check_bookmark_links(session, target, point=True)
         check_overlapping_bookmarks(target)
         check_cross_bookmarks(target)
+        check_comment_ranges(target)
         check_inline_images(session, target)
         check_inline_ellipses(target)
         check_minimum_line_spacing(session, target)
@@ -371,6 +372,38 @@ def check_cross_bookmarks(target):
         markup = rb"<w:(?:hyperlink\b.*?</w:hyperlink>|bookmark(?:Start|End)\b[^>]*/>)"
         assert re.findall(markup, a.read(main)) == re.findall(markup, b.read(main))
     check_sectioned_rejection(session, target, path.with_name("physical-cross-bookmarks-unmatched.docx"))
+
+
+def check_comment_ranges(target):
+    from docx import Document
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    def path(name):
+        return TESTS / "fixtures" / f"physical-comment-ranges-{name}.docx"
+
+    for name in ("simple", "rich", "metadata"):
+        source = path(name).read_bytes()
+        opened = session.open_sized_section_pages(source)
+        g = opened.geometry
+        ranges = json.loads(g.comment_ranges_json())
+        assert ranges == json.loads(native_output(target, "next_page_sections", path(name), "--comment-ranges"))
+        assert [(r["paragraph"], r["start"], r["end"]) for r in ranges] == [(0, 1, 3), (0, 2, 4)]
+        for r in ranges:
+            a, b = (r["paragraph"], r["start"]), (r["paragraph"], r["end"])
+            assert g.selection_rects(a, b)
+            assert "comment paragraphs are read-only" in expect_value_error(opened.preview_replace, a, b, "!")
+        caret = g.caret_box(1, 2, downstream=True)
+        preview = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert preview == native_output(target, "next_page_sections", path(name), "--comment-range-edit")
+        assert Document(BytesIO(preview)).paragraphs[1].text == "Af!ter"
+        with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(preview)) as b:
+            assert a.namelist() == b.namelist()
+            main = "word/document.xml"
+            assert [part for part in a.namelist() if a.read(part) != b.read(part)] == [main]
+            markup = rb"<w:comment(?:RangeStart|RangeEnd|Reference)\b[^>]*/>"
+            assert re.findall(markup, a.read(main)) == re.findall(markup, b.read(main))
+    for name in ("bad-reference", "cluster"):
+        check_sectioned_rejection(session, target, path(name))
 
 
 def check_page_numbering(target):

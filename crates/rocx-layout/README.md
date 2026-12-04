@@ -467,7 +467,17 @@ APIs to locate the range on one or more sheets. The markers add no paint,
 glyphs, or offsets. All covered paragraphs are read-only, while previews
 in other paragraphs retain the pair. Overlaps and nesting are reported
 in start-marker order. Cross-section, column-scoped and ambiguous
-bookmarks and comment ranges remain unsupported.
+bookmarks remain unsupported.
+
+Guarded single-paragraph comment anchors are available through
+`geometry.comment_ranges()` in Rust, `geometry.comment_ranges_json()` in
+Python, and `geometry.commentRanges()` in JavaScript. Each half-open scalar
+range gives its body paragraph, comment ID, owner part and saved author
+metadata. The separate story is a list of paragraphs of `{text, bold}`
+runs, with ordinary line breaks in `text`. Crossing ranges are returned
+in start-marker order. This is read-only metadata: it does not paint
+balloons, change body hits, or provide an edit target inside the story.
+Body paragraphs containing comment anchors are also read-only.
 
 Direct body text links with only `w:anchor` can target an exact name from
 those guarded body bookmarks. Use `geometry.bookmark_links()` in Rust,

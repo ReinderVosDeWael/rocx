@@ -73,6 +73,8 @@ pub struct ResolvedSectionedFlow {
     pub hyperlinks: Vec<Vec<hyperlinks::ResolvedBodyHyperlink>>,
     /// Guarded bookmark pairs in physical body and inline order.
     pub bookmarks: Vec<super::ResolvedBodyBookmark>,
+    /// Direct range anchors and relationship-selected comment stories.
+    pub comments: Vec<super::ResolvedCommentRange>,
     /// Guarded cached field and control text in physical inline order.
     pub stored_inlines: Vec<Vec<super::ResolvedStoredInline>>,
     pub tables: Vec<ResolvedFixedGridTable>,
@@ -115,6 +117,7 @@ pub fn resolve_sectioned_table_flow(
         Some(&mut images),
     )?;
     let bookmarks = bookmarks::collect(body)?;
+    let comments = super::comments::resolve(doc, body)?;
     let trailing_page_breaks = inline_page_breaks::collect(body)?;
     let page_borders = super::page_borders::resolve(body)?;
     let section_markers = body
@@ -195,6 +198,7 @@ pub fn resolve_sectioned_table_flow(
         paragraph_spacing,
         hyperlinks,
         bookmarks,
+        comments,
         stored_inlines,
         tables,
         images,

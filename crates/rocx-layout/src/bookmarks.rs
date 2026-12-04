@@ -57,7 +57,7 @@ impl PhysicalSnapshot {
         &self.bookmark_links
     }
 
-    fn check_bookmark_endpoint(
+    pub(crate) fn check_range_endpoint(
         &self,
         paragraph: usize,
         offset: u32,
@@ -76,8 +76,8 @@ impl PhysicalSnapshot {
 
     pub(crate) fn set_bookmarks(&mut self, ranges: Vec<BookmarkRange>) -> Result<(), String> {
         for range in &ranges {
-            self.check_bookmark_endpoint(range.paragraph, range.start, "bookmark")?;
-            self.check_bookmark_endpoint(range.last_paragraph(), range.end, "bookmark")?;
+            self.check_range_endpoint(range.paragraph, range.start, "bookmark")?;
+            self.check_range_endpoint(range.last_paragraph(), range.end, "bookmark")?;
         }
         self.bookmarks = ranges;
         Ok(())
@@ -100,7 +100,7 @@ impl PhysicalSnapshot {
             .map(|span| {
                 let target = by_name.get(span.name.as_str()).ok_or(BOOKMARK_MISMATCH)?;
                 for offset in [span.start, span.end] {
-                    self.check_bookmark_endpoint(span.paragraph, offset, "bookmark hyperlink")?;
+                    self.check_range_endpoint(span.paragraph, offset, "bookmark hyperlink")?;
                 }
                 Ok(BookmarkLink {
                     paragraph: span.paragraph,

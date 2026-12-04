@@ -9,6 +9,7 @@ import init, {
   type ExperimentalLayoutLinkRegion,
   type ExperimentalLayoutBookmarkLink,
   type ExperimentalLayoutBookmarkRange,
+  type ExperimentalLayoutCommentRange,
   type ExperimentalLayoutPageBorderPaint,
   type ExperimentalLayoutColumnSeparator,
   type ExperimentalLayoutPageNumberLabel,
@@ -169,6 +170,8 @@ void bookmarks;
 const bookmarkLinks: readonly ExperimentalLayoutBookmarkLink[] = physical.bookmarkLinks();
 const bookmarkEndParagraph: number | undefined = bookmarkLinks[0]?.target.end_paragraph;
 void bookmarkEndParagraph;
+const comments: readonly ExperimentalLayoutCommentRange[] = physical.commentRanges();
+void comments;
 const underlines: readonly ExperimentalLayoutUnderlineSegment[] | undefined = physical.pageUnderlines(0);
 const footnote: string | undefined = physical.pageFootnoteJson(0);
 const footnotes: string | undefined = physical.pageFootnotesJson(0);

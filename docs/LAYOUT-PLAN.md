@@ -496,7 +496,15 @@ The demo's explicit keyboard jump focuses and scrolls the destination;
 it does not follow or fetch a URL. Admit cross-paragraph ranges only
 across consecutive ordinary body paragraphs in one section. Endpoints
 retain their own paragraph and scalar, and covered paragraphs stay
-read-only. Defer cross-section ranges, column-scoped markers and comments.
+read-only. Defer cross-section ranges and column-scoped markers.
+
+Expose guarded direct comment ranges as read-only metadata. Pair starts,
+ends, adjacent reference runs and relationship-owned definitions by ID.
+The first profile supports crossing ranges within one ordinary body
+paragraph. Check shaped endpoints and preserve body ink and hits. Expose
+comment paragraphs separately as plain runs with direct bold and ordinary
+line breaks; do not paint balloons or evaluate story content. Preserve
+the untouched comment part and markers in neighboring previews.
 
 For [#133](https://github.com/ReinderVosDeWael/rocx/issues/133), begin with
 paragraphs containing just one plain embedded inline PNG. Reserve its

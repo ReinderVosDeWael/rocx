@@ -7,11 +7,11 @@ use serde_json::json;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let usage = concat!(
-        "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--bookmark-links",
+        "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--bookmark-links|--comment-ranges",
         "|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit",
         "|--spacing-edit|--auto-spacing|--auto-spacing-edit|--inherited-spacing-edit",
         "|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
-        "|--bookmark-link-edit|--cross-bookmark-edit|--underline-edit|--tab-edit|--default-tab-edit|--field-edit|--revision-edit",
+        "|--bookmark-link-edit|--cross-bookmark-edit|--comment-range-edit|--underline-edit|--tab-edit|--default-tab-edit|--field-edit|--revision-edit",
         "|--control-edit|--inline-break-edit|--justify-edit|--keep-oversized]"
     );
     let font = std::fs::read(args.next().ok_or(usage)?)?;
@@ -23,6 +23,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .is_some_and(|mode| mode == "--auto-spacing" || mode == "--auto-spacing-edit");
     let edit = match mode {
         None => None,
+        Some(mode) if mode == "--comment-ranges" && args.next().is_none() => {
+            let opened = LayoutSession::new(font, 768)?.open_sized_section_pages(&input)?;
+            println!(
+                "{}",
+                serde_json::to_string(opened.geometry().comment_ranges())?
+            );
+            return Ok(());
+        }
+        Some(mode) if mode == "--comment-range-edit" && args.next().is_none() => Some(TextPoint {
+            paragraph: 1,
+            offset: 2,
+        }),
         Some(mode) if mode == "--auto-spacing" && args.next().is_none() => None,
         Some(mode) if mode == "--diagnostic" && args.next().is_none() => {
             let error = LayoutSession::new(font, 768)?

@@ -3,6 +3,7 @@
 //! is qualified by the weighted_table example against fixed-grid cell fixtures.
 //! The deep_decimal_lists layout controls are separate from the mixed-format and style-linked lists authored here.
 //! Point, overlapping and guarded cross-paragraph bookmarks have dedicated layout controls.
+//! Crossing paragraph-local comment anchors have separate read-only story controls.
 //! The standalone uncompressed BMP layout fixture does not qualify the catalog's picture transforms.
 //! The baseline TIFF layout fixture preserves package bytes separately from browser paint.
 //! Direct crop layout uses isolated source-rectangle controls, not the catalog's combined transforms.

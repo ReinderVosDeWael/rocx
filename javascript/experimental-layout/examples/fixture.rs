@@ -263,6 +263,7 @@ fn main() {
     let point_bookmark_links = bookmark_links_fixture(font.clone(), font_size, true);
     let overlap_bookmark_links = overlap_bookmarks_fixture(font.clone(), font_size);
     let cross_bookmark_links = cross_bookmarks_fixture(font.clone(), font_size);
+    let comment_ranges = comment_ranges_fixture(font.clone(), font_size);
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let auto_line_spacing = auto_line_spacing_fixture(font.clone(), font_size);
@@ -598,6 +599,7 @@ fn main() {
             "pointBookmarkLinks": point_bookmark_links,
             "overlapBookmarkLinks": overlap_bookmark_links,
             "crossBookmarkLinks": cross_bookmark_links,
+            "commentRanges": comment_ranges,
             "images": images,
             "lineSpacing": line_spacing,
             "autoLineSpacing": auto_line_spacing,
@@ -1385,6 +1387,54 @@ fn cross_bookmarks_fixture(font: Vec<u8>, font_size: i32) -> Value {
         "rects": rects, "rejected": rejected,
         "export": source.preview_insert(caret.page, caret.x, caret.top, "!").unwrap()
     })
+}
+
+fn comment_ranges_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let samples = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-comment-ranges-simple.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-comment-ranges-rich.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-comment-ranges-metadata.docx"
+        )
+        .as_slice(),
+    ]
+    .map(|bytes| {
+        let opened = session.open_sized_section_pages(bytes).unwrap();
+        let g = opened.geometry();
+        let caret = g
+            .caret_box(
+                TextPoint {
+                    paragraph: 1,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        json!({
+            "snapshot": physical_result(g),
+            "ranges": g.comment_ranges(),
+            "export": opened.preview_insert(caret.page, caret.x, caret.top, "!").unwrap(),
+        })
+    });
+    let rejected = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-comment-ranges-bad-reference.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-comment-ranges-cluster.docx"
+        )
+        .as_slice(),
+    ]
+    .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    json!({ "samples": samples, "rejected": rejected })
 }
 
 fn color_fixture(font: Vec<u8>, font_size: i32) -> Value {

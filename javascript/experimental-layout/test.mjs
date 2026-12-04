@@ -1520,6 +1520,43 @@ test("cross-paragraph bookmark destinations preserve both source endpoints", asy
   }
 });
 
+test("comment ranges and rich story metadata match native without changing body geometry", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const file = name => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-comment-ranges-${name}.docx`, import.meta.url));
+  try {
+    for (const [index, name] of ["simple", "rich", "metadata"].entries()) {
+      const opened = session.openSizedSectionPages(await file(name));
+      const g = opened.geometry();
+      try {
+        const ref = fixture.commentRanges.samples[index];
+        checkPhysical(g, ref.snapshot, index + 1);
+        const ranges = g.commentRanges();
+        assert.deepEqual(ranges, ref.ranges);
+        assert.deepEqual(ranges.map(({ paragraph, start, end }) => [paragraph, start, end]),
+          [[0, 1, 3], [0, 2, 4]]);
+        for (const { paragraph, start, end } of ranges) {
+          const a = { paragraph, offset: start }, b = { paragraph, offset: end };
+          assert.ok(g.selectionRects(a, b).length > 0);
+          assert.throws(() => opened.previewReplace(a, b, "!"), /comment paragraphs are read-only/);
+        }
+        const caret = g.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], ref.export);
+      } finally {
+        g.free();
+        opened.free();
+      }
+    }
+    for (const [index, name] of ["bad-reference", "cluster"].entries()) {
+      const bytes = await file(name);
+      assert.throws(() => session.openSizedSectionPages(bytes),
+        { message: fixture.commentRanges.rejected[index] });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("a color-only revision changes paint without changing layout and byte parity", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

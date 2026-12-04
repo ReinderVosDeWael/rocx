@@ -544,6 +544,12 @@ impl Physical {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    /// Serialize read-only comment anchors and stories, or `"[]"`.
+    fn comment_ranges_json(&self) -> PyResult<String> {
+        serde_json::to_string(self.0.comment_ranges())
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// Serialize page-local underline paint, or return None for a missing page.
     fn page_underlines_json(&self, index: usize) -> PyResult<Option<String>> {
         self.0

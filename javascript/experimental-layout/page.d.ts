@@ -262,6 +262,24 @@ export interface ExperimentalLayoutLinkRegion {
   readonly rect: ExperimentalLayoutSelectionRect;
 }
 
+export interface ExperimentalLayoutCommentRun {
+  readonly text: string;
+  readonly bold: boolean;
+}
+
+/** A read-only comment story attached to a half-open body scalar range. */
+export interface ExperimentalLayoutCommentRange {
+  readonly id: number;
+  readonly part_name: string;
+  readonly paragraph: number;
+  readonly start: number;
+  readonly end: number;
+  readonly author?: string;
+  readonly initials?: string;
+  readonly date?: string;
+  readonly paragraphs: readonly (readonly ExperimentalLayoutCommentRun[])[];
+}
+
 /** One read-only bookmark range in original body coordinates. */
 export interface ExperimentalLayoutBookmarkRange {
   readonly name: string;

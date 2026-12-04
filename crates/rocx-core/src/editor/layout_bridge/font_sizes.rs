@@ -219,7 +219,9 @@ impl<'a> SizeResolver<'a> {
         let mut run_sizes = Vec::new();
         let runs = paragraph.elements().flat_map(|node| {
             let direct = (node.name == "w:r"
-                && !(allow_links && node.child("w:footnoteReference").is_some()))
+                && !(allow_links
+                    && (node.child("w:footnoteReference").is_some()
+                        || node.child("w:commentReference").is_some())))
             .then_some(node);
             let linked = (allow_links && matches!(node.name.as_str(), "w:hyperlink" | "w:ins"))
                 .then(|| node.elements());
