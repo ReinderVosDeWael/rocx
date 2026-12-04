@@ -262,12 +262,14 @@ export interface ExperimentalLayoutLinkRegion {
   readonly rect: ExperimentalLayoutSelectionRect;
 }
 
-/** One nonempty, read-only bookmark range in an original body paragraph. */
+/** One read-only bookmark range in original body coordinates. */
 export interface ExperimentalLayoutBookmarkRange {
   readonly name: string;
   readonly paragraph: number;
   /** Inclusive paragraph scalar offset. */
   readonly start: number;
+  /** End paragraph when it differs from the start paragraph. */
+  readonly end_paragraph?: number;
   /** Exclusive paragraph scalar offset. */
   readonly end: number;
 }

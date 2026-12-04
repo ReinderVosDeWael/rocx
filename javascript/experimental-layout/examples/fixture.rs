@@ -262,6 +262,7 @@ fn main() {
     let bookmark_links = bookmark_links_fixture(font.clone(), font_size, false);
     let point_bookmark_links = bookmark_links_fixture(font.clone(), font_size, true);
     let overlap_bookmark_links = overlap_bookmarks_fixture(font.clone(), font_size);
+    let cross_bookmark_links = cross_bookmarks_fixture(font.clone(), font_size);
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let auto_line_spacing = auto_line_spacing_fixture(font.clone(), font_size);
@@ -596,6 +597,7 @@ fn main() {
             "bookmarkLinks": bookmark_links,
             "pointBookmarkLinks": point_bookmark_links,
             "overlapBookmarkLinks": overlap_bookmark_links,
+            "crossBookmarkLinks": cross_bookmark_links,
             "images": images,
             "lineSpacing": line_spacing,
             "autoLineSpacing": auto_line_spacing,
@@ -1337,6 +1339,52 @@ fn overlap_bookmarks_fixture(font: Vec<u8>, font_size: i32) -> Value {
         })
     });
     json!(samples)
+}
+
+fn cross_bookmarks_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-cross-bookmarks.docx"
+        ))
+        .unwrap();
+    let rejected = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-cross-bookmarks-unmatched.docx"
+        ))
+        .err()
+        .unwrap();
+    let g = source.geometry();
+    let rects = g
+        .bookmarks()
+        .iter()
+        .map(|range| {
+            g.selection_rects(
+                TextPoint {
+                    paragraph: range.paragraph,
+                    offset: range.start,
+                },
+                TextPoint {
+                    paragraph: range.end_paragraph.unwrap(),
+                    offset: range.end,
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    let caret = g
+        .caret_box(
+            TextPoint {
+                paragraph: 3,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    json!({
+        "snapshot": physical_result(g), "links": g.bookmark_links(), "bookmarks": g.bookmarks(),
+        "rects": rects, "rejected": rejected,
+        "export": source.preview_insert(caret.page, caret.x, caret.top, "!").unwrap()
+    })
 }
 
 fn color_fixture(font: Vec<u8>, font_size: i32) -> Value {

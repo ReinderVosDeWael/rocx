@@ -26,6 +26,7 @@ fn bookmark_links_keep_source_endpoints_and_do_not_change_hits_or_placement() {
     let target = BookmarkRange {
         name: "Destination".into(),
         paragraph: 1,
+        end_paragraph: None,
         start: 2,
         end: 8,
     };

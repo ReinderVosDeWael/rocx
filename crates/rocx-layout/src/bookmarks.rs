@@ -7,15 +7,23 @@ use serde::Serialize;
 
 use crate::{Affinity, PhysicalSnapshot, TextPoint};
 
-/// A bookmark range in one original body paragraph, measured in Unicode
-/// scalars. Equal endpoints represent a point; otherwise the start is
-/// inclusive and the end is exclusive.
+/// A bookmark range in original body coordinates. Scalars are measured
+/// inside each endpoint paragraph; the start is inclusive and end exclusive.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct BookmarkRange {
     pub name: String,
     pub paragraph: usize,
     pub start: u32,
     pub end: u32,
+    /// End paragraph when it differs from the start paragraph.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_paragraph: Option<usize>,
+}
+
+impl BookmarkRange {
+    fn last_paragraph(&self) -> usize {
+        self.end_paragraph.unwrap_or(self.paragraph)
+    }
 }
 
 /// A direct body hyperlink's half-open scalar range and its resolved
@@ -68,9 +76,8 @@ impl PhysicalSnapshot {
 
     pub(crate) fn set_bookmarks(&mut self, ranges: Vec<BookmarkRange>) -> Result<(), String> {
         for range in &ranges {
-            for offset in [range.start, range.end] {
-                self.check_bookmark_endpoint(range.paragraph, offset, "bookmark")?;
-            }
+            self.check_bookmark_endpoint(range.paragraph, range.start, "bookmark")?;
+            self.check_bookmark_endpoint(range.last_paragraph(), range.end, "bookmark")?;
         }
         self.bookmarks = ranges;
         Ok(())
@@ -108,8 +115,9 @@ impl PhysicalSnapshot {
 
     pub(crate) fn has_bookmark(&self, paragraph: usize) -> bool {
         self.bookmarks
-            .binary_search_by_key(&paragraph, |range| range.paragraph)
-            .is_ok()
+            .iter()
+            .take_while(|range| range.paragraph <= paragraph)
+            .any(|range| paragraph <= range.last_paragraph())
     }
 
     pub(crate) fn has_bookmark_link(&self, paragraph: usize) -> bool {
@@ -119,43 +127,54 @@ impl PhysicalSnapshot {
     }
 }
 
-pub(crate) struct BookmarkProjection<'a> {
-    checked: &'a [ResolvedBodyBookmark],
-    projected: &'a mut Vec<BookmarkRange>,
-    pending: BTreeMap<usize, (usize, bool)>,
+pub(crate) struct BookmarkProjection {
+    checked: Vec<ResolvedBodyBookmark>,
+    pending: BTreeMap<(usize, usize), (usize, bool)>,
     offsets: Vec<[Option<u32>; 2]>,
 }
 
 pub(crate) const BOOKMARK_MISMATCH: &str = "raw and typed bookmark projections differ";
 
-impl<'a> BookmarkProjection<'a> {
-    pub(crate) fn new(
-        checked: &'a [ResolvedBodyBookmark],
-        projected: &'a mut Vec<BookmarkRange>,
-    ) -> Self {
+impl BookmarkProjection {
+    pub(crate) fn new(checked: Vec<ResolvedBodyBookmark>) -> Self {
+        let pending = checked
+            .iter()
+            .enumerate()
+            .flat_map(|(index, range)| {
+                [
+                    ((range.body_index, range.start_inline), (index, true)),
+                    ((range.end_body_index, range.end_inline), (index, false)),
+                ]
+            })
+            .collect();
+        let offsets = vec![[None; 2]; checked.len()];
         Self {
             checked,
-            projected,
-            pending: checked
-                .iter()
-                .enumerate()
-                .flat_map(|(index, range)| {
-                    [
-                        (range.start_inline, (index, true)),
-                        (range.end_inline, (index, false)),
-                    ]
-                })
-                .collect(),
-            offsets: vec![[None; 2]; checked.len()],
+            pending,
+            offsets,
         }
     }
 
-    pub(crate) fn expects_marker(&self, index: usize) -> bool {
-        self.pending.contains_key(&index)
+    pub(crate) fn expects_marker(&self, paragraph: usize, index: usize) -> bool {
+        self.pending.contains_key(&(paragraph, index))
     }
 
-    pub(crate) fn marker(&mut self, index: usize, name: &str, offset: u32) -> Result<(), String> {
-        let &(range, start) = self.pending.get(&index).ok_or(BOOKMARK_MISMATCH)?;
+    pub(crate) fn paragraph_has_markers(&self, paragraph: usize) -> bool {
+        self.pending
+            .range((paragraph, 0)..=(paragraph, usize::MAX))
+            .next()
+            .is_some()
+    }
+
+    pub(crate) fn marker(
+        &mut self,
+        paragraph: usize,
+        index: usize,
+        name: &str,
+        offset: u32,
+    ) -> Result<(), String> {
+        let key = (paragraph, index);
+        let &(range, start) = self.pending.get(&key).ok_or(BOOKMARK_MISMATCH)?;
         let expected = if start {
             "w:bookmarkStart"
         } else {
@@ -165,23 +184,28 @@ impl<'a> BookmarkProjection<'a> {
             return Err(BOOKMARK_MISMATCH.into());
         }
         self.offsets[range][usize::from(!start)] = Some(offset);
-        self.pending.remove(&index);
+        self.pending.remove(&key);
         Ok(())
     }
 
-    pub(crate) fn finish(self) -> Result<(), String> {
+    pub(crate) fn finish(self) -> Result<Vec<BookmarkRange>, String> {
         if !self.pending.is_empty() {
             return Err(BOOKMARK_MISMATCH.into());
         }
-        for (range, [start, end]) in self.checked.iter().zip(self.offsets) {
-            self.projected.push(BookmarkRange {
-                name: range.name.clone(),
-                paragraph: range.body_index,
-                start: start.ok_or(BOOKMARK_MISMATCH)?,
-                end: end.ok_or(BOOKMARK_MISMATCH)?,
-            });
-        }
-        Ok(())
+        self.checked
+            .into_iter()
+            .zip(self.offsets)
+            .map(|(range, [start, end])| {
+                Ok(BookmarkRange {
+                    name: range.name,
+                    paragraph: range.body_index,
+                    start: start.ok_or(BOOKMARK_MISMATCH)?,
+                    end: end.ok_or(BOOKMARK_MISMATCH)?,
+                    end_paragraph: (range.end_body_index != range.body_index)
+                        .then_some(range.end_body_index),
+                })
+            })
+            .collect()
     }
 }
 
@@ -191,26 +215,60 @@ mod tests {
 
     #[test]
     fn matched_point_bookmark_projects_equal_endpoints() {
-        let checked = [ResolvedBodyBookmark {
+        let checked = vec![ResolvedBodyBookmark {
             body_index: 0,
             start_inline: 0,
+            end_body_index: 0,
             end_inline: 1,
             name: "Point".into(),
         }];
-        let mut ranges = Vec::new();
-        let mut projection = BookmarkProjection::new(&checked, &mut ranges);
-        assert!(projection.marker(0, "w:bookmarkEnd", 0).is_err());
-        projection.marker(0, "w:bookmarkStart", 0).unwrap();
-        projection.marker(1, "w:bookmarkEnd", 0).unwrap();
-        projection.finish().unwrap();
+        let mut projection = BookmarkProjection::new(checked);
+        assert!(projection.marker(0, 0, "w:bookmarkEnd", 0).is_err());
+        projection.marker(0, 0, "w:bookmarkStart", 0).unwrap();
+        projection.marker(0, 1, "w:bookmarkEnd", 0).unwrap();
+        let ranges = projection.finish().unwrap();
         assert_eq!(
             ranges,
             [BookmarkRange {
                 name: "Point".into(),
                 paragraph: 0,
                 start: 0,
-                end: 0
+                end: 0,
+                end_paragraph: None,
             }]
+        );
+    }
+
+    #[test]
+    fn cross_paragraph_bookmarks_protect_interior_paragraphs() {
+        let font = include_bytes!("../tests/fonts/DejaVuSans-subset.ttf");
+        let mut session = crate::LayoutSession::new(font.to_vec(), 768).unwrap();
+        let mut page = session
+            .layout_pages(
+                &["A".into(), "B".into(), "C".into(), "D".into(), "E".into()],
+                crate::PageSpec {
+                    width: 4096,
+                    height: 4096,
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    space_before: 0,
+                    space_after: 0,
+                },
+            )
+            .unwrap();
+        page.set_bookmarks(vec![BookmarkRange {
+            name: "Span".into(),
+            paragraph: 1,
+            start: 0,
+            end: 1,
+            end_paragraph: Some(3),
+        }])
+        .unwrap();
+        assert_eq!(
+            (0..5).map(|i| page.has_bookmark(i)).collect::<Vec<_>>(),
+            [false, true, true, true, false]
         );
     }
 
@@ -238,6 +296,7 @@ mod tests {
             paragraph: 0,
             start: 1,
             end,
+            end_paragraph: None,
         };
         assert!(
             page.set_bookmarks(vec![range(2)])

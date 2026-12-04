@@ -1,4 +1,4 @@
-//! Direct, paragraph-local bookmark pairs in ordinary body text.
+//! Direct bookmark pairs in consecutive ordinary body paragraphs.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,6 +10,7 @@ use crate::{BookmarkName, Diagnostic, Result, Rule, editor::resource_fields::uns
 pub struct ResolvedBodyBookmark {
     pub body_index: usize,
     pub start_inline: usize,
+    pub end_body_index: usize,
     pub end_inline: usize,
     pub name: String,
 }
@@ -43,13 +44,24 @@ pub(super) fn collect(body: &Node) -> Result<Vec<ResolvedBodyBookmark>> {
     let mut ranges = Vec::new();
     let mut ids = BTreeSet::new();
     let mut names = BTreeSet::new();
-    for (body_index, paragraph) in body.elements().enumerate().filter(|(_, n)| n.name == "w:p") {
-        let inlines = || paragraph.elements().filter(|node| node.name != "w:pPr");
-        if !inlines().any(is_marker) {
+    let mut open = BTreeMap::new();
+    for (body_index, paragraph) in body.elements().enumerate() {
+        let at_paragraph = |message| {
+            Diagnostic::new(Rule::UnsupportedProfile, message)
+                .at(format!("body block {body_index}"))
+        };
+        if paragraph.name != "w:p" {
+            if !open.is_empty() && paragraph.name != "w:sectPr" {
+                return Err(
+                    at_paragraph("bookmarks cannot cross non-paragraph body blocks").into(),
+                );
+            }
             continue;
         }
-        let mut open = BTreeMap::new();
-        let first_range = ranges.len();
+        let inlines = || paragraph.elements().filter(|node| node.name != "w:pPr");
+        if open.is_empty() && !inlines().any(is_marker) {
+            continue;
+        }
         for (index, node) in inlines().enumerate() {
             let error = |message| {
                 Diagnostic::new(Rule::UnsupportedProfile, message)
@@ -77,34 +89,43 @@ pub(super) fn collect(body: &Node) -> Result<Vec<ResolvedBodyBookmark>> {
                 if !ids.insert(id) || !names.insert(name.to_ascii_lowercase()) {
                     return Err(error("duplicate bookmark ID or name in the main body").into());
                 }
-                open.insert(id, (index, name));
+                open.insert(id, (body_index, index, name));
             } else {
-                let Some((start_inline, name)) = open.remove(&id) else {
+                let Some((start_body, start_inline, name)) = open.remove(&id) else {
                     return Err(error(if open.is_empty() {
-                        "bookmark end requires a start in the same paragraph"
+                        "bookmark end requires a preceding start"
                     } else {
                         "bookmark start and end IDs differ"
                     })
                     .into());
                 };
                 ranges.push(ResolvedBodyBookmark {
-                    body_index,
+                    body_index: start_body,
                     start_inline,
+                    end_body_index: body_index,
                     end_inline: index,
                     name: name.into(),
                 });
             }
         }
-        if !open.is_empty() {
-            return Err(Diagnostic::new(
-                Rule::UnsupportedProfile,
-                "bookmark start requires an end in the same paragraph",
-            )
-            .at(format!("body block {body_index}"))
-            .into());
+        if !open.is_empty()
+            && paragraph
+                .child("w:pPr")
+                .and_then(|p| p.child("w:sectPr"))
+                .is_some()
+        {
+            return Err(at_paragraph("bookmarks cannot cross a section boundary").into());
         }
-        ranges[first_range..].sort_unstable_by_key(|range| range.start_inline);
     }
+    if let Some((body_index, start_inline, _)) = open.values().min() {
+        return Err(Diagnostic::new(
+            Rule::UnsupportedProfile,
+            "bookmark start requires a matching end",
+        )
+        .at(format!("body block {body_index} inline {start_inline}"))
+        .into());
+    }
+    ranges.sort_unstable_by_key(|range| (range.body_index, range.start_inline));
     Ok(ranges)
 }
 
@@ -176,10 +197,14 @@ mod tests {
     fn rejects_ambiguous_or_unsupported_pairs_instead_of_ignoring_markers() {
         for (markup, expected) in [
             (
-                format!("<w:p>{START}{TEXT}</w:p><w:p>{END}</w:p>"),
-                "same paragraph",
+                format!("<w:p>{START}{TEXT}</w:p><w:tbl/><w:p>{END}</w:p>"),
+                "non-paragraph body blocks",
             ),
-            (format!("<w:p>{END}{TEXT}{START}</w:p>"), "same paragraph"),
+            (
+                format!("<w:p><w:pPr><w:sectPr/></w:pPr>{START}{TEXT}</w:p><w:p>{END}</w:p>"),
+                "section boundary",
+            ),
+            (format!("<w:p>{END}{TEXT}{START}</w:p>"), "preceding start"),
             (
                 format!("<w:p>{START}{TEXT}<w:bookmarkEnd w:id='8'/></w:p>"),
                 "IDs differ",

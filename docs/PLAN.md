@@ -36,12 +36,13 @@ and `320328c2`, adding guarded TIFF paint and direct crop controls.
 [#187](http://forgejo.home/reinder/rocx/pulls/187) adds the crop painter.
 [#188](http://forgejo.home/reinder/rocx/pulls/188) adds axis-only mirrors.
 [#189](http://forgejo.home/reinder/rocx/pulls/189) adds overlapping
-paragraph-local bookmarks. Reopened #187 on `320328c2..6decdf0d`
+paragraph-local bookmarks and [#190](http://forgejo.home/reinder/rocx/pulls/190)
+adds the cross-paragraph controls. Reopened #187 on `320328c2..6decdf0d`
 after installed MCP run 1568 could not resolve `index.crates.io`.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
-passed the Rust 1.88 TIFF test and local strict Clippy. Requalify the new
-exact pairs for #185 (`22d7274`), #186 (`320328c`) and #187 (`6decdf0`).
+passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
+pairs for #185 and #186 passed before integration.
 Hosted runs 1485, 1486, and 1488 for #179 ran out of disk space during
 runner checkout. Reopened the unchanged `b4431dbf..87531896` PR for fresh
 qualification. Runs 1505–1508 passed on the exact unchanged pair before integration.
@@ -112,10 +113,11 @@ Python, and 95 native/Wasm cases passed, including exact neighboring
 preview bytes. Firefox 161 matched 116 SVGs and decoded rasters and 96
 diagnostics across 48 fixtures. The marked and plain controls paint
 identically. The next [cross-paragraph controls](../crates/rocx-layout/tests/fixtures/cross-bookmarks.md)
-place the two endpoint paragraphs on consecutive sheets. Keep the guard
-until the metadata can represent both paragraph identities, and preview,
-selection and explicit jump behavior are qualified. Comment stories
-remain separate.
+place the two endpoint paragraphs on consecutive sheets. Native, installed
+Python and all 96 native/Wasm cases passed, including both shaped endpoints,
+two-sheet selection, read-only guards and exact neighboring preview bytes.
+Strict TypeScript passed; Firefox 161 matched 124 SVGs and decoded rasters
+and 100 diagnostics across 50 fixtures. Comment stories remain separate.
 For the first cross-paragraph slice, preserve the existing start paragraph
 and scalar fields and expose a distinct end paragraph only when needed.
 Keep ranges within consecutive ordinary paragraphs in one section.

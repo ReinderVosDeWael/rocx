@@ -9,11 +9,11 @@ separate sheets in the plain native control. `After` provides an
 independent preview edit target.
 
 The plain control removes all bookmark/link wrappers without changing
-text. The unmatched control changes only the second end ID. The sized
-sectioned opener still rejects both marked packages. Before admitting a
-cross-paragraph range, represent both endpoint paragraph identities,
-keep link jumps targeted at the start, and verify that selection can
-span the two sheets while previews preserve the markers. This witness
+text. The unmatched control changes only the second end ID and rejects.
+The sized sectioned opener reports `end_paragraph` alongside the start
+`paragraph` when the endpoint paragraphs differ. Selection spans the two
+sheets, but covered paragraphs remain read-only. An unrelated preview
+preserves the markers; link jumps still target the start. This witness
 does not cover tables, cross-section ranges or comments.
 
 ```sh

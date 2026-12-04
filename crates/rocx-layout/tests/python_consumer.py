@@ -171,6 +171,7 @@ def check(args, target):
         check_bookmark_links(session, target)
         check_bookmark_links(session, target, point=True)
         check_overlapping_bookmarks(target)
+        check_cross_bookmarks(target)
         check_inline_images(session, target)
         check_inline_ellipses(target)
         check_minimum_line_spacing(session, target)
@@ -339,6 +340,37 @@ def check_overlapping_bookmarks(target):
             assert [part for part in a.namelist() if a.read(part) != b.read(part)] == [main]
             markup = rb"<w:(?:hyperlink\b.*?</w:hyperlink>|bookmark(?:Start|End)\b[^>]*/>)"
             assert re.findall(markup, a.read(main)) == re.findall(markup, b.read(main))
+
+
+def check_cross_bookmarks(target):
+    from docx import Document
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    path = TESTS / "fixtures/physical-cross-bookmarks.docx"
+    original = path.read_bytes()
+    opened = session.open_sized_section_pages(original)
+    g = opened.geometry
+    assert json.loads(g.bookmark_links_json()) == json.loads(native_output(target, "next_page_sections", path, "--bookmark-links"))
+    for bookmark in json.loads(g.bookmarks_json()):
+        a = (bookmark["paragraph"], bookmark["start"])
+        b = (bookmark["end_paragraph"], bookmark["end"])
+        assert [r.page for r in g.selection_rects(a, b)] == [1, 2]
+        assert g.caret_box(*a, downstream=True).page == 1
+        assert "selection in one paragraph" in expect_value_error(opened.preview_replace, a, b, "!")
+        for point in (a, b):
+            caret = g.caret_box(*point, downstream=True)
+            assert "read-only" in expect_value_error(opened.preview_insert, caret.page, caret.x, caret.top, "!")
+    caret = g.caret_box(3, 2, downstream=True)
+    preview = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert preview == native_output(target, "next_page_sections", path, "--cross-bookmark-edit")
+    assert Document(BytesIO(preview)).paragraphs[3].text == "Af!ter"
+    with ZipFile(BytesIO(original)) as a, ZipFile(BytesIO(preview)) as b:
+        assert a.namelist() == b.namelist()
+        main = "word/document.xml"
+        assert [part for part in a.namelist() if a.read(part) != b.read(part)] == [main]
+        markup = rb"<w:(?:hyperlink\b.*?</w:hyperlink>|bookmark(?:Start|End)\b[^>]*/>)"
+        assert re.findall(markup, a.read(main)) == re.findall(markup, b.read(main))
+    check_sectioned_rejection(session, target, path.with_name("physical-cross-bookmarks-unmatched.docx"))
 
 
 def check_page_numbering(target):

@@ -474,8 +474,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     let mut checked_tables = checked_tables.into_iter();
     let mut checked_images = checked_images.into_iter().peekable();
     let mut checked_links = checked_links.iter();
-    let mut checked_bookmarks = checked_bookmarks.as_slice();
-    let mut bookmarks = Vec::new();
+    let mut bookmark_projection = BookmarkProjection::new(checked_bookmarks);
     let mut bookmark_links = Vec::new();
     let mut checked_fields = checked_fields.iter();
     let mut field_paragraphs = Vec::new();
@@ -697,12 +696,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             let guarded = checked_links.next().ok_or_else(|| {
                 contextualize("raw and typed hyperlink projections differ".into())
             })?;
-            if checked_bookmarks.first().is_some_and(|range| range.body_index < index) {
-                return Err(contextualize(BOOKMARK_MISMATCH.into()));
-            }
-            let count = checked_bookmarks.iter().take_while(|range| range.body_index == index).count();
-            let (ranges, remaining) = checked_bookmarks.split_at(count);
-            checked_bookmarks = remaining;
+            let has_bookmark_markers = bookmark_projection.paragraph_has_markers(index);
             let fields = checked_fields.next().ok_or_else(|| {
                 contextualize("raw and typed stored inline projections differ".into())
             })?;
@@ -723,7 +717,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
             if style.align == FlowAlign::Justify
                 && (!stops.is_empty()
                     || !guarded.is_empty()
-                    || !ranges.is_empty()
+                    || has_bookmark_markers
                     || !fields.is_empty()
                     || note.is_some()
                     || break_index.is_some()
@@ -774,8 +768,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 fields,
                 RunPolicy {
                     allow_tabs: !stops.is_empty(),
-                    bookmarks: (!ranges.is_empty())
-                        .then(|| BookmarkProjection::new(ranges, &mut bookmarks)),
+                    bookmarks: has_bookmark_markers.then_some((&mut bookmark_projection, index)),
                     ..RunPolicy::default()
                 },
             );
@@ -833,9 +826,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
     if checked_images.next().is_some() {
         return Err("raw and typed inline image projections differ".into());
     }
-    if !checked_bookmarks.is_empty() {
-        return Err(BOOKMARK_MISMATCH.into());
-    }
+    let bookmarks = bookmark_projection.finish()?;
     if has_line_numbering
         && (page_borders.iter().any(Option::is_some)
             || even_page_stories
@@ -1518,7 +1509,7 @@ enum TextRun<'a> {
 struct RunPolicy<'a> {
     allow_tabs: bool,
     run_fonts: Option<&'a [Option<String>]>,
-    bookmarks: Option<BookmarkProjection<'a>>,
+    bookmarks: Option<(&'a mut BookmarkProjection, usize)>,
 }
 
 struct ParagraphLinks<'a> {
@@ -1676,10 +1667,10 @@ fn project_body_runs(
     let mut inlines = inlines.iter().enumerate();
     while let Some((index, node)) = inlines.next() {
         let checked = guarded.next_if(|link| link.inline_index == index);
-        if let Some(bookmarks) = policy
+        if let Some((bookmarks, paragraph)) = policy
             .bookmarks
             .as_mut()
-            .filter(|b| b.expects_marker(index))
+            .filter(|(b, p)| b.expects_marker(*p, index))
         {
             let ImportedInlineNode::Opaque(name) = node else {
                 return Err(format!("inline {index}: {BOOKMARK_MISMATCH}"));
@@ -1692,7 +1683,7 @@ fn project_body_runs(
                 return Err(format!("inline {index}: {BOOKMARK_MISMATCH}"));
             }
             bookmarks
-                .marker(index, name, end)
+                .marker(*paragraph, index, name, end)
                 .map_err(|error| format!("inline {index}: {error}"))?;
             continue;
         }
@@ -1838,9 +1829,6 @@ fn project_body_runs(
     }
     if fields.next().is_some() {
         return Err(FIELD_MISMATCH.into());
-    }
-    if let Some(bookmarks) = policy.bookmarks {
-        bookmarks.finish()?;
     }
     if metrics.is_some_and(|m| m.run_sizes.len() != run_count) {
         return Err(SIZE_MISMATCH.into());

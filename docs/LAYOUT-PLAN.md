@@ -493,8 +493,10 @@ both paragraphs and preserve their markup across unrelated edits. A
 collapsed bookmark is a point with equal scalar endpoints and no selected
 text. It can be a direct link destination without moving the source caret.
 The demo's explicit keyboard jump focuses and scrolls the destination;
-it does not follow or fetch a URL. Defer cross-paragraph bookmarks
-and comment stories.
+it does not follow or fetch a URL. Admit cross-paragraph ranges only
+across consecutive ordinary body paragraphs in one section. Endpoints
+retain their own paragraph and scalar, and covered paragraphs stay
+read-only. Defer cross-section ranges, column-scoped markers and comments.
 
 For [#133](https://github.com/ReinderVosDeWael/rocx/issues/133), begin with
 paragraphs containing just one plain embedded inline PNG. Reserve its

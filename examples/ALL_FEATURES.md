@@ -101,7 +101,9 @@ altering hits, paint or placement. An unrelated preview preserves the links
 and the destination markers.
 The [overlap and nesting controls](../crates/rocx-layout/tests/fixtures/overlapping-bookmarks.md)
 exercise same-paragraph bookmark ordering through those same APIs.
-The catalog's cross-paragraph ranges remain outside the profile.
+The [cross-paragraph controls](../crates/rocx-layout/tests/fixtures/cross-bookmarks.md)
+add an explicit `end_paragraph` for a different endpoint paragraph.
+They do not qualify the catalog's comment and rich-link interactions.
 The inline PNG fixtures paint an image-only sheet and reuse its position
 when only the package pixels change. The guarded
 [inline JPEG](../crates/rocx-layout/tests/fixtures/inline-jpeg.md) and

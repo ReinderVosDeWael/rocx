@@ -10,7 +10,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // exercised by the experimental openWeightPairTablePages consumer.
 // The direct decimal layout controls likewise do not cover this catalog's
 // mixed-format and style-linked lists.
-// The bookmark layout fixtures qualify paragraph-local points and overlaps, not cross-paragraph ranges.
+// The bookmark layout fixtures qualify points, overlaps, and plain cross-paragraph ranges, not comments.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.
 // The baseline TIFF fixture preserves source media separately from browser paint.
 // Crop layout uses isolated source rectangles, not combined transforms.

@@ -455,17 +455,19 @@ does not follow or fetch links. Each wrapped region retains the link's
 source scalar range. A linked paragraph is selectable but read-only in
 this profile; ordinary paragraphs use the existing edit previews.
 
-The sectioned profile exposes bookmarks whose paired
-markers are direct children of one ordinary body text paragraph. Read them with
+The sectioned profile exposes bookmarks whose paired markers are direct
+children of consecutive ordinary body text paragraphs in one section. Read them with
 `geometry.bookmarks()` in Rust, `geometry.bookmarks_json()` in Python, or
 `geometry.bookmarks()` in JavaScript. Each record gives `name`, `paragraph`
-(the original body slot), `start` (inclusive), and `end` (exclusive) in
-Unicode scalars. Equal endpoints represent a point bookmark, which has a
+(the original start body slot), `start` (inclusive), and `end` (exclusive) in
+Unicode scalars. `end_paragraph` appears only for a different end body slot.
+Equal endpoints in one paragraph represent a point bookmark, which has a
 caret position but no selection rectangle. Use the usual caret and selection
-APIs to locate the range on one or more sheets. The markers add no paint, glyphs, or offsets; their
-paragraph is read-only, while previews in other paragraphs retain the pair.
-Cross-paragraph, nested, column-scoped and ambiguous bookmarks
-and comment ranges remain unsupported.
+APIs to locate the range on one or more sheets. The markers add no paint,
+glyphs, or offsets. All covered paragraphs are read-only, while previews
+in other paragraphs retain the pair. Overlaps and nesting are reported
+in start-marker order. Cross-section, column-scoped and ambiguous
+bookmarks and comment ranges remain unsupported.
 
 Direct body text links with only `w:anchor` can target an exact name from
 those guarded body bookmarks. Use `geometry.bookmark_links()` in Rust,

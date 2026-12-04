@@ -1486,6 +1486,40 @@ test("overlapping and nested bookmarks preserve source ordering and link targets
   }
 });
 
+test("cross-paragraph bookmark destinations preserve both source endpoints", async () => {
+  const file = suffix => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-cross-bookmarks${suffix}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openSizedSectionPages(await file(""));
+  const g = opened.geometry();
+  try {
+    const ref = fixture.crossBookmarkLinks;
+    checkPhysical(g, ref.snapshot, 1);
+    assert.deepEqual(g.bookmarks(), ref.bookmarks);
+    assert.deepEqual(g.bookmarkLinks(), ref.links);
+    for (const [i, target] of g.bookmarks().entries()) {
+      const a = { paragraph: target.paragraph, offset: target.start };
+      const b = { paragraph: target.end_paragraph, offset: target.end };
+      assert.deepEqual(g.selectionRects(a, b), ref.rects[i]);
+      assert.deepEqual(g.selectionRects(a, b).map(r => r.page), [1, 2]);
+        const start = g.caretBox(a, "downstream"), end = g.caretBox(b, "downstream");
+        assert.equal(start.page, 1);
+        assert.throws(() => opened.previewReplace(a, b, "!"), /selection in one paragraph/);
+        for (const caret of [start, end]) {
+          assert.throws(() => opened.previewInsert(caret.page, caret.x, caret.top, "!"), /read-only/);
+        }
+    }
+    const bad = await file("-unmatched");
+    assert.throws(() => session.openSizedSectionPages(bad), { message: ref.rejected });
+    const neighbor = g.caretBox({ paragraph: 3, offset: 2 }, "downstream");
+    assert.deepEqual([...opened.previewInsert(neighbor.page, neighbor.x, neighbor.top, "!")], ref.export);
+  } finally {
+    g.free();
+    opened.free();
+    session.free();
+  }
+});
+
 test("a color-only revision changes paint without changing layout and byte parity", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

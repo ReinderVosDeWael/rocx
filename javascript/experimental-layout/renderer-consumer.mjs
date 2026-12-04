@@ -412,6 +412,7 @@ window.rendererQualification = (async () => {
   const plainMarginInk = [];
   const literalPageInk = [];
   const unmarkedBookmarkInk = [];
+  const unmarkedCrossBookmarkInk = [];
   try {
     for (const ref of reports) {
       const locked = ref.file.startsWith("physical-locked-weight-");
@@ -469,6 +470,15 @@ window.rendererQualification = (async () => {
             if (name === "page-cache-stories-plain") literalPageInk[page] = svg;
             if (name === "page-cache-stories-locked") equal(svg, literalPageInk[page], "locked page cache is not evaluated");
             if (name === "bookmarks-plain") unmarkedBookmarkInk[page] = svg;
+            if (name === "cross-bookmarks-plain") unmarkedCrossBookmarkInk[page] = svg;
+            if (name === "cross-bookmarks") {
+              equal(svg, unmarkedCrossBookmarkInk[page], "cross-paragraph bookmarks do not affect ink");
+              for (const { target } of geometry.bookmarkLinks()) {
+                const start = geometry.caretBox({ paragraph: target.paragraph, offset: target.start }, "downstream");
+                const end = geometry.caretBox({ paragraph: target.end_paragraph, offset: target.end }, "downstream");
+                equal([start.page, end.page], [1, 2], "bookmark jump and end resolve to distinct sheets");
+              }
+            }
             if (name === "bookmarks-overlap" || name === "bookmarks-nested") {
               equal(svg, unmarkedBookmarkInk[page], "bookmark markup does not affect page ink");
               equal(geometry.bookmarkLinks().map(({ target }) => target), geometry.bookmarks(), "distinct bookmark targets");

@@ -21,6 +21,7 @@ fn bookmarks_preserve_geometry_scalar_hits_and_unrelated_edits() {
         &[BookmarkRange {
             name: "Destination".into(),
             paragraph: 0,
+            end_paragraph: None,
             start: 3,
             end: 14
         }]
@@ -67,7 +68,7 @@ fn bookmarks_preserve_geometry_scalar_hits_and_unrelated_edits() {
             .open_sized_section_pages(UNMATCHED)
             .err()
             .unwrap()
-            .contains("same paragraph")
+            .contains("matching end")
     );
     let caret = snapshot
         .caret_box(point(1, 2), Affinity::Downstream)
