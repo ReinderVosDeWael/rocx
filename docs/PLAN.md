@@ -1710,9 +1710,12 @@ The theme control in `/tmp/opencode/rocx-locked-minor-theme.zOvm1Hco`
 uses the existing main-part relationship resolver and changes only the
 minor Latin family between its accepted and rejected inputs. The named
 family must equal the already verified pair; no OS lookup or fallback.
-Native and schema checks passed. The unchanged catalog now reaches
+Native and schema checks, 125 native/Wasm cases and 62 demo tests
+passed. After the initial Firefox profile creation ran out of disk
+space, the resumed checks passed 349 Firefox SVG/raster pairs and
+installed Python parity on the rebased tree. The unchanged catalog reaches
 `styles: theme requests Cambria; locked control requires the pinned
-DejaVu Sans pair`. Cross-host checks are running. A real-template
+DejaVu Sans pair`. A real-template
 qualification requires genuine, authorized Cambria Regular and Bold
 bytes at the authored 11 pt and a separate caller-supplied pair
 authority; font substitution is not an acceptance result.
