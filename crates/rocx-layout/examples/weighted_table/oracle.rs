@@ -10,6 +10,7 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-weight-cell-off.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-bold.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-centered.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-look.docx").as_slice(),
     ];
     let cases: Vec<_> = sources
         .into_iter()

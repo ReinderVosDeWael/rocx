@@ -555,9 +555,6 @@ fn discover_table_with_cells(
         .map(cell_margins)
         .transpose()?;
     if let Some(look) = properties.next_if(|property| property.name == "w:tblLook") {
-        if weighted {
-            return Err("unsupported table look in weighted cell profile".into());
-        }
         verify_table_look(look)?;
     }
     if let Some(property) = properties.next() {

@@ -1542,7 +1542,10 @@ on each exact pair. Their worktrees and topic branches are retired.
 #226 cleared all gates on an unchanged-pair retry after Debian
 repository signature verification failed in run 1899
 ([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1589)).
-#236 is the next merge candidate; keep all four exact-pair gates.
+#236 is the next merge candidate. Packed JavaScript run 1983 failed
+while installing browser dependencies because the runner's apt cache
+ran out of space. Requeued the unchanged pair; keep all four gates
+([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1650)).
 Keep the authored numId 60 projection as the end-to-end target:
 qualify bounded punctuation templates and aligned tab, space and no
 separator at nested levels. The effective root replacement uses italic
@@ -1651,10 +1654,12 @@ table and face guards. The independent fixture changes only that
 paragraph's direct alignment. Both original header variants keep
 their recorded SHA-256 and now stop at `body block 1: unsupported
 table look in weighted cell profile`. Next check the existing
-inert table-look validation against the weighted opener; do not
-relax the guards on style-dependent formatting, insets or splitting.
-Qualification worktree:
-`/tmp/opencode/rocx-weighted-centered-body.6FC2eoET`.
+inert table-look validation against the weighted opener. Native
+checks passed for the authored look with an inert default style,
+and still reject contradictory look flags and an active default.
+The pending combined cross-host run is in
+`/tmp/opencode/rocx-weighted-table-look.XuybkdTF`. Insets and
+row splitting remain guarded.
 
 ## Active interface milestone: local MCP server (#52)
 

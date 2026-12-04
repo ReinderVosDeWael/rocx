@@ -11,6 +11,10 @@ The `centered` fixture adds only `w:pPr/w:jc="center"` to the first
 body paragraph of the bold fixture. The weighted opener centers
 that paragraph without moving or reshaping the weighted cells.
 Other paragraph properties are not part of this increment.
+The `look` fixture adds the catalog's `04A0` table look to the
+centered fixture. It has no effect with the inert default table
+style; contradictory look flags and active default table style
+formatting remain rejected.
 
 Writer 25.8.7.3, with the system DejaVu Sans Book/Bold pair, exported each input
 as a single 150 × 130 pt sheet. The first cell's usable width is 84.5 pt.

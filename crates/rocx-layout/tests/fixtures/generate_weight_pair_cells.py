@@ -18,7 +18,7 @@ DIR = Path(__file__).resolve().parent
 WEIGHTS = {"regular": None, "off": "off", "bold": "1"}
 
 
-def generate(weight, centered=False):
+def generate(weight, centered=False, look=False):
     doc = Document(BytesIO(fixed_grid()))
     doc.core_properties.title = "Pinned mixed-weight table cell (#50)"
     doc.sections[0].page_width = Twips(3000)
@@ -39,6 +39,9 @@ def generate(weight, centered=False):
     for row in table.rows:
         for cell, width in zip(row.cells, widths):
             cell.width = Twips(width)
+    if look:
+        table._tbl.tblPr.append(node("tblLook", val="04A0", firstRow="1", lastRow="0",
+                                     firstColumn="1", lastColumn="0", noHBand="0", noVBand="1"))
 
     p = table.cell(0, 0).paragraphs[0]
     p.clear()
@@ -105,6 +108,17 @@ def main():
     if args.generate:
         path.write_bytes(centered)
     assert path.read_bytes() == centered, path
+    looked = generate("1", centered=True, look=True)
+    with ZipFile(BytesIO(centered)) as a, ZipFile(BytesIO(looked)) as b:
+        assert a.namelist() == b.namelist()
+        assert [n for n in a.namelist() if a.read(n) != b.read(n)] == [MAIN]
+        start = b.read(MAIN).index(b"<w:tblLook ")
+        stop = b.read(MAIN).index(b"/>", start) + 2
+        assert b.read(MAIN)[:start] + b.read(MAIN)[stop:] == a.read(MAIN)
+    path = DIR / "physical-weight-cell-look.docx"
+    if args.generate:
+        path.write_bytes(looked)
+    assert path.read_bytes() == looked, path
     print("Mixed-weight cell controls are reproducible and differ only at direct bold.")
 
 

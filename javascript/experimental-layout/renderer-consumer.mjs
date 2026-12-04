@@ -243,7 +243,7 @@ async function witness(name, geometry, page, metrics, svg) {
   } else if (name.startsWith("weight-cell-")) {
     const [row] = geometry.pageTableRows(page);
     const [cell] = row.cells;
-    const bold = name.endsWith("-bold") || name.endsWith("-centered");
+    const bold = name.endsWith("-bold") || name.endsWith("-centered") || name.endsWith("-look");
     equal(cell.lines.length, bold ? 2 : 1, "weighted cell wrap");
     const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
     const tableUses = [...doc.querySelectorAll("[data-table-cell] use")];
@@ -839,7 +839,7 @@ window.rendererQualification = (async () => {
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "locked-weight-terminal", "weight-cell-regular", "weight-cell-off",
-    "weight-cell-bold", "weight-cell-centered", "format-revision-regular-tracked", "format-revision-bold-tracked",
+    "weight-cell-bold", "weight-cell-centered", "weight-cell-look", "format-revision-regular-tracked", "format-revision-bold-tracked",
     "default-tabs-300", "default-tabs-480",
     ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);

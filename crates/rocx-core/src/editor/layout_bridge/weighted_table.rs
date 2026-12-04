@@ -322,7 +322,11 @@ mod tests {
                 "content-sized",
             ),
             ("</w:tcPr>", "<w:gridSpan w:val='1'/></w:tcPr>", "grid span"),
-            ("</w:tblPr>", "<w:tblLook/></w:tblPr>", "table look"),
+            (
+                "</w:tblPr>",
+                "<w:tblLook w:firstRow='0' w:val='0020'/></w:tblPr>",
+                "w:tblLook",
+            ),
         ] {
             let body = body().replacen(old, new, 1);
             let doc = hyphenation_document(&body, STYLES, "");
@@ -333,7 +337,12 @@ mod tests {
             "{STYLES}<w:style w:type='table' w:default='1' w:styleId='Active'>\
              <w:tblStylePr w:type='firstRow'><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style>"
         );
-        let doc = hyphenation_document(&body(), &styles, "");
+        let look = body().replace(
+            "</w:tblPr>",
+            "<w:tblLook w:firstRow='1' w:firstColumn='1' w:noVBand='1' w:val='04A0'/></w:tblPr>",
+        );
+        assert!(resolve_weighted_table_flow(&hyphenation_document(&look, STYLES, "")).is_ok());
+        let doc = hyphenation_document(&look, &styles, "");
         let error = resolve_weighted_table_flow(&doc).unwrap_err().to_string();
         assert!(
             error.contains("unsupported default table style property w:tblStylePr"),

@@ -11,6 +11,24 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn inert_look_does_not_change_weighted_cell_geometry() {
+    let mut engine = session();
+    let control = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-centered.docx"
+        ))
+        .unwrap();
+    let looked = engine
+        .open_weight_pair_table_pages(include_bytes!("fixtures/physical-weight-cell-look.docx"))
+        .unwrap();
+    let a = control.geometry();
+    let b = looked.geometry();
+    assert_eq!(a.rows, b.rows);
+    assert_eq!(a.layout.paragraphs, b.layout.paragraphs);
+    assert_eq!(a.page_table_rows(0), b.page_table_rows(0));
+}
+
+#[test]
 fn direct_center_alignment_moves_body_text_without_moving_weighted_cells() {
     let mut engine = session();
     let plain = engine.open_weight_pair_table_pages(BOLD).unwrap();
