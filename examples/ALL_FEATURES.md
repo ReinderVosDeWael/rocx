@@ -156,6 +156,11 @@ qualify one standalone stacked numeric fraction. Read the atomic
 paint box via `page_fractions` (Rust), `page_fractions_json` (Python),
 or `pageFractions` (JavaScript). The catalog's mixed inline math is
 not covered by this standalone profile.
+The [standalone column chart controls](../crates/rocx-layout/tests/fixtures/column-chart.md)
+exercise an atomic literal series, signed values and label paint through
+`page_charts` (Rust), `page_charts_json` (Python), and `pageCharts`
+(JavaScript). These fixtures qualify the chart in isolation, not layout
+of the complete catalog.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

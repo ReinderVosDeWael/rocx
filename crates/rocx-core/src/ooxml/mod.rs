@@ -9,6 +9,8 @@ use wordprocessing::sections::{section_properties, usable_width};
 pub(crate) mod defaults;
 mod drawing;
 pub(crate) use drawing::chart_space;
+#[cfg(feature = "layout-bridge")]
+pub(crate) use drawing::chart_space_with_axes;
 mod profile;
 mod properties;
 pub(crate) mod wordprocessing;

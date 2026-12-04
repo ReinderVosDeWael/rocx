@@ -3,6 +3,7 @@
 
 mod bookmarks;
 mod bound;
+mod column_charts;
 mod footnotes;
 mod glyph_colors;
 mod hyperlinks;
@@ -26,6 +27,7 @@ pub use bookmarks::{BookmarkLink, BookmarkRange};
 pub use comments::{CommentRange, CommentRun};
 mod comments;
 pub use bound::{OpenedPages, SectionedPages, WorkingPages};
+pub use column_charts::{ChartColumn, ChartLabel, ChartPlacement, ChartRect, ChartTick};
 pub use footnotes::FootnoteGeometry;
 pub use glyph_colors::GlyphColorSpan;
 pub use hyperlinks::LinkRegion;

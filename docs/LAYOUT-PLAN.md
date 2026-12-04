@@ -790,6 +790,20 @@ on neighboring edits. Keep linear, mixed, styled, nested, display math
 and active `smallFrac` settings guarded. Writer text bounds distinguish
 the controls but do not qualify Word geometry.
 
+### Standalone column chart (#56)
+
+Admit a relationship-selected workbook-free clustered column chart in
+a direct body drawing paragraph. Require one literal series and the
+modeled crossing axes, without custom bounds, styling, legends or data
+sources. Limit categories and text to the
+[guarded plot profile](../crates/rocx-layout/tests/fixtures/column-chart.md).
+Reserve the declared extent, use a deterministic signed zero axis and
+pin labels to the supplied face. Paint gridlines under the bars and
+axes/labels above them, clipped to the declared box. Keep label glyphs
+and plot bounds separate from body text, selection and caret offsets.
+Preserve the original chart and relationship when exporting neighboring
+edits. Writer observations do not establish desktop Word fidelity.
+
 ## Delivery order and exit tests
 
 1. **Qualify the text stack.** Compare a composed Rust shaper + Unicode break

@@ -377,6 +377,16 @@ impl PagePainter {
             .unwrap();
             fraction_ink.push_str("</g>\n");
         }
+        let mut chart_ink = String::new();
+        for chart in snapshot.page_charts(page).ok_or_else(|| invalid.clone())? {
+            paint_chart(
+                &mut chart_ink,
+                chart,
+                spec,
+                page,
+                |ink, x, baseline, glyphs| write_glyphs(ink, (x, baseline), glyphs, &[]),
+            )?;
+        }
         // Match the reference painter: decoration goes over the body glyphs.
         for span in snapshot
             .page_underlines(page)
@@ -434,6 +444,7 @@ impl PagePainter {
         svg.push_str(&list_ink);
         svg.push_str(&table_ink);
         svg.push_str(&fraction_ink);
+        svg.push_str(&chart_ink);
         svg.push_str(&image_ink);
         for ellipse in snapshot
             .page_ellipses(page)
@@ -464,6 +475,91 @@ impl PagePainter {
         svg.push_str("</svg>\n");
         Ok(svg)
     }
+}
+
+fn paint_chart(
+    ink: &mut String,
+    chart: &rocx_layout::ChartPlacement,
+    spec: rocx_layout::PageSpec,
+    page: usize,
+    mut glyphs: impl FnMut(&mut String, i32, i32, &[rocx_layout::Glyph]) -> Result<(), RenderError>,
+) -> Result<(), RenderError> {
+    let invalid = RenderError::InvalidPageGeometry { page };
+    let (x, top, width, height) = (chart.x, chart.top, chart.width, chart.height);
+    let p = chart.plot;
+    if width <= 0
+        || height <= 0
+        || x < 0
+        || top < 0
+        || x.checked_add(width).is_none_or(|end| end > spec.width)
+        || top.checked_add(height).is_none_or(|end| end > spec.height)
+        || p.left < 0
+        || p.top < 0
+        || p.right > width
+        || p.bottom > height
+        || p.left >= p.right
+        || p.top >= p.bottom
+        || !(p.top..=p.bottom).contains(&chart.zero_y)
+    {
+        return Err(invalid);
+    }
+    let index = chart.body_index;
+    writeln!(
+        ink,
+        r#"<g data-chart="{index}" transform="translate({x} {top})">"#
+    )
+    .unwrap();
+    writeln!(
+        ink,
+        r#"<clipPath id="chart-{index}-clip"><rect width="{width}" height="{height}"/></clipPath>"#
+    )
+    .unwrap();
+    writeln!(
+        ink,
+        r#"<g clip-path="url(#chart-{index}-clip)" fill="black">"#
+    )
+    .unwrap();
+    for tick in &chart.ticks {
+        if !(p.top..=p.bottom).contains(&tick.y) {
+            return Err(invalid);
+        }
+        if tick.value_hundredths != 0 {
+            writeln!(
+                ink,
+                r##"<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="#e0e0e0" stroke-width="32"/>"##,
+                p.left, tick.y, p.right, tick.y
+            )
+            .unwrap();
+        }
+    }
+    for column in &chart.columns {
+        if let Some(r) = column.bar {
+            if r.left < p.left
+                || r.right > p.right
+                || r.top < p.top
+                || r.bottom > p.bottom
+                || r.left >= r.right
+                || r.top >= r.bottom
+            {
+                return Err(invalid);
+            }
+            writeln!(ink, r##"<rect data-column-value-hundredths="{}" x="{}" y="{}" width="{}" height="{}" fill="#4f81bd"/>"##,
+                column.value_hundredths, r.left, r.top, r.right - r.left, r.bottom - r.top).unwrap();
+        }
+    }
+    let zero = chart.zero_y;
+    writeln!(ink, r#"<path data-chart-axes="" d="M{} {}V{}M{} {zero}H{}" fill="none" stroke="black" stroke-width="48"/>"#,
+        p.left, p.top, p.bottom, p.left, p.right).unwrap();
+    for label in chart
+        .ticks
+        .iter()
+        .map(|tick| &tick.label)
+        .chain(chart.columns.iter().map(|column| &column.label))
+    {
+        glyphs(ink, label.x, label.baseline, &label.glyphs)?;
+    }
+    ink.push_str("</g>\n</g>\n");
+    Ok(())
 }
 
 fn story_lines(story: &StoryGeometry) -> impl Iterator<Item = Option<(&Row, &Line)>> {

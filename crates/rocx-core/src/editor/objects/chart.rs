@@ -110,6 +110,63 @@ fn series(root: &Node) -> Result<(Vec<String>, Vec<f64>)> {
     }
     Ok((labels, values))
 }
+
+#[cfg(feature = "layout-bridge")]
+pub(in crate::editor) fn layout_series(
+    doc: &ImportedDocument,
+    id: &str,
+) -> Result<(String, Vec<(String, i32)>)> {
+    let (part, root) = load(&doc.package, &doc.main, id)?;
+    let (categories, values) = series(&root)?;
+    let rejected = || {
+        unsupported(
+            "layout requires one plain clustered column series with short literal labels and values in hundredths",
+        )
+    };
+    if !(1..=8).contains(&categories.len())
+        || categories.iter().any(|label| {
+            !(1..=16).contains(&label.len())
+                || label.trim() != label
+                || !label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b' ' || b == b'-')
+        })
+        || values
+            .iter()
+            .any(|&v| !(-1000.0..=1000.0).contains(&v) || (100.0 * v).round() / 100.0 != v)
+        || values.iter().all(|&v| v == 0.)
+    {
+        return Err(rejected());
+    }
+    let axis = |name| {
+        path(&root, &["chart", "plotArea", name, "axId"])?
+            .get("val")
+            .and_then(|s| s.parse::<u32>().ok())
+            .ok_or_else(rejected)
+    };
+    let (category_axis, value_axis) = (axis("catAx")?, axis("valAx")?);
+    let model = ColumnChartProperties {
+        width: 0.,
+        height: 0.,
+        categories,
+        values,
+    };
+    if category_axis == value_axis
+        || !same_chart_tree(
+            &root,
+            &crate::ooxml::chart_space_with_axes(&model, category_axis, value_axis),
+        )
+    {
+        return Err(rejected());
+    }
+    let series = model
+        .categories
+        .into_iter()
+        .zip(model.values.into_iter().map(|v| (100.0 * v).round() as i32))
+        .collect();
+    Ok((part, series))
+}
+
 impl ImportedDocument {
     /// Read explicit category/value pairs from one direct body chart occurrence.
     pub fn chart_series(&self, anchor: &InlineAnchor) -> Result<(Vec<String>, Vec<f64>)> {

@@ -63,6 +63,14 @@ fn axis(kind: &str, id: u32, side: &str, crosses: u32) -> Node {
 }
 
 pub(crate) fn chart_space(chart: &ColumnChartProperties) -> Node {
+    chart_space_with_axes(chart, CATEGORY_AXIS, VALUE_AXIS)
+}
+
+pub(crate) fn chart_space_with_axes(
+    chart: &ColumnChartProperties,
+    category_axis: u32,
+    value_axis: u32,
+) -> Node {
     let count = chart.categories.len();
     let mut labels = c("strLit").with(val("ptCount", count));
     let mut values = c("numLit")
@@ -83,10 +91,10 @@ pub(crate) fn chart_space(chart: &ColumnChartProperties) -> Node {
                 .with(val("barDir", "col"))
                 .with(val("grouping", "clustered"))
                 .with(series)
-                .with(val("axId", CATEGORY_AXIS))
-                .with(val("axId", VALUE_AXIS)),
+                .with(val("axId", category_axis))
+                .with(val("axId", value_axis)),
         )
-        .with(axis("catAx", CATEGORY_AXIS, "b", VALUE_AXIS))
-        .with(axis("valAx", VALUE_AXIS, "l", CATEGORY_AXIS).with(val("crossBetween", "between")));
+        .with(axis("catAx", category_axis, "b", value_axis))
+        .with(axis("valAx", value_axis, "l", category_axis).with(val("crossBetween", "between")));
     c("chartSpace").with(c("chart").with(plot))
 }

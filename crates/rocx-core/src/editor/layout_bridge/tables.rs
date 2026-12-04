@@ -80,6 +80,7 @@ pub struct ResolvedSectionedFlow {
     pub tables: Vec<ResolvedFixedGridTable>,
     pub images: Vec<inline_images::ResolvedBodyImage>,
     pub ellipses: Vec<inline_images::ResolvedBodyEllipse>,
+    pub charts: Vec<inline_images::ResolvedBodyChart>,
     /// Guarded standalone stacked fractions, in physical body order.
     pub fractions: Vec<super::ResolvedBodyFraction>,
     pub footnotes: Vec<super::ResolvedFootnote>,
@@ -211,7 +212,11 @@ pub fn resolve_sectioned_table_flow(
     let hyperlinks = hyperlinks::resolve(doc, body, &bookmarks)?;
     let footnotes = super::footnotes::resolve(doc, body)?;
     let stored_inlines = super::stored_fields::collect(body);
-    let (images, ellipses) = inline_images::resolve(doc, images)?;
+    let inline_images::ResolvedDrawings {
+        images,
+        ellipses,
+        charts,
+    } = inline_images::resolve(doc, images)?;
     let tables = tables
         .into_iter()
         .map(|table| table.resolve(&mut resolver))
@@ -226,6 +231,7 @@ pub fn resolve_sectioned_table_flow(
         tables,
         images,
         ellipses,
+        charts,
         fractions,
         footnotes,
         page_borders,

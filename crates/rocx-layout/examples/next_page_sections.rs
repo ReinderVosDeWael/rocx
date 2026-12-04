@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "|--spacing-edit|--auto-spacing|--auto-spacing-edit|--inherited-spacing-edit|--variant-link-reflow",
         "|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
         "|--bookmark-link-edit|--cross-bookmark-edit|--comment-range-edit|--cross-comment-edit|--underline-edit|--tab-edit|--default-tab-edit|--field-edit|--revision-edit",
-        "|--control-edit|--inline-break-edit|--justify-edit|--locked-ref-edit|--fraction-edit|--keep-oversized]"
+        "|--control-edit|--inline-break-edit|--justify-edit|--locked-ref-edit|--fraction-edit|--chart-edit|--keep-oversized]"
     );
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
@@ -107,6 +107,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 || mode == "--image-edit"
                 || mode == "--locked-ref-edit"
                 || mode == "--fraction-edit"
+                || mode == "--chart-edit"
                 || mode == "--default-tab-edit"
                 || mode == "--spacing-edit"
                 || mode == "--bookmark-link-edit"
@@ -201,6 +202,7 @@ fn write_output(
                     "images": geometry.page_images(page),
                     "ellipses": geometry.page_ellipses(page),
                     "fractions": geometry.page_fractions(page),
+                    "charts": geometry.page_charts(page),
                     "underlines": geometry.page_underlines(page),
                     "footnote": geometry.page_footnote(page),
                     "footnotes": geometry.page_footnotes(page),

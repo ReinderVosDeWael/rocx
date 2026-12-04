@@ -181,6 +181,7 @@ def check(args, target):
         check_picture_links(session, target)
         check_inline_ellipses(target)
         check_math_fraction(session, target)
+        check_column_charts(session, target)
         check_minimum_line_spacing(session, target)
         check_auto_line_spacing(target)
         check_inherited_spacing(target)
@@ -1577,6 +1578,37 @@ def check_picture_links(session, target):
         assert before.read(image["part_name"]) == g.image_bytes(image["part_name"])
     for name in ("mixed", "non-http"):
         check_sectioned_rejection(session, target, path.with_name(f"physical-hyperlink-picture-{name}.docx"))
+
+
+def check_column_charts(session, target):
+    from docx import Document
+
+    folder = TESTS / "fixtures"
+    for kind in ("positive", "negative", "fractional", "wider", "zero"):
+        path = folder / f"physical-column-chart-{kind}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        g = opened.geometry
+        oracle = json.loads(native_output(target, "next_page_sections", path))
+        assert [json.loads(g.page_charts_json(i)) for i in range(g.page_count)] == [
+            page["charts"] for page in oracle
+        ]
+        assert g.page_charts_json(g.page_count) is None
+        chart, = oracle[0]["charts"]
+        if kind == "zero":
+            assert "bar" not in chart["columns"][1]
+        bar = chart["columns"][0]["bar"]
+        assert g.hit_test(0, chart["x"] + bar["left"], chart["top"] + bar["top"]) is None
+        caret = g.caret_box(2, 2, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--chart-edit")
+        assert Document(BytesIO(edited)).paragraphs[2].text == "Af!ter"
+        with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(edited)) as b:
+            assert a.namelist() == b.namelist()
+            assert [name for name in a.namelist() if a.read(name) != b.read(name)] == ["word/document.xml"]
+            assert a.read(chart["part_name"]) == b.read(chart["part_name"])
+    for kind in ("precision", "axis-mismatch", "tiny"):
+        check_sectioned_rejection(session, target, folder / f"physical-column-chart-{kind}.docx")
 
 
 def check_math_fraction(session, target):

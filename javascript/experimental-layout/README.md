@@ -296,6 +296,12 @@ a relative rule. It returns `[]` on a page without fractions and
 `undefined` for a missing page. Fractions expose no body hit or caret.
 Rust uses `page_fractions`; Python uses `page_fractions_json`.
 
+`geometry.pageCharts(index)` reports the guarded column chart box, plot,
+zero line, ticks and positioned labels; nested geometry is box-relative
+in 1/64 pt. Bars are absent for zero values. It returns `[]` for an
+empty page and `undefined` for a missing page. Rust uses `page_charts`
+and Python uses `page_charts_json`. The boxes are not body hits.
+
 `geometry.pageTableRows(index)` reads fixed-grid table row geometry.
 Each cell contains page-local row coordinates and its own line geometry;
 table-only sheets have an empty body row buffer. Existing pages without

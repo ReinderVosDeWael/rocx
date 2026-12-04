@@ -21,6 +21,8 @@ use crate::{
 };
 
 const PICTURE: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const CHART: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+const CHART_REF: &str = "{http://schemas.openxmlformats.org/drawingml/2006/chart}chart";
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION: u32 = 4096;
 // Bound validation work even for distinct, highly compressed media parts.
@@ -76,6 +78,24 @@ pub struct ResolvedBodyEllipse {
     pub rgb: [u8; 3],
 }
 
+/// A direct workbook-free column chart with a validated own-part relationship.
+#[derive(Debug)]
+pub struct ResolvedBodyChart {
+    pub body_index: usize,
+    pub width: i32,
+    pub height: i32,
+    pub part_name: String,
+    /// Ordered category labels and signed values in hundredths.
+    pub series: Vec<(String, i32)>,
+}
+
+#[derive(Default)]
+pub(super) struct ResolvedDrawings {
+    pub(super) images: Vec<ResolvedBodyImage>,
+    pub(super) ellipses: Vec<ResolvedBodyEllipse>,
+    pub(super) charts: Vec<ResolvedBodyChart>,
+}
+
 enum DrawingSource<'a> {
     Picture {
         id: &'a str,
@@ -84,6 +104,7 @@ enum DrawingSource<'a> {
         rotation: Option<i32>,
     },
     Ellipse(ellipse::MeasuredEllipse),
+    Chart(&'a str),
 }
 
 pub(super) struct GuardedDrawing<'a> {
@@ -245,6 +266,25 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
             source: DrawingSource::Ellipse(ellipse::measure(data, (width_emu, height_emu))?),
         });
     }
+    if data.get("uri") == Some(CHART) {
+        if hyperlink.is_some() {
+            return Err("linked inline charts are unsupported".into());
+        }
+        let [chart] = exact(data)?;
+        leaf(chart, CHART_REF, &["r:id"])?;
+        let id = chart
+            .get("r:id")
+            .filter(|id| !id.is_empty())
+            .ok_or("inline chart requires an internal relationship")?;
+        return Ok(GuardedDrawing {
+            body_index,
+            width_emu,
+            height_emu,
+            doc_properties,
+            hyperlink,
+            source: DrawingSource::Chart(id),
+        });
+    }
     if data.get("uri") != Some(PICTURE) {
         return Err("expected DrawingML picture data".into());
     }
@@ -389,6 +429,15 @@ impl GuardedDrawing<'_> {
                 None,
                 "raw and typed inline ellipse projections differ",
             ),
+            DrawingSource::Chart(id) => (
+                "chart",
+                Some(*id),
+                None,
+                None,
+                [None, None],
+                None,
+                "raw and typed inline chart projections differ",
+            ),
         };
         let mismatch = || diagnostic.to_owned();
         let Some(BodyBlock::Paragraph(paragraph)) = doc.body().get(self.body_index) else {
@@ -504,9 +553,9 @@ type Asset = (Arc<str>, ImageFormat, Arc<[u8]>, Option<Arc<[u8]>>);
 pub(super) fn resolve(
     doc: &ImportedDocument,
     images: Vec<GuardedDrawing<'_>>,
-) -> Result<(Vec<ResolvedBodyImage>, Vec<ResolvedBodyEllipse>)> {
+) -> Result<ResolvedDrawings> {
     if images.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(ResolvedDrawings::default());
     }
     let ids: BTreeSet<_> = doc
         .package
@@ -519,6 +568,7 @@ pub(super) fn resolve(
     let mut gif_pixels_left = gif::MAX_GIF_PIXELS;
     let mut tiff_paint_bytes_left = MAX_IMAGE_BYTES;
     let mut ellipses = Vec::new();
+    let mut charts = Vec::new();
     let images = images
         .into_iter()
         .map(|image| {
@@ -527,13 +577,26 @@ pub(super) fn resolve(
                     .at(format!("body block {}", image.body_index))
             };
             image.verify_typed(doc).map_err(error)?;
-            let DrawingSource::Picture { id, crop, flips: [flip_horizontal, flip_vertical], rotation } = image.source else {
-                let DrawingSource::Ellipse(measured) = image.source else { unreachable!() };
-                let [_, r, g, b] = measured.rgb.to_be_bytes();
-                ellipses.push(ResolvedBodyEllipse {
-                    body_index: image.body_index, width: measured.width, height: measured.height, rgb: [r, g, b],
-                });
-                return Ok(None);
+            let (id, crop, [flip_horizontal, flip_vertical], rotation) = match image.source {
+                DrawingSource::Picture { id, crop, flips, rotation } => (id, crop, flips, rotation),
+                DrawingSource::Ellipse(measured) => {
+                    let [_, r, g, b] = measured.rgb.to_be_bytes();
+                    ellipses.push(ResolvedBodyEllipse {
+                        body_index: image.body_index, width: measured.width, height: measured.height, rgb: [r, g, b],
+                    });
+                    return Ok(None);
+                }
+                DrawingSource::Chart(id) => {
+                    if charts.len() == 32 {
+                        return Err(error("too many inline charts".into()).into());
+                    }
+                    let width = layout_extent(image.width_emu, "chart").map_err(error)?;
+                    let height = layout_extent(image.height_emu, "chart").map_err(error)?;
+                    let (part_name, series) = crate::editor::objects::chart::layout_series(doc, id)
+                        .map_err(|e| error(e.to_string()))?;
+                    charts.push(ResolvedBodyChart { body_index: image.body_index, width, height, part_name, series });
+                    return Ok(None);
+                }
             };
             let width = layout_extent(image.width_emu, "image").map_err(error)?;
             let height = layout_extent(image.height_emu, "image").map_err(error)?;
@@ -596,7 +659,11 @@ pub(super) fn resolve(
             }))
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok((images.into_iter().flatten().collect(), ellipses))
+    Ok(ResolvedDrawings {
+        images: images.into_iter().flatten().collect(),
+        ellipses,
+        charts,
+    })
 }
 
 #[cfg(test)]
@@ -631,7 +698,9 @@ mod tests {
         let imported = ImportedDocument::open(&bytes).unwrap();
         let main = imported.package.word(&imported.main).unwrap();
         let picture = main.child("w:body").unwrap().child("w:p").unwrap();
-        let (images, _) = resolve(&imported, vec![verify_shape(picture, 0).unwrap()]).unwrap();
+        let images = resolve(&imported, vec![verify_shape(picture, 0).unwrap()])
+            .unwrap()
+            .images;
         let [image] = images.as_slice() else {
             panic!("expected one authored GIF");
         };

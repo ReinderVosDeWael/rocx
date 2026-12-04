@@ -24,11 +24,16 @@ down; the wider case spreads categories without changing bar heights or
 body advance. These are Writer observations, not prescribed axis
 scaling, theme colors, or a desktop Word match.
 
-The editor reads the literal data through the selected chart relationship.
-The layout opener still rejects all three drawings. A guarded plot must
-preserve the declared extent, shape its labels with a pinned font, and
-qualify the plot rectangle, ticks, baseline, clipping and paint order
-without exposing chart labels as body hits or editing offsets.
+The sized section opener uses the exact declared extent. It lays out
+one unadorned clustered series with 1–8 short ASCII category labels
+and signed values in hundredths from −1000 to 1000. It shapes the
+labels with the session face at 9 pt, chooses bounded ticks in
+hundredths on a 1/2/5 ladder and plots positive and negative values on opposite
+sides of zero. The `fractional` control uses `3.25`; the `zero`
+control has a label but no bar. A clipped, read-only chart layer
+does not create body hits or editing offsets. Oversized/tiny plot
+constraints, mismatched axis IDs, and values finer than hundredths
+fail closed. Workbooks and custom chart formatting remain unsupported.
 
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_column_chart.py

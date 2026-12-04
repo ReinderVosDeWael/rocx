@@ -110,6 +110,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "tableRows": snapshot.page_table_rows(index),
                     "ellipses": snapshot.page_ellipses(index),
                     "fractions": snapshot.page_fractions(index),
+                    "charts": snapshot.page_charts(index),
                     "links": snapshot.page_links(index),
                     "parityBlank": snapshot.is_parity_blank(index),
                     "paint": paint,

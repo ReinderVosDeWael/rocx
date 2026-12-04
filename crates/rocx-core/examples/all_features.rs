@@ -23,6 +23,7 @@
 //! The shape gallery also requests italic text and a Latin typeface explicitly.
 //! Standalone inline and floating text boxes use a direct DrawingML text shape.
 //! Includes one labeled workbook-free inline column chart.
+//! Standalone column chart layout is qualified separately from the catalog.
 //! Includes a labeled stacked Office Math fraction between text runs.
 //! The template-edit sample uses an unsigned template and labels the signature policy.
 //! The template-edit sample also updates string and boolean custom document properties.

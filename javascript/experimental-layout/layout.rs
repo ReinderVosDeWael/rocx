@@ -713,6 +713,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&fractions)
     }
 
+    /// Copy standalone chart placements for a zero-based page.
+    #[wasm_bindgen(js_name = pageCharts, unchecked_return_type = "readonly ExperimentalLayoutChartPlacement[] | undefined")]
+    pub fn page_charts(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(charts) = self.snapshot.page_charts(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&charts)
+    }
+
     /// Copy a supported internal PNG part by name, or return undefined if absent.
     #[wasm_bindgen(js_name = imagePng, unchecked_return_type = "Uint8Array<ArrayBuffer> | undefined")]
     pub fn image_png(&self, part_name: &str) -> JsValue {

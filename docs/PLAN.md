@@ -1406,9 +1406,14 @@ settings stay guarded; this does not establish Word fidelity.
 The [standalone column chart controls](../crates/rocx-layout/tests/fixtures/column-chart.md)
 exercise literal positive and signed values and a wider plot. Writer's
 PDF and raster show the zero-axis shift and stable neighboring text,
-while native readback resolves the literal chart but layout rejects it.
-Keep admission closed until deterministic plot/axis geometry, label
-placement, clipping and paint order are qualified.
+while native readback resolves the literal chart. The guarded
+implementation uses explicit deterministic plot/axis rules, pinned
+labels and separate paint, with signed, fractional and zero controls.
+Native, installed Python, 109 native/Wasm cases, TypeScript, Clippy and
+62 demo checks passed. Firefox matched 216 SVGs and decoded rasters and
+180 diagnostics across 90 fixtures. Chart parts and adjacent preview
+bytes were preserved. Labeled shapes, formatted and floating text
+boxes, and Word fidelity remain open.
 
 ## Active interface milestone: local MCP server (#52)
 

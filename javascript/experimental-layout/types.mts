@@ -7,6 +7,7 @@ import init, {
   type ExperimentalLayoutImagePaint,
   type ExperimentalLayoutEllipsePlacement,
   type ExperimentalLayoutFractionPlacement,
+  type ExperimentalLayoutChartPlacement,
   type ExperimentalLayoutLinkRegion,
   type ExperimentalLayoutBookmarkLink,
   type ExperimentalLayoutBookmarkRange,
@@ -229,6 +230,7 @@ snapshot.pageLinks(0);
 const images: readonly ExperimentalLayoutImagePlacement[] | undefined = physical.pageImages(0);
 const ellipses: readonly ExperimentalLayoutEllipsePlacement[] | undefined = physical.pageEllipses(0);
 const fractions: readonly ExperimentalLayoutFractionPlacement[] | undefined = physical.pageFractions(0);
+const charts: readonly ExperimentalLayoutChartPlacement[] | undefined = physical.pageCharts(0);
 void ellipses;
 const image = images?.[0];
 if (image) {

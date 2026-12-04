@@ -295,6 +295,27 @@ async function witness(name, geometry, page, metrics, svg) {
     const back = count(color(32, 48, 96)) > 0;
     const front = count(color(136, 68, 34)) > 0;
     equal([back, front], [page === 0, page === 5], "section border colors/visibility");
+  } else if (name.startsWith("column-chart-") && geometry.pageCharts(page).length) {
+    const [chart] = geometry.pageCharts(page);
+    const barInk = color(79, 129, 189);
+    equal(chart.columns.map(c => c.label.text), ["East", "West", "North"], "category order");
+    const values = { positive: 300, negative: -300, fractional: 325, wider: 300, zero: 0 };
+    equal(chart.columns[1].value_hundredths, values[name.slice("column-chart-".length)], "signed saved value");
+    for (const { bar } of chart.columns) {
+      if (!bar) continue;
+      const centerX = chart.x + Math.floor((bar.left + bar.right) / 2);
+      const centerY = chart.top + Math.floor((bar.top + bar.bottom) / 2);
+      check(barInk(...sample(pt(centerX), pt(centerY))), "missing decoded bar fill");
+      equal(geometry.hitTest(page, centerX, centerY), undefined, "chart bar is not a body hit");
+    }
+    const box = [pt(chart.x), pt(chart.top), pt(chart.x + chart.width), pt(chart.top + chart.height)];
+    equal(count(barInk), count(barInk, box), "chart ink stays inside the declared box");
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const ink = doc.querySelector("g[data-chart] > g[clip-path]");
+    check(ink && ink.querySelector("path[data-chart-axes] + use"), "axes and shaped label paint");
+    equal(ink.querySelectorAll("rect[data-column-value-hundredths]").length,
+      name === "column-chart-zero" ? 2 : 3, "one bar per nonzero chart value");
+    return name;
   } else if (/^math-fraction-(stacked|spill)$/.test(name) && geometry.pageFractions(page).length) {
     const [fraction] = geometry.pageFractions(page);
     equal(page, name.endsWith("-spill") ? 1 : 0, "atomic fraction page");
@@ -506,6 +527,7 @@ window.rendererQualification = (async () => {
             equal(geometry.pageTableRows(page), expected.tableRows, "table fragment and cell geometry");
             equal(geometry.pageEllipses(page), expected.ellipses, "ellipse geometry");
             equal(geometry.pageFractions(page), expected.fractions, "fraction geometry");
+            equal(geometry.pageCharts(page), expected.charts, "chart geometry");
             equal(geometry.pageLinks(page), expected.links, "page link metadata");
             equal(geometry.isParityBlank(page), expected.parityBlank, "parity");
             const svg = engine.paintPageSvg(geometry, page);
@@ -653,6 +675,7 @@ window.rendererQualification = (async () => {
     "inline-rotation-zero", "inline-rotation-quarter", "inline-rotation-half", "inline-rotation-three-quarter",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "math-fraction-stacked", "math-fraction-spill", "math-fraction-literal",
+    "column-chart-positive", "column-chart-negative", "column-chart-fractional", "column-chart-wider", "column-chart-zero",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",

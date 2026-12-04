@@ -453,6 +453,7 @@ fn main() {
     let writer_inherited_fonts = writer_inherited_fonts(font.clone(), font_size);
     let ellipses = ellipse_fixture(font.clone(), font_size);
     let fraction = fraction_fixture(font.clone(), font_size);
+    let charts = column_chart_fixture(font.clone(), font_size);
     let direct_fonts = direct_font_fixture(font.clone(), font_size, false);
     let inherited_fonts = direct_font_fixture(font.clone(), font_size, true);
     let sectioned_fonts = sectioned_font_fixture(font.clone(), font_size);
@@ -645,6 +646,7 @@ fn main() {
             "writerInheritedFonts": writer_inherited_fonts,
             "ellipses": ellipses,
             "fraction": fraction,
+            "charts": charts,
             "directFonts": direct_fonts,
             "inheritedFonts": inherited_fonts,
             "sectionedFonts": sectioned_fonts,
@@ -1296,6 +1298,34 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "export": edit(doc)
         })).collect::<Vec<_>>(), "linkedPictureErrors": linked_picture_errors,
     })
+}
+
+fn column_chart_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! specimen {
+        ($case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-column-chart-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let cases = [specimen!("positive"), specimen!("negative"), specimen!("fractional"), specimen!("wider"), specimen!("zero")].map(|bytes| {
+        let source = session.open_sized_section_pages(bytes).unwrap();
+        let g = source.geometry();
+        let pages: Vec<_> = (0..g.rows.len()).map(|i| g.page_charts(i).unwrap()).collect();
+        let caret = g.caret_box(TextPoint { paragraph: 2, offset: 2 }, Affinity::Downstream).unwrap();
+        json!({"pages": pages, "export": source.preview_insert(caret.page, caret.x, caret.top, "!").unwrap()})
+    });
+    let rejected = [
+        specimen!("precision"),
+        specimen!("axis-mismatch"),
+        specimen!("tiny"),
+    ]
+    .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    json!({"cases": cases, "rejected": rejected})
 }
 
 fn fraction_fixture(font: Vec<u8>, font_size: i32) -> Value {

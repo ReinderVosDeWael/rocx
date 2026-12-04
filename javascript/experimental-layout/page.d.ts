@@ -349,8 +349,8 @@ export interface ExperimentalLayoutEllipsePlacement {
   readonly height: number;
 }
 
-/** Offsets are box-relative in 1/64 pt; clusters are operand-local. */
-export interface ExperimentalLayoutFractionOperand {
+/** Offsets are box-relative in 1/64 pt; clusters are local to this text. */
+export interface ExperimentalLayoutObjectLabel {
   readonly text: string;
   readonly x: number;
   readonly baseline: number;
@@ -358,6 +358,37 @@ export interface ExperimentalLayoutFractionOperand {
     readonly cluster: number;
     readonly font_slot: 0;
   })[];
+}
+
+export type ExperimentalLayoutFractionOperand = ExperimentalLayoutObjectLabel;
+
+export interface ExperimentalLayoutChartRect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** A page-local chart box with relative chart paint data, in 1/64 pt. */
+export interface ExperimentalLayoutChartPlacement {
+  readonly body_index: number;
+  readonly part_name: string;
+  readonly x: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly plot: ExperimentalLayoutChartRect;
+  readonly zero_y: number;
+  readonly ticks: readonly {
+    readonly value_hundredths: number;
+    readonly y: number;
+    readonly label: ExperimentalLayoutObjectLabel;
+  }[];
+  readonly columns: readonly {
+    readonly value_hundredths: number;
+    readonly bar?: ExperimentalLayoutChartRect;
+    readonly label: ExperimentalLayoutObjectLabel;
+  }[];
 }
 
 /** A page-local atomic fraction with a box-relative full-width rule, in 1/64 pt. */

@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rocx::editor::layout_bridge::ImageFormat;
 use serde::Serialize;
 
+use crate::ChartPlacement;
 use crate::math_fractions::{FractionInk, FractionPlacement};
 use crate::{PhysicalSnapshot, SectionPages};
 
@@ -29,6 +30,7 @@ pub(crate) enum DrawingPaint {
         rgb: [u8; 3],
     },
     Fraction(FractionInk),
+    Chart(ChartPlacement),
 }
 
 pub(crate) type PreparedImages<'a> = BTreeMap<usize, &'a ImageInput>;
@@ -146,6 +148,7 @@ pub(crate) struct PageImages {
     pages: Vec<Vec<ImagePlacement>>,
     ellipses: Vec<Vec<EllipsePlacement>>,
     fractions: Vec<Vec<FractionPlacement>>,
+    charts: Vec<Vec<ChartPlacement>>,
     assets: BTreeMap<Arc<str>, Media>,
 }
 
@@ -161,6 +164,7 @@ impl PageImages {
         let mut pictures = Vec::new();
         let mut ellipses = Vec::new();
         let mut fractions = Vec::new();
+        let mut charts = Vec::new();
         for &PlacedImage { body_index, x, top } in positioned {
             let ImageInput {
                 width,
@@ -226,11 +230,18 @@ impl PageImages {
                     rule_top: ink.rule_top,
                     rule_thickness: ink.rule_thickness,
                 }),
+                DrawingPaint::Chart(chart) => {
+                    let mut placed = chart.clone();
+                    placed.x = x;
+                    placed.top = top;
+                    charts.push(placed);
+                }
             }
         }
         self.pages.push(pictures);
         self.ellipses.push(ellipses);
         self.fractions.push(fractions);
+        self.charts.push(charts);
     }
 }
 
@@ -251,6 +262,12 @@ impl PhysicalSnapshot {
     pub fn page_fractions(&self, index: usize) -> Option<&[FractionPlacement]> {
         self.rows.get(index)?;
         Some(self.images.fractions.get(index).map_or(&[], Vec::as_slice))
+    }
+
+    /// Standalone charts on this sheet, separate from body hits.
+    pub fn page_charts(&self, index: usize) -> Option<&[ChartPlacement]> {
+        self.rows.get(index)?;
+        Some(self.images.charts.get(index).map_or(&[], Vec::as_slice))
     }
 
     /// Borrow the original bytes of a supported image behind a reported part name.

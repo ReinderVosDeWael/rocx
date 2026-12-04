@@ -2526,6 +2526,39 @@ test("first/even story links retain owner URLs after a body edit moves the next 
   }
 });
 
+test("standalone chart plots, non-body hits and neighboring previews match native", async () => {
+  const input = kind => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-column-chart-${kind}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, kind] of ["positive", "negative", "fractional", "wider", "zero"].entries()) {
+      const opened = session.openSizedSectionPages(await input(kind));
+      const g = opened.geometry();
+      try {
+        const native = fixture.charts.cases[i];
+        assert.equal(g.pageCount, native.pages.length);
+        assert.deepEqual(native.pages.map((_, i) => g.pageCharts(i)), native.pages);
+        assert.equal(g.pageCharts(g.pageCount), undefined);
+        const [chart] = g.pageCharts(0);
+        if (kind === "zero") assert.equal(chart.columns[1].bar, undefined);
+        const { left, top } = chart.columns[0].bar;
+        assert.equal(g.hitTest(0, chart.x + left, chart.top + top), undefined);
+        const caret = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        g.free();
+        opened.free();
+      }
+    }
+    for (const [i, kind] of ["precision", "axis-mismatch", "tiny"].entries()) {
+      const bytes = await input(kind);
+      assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.charts.rejected[i] });
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("stacked fraction geometry, non-body hits and neighboring preview match native", async () => {
   const input = kind => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-math-fraction-${kind}.docx`, import.meta.url));

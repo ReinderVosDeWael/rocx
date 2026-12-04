@@ -413,6 +413,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                         .any(|section| section.start != SectionStart::Next)
                     || !resolved.images.is_empty()
                     || !resolved.ellipses.is_empty()
+                    || !resolved.charts.is_empty()
                     || !resolved.fractions.is_empty()
                     || !resolved.tables.is_empty()
                     || !resolved.footnotes.is_empty()
@@ -449,6 +450,13 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 let body_index = fraction.body_index;
                 drawings.push(
                     crate::math_fractions::prepare(fraction, font)
+                        .map_err(|error| format!("body block {body_index}: {error}"))?,
+                );
+            }
+            for chart in resolved.charts {
+                let body_index = chart.body_index;
+                drawings.push(
+                    crate::column_charts::prepare(chart, font)
                         .map_err(|error| format!("body block {body_index}: {error}"))?,
                 );
             }

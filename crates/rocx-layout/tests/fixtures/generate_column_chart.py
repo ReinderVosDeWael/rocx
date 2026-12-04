@@ -24,11 +24,12 @@ R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 WP = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
 PART = "word/data/quarterly.xml"
 LABELS = ("East", "West", "North")
-MODES = ("positive", "negative", "wider")
+MODES = ("positive", "negative", "wider", "fractional", "zero", "precision", "tiny", "axis-mismatch")
 
 
 def values(mode):
-    return ("4", "-3" if mode == "negative" else "3", "8")
+    west = {"negative": "-3", "fractional": "3.25", "zero": "0", "precision": "3.125"}.get(mode, "3")
+    return ("4", west, "8")
 
 
 def chart_xml(mode):
@@ -45,13 +46,14 @@ def chart_xml(mode):
 <c:catAx><c:axId val="17"/><c:scaling><c:orientation val="minMax"/></c:scaling>
 <c:axPos val="b"/><c:crossAx val="29"/><c:crosses val="autoZero"/></c:catAx>
 <c:valAx><c:axId val="29"/><c:scaling><c:orientation val="minMax"/></c:scaling>
-<c:axPos val="l"/><c:crossAx val="17"/><c:crosses val="autoZero"/>
+<c:axPos val="l"/><c:crossAx val="{'18' if mode == 'axis-mismatch' else '17'}"/><c:crosses val="autoZero"/>
 <c:crossBetween val="between"/></c:valAx>
 </c:plotArea></c:chart></c:chartSpace>""".encode("utf-8")
 
 
 def extent(mode):
-    return (240 if mode == "wider" else 180) * 12700, 96 * 12700
+    width = {"wider": 240, "tiny": 12}.get(mode, 180)
+    return width * 12700, 96 * 12700
 
 
 def generate(mode):

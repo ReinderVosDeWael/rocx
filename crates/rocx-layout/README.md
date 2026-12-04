@@ -558,6 +558,15 @@ face shapes the two numerical operands. The box, operand glyphs, and
 rule are read-only paint geometry in 1/64 pt; there are no body hits or
 caret stops inside the box. Linear, mixed, and styled math stay guarded.
 
+The same opener reports a guarded workbook-free column chart through
+`page_charts` (Rust), `page_charts_json` (Python), or `pageCharts`
+(JavaScript). The chart reserves its declared extent without creating
+body hits. Plot bounds, the zero line, bars and label positions use
+box-relative coordinates in 1/64 pt. Labels use the supplied static
+TrueType face; values are signed hundredths. Zero values retain a label
+but no bar. Custom chart styling, mixed drawings and external data stay
+outside this profile.
+
 Direct single underlines on eligible sectioned body runs use the pinned
 font and run size. Each visible line fragment reports a separate paint
 rectangle with a half-open source scalar range. An absent RGB override
