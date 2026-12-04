@@ -1090,6 +1090,7 @@ fn project_table(
                         numbering,
                         size: size.ok_or_else(|| context("missing resolved cell size".into()))?,
                         face_spans: Vec::new(),
+                        style: FlowStyle::default(),
                         has_other_run_sizes: metrics
                             .run_sizes
                             .iter()
@@ -1147,11 +1148,14 @@ pub(crate) fn project_weighted_table(
                             face_spans.push(crate::FaceSpan { end, slot: 0 });
                         }
                     }
+                    let mut style = FlowStyle::default();
+                    apply_resolved_spacing(&mut style, cell.spacing)?;
                     Ok(CellInput {
                         text: cell.text,
                         numbering: None,
                         size: ParagraphSize::uniform(12 * 64),
                         face_spans,
+                        style,
                         has_other_run_sizes: false,
                         width,
                         row_span: 1,

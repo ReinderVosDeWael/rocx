@@ -11,6 +11,43 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn kept_weighted_cells_reserve_inherited_spacing_without_stretching_ink() {
+    let mut engine = session();
+    let a = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-inherited-margins.docx"
+        ))
+        .unwrap();
+    let b = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-spaced-kept.docx"
+        ))
+        .unwrap();
+    let a = &a.geometry().page_table_rows(0).unwrap()[0];
+    let b = &b.geometry().page_table_rows(0).unwrap()[0];
+    assert_eq!(a.cells[0].lines, b.cells[0].lines);
+    let a_rows = &a.cells[0].rows;
+    let b_rows = &b.cells[0].rows;
+    assert_eq!(
+        a_rows[0].bottom - a_rows[0].top,
+        b_rows[0].bottom - b_rows[0].top
+    );
+    assert!(b_rows[1].top - b_rows[0].top > a_rows[1].top - a_rows[0].top);
+    assert!(b.bottom - a.bottom > 0);
+    assert!(b.bottom - b_rows[1].bottom >= 640);
+    let error = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-spaced-omitted.docx"
+        ))
+        .err()
+        .unwrap();
+    assert!(
+        error.contains("weighted inherited spacing requires explicit w:cantSplit"),
+        "{error}"
+    );
+}
+
+#[test]
 fn weighted_layout_keeps_variant_stories_in_the_book_face_and_out_of_body_hits() {
     let mut engine = session();
     let opened = engine

@@ -3,8 +3,9 @@
 use std::ops::Range;
 
 use super::{
-    Children, FixedGridTable, ImportedDocument, Node, Profile, SizeResolver, attrs, content, exact,
-    leaf, locked_weight_control, sectioned, size_resolver, tables, verify_document_markup,
+    Children, FixedGridTable, ImportedDocument, Node, Profile, ResolvedParagraphSpacing,
+    SizeResolver, TableRowSplit, attrs, content, exact, leaf, locked_weight_control, sectioned,
+    size_resolver, tables, verify_document_markup,
 };
 use crate::{
     Diagnostic, Result, Rule, RunFormat, TableLayout,
@@ -22,6 +23,7 @@ const FAMILY: &str = super::LOCKED_CONTROL_FAMILY;
 pub struct ResolvedWeightedCell {
     pub text: String,
     pub bold_ranges: Vec<Range<u32>>,
+    pub spacing: ResolvedParagraphSpacing,
 }
 
 #[derive(Debug)]
@@ -30,6 +32,7 @@ pub struct ResolvedWeightedTableFlow {
     pub text: Vec<String>,
     /// Direct centered body paragraphs; table slots are always false.
     pub centered: Vec<bool>,
+    pub spacing: Vec<ResolvedParagraphSpacing>,
     pub table: FixedGridTable,
     pub cells: Vec<Vec<ResolvedWeightedCell>>,
     pub even_page_stories: bool,
@@ -115,6 +118,7 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
 
     let mut text = Vec::new();
     let mut centered = Vec::new();
+    let mut spacing = Vec::new();
     let mut cells = Vec::new();
     for (index, block) in body
         .elements()
@@ -132,10 +136,10 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
                     return Err(mismatch().into());
                 }
                 centered.push(center);
-                text.push(
-                    resolve_text(&mut sizes, block, &typed.inline_structure, false, &location)?
-                        .text,
-                );
+                let paragraph =
+                    resolve_text(&mut sizes, block, &typed.inline_structure, false, &location)?;
+                text.push(paragraph.text);
+                spacing.push(paragraph.spacing);
             }
             Some(BodyBlock::Table(typed))
                 if block.name == "w:tbl"
@@ -150,6 +154,7 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
             {
                 text.push(String::new());
                 centered.push(false);
+                spacing.push(ResolvedParagraphSpacing::default());
                 for (r, (raw_cells, typed_row)) in
                     paragraphs.iter().zip(&typed.children).enumerate()
                 {
@@ -175,13 +180,23 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
                         {
                             return Err(mismatch().into());
                         }
-                        row.push(resolve_text(
+                        let resolved = resolve_text(
                             &mut sizes,
                             raw,
                             typed_cell.inline_structure(0).ok_or_else(mismatch)?,
                             true,
                             &format!("{location} table row {r} cell {c}"),
-                        )?);
+                        )?;
+                        if resolved.spacing != ResolvedParagraphSpacing::default()
+                            && table.row_split[r] != TableRowSplit::Keep
+                        {
+                            return Err(unsupported(
+                                &format!("{location} table row {r} cell {c}"),
+                                "weighted inherited spacing requires explicit w:cantSplit",
+                            )
+                            .into());
+                        }
+                        row.push(resolved);
                     }
                     cells.push(row);
                 }
@@ -195,6 +210,7 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
     Ok(ResolvedWeightedTableFlow {
         text,
         centered,
+        spacing,
         table,
         cells,
         even_page_stories,
@@ -208,7 +224,7 @@ fn resolve_text<'a>(
     cell: bool,
     location: &str,
 ) -> Result<ResolvedWeightedCell> {
-    let (effective, face) = sizes.paragraph_with_inherited_face(raw, location)?;
+    let (effective, face, spacing) = sizes.guarded_inherited_paragraph(raw, location)?;
     if effective.default_size != SIZE || effective.language.is_some() || face.latin != Some(FAMILY)
     {
         return Err(unsupported(
@@ -247,7 +263,11 @@ fn resolve_text<'a>(
             }
         }
     }
-    Ok(ResolvedWeightedCell { text, bold_ranges })
+    Ok(ResolvedWeightedCell {
+        text,
+        bold_ranges,
+        spacing,
+    })
 }
 
 fn unsupported(location: &str, message: impl Into<String>) -> Diagnostic {

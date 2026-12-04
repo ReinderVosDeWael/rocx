@@ -221,7 +221,7 @@ impl<'a> SizeResolver<'a> {
         Ok((sizes, defaults.font, spacing))
     }
 
-    pub(super) fn locked_body_paragraph(
+    pub(super) fn guarded_inherited_paragraph(
         &mut self,
         paragraph: &'a Node,
         location: &str,
@@ -230,9 +230,8 @@ impl<'a> SizeResolver<'a> {
         InheritedFont<'a>,
         ResolvedParagraphSpacing,
     )> {
-        // The locked-control markup guard forbids direct paragraph properties
-        // and validates each admitted text wrapper separately. Only inherited
-        // spacing participates; never infer spacing from the stored cache.
+        // The caller validates all direct paragraph properties and permits
+        // no direct spacing. Return only the inherited spacing.
         let (sizes, defaults) = self.paragraph_with_links(paragraph, location, false)?;
         Ok((sizes, defaults.font, defaults.spacing))
     }
@@ -407,6 +406,7 @@ impl<'a> Catalog<'a> {
                 Profile::SectionedTableFlow
                     | Profile::SectionedDirectFontFaces
                     | Profile::LockedWeightControl
+                    | Profile::WeightedTable
             ),
             ..Self::default()
         };

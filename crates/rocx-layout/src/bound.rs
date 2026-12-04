@@ -277,18 +277,23 @@ impl LayoutSession {
             self.prepare_page_stories(&source, &sections, &margins, flow.even_page_stories, true)?;
         let table = crate::import::project_weighted_table(flow.table, flow.cells)?;
         let count = flow.text.len();
-        let styles: Vec<_> = flow
+        let styles = flow
             .centered
             .into_iter()
-            .map(|center| FlowStyle {
-                align: if center {
-                    crate::FlowAlign::Center
-                } else {
-                    crate::FlowAlign::Left
-                },
-                ..FlowStyle::default()
+            .zip(flow.spacing)
+            .map(|(center, spacing)| {
+                let mut style = FlowStyle {
+                    align: if center {
+                        crate::FlowAlign::Center
+                    } else {
+                        crate::FlowAlign::Left
+                    },
+                    ..FlowStyle::default()
+                };
+                crate::import::apply_resolved_spacing(&mut style, spacing)?;
+                Ok(style)
             })
-            .collect();
+            .collect::<Result<Vec<_>, String>>()?;
         let mut geometry = self.layout_sectioned_table_pages(
             &flow.text,
             &sections,

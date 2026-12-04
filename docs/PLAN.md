@@ -1724,6 +1724,12 @@ line boxes. An automatic multiplier adds reservation rather than ink
 height. Qualify fragment advances and the last-line/after gap before
 reusing this body change in a split row; do not stretch the hit or
 ink boxes to make the guard pass.
+The kept-row control in `/tmp/opencode/rocx-weighted-kept-spacing.ieVajURu`
+applies inherited spacing to the weighted body and cells only when an
+affected cell's row has explicit `w:cantSplit`. Native bridge, layout,
+default-split and schema checks passed. The renderer must keep the
+extra row reservation free of ink and body hits. The omitted-row
+control rejects rather than applying spacing to an unqualified split.
 The next #50 slice isolates the actual header variants' first
 centered body paragraph while retaining the existing weighted
 table and face guards. The independent fixture changes only that

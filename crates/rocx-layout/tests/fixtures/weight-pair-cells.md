@@ -33,6 +33,11 @@ uses the second section's source positions and width. Non-NextPage breaks
 are still rejected. The `stories` fixture adds first/even selection and
 inheritance with no margin-story body hit; `stories-wrong-face` requests
 an unpinned family and is rejected.
+`generate_weighted_spacing.py` adds 200 twips of inherited after space
+and a 276/240 automatic line advance. `spaced-kept` keeps the same glyphs
+and ink boxes but reserves more space in the explicitly kept rows.
+`spaced-omitted` removes only the first `w:cantSplit` and rejects;
+the split-row layout does not yet model the additional advance.
 
 Writer 25.8.7.3, with the system DejaVu Sans Book/Bold pair, exported each input
 as a single 150 × 130 pt sheet. The first cell's usable width is 84.5 pt.

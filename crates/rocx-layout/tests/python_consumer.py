@@ -2420,7 +2420,7 @@ def check_weighted_table(target):
     session = LayoutSession.with_weight_pair(book, bold)
     plain = LayoutSession(book, 768)
     modes = ("regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins",
-             "kept-rows", "omitted-rows", "next-page", "stories")
+             "kept-rows", "omitted-rows", "next-page", "stories", "spaced-kept")
     for name, ref in zip(modes, expected["cases"], strict=True):
         source = (TESTS / "fixtures" / f"physical-weight-cell-{name}.docx").read_bytes()
         opened = session.open_weight_pair_table_pages(source)
@@ -2463,6 +2463,8 @@ def check_weighted_table(target):
     assert expect_value_error(session.open_sized_section_pages, bold_source) == expected["legacyError"]
     wrong_face = (TESTS / "fixtures" / "physical-weight-cell-stories-wrong-face.docx").read_bytes()
     assert expect_value_error(session.open_weight_pair_table_pages, wrong_face) == expected["storyFaceError"]
+    split_spacing = (TESTS / "fixtures" / "physical-weight-cell-spaced-omitted.docx").read_bytes()
+    assert expect_value_error(session.open_weight_pair_table_pages, split_spacing) == expected["splitSpacingError"]
 
 
 def check_inline_controls(session, target):

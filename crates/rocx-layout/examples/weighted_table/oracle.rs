@@ -18,6 +18,7 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-weight-cell-omitted-rows.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-next-page.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-stories.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-spaced-kept.docx").as_slice(),
     ];
     let cases: Vec<_> = sources
         .into_iter()
@@ -64,5 +65,12 @@ pub fn report() -> Value {
         ))
         .err()
         .unwrap();
-    json!({"cases": cases, "plainError": plain_error, "legacyError": legacy_error, "storyFaceError": story_face_error})
+    let split_spacing_error = session
+        .open_weight_pair_table_pages(include_bytes!(
+            "../../tests/fixtures/physical-weight-cell-spaced-omitted.docx"
+        ))
+        .err()
+        .unwrap();
+    json!({"cases": cases, "plainError": plain_error, "legacyError": legacy_error,
+        "storyFaceError": story_face_error, "splitSpacingError": split_spacing_error})
 }

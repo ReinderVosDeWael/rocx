@@ -300,6 +300,12 @@ async function witness(name, geometry, page, metrics, svg) {
       check(count(dark, [pt(line.x), pt(line.top), pt(cell.x + cell.width), pt(line.bottom)]) > 0,
         "missing decoded cell row");
     }
+    if (name === "weight-cell-spaced-kept") {
+      const last = cell.rows.at(-1);
+      check(row.bottom - last.bottom >= 640, "missing weighted cell paragraph after space");
+      equal(count(dark, [pt(last.x), pt(last.bottom) + 2, pt(cell.x + cell.width), pt(row.bottom)]),
+        0, "weighted cell spacing is not ink");
+    }
     return name;
   } else if (Object.hasOwn(tableScenes, name)) {
     return tableWitness(name, geometry, page, image);
@@ -893,6 +899,7 @@ window.rendererQualification = (async () => {
     "weight-cell-kept-rows", "weight-cell-omitted-rows",
     "weight-cell-next-page",
     "weight-cell-stories",
+    "weight-cell-spaced-kept",
     "default-tabs-300", "default-tabs-480",
     ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);

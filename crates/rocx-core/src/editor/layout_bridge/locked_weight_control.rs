@@ -159,7 +159,8 @@ pub fn resolve_locked_weight_control_flow(
     for (index, raw) in paragraphs.enumerate() {
         let location = format!("body block {index}");
         let error = |message| fail(&location, message);
-        let (effective, face, inherited_spacing) = sizes.locked_body_paragraph(raw, &location)?;
+        let (effective, face, inherited_spacing) =
+            sizes.guarded_inherited_paragraph(raw, &location)?;
         if face.minor_theme_latin {
             face.require_locked_theme_face(LOCKED_CONTROL_FAMILY, &theme)
                 .map_err(error)?;
