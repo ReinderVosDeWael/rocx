@@ -31,18 +31,24 @@ pub(crate) struct PreparedLabel {
 struct Counter {
     value: u32,
     format: ListLabelFormat,
+    never_restart: bool,
 }
 
-type ListCounters = [Option<Counter>; 9];
+const LEVELS: usize = 9;
+
+#[derive(Default)]
+struct ListCounters {
+    counters: [Option<Counter>; LEVELS],
+    // A retained counter does not keep a skipped ancestor active.
+    active_depth: usize,
+}
 
 fn next_label(
     lists: &mut BTreeMap<u32, ListCounters>,
     spec: DirectListSpec,
 ) -> Result<String, String> {
     let level = spec.level as usize;
-    if level >= ListCounters::default().len()
-        || (level > 0 && spec.format == ListLabelFormat::Bullet)
-    {
+    if level >= LEVELS || (level > 0 && spec.format == ListLabelFormat::Bullet) {
         return Err(format!("unsupported direct list level {level}"));
     }
     // A literal bullet neither needs nor mutates counter state.
@@ -50,13 +56,17 @@ fn next_label(
         return label_text(spec.start, spec.format);
     }
     let list = lists.entry(spec.num_id).or_default();
-    if let Some(parent) = list[..level].iter().position(Option::is_none) {
+    if level > list.active_depth {
+        let parent = list.active_depth;
         return Err(format!(
             "list level {level} requires a preceding level {parent} item for numId {}",
             spec.num_id
         ));
     }
-    let value = next_count(list[level].map(|counter| counter.value), spec.start)?;
+    let value = next_count(
+        list.counters[level].map(|counter| counter.value),
+        spec.start,
+    )?;
     let render = |counter: Counter| {
         label_text(
             counter.value,
@@ -69,17 +79,23 @@ fn next_label(
     };
     let mut text = String::new();
     if spec.cumulative {
-        for parent in list[..level].iter().copied().flatten() {
+        for parent in list.counters[..level].iter().copied().flatten() {
             text.push_str(&render(parent)?);
         }
     }
     let counter = Counter {
         value,
         format: spec.format,
+        never_restart: spec.never_restart,
     };
     text.push_str(&render(counter)?);
-    list[level] = Some(counter);
-    list[level + 1..].fill(None);
+    list.counters[level] = Some(counter);
+    list.active_depth = level + 1;
+    for descendant in &mut list.counters[level + 1..] {
+        if descendant.is_some_and(|counter| !counter.never_restart) {
+            *descendant = None;
+        }
+    }
     Ok(text)
 }
 
@@ -286,6 +302,7 @@ mod tests {
             start,
             cumulative: level > 0,
             legal: false,
+            never_restart: false,
             left_twips: 720,
             hanging_twips: 360,
         }

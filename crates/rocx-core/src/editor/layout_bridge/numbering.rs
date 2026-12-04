@@ -41,6 +41,8 @@ pub struct DirectListSpec {
     pub cumulative: bool,
     /// Render every numeric placeholder in decimal, regardless of its level format.
     pub legal: bool,
+    /// Keep the counter value when an ancestor advances.
+    pub never_restart: bool,
     pub left_twips: i32,
     pub hanging_twips: i32,
 }
@@ -518,6 +520,12 @@ fn read_spec(
                     return Err("raw and typed legal numbering disagree".into());
                 }
             }
+            "w:lvlRestart" => {
+                leaf(child, "w:lvlRestart", &["w:val"])?;
+                if level.level == 0 || level.restart != Some(0) {
+                    return Err("unsupported w:lvlRestart: expected zero at a nested level".into());
+                }
+            }
             "w:rPr" => {
                 attrs(child, &[])?;
                 content(child, Children::Empty)?;
@@ -583,6 +591,7 @@ fn read_spec(
         start,
         cumulative: level.level > 0 && format != ListLabelFormat::Bullet && !permitted_current,
         legal: level.is_legal.unwrap_or(false),
+        never_restart: level.restart == Some(0),
         left_twips,
         hanging_twips,
     })
@@ -649,6 +658,7 @@ mod tests {
         start: 3,
         cumulative: false,
         legal: false,
+        never_restart: false,
         left_twips: 600,
         hanging_twips: 300,
     };
