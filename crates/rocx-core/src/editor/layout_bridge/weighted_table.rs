@@ -3,8 +3,8 @@
 use std::ops::Range;
 
 use super::{
-    FixedGridTable, ImportedDocument, Node, Profile, SizeResolver, locked_weight_control,
-    sectioned, size_resolver, tables, verify_document_markup,
+    Children, FixedGridTable, ImportedDocument, Node, Profile, SizeResolver, attrs, content, exact,
+    leaf, locked_weight_control, sectioned, size_resolver, tables, verify_document_markup,
 };
 use crate::{
     Diagnostic, Result, Rule, RunFormat, TableLayout,
@@ -28,12 +28,21 @@ pub struct ResolvedWeightedCell {
 pub struct ResolvedWeightedTableFlow {
     /// Includes one empty placeholder at the original table body slot.
     pub text: Vec<String>,
+    /// Direct centered body paragraphs; table slots are always false.
+    pub centered: Vec<bool>,
     pub table: FixedGridTable,
     pub cells: Vec<Vec<ResolvedWeightedCell>>,
 }
 
 pub(super) fn verify_text_runs(paragraph: &Node, cell: bool) -> super::Check {
-    for (index, child) in paragraph.elements().enumerate() {
+    if !cell {
+        centered_body(paragraph)?;
+    }
+    for (index, child) in paragraph
+        .elements()
+        .skip(usize::from(!cell && paragraph.child("w:pPr").is_some()))
+        .enumerate()
+    {
         if child.name != "w:r" {
             return Err(format!("unsupported {} in weighted table text", child.name));
         }
@@ -41,6 +50,27 @@ pub(super) fn verify_text_runs(paragraph: &Node, cell: bool) -> super::Check {
             .map_err(|e| format!("run {index}: {e}"))?;
     }
     Ok(())
+}
+
+fn centered_body(paragraph: &Node) -> std::result::Result<bool, String> {
+    let Some(props) = paragraph.child("w:pPr") else {
+        return Ok(false);
+    };
+    if paragraph
+        .elements()
+        .next()
+        .is_none_or(|node| node.name != "w:pPr")
+    {
+        return Err("weighted body alignment must precede its text".into());
+    }
+    attrs(props, &[])?;
+    content(props, Children::Elements)?;
+    let [alignment] = exact(props)?;
+    leaf(alignment, "w:jc", &["w:val"])?;
+    if alignment.get("w:val") != Some("center") {
+        return Err("weighted body paragraphs support only direct center alignment".into());
+    }
+    Ok(true)
 }
 
 pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWeightedTableFlow> {
@@ -75,6 +105,7 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
     }
 
     let mut text = Vec::new();
+    let mut centered = Vec::new();
     let mut cells = Vec::new();
     for (index, block) in body
         .elements()
@@ -87,6 +118,11 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
             Some(BodyBlock::Paragraph(typed))
                 if block.name == "w:p" && typed.mark_revision.is_none() =>
             {
+                let center = centered_body(block).map_err(|e| unsupported(&location, e))?;
+                if typed.alignment_xml.as_deref() != center.then_some("center") {
+                    return Err(mismatch().into());
+                }
+                centered.push(center);
                 text.push(
                     resolve_text(&mut sizes, block, &typed.inline_structure, false, &location)?
                         .text,
@@ -104,6 +140,7 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
                     && typed.children.len() == paragraphs.len() =>
             {
                 text.push(String::new());
+                centered.push(false);
                 for (r, (raw_cells, typed_row)) in
                     paragraphs.iter().zip(&typed.children).enumerate()
                 {
@@ -146,7 +183,12 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
     if cells.len() != table.row_count || text.len() != doc.body().len() {
         return Err(unsupported("body", "raw and typed weighted table flow differ").into());
     }
-    Ok(ResolvedWeightedTableFlow { text, table, cells })
+    Ok(ResolvedWeightedTableFlow {
+        text,
+        centered,
+        table,
+        cells,
+    })
 }
 
 fn resolve_text<'a>(
@@ -167,10 +209,13 @@ fn resolve_text<'a>(
     }
     let mut text = String::new();
     let mut bold_ranges: Vec<Range<u32>> = Vec::new();
-    if raw.elements().count() != typed.len() {
+    let runs = raw
+        .elements()
+        .skip(usize::from(!cell && raw.child("w:pPr").is_some()));
+    if raw.elements().count() != typed.len() + usize::from(!cell && raw.child("w:pPr").is_some()) {
         return Err(unsupported(location, "raw and typed runs differ").into());
     }
-    for (index, (node, typed)) in raw.elements().zip(typed).enumerate() {
+    for (index, (node, typed)) in runs.zip(typed).enumerate() {
         let at = |e| unsupported(&format!("{location} run {index}"), e);
         let (stored, bold) =
             locked_weight_control::literal_run(node, cell.then_some("cell weight")).map_err(at)?;
@@ -232,6 +277,22 @@ mod tests {
         let cell = &resolved.cells[0][0];
         assert_eq!(cell.text, "ABC");
         assert_eq!(cell.bold_ranges.as_slice(), std::slice::from_ref(&(0..2)));
+    }
+
+    #[test]
+    fn only_the_plain_body_can_request_direct_center_alignment() {
+        let accepted = body().replace(
+            "<w:p><w:r><w:t>Before",
+            "<w:p><w:pPr><w:jc w:val='center'/></w:pPr><w:r><w:t>Before",
+        );
+        let flow =
+            resolve_weighted_table_flow(&hyphenation_document(&accepted, STYLES, "")).unwrap();
+        assert_eq!(flow.centered, [true, false]);
+        let rejected = accepted.replace("w:val='center'", "w:val='right'");
+        let error = resolve_weighted_table_flow(&hyphenation_document(&rejected, STYLES, ""))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("only direct center alignment"), "{error}");
     }
 
     #[test]

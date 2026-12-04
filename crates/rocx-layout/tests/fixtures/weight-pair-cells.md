@@ -7,6 +7,11 @@ unsplittable, content-sized rows. The first cell has three runs: `Go `,
 The generator checks all non-document ZIP payloads and verifies that removing
 that one property restores the regular main document XML byte for byte.
 
+The `centered` fixture adds only `w:pPr/w:jc="center"` to the first
+body paragraph of the bold fixture. The weighted opener centers
+that paragraph without moving or reshaping the weighted cells.
+Other paragraph properties are not part of this increment.
+
 Writer 25.8.7.3, with the system DejaVu Sans Book/Bold pair, exported each input
 as a single 150 × 130 pt sheet. The first cell's usable width is 84.5 pt.
 `pdffonts` reports Book only for regular and off, and Book plus Bold for bold.

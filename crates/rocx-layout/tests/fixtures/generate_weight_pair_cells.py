@@ -6,6 +6,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from docx import Document
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from docx.shared import Twips
 
@@ -17,7 +18,7 @@ DIR = Path(__file__).resolve().parent
 WEIGHTS = {"regular": None, "off": "off", "bold": "1"}
 
 
-def generate(weight):
+def generate(weight, centered=False):
     doc = Document(BytesIO(fixed_grid()))
     doc.core_properties.title = "Pinned mixed-weight table cell (#50)"
     doc.sections[0].page_width = Twips(3000)
@@ -46,6 +47,8 @@ def generate(weight):
     if weight is not None:
         run._r.get_or_add_rPr().append(node("b", val=weight))
     p.add_run(" now")
+    if centered:
+        doc.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
     return deterministic_docx(doc)
 
 
@@ -90,6 +93,18 @@ def main():
         if args.generate:
             path.write_bytes(data)
         assert path.read_bytes() == data, path
+    centered = generate("1", centered=True)
+    assert Document(BytesIO(centered)).paragraphs[0].alignment == WD_ALIGN_PARAGRAPH.CENTER
+    with ZipFile(BytesIO(samples["bold"])) as a, ZipFile(BytesIO(centered)) as b:
+        assert a.namelist() == b.namelist()
+        assert [n for n in a.namelist() if a.read(n) != b.read(n)] == [MAIN]
+        props = b'<w:pPr><w:jc w:val="center"/></w:pPr>'
+        assert b.read(MAIN).count(props) == 1
+        assert b.read(MAIN).replace(props, b"") == a.read(MAIN)
+    path = DIR / "physical-weight-cell-centered.docx"
+    if args.generate:
+        path.write_bytes(centered)
+    assert path.read_bytes() == centered, path
     print("Mixed-weight cell controls are reproducible and differ only at direct bold.")
 
 

@@ -1644,6 +1644,17 @@ strict TypeScript and Clippy, and 317 Firefox SVG/raster pairs
 across 114 fixtures passed.
 Do not count the probe as an admission of the Cambria template
 or either header variant.
+The #54 terminal-cache slice is [#237](http://forgejo.home/reinder/rocx/pulls/237).
+The next #50 slice isolates the actual header variants' first
+centered body paragraph while retaining the existing weighted
+table and face guards. The independent fixture changes only that
+paragraph's direct alignment. Both original header variants keep
+their recorded SHA-256 and now stop at `body block 1: unsupported
+table look in weighted cell profile`. Next check the existing
+inert table-look validation against the weighted opener; do not
+relax the guards on style-dependent formatting, insets or splitting.
+Qualification worktree:
+`/tmp/opencode/rocx-weighted-centered-body.6FC2eoET`.
 
 ## Active interface milestone: local MCP server (#52)
 

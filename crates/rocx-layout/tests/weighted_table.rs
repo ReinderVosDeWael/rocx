@@ -11,6 +11,34 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn direct_center_alignment_moves_body_text_without_moving_weighted_cells() {
+    let mut engine = session();
+    let plain = engine.open_weight_pair_table_pages(BOLD).unwrap();
+    let centered = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-centered.docx"
+        ))
+        .unwrap();
+    let a = plain.geometry();
+    let b = centered.geometry();
+    assert_eq!(a.page_table_rows(0), b.page_table_rows(0));
+    assert_eq!(a.layout.paragraphs, b.layout.paragraphs);
+    let width = a.layout.paragraphs[0][0].width;
+    let page = b.page_metrics(0).unwrap().spec;
+    assert_eq!(
+        b.rows[0][0].x,
+        page.left + (page.width - page.left - page.right - width) / 2
+    );
+    assert!(b.rows[0][0].x > a.rows[0][0].x);
+    let point = TextPoint {
+        paragraph: 0,
+        offset: 2,
+    };
+    let caret = b.caret_box(point, Affinity::Downstream).unwrap();
+    assert_eq!(b.hit_test(caret.page, caret.x, caret.top), Some((0, 2)));
+}
+
+#[test]
 fn bold_cell_changes_wrap_and_row_height_without_becoming_body_text() {
     let mut engine = session();
     let regular = engine.open_weight_pair_table_pages(REGULAR).unwrap();

@@ -273,10 +273,22 @@ impl LayoutSession {
         let page = crate::import::weight_pair_page(&source, "weighted table")?;
         let table = crate::import::project_weighted_table(flow.table, flow.cells)?;
         let count = flow.text.len();
+        let styles: Vec<_> = flow
+            .centered
+            .into_iter()
+            .map(|center| FlowStyle {
+                align: if center {
+                    crate::FlowAlign::Center
+                } else {
+                    crate::FlowAlign::Left
+                },
+                ..FlowStyle::default()
+            })
+            .collect();
         let geometry = Arc::new(self.layout_sectioned_table_pages(
             &flow.text,
             &[SectionPages::next(count, page)],
-            &vec![FlowStyle::default(); count],
+            &styles,
             &vec![ParagraphSize::uniform(12 * 64); count],
             &[table],
         )?);

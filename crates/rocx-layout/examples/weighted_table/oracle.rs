@@ -9,6 +9,7 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-weight-cell-regular.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-off.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-bold.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-centered.docx").as_slice(),
     ];
     let cases: Vec<_> = sources
         .into_iter()
@@ -26,6 +27,7 @@ pub fn report() -> Value {
                 "tables": tables,
                 "reuse": g.layout.reuse,
                 "neighbor": neighbor,
+                "first": g.caret_box(TextPoint { paragraph: 0, offset: 2 }, Affinity::Downstream).unwrap(),
                 "cellProbe": cell_probe,
                 "preview": opened.preview_insert(neighbor.page, neighbor.x, neighbor.top, "!").unwrap(),
             })

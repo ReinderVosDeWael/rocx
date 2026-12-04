@@ -176,7 +176,7 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
   const session = wasm.ExperimentalLayoutSession.withWeightPair(book, bold);
   const plain = new wasm.ExperimentalLayoutSession(book, 768);
   try {
-    for (const [i, name] of ["regular", "off", "bold"].entries()) {
+    for (const [i, name] of ["regular", "off", "bold", "centered"].entries()) {
       const bytes = await open(name);
       const ref = expected.cases[i];
       const source = session.openWeightPairTablePages(bytes);
@@ -190,6 +190,9 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
         assert.equal(g.hitTest(...ref.cellProbe), undefined);
         const caret = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
         assert.deepEqual(caret, ref.neighbor);
+        const first = g.caretBox({ paragraph: 0, offset: 2 }, "downstream");
+        assert.deepEqual(first, ref.first);
+        assert.deepEqual(g.hitPosition(first.page, first.x, first.top)?.point, { paragraph: 0, offset: 2 });
         assert.deepEqual([...source.previewInsert(caret.page, caret.x, caret.top, "!")], ref.preview);
       } finally {
         g.free();

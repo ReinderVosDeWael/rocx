@@ -2390,6 +2390,10 @@ def check_format_revision(target):
             assert [p for p in a.namelist() if a.read(p) != b.read(p)] == ["word/document.xml"]
 
 
+def check_centered_weighted_body(_session, target):
+    check_weighted_table(target)
+
+
 def check_weighted_table(target):
     from docx import Document
 
@@ -2398,7 +2402,7 @@ def check_weighted_table(target):
     bold = (TESTS / "fonts/DejaVuSans-Bold-subset.ttf").read_bytes()
     session = LayoutSession.with_weight_pair(book, bold)
     plain = LayoutSession(book, 768)
-    for name, ref in zip(("regular", "off", "bold"), expected["cases"], strict=True):
+    for name, ref in zip(("regular", "off", "bold", "centered"), expected["cases"], strict=True):
         source = (TESTS / "fixtures" / f"physical-weight-cell-{name}.docx").read_bytes()
         opened = session.open_weight_pair_table_pages(source)
         g = opened.geometry
@@ -2408,12 +2412,15 @@ def check_weighted_table(target):
         assert g.hit_test(*ref["cellProbe"]) is None
         caret = g.caret_box(2, 2, downstream=True)
         assert {k: getattr(caret, k) for k in ref["neighbor"]} == ref["neighbor"]
+        first = g.caret_box(0, 2, downstream=True)
+        assert {k: getattr(first, k) for k in ref["first"]} == ref["first"]
+        assert g.hit_test(first.page, first.x, first.top) == (0, 2)
         preview = opened.preview_insert(caret.page, caret.x, caret.top, "!")
         assert preview == bytes(ref["preview"])
         doc = Document(BytesIO(preview))
         assert doc.paragraphs[1].text == "Af!ter"
         assert doc.tables[0].cell(0, 0).paragraphs[0].runs[1].bold == {
-            "regular": None, "off": False, "bold": True
+            "regular": None, "off": False, "bold": True, "centered": True
         }[name]
         with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(preview)) as b:
             main = "word/document.xml"
