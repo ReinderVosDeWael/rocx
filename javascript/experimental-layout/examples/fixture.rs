@@ -1231,7 +1231,7 @@ fn hyperlink_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let alternate = include_bytes!(
         "../../../crates/rocx-layout/tests/fixtures/physical-direct-hyperlink-alternate.docx"
     );
-    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
     let first = session.open_sized_section_pages(first).unwrap();
     let alternate = session.open_sized_section_pages(alternate).unwrap();
     let describe = |geometry: &PhysicalSnapshot| {
@@ -1253,7 +1253,33 @@ fn hyperlink_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let export = first
         .preview_insert(caret.page, caret.x, caret.top, "!")
         .unwrap();
-    json!({"first": describe(first.geometry()), "alternate": describe(alternate.geometry()), "export": export})
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let line = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-hyperlink-break-line.docx"
+        ))
+        .unwrap();
+    let line_caret = line
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let rejected = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-hyperlink-break-page.docx"
+        ))
+        .err()
+        .unwrap();
+    json!({
+        "first": describe(first.geometry()), "alternate": describe(alternate.geometry()), "export": export,
+        "line": describe(line.geometry()), "rejected": rejected,
+        "lineExport": line.preview_insert(line_caret.page, line_caret.x, line_caret.top, "!").unwrap(),
+    })
 }
 
 fn bookmark_fixture(font: Vec<u8>, font_size: i32) -> Value {

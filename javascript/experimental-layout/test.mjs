@@ -1318,6 +1318,32 @@ test("inline picture paint preserves source media and does not invalidate placem
   }
 });
 
+test("an ordinary break inside a link preserves native line regions and preview bytes", async () => {
+  const file = kind => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-hyperlink-break-${kind}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openSizedSectionPages(await file("line"));
+  const g = opened.geometry();
+  try {
+    const ref = fixture.hyperlinks.line;
+    checkPhysical(g, ref.snapshot, 1);
+    assert.deepEqual(ref.pages.map((_, page) => g.pageLinks(page)), ref.pages);
+    const ranges = ref.pages.flat();
+    assert.deepEqual(ranges.map(({ start, end }) => [start, end]), [[4, 15], [4, 15]]);
+    assert.ok(ranges[0].rect.top < ranges[1].rect.top);
+    const { page, left, top } = ranges[0].rect;
+    assert.throws(() => opened.previewInsert(page, left, top, "!"), /read-only/);
+    const caret = g.caretBox({ paragraph: 1, offset: 2 }, "downstream");
+    assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], fixture.hyperlinks.lineExport);
+    const invalid = await file("page");
+    assert.throws(() => session.openSizedSectionPages(invalid), { message: fixture.hyperlinks.rejected });
+  } finally {
+    g.free();
+    opened.free();
+    session.free();
+  }
+});
+
 test("wrapped hyperlinks retain scalar regions across target-only revisions", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

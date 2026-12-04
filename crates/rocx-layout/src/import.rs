@@ -1617,9 +1617,7 @@ fn project_body_runs(
                         ImportedInline::Text(s) if !s.chars().any(char::is_control) => {
                             text.push_str(s)
                         }
-                        ImportedInline::Break(BreakType::Line | BreakType::TextWrapping)
-                            if !linked =>
-                        {
+                        ImportedInline::Break(BreakType::Line | BreakType::TextWrapping) => {
                             text.push('\n');
                         }
                         ImportedInline::Tab if policy.allow_tabs && !linked => text.push('\t'),

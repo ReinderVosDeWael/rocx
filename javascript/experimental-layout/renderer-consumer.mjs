@@ -432,6 +432,7 @@ window.rendererQualification = (async () => {
   const literalPageInk = [];
   const unmarkedBookmarkInk = [];
   const unmarkedCrossBookmarkInk = [];
+  const plainLinkBreakInk = [];
   const unmarkedCommentInk = [];
   try {
     for (const ref of reports) {
@@ -491,6 +492,17 @@ window.rendererQualification = (async () => {
             if (name === "page-cache-stories-locked") equal(svg, literalPageInk[page], "locked page cache is not evaluated");
             if (name === "bookmarks-plain") unmarkedBookmarkInk[page] = svg;
             if (name === "cross-bookmarks-plain") unmarkedCrossBookmarkInk[page] = svg;
+            if (name === "hyperlink-break-plain") plainLinkBreakInk[page] = svg;
+            if (name === "hyperlink-break-line") {
+              equal(svg, plainLinkBreakInk[page], "linked hard break preserves the plain page ink");
+              const links = geometry.pageLinks(page);
+              if (page === 0) {
+                equal(links.map(({ start, end }) => [start, end]), [[4, 15], [4, 15]], "two line regions share one range");
+                check(links[0].rect.top < links[1].rect.top, "hard-break link regions stay on distinct lines");
+              } else {
+                equal(links, [], "no link regions on the following sheet");
+              }
+            }
             if (name === "comment-ranges-plain") unmarkedCommentInk[page] = svg;
             if (["comment-ranges-simple", "comment-ranges-rich", "comment-ranges-metadata"].includes(name)) {
               equal(svg, unmarkedCommentInk[page], "comment anchors and stories do not alter page ink");

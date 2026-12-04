@@ -42,10 +42,12 @@ The unchanged #187 pair passed after installed MCP run 1568 failed to
 resolve `index.crates.io`. [#191](http://forgejo.home/reinder/rocx/pulls/191)
 projects cross-paragraph bookmarks and landed at `e25f691f`. The comment
 controls [#192](http://forgejo.home/reinder/rocx/pulls/192) landed at `6d045955`.
-[#193](http://forgejo.home/reinder/rocx/pulls/193) projects guarded comment
-ranges and their read-only stories. [#194](http://forgejo.home/reinder/rocx/pulls/194)
-records the initial picture rotation controls and
-[#195](http://forgejo.home/reinder/rocx/pulls/195) adds square right-angle paint.
+[#193](http://forgejo.home/reinder/rocx/pulls/193) and
+[#194](http://forgejo.home/reinder/rocx/pulls/194) landed at `ea00a966`
+and `609ee202`, adding guarded comment range/story metadata and rotation
+controls. [#195](http://forgejo.home/reinder/rocx/pulls/195) adds square
+right-angle paint and [#196](http://forgejo.home/reinder/rocx/pulls/196)
+adds the hyperlink hard-break controls.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
@@ -137,8 +139,11 @@ cross-paragraph comment ranges, rich link interactions and automatic
 margin balloons outside this slice.
 The [hyperlink break controls](../crates/rocx-layout/tests/fixtures/hyperlink-breaks.md)
 isolate an ordinary hard line break in an otherwise supported external
-link. Require one source range, two line-local regions, unchanged body
-placement and exact neighboring preview bytes before admitting it.
+link. Native and installed Python matched single-range, two-region
+placement, rejection, and exact neighboring preview bytes. All 98
+native/Wasm cases and 61 demo checks passed; Firefox 161 matched 144
+SVGs and decoded rasters and 120 diagnostics across 60 fixtures. Linked
+page breaks and breaks embedded in a text run remain guarded.
 For the first cross-paragraph slice, preserve the existing start paragraph
 and scalar fields and expose a distinct end paragraph only when needed.
 Keep ranges within consecutive ordinary paragraphs in one section.

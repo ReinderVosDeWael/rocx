@@ -477,6 +477,11 @@ their source scalars in the normal row stream and expose read-only
 page regions separately. Reject unsupported link structures and
 cluster-cutting boundaries; never follow or fetch a target as part of
 layout. Link target changes should not invalidate positioning.
+Allow one ordinary standalone line-break run between two nonempty
+segments of a direct external link. Its scalar is the same newline as
+the unlinked control. Each visual region retains the same full source
+range. Page breaks, tabs, drawings, and owner-local story links stay
+outside this slice.
 
 For [#51](http://forgejo.home/reinder/rocx/issues/51), allow direct,
 same-paragraph bookmark pairs in the sectioned

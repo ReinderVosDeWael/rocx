@@ -1267,8 +1267,8 @@ def check_odd_page_section(session, target):
 def check_direct_hyperlinks(session, target):
     from docx import Document
 
-    for suffix in ("", "-alternate"):
-        path = TESTS / "fixtures" / f"physical-direct-hyperlink{suffix}.docx"
+    for name in ("physical-direct-hyperlink", "physical-direct-hyperlink-alternate", "physical-hyperlink-break-line"):
+        path = TESTS / "fixtures" / f"{name}.docx"
         source = path.read_bytes()
         opened = session.open_sized_section_pages(source)
         snapshot = opened.geometry
@@ -1287,11 +1287,17 @@ def check_direct_hyperlinks(session, target):
         assert edited == native_output(target, "next_page_sections", path, "--link-edit")
         doc = Document(BytesIO(edited))
         assert doc.paragraphs[0].hyperlinks[0].url == first["target"]
+        if name == "physical-hyperlink-break-line":
+            assert doc.paragraphs[0].hyperlinks[0].text == "Alpha\nDelta"
+            assert first["rect"]["top"] < second["rect"]["top"]
         assert doc.paragraphs[1].text == "Af!ter"
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert set(before.namelist()) == set(after.namelist())
             changed = {n for n in before.namelist() if before.read(n) != after.read(n)}
             assert changed == {"word/document.xml"}
+            tag = rb"<w:hyperlink\b[^>]*>.*?</w:hyperlink>"
+            assert re.findall(tag, before.read("word/document.xml")) == re.findall(tag, after.read("word/document.xml"))
+    check_sectioned_rejection(session, target, TESTS / "fixtures/physical-hyperlink-break-page.docx")
 
 
 def check_inline_images(session, target):

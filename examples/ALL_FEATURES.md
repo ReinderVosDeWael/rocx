@@ -87,8 +87,11 @@ The minimum-row-height fixture moves a later paragraph without changing
 the table's cell wrapping.
 The direct-RGB fixtures change body ink colors without changing cached
 shaping, pagination, or scalar hits.
-The hyperlink fixtures preserve body scalar regions and cached placement
-when only the relationship target changes. The demo does not follow it.
+Changing only a hyperlink target preserves body scalar regions and cached
+placement. The demo does not follow it. Rust `page_links()`, Python
+`page_links_json()`, and JavaScript `pageLinks()` expose link regions. The
+[hard-break controls](../crates/rocx-layout/tests/fixtures/hyperlink-breaks.md)
+separately qualify one standalone ordinary break in a direct external link.
 The direct bookmark fixture exposes a Unicode-scalar range spanning sheets
 with no change to glyphs or caret hits. Rust, Python, and JavaScript check a
 read-only bookmark paragraph and preserve its markers when exporting an edit

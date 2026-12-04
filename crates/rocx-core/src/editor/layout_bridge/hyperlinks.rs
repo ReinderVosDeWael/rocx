@@ -7,7 +7,11 @@ use std::{
 };
 
 use super::{Check, Children, Profile, ResolvedBodyBookmark, attrs, content, run};
-use crate::{BookmarkName, Diagnostic, Result, Rule, editor::ImportedDocument, xml::Node};
+use crate::{
+    BookmarkName, Diagnostic, Result, Rule,
+    editor::ImportedDocument,
+    xml::{Content, Node},
+};
 
 const HYPERLINK_TYPE: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
@@ -52,7 +56,26 @@ pub(super) fn verify_shape(link: &Node) -> Check {
     if link.elements().next().is_none() {
         return Err("w:hyperlink requires at least one text run".into());
     }
+    let mut saw_break = false;
+    let mut visible = false;
     for child in link.elements() {
+        let mut leaves = child.elements();
+        if child.name == "w:r"
+            && let (Some(line), None) = (leaves.next(), leaves.next())
+            && line.name == "w:br"
+        {
+            if link.get("r:id").is_none()
+                || saw_break
+                || !visible
+                || !matches!(line.get("w:type"), None | Some("textWrapping"))
+            {
+                return Err("external hyperlink permits one standalone ordinary line break between text runs".into());
+            }
+            run(child, Profile::SectionedTableFlow)?;
+            saw_break = true;
+            visible = false;
+            continue;
+        }
         if child.name != "w:r"
             || !child
                 .elements()
@@ -61,6 +84,17 @@ pub(super) fn verify_shape(link: &Node) -> Check {
             return Err("w:hyperlink only supports direct text runs".into());
         }
         run(child, Profile::SectionedTableFlow)?;
+        visible |= child
+            .elements()
+            .filter(|node| node.name == "w:t")
+            .any(|text| {
+                text.children
+                    .iter()
+                    .any(|child| matches!(child, Content::Text(value) if !value.trim().is_empty()))
+            });
+    }
+    if saw_break && !visible {
+        return Err("external hyperlink line break requires following text".into());
     }
     Ok(())
 }
@@ -440,5 +474,27 @@ mod tests {
                 "{err}"
             );
         }
+    }
+    #[test]
+    fn external_link_only_accepts_one_ordinary_standalone_break_between_text_runs() {
+        let text = "<w:r><w:t>Leaf</w:t></w:r>";
+        let br = "<w:r><w:br/></w:r>";
+        let link = |target: &str, runs: &str| {
+            paragraph(&format!("<w:hyperlink {target}>{runs}</w:hyperlink>"))
+        };
+        let good = format!("{text}{br}{text}");
+        let verify = |node: &Node| super::super::paragraph(node, Profile::SectionedTableFlow);
+        assert!(verify(&link("r:id='rIdLink'", &good)).is_ok());
+        for runs in [
+            format!("{br}{text}"),
+            format!("{text}{br}"),
+            format!("{text}{br}{text}{br}{text}"),
+            format!("{text}<w:r><w:br w:type='page'/></w:r>{text}"),
+            format!("{text}<w:r><w:br w:clear='all'/></w:r>{text}"),
+            "<w:r><w:t>Before</w:t><w:br/><w:t>After</w:t></w:r>".into(),
+        ] {
+            assert!(verify(&link("r:id='rIdLink'", &runs)).is_err(), "{runs}");
+        }
+        assert!(verify(&link("w:anchor='Destination'", &good)).is_err());
     }
 }
