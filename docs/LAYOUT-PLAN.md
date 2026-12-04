@@ -361,8 +361,15 @@ alias from an explicit body `numId`. The alias supplies no levels;
 one plain numbering style selects a single owner with explicit levels
 in an inversely linked abstract. Body instances still own their own
 counters and a single concrete start override may select one valid
-decimal level. Missing styles, cycles, chained aliases, and level
-replacement stay guarded.
+decimal level. Missing styles, cycles and chained aliases stay
+guarded.
+
+For an unlinked, single-level list, a concrete instance can replace
+level 0 with another supported explicit label definition at the same
+indent and tab stop. The replacement level's start applies unless
+that instance supplies `startOverride`. The replacement applies only
+to that concrete instance. Multiple, nested or style-linked
+replacements remain guarded.
 
 For [#111](https://github.com/ReinderVosDeWael/rocx/issues/111), add direct
 `keepNext` links. A chain includes the paragraph after the last link and

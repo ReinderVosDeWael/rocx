@@ -2753,6 +2753,50 @@ test("nine-level decimal lists and a numbering style alias preserve body pages",
   }
 });
 
+test("a concrete list-level replacement changes just its own counters", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-numbering-level-replacement-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const cases = [
+      ["plain", ["1.", "2.", "1.", "3.", "2."]],
+      ["replacement", ["iv.", "v.", "1.", "vi.", "2."]],
+      ["start", ["vi.", "vii.", "1.", "viii.", "2."]],
+    ];
+    for (const [i, [mode, texts]] of cases.entries()) {
+      const opened = session.openSizedSectionPages(await input(mode));
+      const geometry = opened.geometry();
+      try {
+        const native = fixture.numberingReplacements.cases[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        const actual = native.labels.map((_, page) => geometry.pageListLabels(page));
+        assert.deepEqual(actual.flat().map(label => label.text), texts);
+        for (const [page, labels] of actual.entries()) {
+          assert.deepEqual(labels, native.labels[page].map(({ glyphs, ...label }) => ({
+            ...label,
+            glyphs: glyphs.map(({ font_size, font_slot, ...g }) => ({
+              ...g, fontSize: font_size, fontSlot: font_slot,
+            })),
+          })));
+          for (const label of labels) {
+            const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+            assert.equal(geometry.hitTest(page, label.x, caret.top), undefined);
+          }
+        }
+        const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    const malformed = await input("mismatched-level");
+    assert.throws(() => session.openSizedSectionPages(malformed), { message: fixture.numberingReplacements.rejection });
+  } finally {
+    session.free();
+  }
+});
+
 for (const [format, files, nativeRevisions, expected] of [
   ["roman", ["roman-lists", "roman-lists-lower"], fixture.romans,
     [["IV.", "V.", "IV.", "VI.", "V."], ["iv.", "v.", "iv.", "vi.", "v."]]],

@@ -95,14 +95,15 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
     let styles = OnceCell::new();
     let resolve = |num_id| {
         let instance = instances.get(&num_id).ok_or("missing numbering instance")?;
-        if !instance.level_overrides.is_empty() || !instance.style_ids.is_empty() {
-            return Err("numbering replacement levels and style links are unsupported".into());
+        if !instance.style_ids.is_empty() {
+            return Err("direct lists cannot use a style-owned numbering instance".into());
         }
         let selected = abstracts
             .get(&instance.abstract_id)
             .ok_or("missing abstract numbering definition")?;
         let style = selected.num_style_link.as_deref();
-        let start_override = raw.verify_instance(num_id, style.is_some())?;
+        let concrete_override = raw.verify_instance(num_id, style.is_some())?;
+        let start_override = concrete_override.and_then(|o| o.start.map(|start| (o.level, start)));
         match (start_override, instance.start_overrides.as_slice()) {
             (None, []) => {}
             (Some((level, start)), [typed])
@@ -162,7 +163,40 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                 .ok_or("raw and typed numbering levels disagree")?;
             specs[index] = Some(read_spec(num_id, level, raw_level, multilevel)?);
         }
-        if let Some((level, start)) = start_override {
+        let replacement = concrete_override.and_then(|o| o.replacement.map(|node| (o.level, node)));
+        match (replacement, instance.level_overrides.as_slice()) {
+            (None, []) => {}
+            (Some((index, node)), [typed]) => {
+                if index != usize::from(typed.level) {
+                    return Err("numbering replacement level differs from its override slot".into());
+                }
+                if index != 0 || multilevel || style.is_some() {
+                    return Err(
+                        "numbering replacement requires an unlinked single-level list".into(),
+                    );
+                }
+                let mut paint = read_spec(num_id, typed, node, false)?;
+                let original = specs[0].ok_or("missing numbering level 0")?;
+                if (paint.left_twips, paint.hanging_twips)
+                    != (original.left_twips, original.hanging_twips)
+                {
+                    return Err(
+                        "numbering replacement must preserve the original indent and tab".into(),
+                    );
+                }
+                if let Some((_, start)) = start_override {
+                    if paint.format == ListLabelFormat::Bullet {
+                        return Err("numbering replacement cannot override a bullet's start".into());
+                    }
+                    paint.start = start;
+                }
+                specs[0] = Some(paint);
+            }
+            _ => return Err("raw and typed numbering replacements disagree".into()),
+        }
+        if replacement.is_none()
+            && let Some((level, start)) = start_override
+        {
             let target = specs[level]
                 .as_mut()
                 .ok_or("start override selects a missing numbering level")?;
@@ -244,6 +278,13 @@ struct RawCatalog<'a> {
     abstracts: BTreeMap<u32, &'a Node>,
 }
 
+#[derive(Clone, Copy)]
+struct ConcreteOverride<'a> {
+    level: usize,
+    start: Option<u32>,
+    replacement: Option<&'a Node>,
+}
+
 impl<'a> RawCatalog<'a> {
     fn read(root: &'a Node) -> Check<Self> {
         attrs(root, &[IGNORABLE])?;
@@ -261,7 +302,7 @@ impl<'a> RawCatalog<'a> {
         Ok(catalog)
     }
 
-    fn verify_instance(&self, num_id: u32, alias: bool) -> Check<Option<(usize, u32)>> {
+    fn verify_instance(&self, num_id: u32, alias: bool) -> Check<Option<ConcreteOverride<'a>>> {
         let node = self.instances.get(&num_id).ok_or("missing raw w:num")?;
         attrs(node, &["w:numId"])?;
         content(node, Children::Elements)?;
@@ -273,7 +314,7 @@ impl<'a> RawCatalog<'a> {
             return Ok(None);
         };
         if override_level.name != "w:lvlOverride" || children.next().is_some() {
-            return Err("expected at most one start-only override in w:num".into());
+            return Err("expected at most one concrete override in w:num".into());
         }
         attrs(override_level, &["w:ilvl"])?;
         content(override_level, Children::Elements)?;
@@ -285,21 +326,34 @@ impl<'a> RawCatalog<'a> {
             return Err("start override selects a level outside 0–8".into());
         }
         let mut payload = override_level.elements();
-        let start = payload
+        let first = payload
             .next()
-            .filter(|node| node.name == "w:startOverride")
-            .ok_or("expected a start-only override with w:startOverride")?;
+            .ok_or("expected a start-only override or replacement level")?;
+        let (start, replacement) = if first.name == "w:startOverride" {
+            leaf(first, "w:startOverride", &["w:val"])?;
+            let start = first
+                .get("w:val")
+                .and_then(unsigned_decimal)
+                .filter(|start| *start > 0)
+                .ok_or("expected positive w:startOverride")?;
+            (Some(start), payload.next())
+        } else {
+            (None, Some(first))
+        };
         if payload.next().is_some() {
-            return Err("expected a start-only override with one w:startOverride".into());
+            return Err("expected at most one start and replacement in w:lvlOverride".into());
         }
-        attrs(start, &["w:val"])?;
-        content(start, Children::Empty)?;
-        start
-            .get("w:val")
-            .and_then(unsigned_decimal)
-            .filter(|start| *start > 0)
-            .map(|start| Some((level, start)))
-            .ok_or_else(|| "expected positive w:startOverride".into())
+        if let Some(replacement) = replacement {
+            shape(replacement, "w:lvl", &["w:ilvl"], Children::Elements)?;
+            if id(replacement, "w:ilvl").map_err(|e| e.to_string())? as usize != level {
+                return Err("numbering replacement level differs from its override slot".into());
+            }
+        }
+        Ok(Some(ConcreteOverride {
+            level,
+            start,
+            replacement,
+        }))
     }
 
     fn verify_alias(&self, abstract_id: u32, style: &str) -> Check<()> {
@@ -968,7 +1022,10 @@ mod tests {
             ),
             (
                 LEVEL.to_owned(),
-                START.replace("</w:lvlOverride>", &format!("{LEVEL}</w:lvlOverride>")),
+                START.replace(
+                    "</w:lvlOverride>",
+                    &format!("{CHILD_LEVEL}</w:lvlOverride>"),
+                ),
             ),
         ] {
             let source = document(&body, Some(&with_override(&level, &payload)));

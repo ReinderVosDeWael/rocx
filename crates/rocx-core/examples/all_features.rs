@@ -27,6 +27,7 @@
 //! Guarded labeled rectangle and ellipse layout is tested separately.
 //! Formatted inline and page-relative DrawingML text boxes have separate controls.
 //! Linked mixed-format catalog numbering is separate from the decimal alias layout controls.
+//! Single-level concrete numbering replacements also have a standalone layout control.
 //! Includes a labeled stacked Office Math fraction between text runs.
 //! The template-edit sample uses an unsigned template and labels the signature policy.
 //! The template-edit sample also updates string and boolean custom document properties.

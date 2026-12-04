@@ -1474,12 +1474,16 @@ levels. It isolates a concrete deepest-level start override and
 missing/cyclic aliases. Writer groups the two IDs differently and
 does not use the override again on every restart; desktop Word
 evidence is still distinct. Mixed-format catalog levels, heading
-style links and concrete replacement levels remain unqualified.
+style links and multilevel replacements remain unqualified.
 Native and installed Python byte parity, 111 native/Wasm cases,
 strict TypeScript and Clippy, and 62 demo tests passed for the alias.
 Firefox matched 231 SVGs and decoded rasters and 192 diagnostics over
-96 fixtures. The next concrete-replacement controls are in
-`/tmp/opencode/rocx-numbering-replacement.QlU9g0LN`.
+96 fixtures. [#220](http://forgejo.home/reinder/rocx/pulls/220) carries
+that slice. The [concrete-replacement controls](../crates/rocx-layout/tests/fixtures/numbering-replacement.md)
+qualify the local replacement of a single explicit level-0
+definition, with and without `startOverride`. Keep mixed-format
+heading links, custom restart behavior and multilevel replacements
+separate from this tested profile.
 
 ## Active interface milestone: local MCP server (#52)
 

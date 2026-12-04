@@ -209,6 +209,7 @@ def check(args, target):
         check_single_level_lists(target)
         check_two_level_lists(session, target)
         check_deep_decimal_lists(target)
+        check_numbering_replacement(session, target)
         check_application_corpus(session, target)
         check_writer_inherited_fonts(target)
         check_direct_fonts(target)
@@ -3115,6 +3116,35 @@ def check_deep_decimal_lists(target):
 
 def check_numbering_alias(_session, target):
     check_deep_decimal_lists(target)
+
+
+def check_numbering_replacement(session, target):
+    cases = (
+        ("plain", ["1.", "2.", "1.", "3.", "2."]),
+        ("replacement", ["iv.", "v.", "1.", "vi.", "2."]),
+        ("start", ["vi.", "vii.", "1.", "viii.", "2."]),
+    )
+    folder = TESTS / "fixtures"
+    for mode, labels in cases:
+        path = folder / f"physical-numbering-level-replacement-{mode}.docx"
+        data = path.read_bytes()
+        opened = session.open_sized_section_pages(data)
+        geometry = opened.geometry
+        native = json.loads(native_output(target, "next_page_sections", path))
+        actual = [json.loads(geometry.page_list_labels_json(i)) for i in range(geometry.page_count)]
+        assert actual == [page["labels"] for page in native]
+        assert [label["text"] for page in actual for label in page] == labels
+        for page, entries in enumerate(actual):
+            for label in entries:
+                caret = geometry.caret_box(label["paragraph"], 0, downstream=True)
+                assert geometry.hit_test(page, label["x"], caret.top) is None
+        caret = geometry.caret_box(3, 5, downstream=True)
+        edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert edited == native_output(target, "next_page_sections", path, "--list-edit")
+        with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+            assert before.namelist() == after.namelist()
+            assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
+    check_sectioned_rejection(session, target, folder / "physical-numbering-level-replacement-mismatched-level.docx")
 
 
 def check_multiple_footnotes(session, target):

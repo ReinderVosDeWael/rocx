@@ -177,6 +177,9 @@ exercise one reciprocal decimal numbering alias via `page_list_labels`
 (Rust), `page_list_labels_json` (Python), and `pageListLabels`
 (JavaScript). The catalog's mixed-format linked levels are not covered
 by this isolated layout profile.
+The same APIs report the [concrete level replacement controls](../crates/rocx-layout/tests/fixtures/numbering-replacement.md),
+which change one unlinked single-level instance from decimal to Roman
+labels without changing the other instance or reserving extra body space.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and
