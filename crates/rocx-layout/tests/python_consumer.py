@@ -1309,7 +1309,8 @@ def check_inline_images(session, target):
         "crop": ("empty",),
     }
     for name in ("png", "png-alternate", "jpeg", "gif", "bmp", "tiff", "crop",
-                 "flip-horizontal", "flip-vertical", "flip-off"):
+                 "flip-horizontal", "flip-vertical", "flip-off",
+                 "rotation-zero", "rotation-quarter", "rotation-half", "rotation-three-quarter"):
         for suffix in controls.get(name, ()):
             invalid = TESTS / "fixtures" / f"physical-inline-{name}-{suffix}.docx"
             expected = json.loads(native_output(target, "next_page_sections", invalid, "--diagnostic"))
@@ -1325,18 +1326,22 @@ def check_inline_images(session, target):
             assert json.loads(snapshot.page_json(page)) == output["rows"]
         image, = native[1]["images"]
         assert image["mime_type"] == (
-            "image/bmp" if name == "crop" or name.startswith("flip-") else f"image/{name.split('-')[0]}"
+            "image/bmp" if name == "crop" or name.startswith(("flip-", "rotation-")) else f"image/{name.split('-')[0]}"
         )
         assert image.get("crop") == ([50000, 50000, 0, 0] if name == "crop" else None)
         assert image.get("flip_horizontal") == {"flip-horizontal": True, "flip-off": False}.get(name)
         assert image.get("flip_vertical") == {"flip-vertical": True, "flip-off": False}.get(name)
+        assert image.get("rotation_degrees") == {
+            "rotation-zero": 0, "rotation-quarter": 90,
+            "rotation-half": 180, "rotation-three-quarter": 270,
+        }.get(name)
         assert snapshot.page_images_json(3) is None
         assert snapshot.image_png("word/media/absent.png") is None
         assert snapshot.image_bytes("word/media/absent.png") is None
         assert snapshot.image_paint("word/media/absent.png") is None
         assert snapshot.hit_test(1, image["x"], image["top"]) is None
         expect_value_error(opened.preview_insert, 1, image["x"], image["top"], "!")
-        if name != "png":
+        if name not in ("png", "rotation-zero"):
             assert snapshot.reuse[2] == 3
         caret = snapshot.caret_box(2, 2, downstream=True)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
@@ -1344,7 +1349,7 @@ def check_inline_images(session, target):
         doc = Document(BytesIO(edited))
         assert doc.paragraphs[2].text == "Af!ter"
         picture, = doc.inline_shapes
-        assert (picture.width.pt, picture.height.pt) == (40, 34)
+        assert (picture.width.pt, picture.height.pt) == (40, 40 if name.startswith("rotation-") else 34)
         with ZipFile(BytesIO(source)) as before, ZipFile(BytesIO(edited)) as after:
             assert set(before.namelist()) == set(after.namelist())
             media = before.read(image["part_name"])
@@ -1364,6 +1369,8 @@ def check_inline_images(session, target):
 
 
     check_sectioned_rejection(session, target, TESTS / "fixtures/physical-inline-flip-with-crop.docx")
+    for name in ("diagonal", "non-square", "with-crop", "with-flip"):
+        check_sectioned_rejection(session, target, TESTS / "fixtures" / f"physical-inline-rotation-{name}.docx")
 
 
 def check_inline_ellipses(target):

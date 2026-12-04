@@ -322,6 +322,25 @@ async function witness(name, geometry, page, metrics, svg) {
       "flipped ink escapes the declared extent");
     equal(geometry.hitTest(page, picture.x + 10, picture.top + 10), undefined, "flip leaked a body hit");
     return name;
+  } else if (name.startsWith("inline-rotation-") && geometry.pageImages(page).length) {
+    const [image] = geometry.pageImages(page);
+    const x = pt(image.x), y = pt(image.top), size = pt(image.width);
+    const mode = name.slice("inline-rotation-".length);
+    const [degrees, order] = {
+      zero: [0, [0, 1, 2, 3]], quarter: [90, [2, 0, 3, 1]],
+      half: [180, [3, 2, 1, 0]], "three-quarter": [270, [1, 3, 0, 2]],
+    }[mode];
+    const colors = [[24, 96, 180], [224, 104, 48], [40, 144, 72], [144, 48, 112]];
+    equal(image.rotation_degrees, degrees, "authored right angle");
+    equal(image.width, image.height, "square rotated image");
+    for (const [i, [dx, dy]] of [[.25, .25], [.75, .25], [.25, .75], [.75, .75]].entries()) {
+      check(color(...colors[order[i]])(...sample(x + size * dx, y + size * dy)), "wrong rotated quadrant");
+    }
+    for (const px of [x - 1, x + size + 1]) {
+      check(color(255, 255, 255)(...sample(px, y + size / 2)), "rotated ink escapes the declared extent");
+    }
+    equal(geometry.hitTest(page, image.x + 10, image.top + 10), undefined, "rotation leaked a body hit");
+    return name;
   } else if (name === "inline-crop" && geometry.pageImages(page).length) {
     const [cropped] = geometry.pageImages(page);
     equal(cropped.crop, [50000, 50000, 0, 0], "authored source rectangle");
@@ -513,6 +532,7 @@ window.rendererQualification = (async () => {
   }
   for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp", "inline-tiff", "inline-crop",
     "inline-flip-horizontal", "inline-flip-vertical", "inline-flip-off",
+    "inline-rotation-zero", "inline-rotation-quarter", "inline-rotation-half", "inline-rotation-three-quarter",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
     "page-cache-stories-plain", "page-cache-stories-locked",

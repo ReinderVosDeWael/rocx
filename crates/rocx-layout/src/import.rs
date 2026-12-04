@@ -429,6 +429,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                         paint_bmp: image.paint_bmp,
                         crop: image.crop,
                         flips: [image.flip_horizontal, image.flip_vertical],
+                        rotation_degrees: image.rotation_degrees,
                     },
                 })
                 .chain(resolved.ellipses.into_iter().map(|ellipse| ImageInput {

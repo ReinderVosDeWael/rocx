@@ -63,6 +63,8 @@ pub struct ResolvedBodyImage {
     pub crop: Option<[i32; 4]>,
     pub flip_horizontal: Option<bool>,
     pub flip_vertical: Option<bool>,
+    /// Direct clockwise rotation in degrees, limited to right angles.
+    pub rotation_degrees: Option<u16>,
 }
 
 /// A standalone solid ellipse, measured in 1/64 point.
@@ -79,6 +81,7 @@ enum DrawingSource<'a> {
         id: &'a str,
         crop: Option<[i32; 4]>,
         flips: [Option<bool>; 2],
+        rotation: Option<i32>,
     },
     Ellipse(ellipse::MeasuredEllipse),
 }
@@ -271,7 +274,12 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
 
     shape(props, "pic:spPr", &[], Children::Elements)?;
     let [transform, geometry] = exact(props)?;
-    shape(transform, "a:xfrm", &["flipH", "flipV"], Children::Elements)?;
+    shape(
+        transform,
+        "a:xfrm",
+        &["flipH", "flipV", "rot"],
+        Children::Elements,
+    )?;
     let flag = |name| -> Check<Option<bool>> {
         match transform.get(name) {
             None => Ok(None),
@@ -283,6 +291,24 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
     let flips = [flag("flipH")?, flag("flipV")?];
     if crop.is_some() && flips.contains(&Some(true)) {
         return Err("combined picture crop and flip are unsupported".into());
+    }
+    let rotation = transform
+        .get("rot")
+        .map(|angle| {
+            angle
+                .parse::<i32>()
+                .ok()
+                .filter(|angle| matches!(angle, 0 | 5_400_000 | 10_800_000 | 16_200_000))
+                .ok_or("picture rotation requires a direct right angle from 0 to 270 degrees")
+        })
+        .transpose()?;
+    if rotation.is_some_and(|angle| angle != 0) {
+        if width_emu != height_emu {
+            return Err("picture rotation requires a square extent".into());
+        }
+        if crop.is_some() || flips.contains(&Some(true)) {
+            return Err("combined picture rotation and crop or flip are unsupported".into());
+        }
     }
     let [offset, intrinsic_extent] = exact(transform)?;
     leaf(offset, "a:off", &["x", "y"])?;
@@ -309,19 +335,26 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
             id: relationship_id,
             crop,
             flips,
+            rotation,
         },
     })
 }
 
 impl GuardedDrawing<'_> {
     fn verify_typed(&self, doc: &ImportedDocument) -> Check<()> {
-        let (kind, relationship, geometry, crop, flips, diagnostic) = match &self.source {
-            DrawingSource::Picture { id, crop, flips } => (
+        let (kind, relationship, geometry, crop, flips, rotation, diagnostic) = match &self.source {
+            DrawingSource::Picture {
+                id,
+                crop,
+                flips,
+                rotation,
+            } => (
                 "image",
                 Some(*id),
                 None,
                 *crop,
                 *flips,
+                *rotation,
                 "raw and typed inline image projections differ",
             ),
             DrawingSource::Ellipse(_) => (
@@ -330,6 +363,7 @@ impl GuardedDrawing<'_> {
                 Some("ellipse"),
                 None,
                 [None, None],
+                None,
                 "raw and typed inline ellipse projections differ",
             ),
         };
@@ -362,7 +396,7 @@ impl GuardedDrawing<'_> {
             || drawing.geometry.as_deref() != geometry
             || drawing.shape_text.is_some()
             || drawing.crop != crop
-            || drawing.rotation.is_some()
+            || drawing.rotation != rotation
             || [drawing.flip_horizontal, drawing.flip_vertical] != flips
         {
             return Err(mismatch());
@@ -458,7 +492,7 @@ pub(super) fn resolve(
                     .at(format!("body block {}", image.body_index))
             };
             image.verify_typed(doc).map_err(error)?;
-            let DrawingSource::Picture { id, crop, flips: [flip_horizontal, flip_vertical] } = image.source else {
+            let DrawingSource::Picture { id, crop, flips: [flip_horizontal, flip_vertical], rotation } = image.source else {
                 let DrawingSource::Ellipse(measured) = image.source else { unreachable!() };
                 let [_, r, g, b] = measured.rgb.to_be_bytes();
                 ellipses.push(ResolvedBodyEllipse {
@@ -523,6 +557,7 @@ pub(super) fn resolve(
                 crop,
                 flip_horizontal,
                 flip_vertical,
+                rotation_degrees: rotation.map(|angle| u16::try_from(angle / 60_000).expect("guarded angle")),
             }))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -694,7 +729,7 @@ mod tests {
                 "<a:srcRect l=\"50000\" r=\"50000\"/><a:stretch>",
                 "requires a nonempty source rectangle",
             ),
-            ("<a:xfrm>", "<a:xfrm rot=\"1\">", "a:xfrm attribute"),
+            ("<a:xfrm>", "<a:xfrm rot=\"1\">", "direct right angle"),
             (
                 "<a:ext cx=\"508000\"",
                 "<a:ext cx=\"507999\"",

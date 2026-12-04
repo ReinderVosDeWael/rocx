@@ -238,6 +238,8 @@ if (image) {
   const mime: "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | "image/tiff" = image.mime_type;
   const crop: readonly [number, number, number, number] | undefined = image.crop;
   const flipHorizontal: boolean | undefined = image.flip_horizontal;
+  const rotation: 0 | 90 | 180 | 270 | undefined = image.rotation_degrees;
+  void rotation;
   const flipVertical: boolean | undefined = image.flip_vertical;
   // @ts-expect-error Image placement keys follow Rust, not camelCase.
   image.partName;

@@ -29,6 +29,7 @@ SCENES = (
     "equal-columns-separator", "decimal-lists",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "inline-flip-horizontal", "inline-flip-vertical", "inline-flip-off",
+    "inline-rotation-zero", "inline-rotation-quarter", "inline-rotation-half", "inline-rotation-three-quarter",
     "bookmarks-plain", "bookmarks-overlap", "bookmarks-nested",
     "cross-bookmarks-plain", "cross-bookmarks",
     "comment-ranges-plain", "comment-ranges-simple", "comment-ranges-rich", "comment-ranges-metadata",

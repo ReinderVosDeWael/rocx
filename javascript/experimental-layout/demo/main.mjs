@@ -279,7 +279,7 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
     root.append(labelInk);
   }
   if (page.tableRows.length) root.append(paintTableRows(page.tableRows, paintGlyph));
-  for (const { body_index, part_name, x, top, width, height, crop, flip_horizontal, flip_vertical } of page.images) {
+  for (const { body_index, part_name, x, top, width, height, crop, flip_horizontal, flip_vertical, rotation_degrees } of page.images) {
     const href = imageUrls.get(part_name);
     if (!href) throw new Error("missing paint data for a placed image");
     if (crop) {
@@ -296,12 +296,15 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
       continue;
     }
     const flip = flip_horizontal || flip_vertical;
-    const transform = flip ? {
+    const rotate = rotation_degrees !== undefined && rotation_degrees !== 0;
+    const transform = rotate ? {
+      transform: `translate(${rotation_degrees === 270 ? x : x + width} ${rotation_degrees === 90 ? top : top + height}) rotate(${rotation_degrees})`,
+    } : flip ? {
       transform: `translate(${flip_horizontal ? x + width : x} ${flip_vertical ? top + height : top}) scale(${flip_horizontal ? -1 : 1} ${flip_vertical ? -1 : 1})`,
     } : {};
     root.append(svg("image", {
       "data-body-index": body_index, "pointer-events": "none",
-      x: flip ? 0 : x, y: flip ? 0 : top, width, height, href, preserveAspectRatio: "none", ...transform,
+      x: flip || rotate ? 0 : x, y: flip || rotate ? 0 : top, width, height, href, preserveAspectRatio: "none", ...transform,
     }));
   }
   for (const { body_index, rgb, x, top, width, height } of page.ellipses ?? []) {

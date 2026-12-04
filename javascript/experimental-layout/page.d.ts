@@ -311,6 +311,7 @@ export interface ExperimentalLayoutImagePlacement {
   readonly crop?: readonly [left: number, top: number, right: number, bottom: number];
   readonly flip_horizontal?: boolean;
   readonly flip_vertical?: boolean;
+  readonly rotation_degrees?: 0 | 90 | 180 | 270;
   readonly x: number;
   readonly top: number;
   readonly width: number;

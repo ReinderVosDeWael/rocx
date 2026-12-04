@@ -8,6 +8,7 @@ The direct nine-level decimal layout controls are separate from the authored
 mixed-format and style-linked lists.
 Point, overlapping and guarded cross-paragraph bookmarks have dedicated controls.
 Crossing paragraph-local comment anchors have separate read-only story controls.
+Square right-angle rotations have separate layout controls; the combined catalog image is not qualified for layout.
 Standalone uncompressed BMP layout coverage does not include the transformed
 pictures authored here.
 The baseline TIFF layout fixture preserves media bytes separately from its paint.

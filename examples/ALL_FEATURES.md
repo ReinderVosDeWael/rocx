@@ -124,6 +124,9 @@ Crop metadata is exposed by `page_images` (Rust), `page_images_json`
 (Python), and `pageImages` (JavaScript).
 The same methods report explicit flip switches in the
 [axis-only controls](../crates/rocx-layout/tests/fixtures/inline-flip.md).
+The [square rotation controls](../crates/rocx-layout/tests/fixtures/inline-rotation.md)
+report `rotation_degrees` through the same methods. The catalog's combined
+crop, arbitrary rotation, and flip remains outside the layout profile.
 The [standalone inline ellipse](../crates/rocx-layout/tests/fixtures/inline-ellipse.md)
 exposes bounds and fill through `page_ellipses` (Rust), `page_ellipses_json`
 (Python), and `pageEllipses` (JavaScript). The outlined catalog shapes

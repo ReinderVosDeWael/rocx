@@ -710,8 +710,11 @@ integer insets below 100 percent and a nonempty source rectangle.
 Stretch only that rectangle to the declared viewport in both painters.
 Crop-only changes reuse placement and do not alter media or add text
 hits. Axis-only `flipH` and `flipV` switches mirror an uncropped picture
-inside the same region without changing source media or geometry. Keep
-rotation and active flips combined with crop guarded.
+inside the same region without changing source media or geometry.
+Direct 90°, 180°, and 270° rotations of a square picture paint within
+the same region and preserve its declared extent. Preserve explicit
+zero as metadata. Keep non-square rotation, arbitrary angles, active
+rotation with crop or flip, and active flips combined with crop guarded.
 
 ### Standalone inline ellipse (#56)
 

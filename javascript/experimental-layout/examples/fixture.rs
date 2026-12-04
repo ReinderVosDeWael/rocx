@@ -1123,6 +1123,30 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
             .as_slice(),
     ]
     .map(|input| session.open_sized_section_pages(input).unwrap());
+    macro_rules! rotation_docx {
+        ($case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-inline-rotation-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let rotations = [
+        rotation_docx!("zero"),
+        rotation_docx!("quarter"),
+        rotation_docx!("half"),
+        rotation_docx!("three-quarter"),
+    ]
+    .map(|input| session.open_sized_section_pages(input).unwrap());
+    let rotation_errors = [
+        rotation_docx!("diagonal"),
+        rotation_docx!("non-square"),
+        rotation_docx!("with-crop"),
+        rotation_docx!("with-flip"),
+    ]
+    .map(|input| session.open_sized_section_pages(input).err().unwrap());
     let describe = |geometry: &PhysicalSnapshot| {
         let pages: Vec<_> = (0..geometry.rows.len())
             .map(|page| geometry.page_images(page).unwrap())
@@ -1154,11 +1178,11 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
         "tiff": describe(tiff.geometry()), "tiffErrors": tiff_errors, "tiffExport": edit(&tiff), "tiffSvg": tiff_svg,
         "crop": describe(crop.geometry()), "cropErrors": crop_errors, "cropExport": edit(&crop), "cropSvg": crop_svg,
         "flipErrors": flip_errors,
-        "flips": flips.iter().map(|f| json!({
+        "flipAndRotation": flips.iter().chain(rotations.iter()).map(|f| json!({
             "geometry": describe(f.geometry()),
             "export": edit(f),
             "svg": rocx_render::PagePainter::default().paint_page_svg(&session, f.geometry(), 1).unwrap()
-        })).collect::<Vec<_>>()})
+        })).collect::<Vec<_>>(), "rotationErrors": rotation_errors })
 }
 
 fn ellipse_fixture(font: Vec<u8>, font_size: i32) -> Value {

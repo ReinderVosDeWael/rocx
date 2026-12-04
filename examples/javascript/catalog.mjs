@@ -12,6 +12,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // mixed-format and style-linked lists.
 // Bookmark fixtures qualify points, overlaps and guarded cross-paragraph ranges.
 // Comment layout controls separately cover crossing paragraph-local read-only stories.
+// Square right-angle rotation controls do not qualify the combined catalog image.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.
 // The baseline TIFF fixture preserves source media separately from browser paint.
 // Crop layout uses isolated source rectangles, not combined transforms.

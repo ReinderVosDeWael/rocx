@@ -29,6 +29,7 @@
 //! Includes chainable authoring builders and omitted/true/false formatting.
 //! Demonstrates two concrete lists sharing an authored abstract numbering ID and separate formatting, paragraph style links, and an inherited numbering style.
 //! Shows an inline image with crop, rotation and flipping, plus floating-picture wrap sides, distances, alignment, reference frames, placement flags and a wrapping polygon.
+//! Square right-angle rotations have separate layout controls; the combined catalog image is not qualified for layout.
 //! Shows inline rectangles, ellipses with outlines and DrawingML shape text.
 //! Labels inline, block, row and cell controls, explicit IDs, plain text, a drop-down list and a tag-targeted template edit.
 //! Shows tracked text insertions, deletions and paired moves with review metadata and tracking settings and template acceptance of text and moves.

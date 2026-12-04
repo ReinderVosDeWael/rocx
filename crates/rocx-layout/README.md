@@ -522,8 +522,11 @@ nonempty. The crop is paint-only and still fills the original extent.
 Direct horizontal and vertical flip switches may mirror an uncropped
 standalone picture inside its original extent. The optional
 `flip_horizontal` and `flip_vertical` properties retain explicit false
-values. External, floating, rotated, cropped-and-flipped, or mixed
-text/image content remains outside this profile.
+values. `rotation_degrees` retains explicit zero or a direct clockwise
+90°, 180°, or 270° turn on a square picture without active crop or flip.
+Rotation does not change its declared extent or body hit behavior.
+External, floating, non-square rotated, arbitrarily rotated,
+cropped-and-flipped, or mixed text/image content remains outside this profile.
 
 A standalone locked-canvas ellipse with solid sRGB fill and matching
 declared, group and shape extents uses the same atomic placement. It has

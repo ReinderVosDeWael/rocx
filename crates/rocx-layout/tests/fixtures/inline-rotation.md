@@ -1,6 +1,6 @@
 # Inline picture rotation controls (#55)
 
-The six documents embed exactly the same four-color BMP. Four have a
+The Writer controls embed exactly the same four-color BMP. Four have a
 40 × 40 pt drawing and differ only in the direct `a:xfrm/@rot` attribute.
 The diagonal witness sets 45°. The non-square witness sets 90° on a
 40 × 34 pt drawing.
@@ -19,7 +19,9 @@ bottom-right):
 The small bounds difference is an observation, not a normative layout
 rule. The exact-color method is not used to qualify the diagonal or
 non-square cases. These are Writer observations, not desktop Word parity.
-The sectioned layout profile still rejects the `rot` attribute.
+The layout profile exposes `rotation_degrees` through existing image
+placement accessors. Arbitrary angles, non-square active rotation,
+and active rotations combined with crop or flip reject explicitly.
 
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_inline_rotation.py

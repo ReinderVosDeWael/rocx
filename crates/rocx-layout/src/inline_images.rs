@@ -21,6 +21,7 @@ pub(crate) enum DrawingPaint {
         paint_bmp: Option<Arc<[u8]>>,
         crop: Option<[i32; 4]>,
         flips: [Option<bool>; 2],
+        rotation_degrees: Option<u16>,
     },
     Ellipse {
         rgb: [u8; 3],
@@ -107,6 +108,9 @@ pub struct ImagePlacement {
     /// Authored mirror switch; absence and explicit false are distinct.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flip_vertical: Option<bool>,
+    /// Authored clockwise angle; absence and explicit zero are distinct.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation_degrees: Option<u16>,
     pub x: i32,
     pub top: i32,
     pub width: i32,
@@ -165,6 +169,7 @@ impl PageImages {
                     paint_bmp,
                     crop,
                     flips: [flip_horizontal, flip_vertical],
+                    rotation_degrees,
                 } => {
                     if !self.assets.contains_key(part_name) {
                         self.assets.insert(
@@ -183,6 +188,7 @@ impl PageImages {
                         crop: *crop,
                         flip_horizontal: *flip_horizontal,
                         flip_vertical: *flip_vertical,
+                        rotation_degrees: *rotation_degrees,
                         x,
                         top,
                         width,
@@ -285,6 +291,7 @@ mod tests {
                 paint_bmp: None,
                 crop: None,
                 flips: [None, None],
+                rotation_degrees: None,
             },
         }];
         let layout = |engine: &mut LayoutSession, images: &[ImageInput]| {

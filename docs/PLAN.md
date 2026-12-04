@@ -43,7 +43,8 @@ resolve `index.crates.io`. [#191](http://forgejo.home/reinder/rocx/pulls/191)
 projects cross-paragraph bookmarks and landed at `e25f691f`. The comment
 controls [#192](http://forgejo.home/reinder/rocx/pulls/192) landed at `6d045955`.
 [#193](http://forgejo.home/reinder/rocx/pulls/193) projects guarded comment
-ranges and their read-only stories.
+ranges and their read-only stories. [#194](http://forgejo.home/reinder/rocx/pulls/194)
+records the initial picture rotation controls.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
@@ -460,11 +461,19 @@ diagnostics across 42 fixtures. Require exact-pair hosted qualification
 before merging.
 The [axis-only controls](../crates/rocx-layout/tests/fixtures/inline-flip.md)
 isolate standalone horizontal and vertical switches without changing
-embedded media or drawing extent. Keep combined crop/flip and rotation
-guarded until their paint order is qualified. Native, installed Python,
+embedded media or drawing extent. Keep combined crop/flip guarded until
+its paint order is qualified. Native, installed Python,
 94 native/Wasm cases, strict TypeScript, and 61 demo tests passed. Firefox
 161 matched 107 SVGs and decoded rasters and 90 diagnostics across 45
 fixtures, including both flip axes and explicit false switches.
+The [rotation controls](../crates/rocx-layout/tests/fixtures/inline-rotation.md)
+isolate square right-angle rotation. Native tests preserve original media,
+extent, hit behavior and page reuse. Writer confirmed the quadrant order.
+Installed Python passed with an isolated native oracle; 97 native/Wasm
+cases, strict TypeScript and 61 demo checks passed. Firefox 161 matched
+140 SVGs, 140 decoded rasters and 116 diagnostics across 58 fixtures.
+Arbitrary angles, non-square rotation, and active rotation combined with
+crop or flip remain guarded.
 
 ## Interactive working text (#98, landed)
 

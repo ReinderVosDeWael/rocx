@@ -525,7 +525,23 @@ fn write_images<'a>(
         };
         let flip_h = image.flip_horizontal == Some(true);
         let flip_v = image.flip_vertical == Some(true);
-        if let Some([l, t, r, b]) = image.crop {
+        if let Some(degrees) = image.rotation_degrees.filter(|angle| *angle != 0) {
+            if image.crop.is_some() || flip_h || flip_v || w != h {
+                return Err(invalid);
+            }
+            let (x, y) = (i64::from(x), i64::from(y));
+            let sl = i64::from(w);
+            let (x, y) = match degrees {
+                90 => (x + sl, y),
+                180 => (x + sl, y + sl),
+                270 => (x, y + sl),
+                _ => return Err(invalid),
+            };
+            writeln!(
+                placed,
+                r##"<use href="#m{id}" transform="translate({x} {y}) rotate({degrees}) scale({w} {h})"/>"##
+            ).unwrap();
+        } else if let Some([l, t, r, b]) = image.crop {
             if flip_h || flip_v {
                 return Err(invalid);
             }
@@ -720,6 +736,7 @@ mod tests {
             crop: None,
             flip_horizontal: None,
             flip_vertical: None,
+            rotation_degrees: None,
             x: 1,
             top: 2,
             width: 3,

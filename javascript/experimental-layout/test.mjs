@@ -1290,15 +1290,20 @@ test("inline picture paint preserves source media and does not invalidate placem
     }
     const combined = await imageDocx("flip-with-crop");
     assert.throws(() => session.openSizedSectionPages(combined), { message: fixture.images.flipErrors[0] });
-    for (const [index, name] of ["horizontal", "vertical", "off"].entries()) {
-      const source = session.openSizedSectionPages(await imageDocx(`flip-${name}`));
+    for (const [i, name] of ["diagonal", "non-square", "with-crop", "with-flip"].entries()) {
+      const rejected = await imageDocx(`rotation-${name}`);
+      assert.throws(() => session.openSizedSectionPages(rejected), { message: fixture.images.rotationErrors[i] });
+    }
+    for (const [index, name] of ["flip-horizontal", "flip-vertical", "flip-off",
+      "rotation-zero", "rotation-quarter", "rotation-half", "rotation-three-quarter"].entries()) {
+      const source = session.openSizedSectionPages(await imageDocx(name));
       opened.push(source);
       const g = source.geometry();
       snapshots.push(g);
-      const ref = fixture.images.flips[index];
+      const ref = fixture.images.flipAndRotation[index];
       checkPhysical(g, ref.geometry.snapshot, index + 8);
       assert.deepEqual(g.pageImages(1), ref.geometry.pages[1]);
-      assert.equal(g.reuse.pageHits, 3);
+      if (name !== "rotation-zero") assert.equal(g.reuse.pageHits, 3);
       const [image] = g.pageImages(1);
       assert.deepEqual([...g.imageBytes(image.part_name)], ref.geometry.bytes);
       assert.equal(g.hitTest(1, image.x + 10, image.top + 10), undefined);
