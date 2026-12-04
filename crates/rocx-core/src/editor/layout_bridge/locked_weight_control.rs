@@ -12,8 +12,8 @@ use crate::{
 };
 
 use super::{
-    Check, Children, ImportedDocument, Node, Profile, RUN_IDS, attrs, content, inline_controls,
-    sectioned, size_resolver, verify_document_profile,
+    Check, Children, ImportedDocument, Node, Profile, RUN_IDS, ResolvedParagraphSpacing, attrs,
+    content, inline_controls, sectioned, size_resolver, verify_document_profile,
 };
 
 pub const LOCKED_CONTROL_FAMILY: &str = "DejaVu Sans";
@@ -24,6 +24,7 @@ pub struct ResolvedLockedWeightFlow {
     pub control_paragraph: usize,
     pub bold_range: Option<Range<u32>>,
     pub revision_paragraphs: Vec<usize>,
+    pub spacing: Vec<ResolvedParagraphSpacing>,
 }
 
 pub struct ResolvedFormatWeightFlow {
@@ -39,7 +40,7 @@ pub fn resolve_format_weight_flow(doc: &ImportedDocument) -> Result<ResolvedForm
     };
     // Inheritance and document feature limits are the same as for the
     // locked-control opener. Only ordinary runs are accepted below.
-    let profile = Profile::LockedWeightControl;
+    let profile = Profile::FormatWeight;
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
     if body.child("w:sectPr").is_none() {
@@ -149,11 +150,12 @@ pub fn resolve_locked_weight_control_flow(
     let mut text = Vec::new();
     let mut control = None;
     let mut revision_paragraphs = Vec::new();
+    let mut spacing = Vec::new();
     let mut saw_move = false;
     for (index, raw) in paragraphs.enumerate() {
         let location = format!("body block {index}");
         let error = |message| fail(&location, message);
-        let (effective, face) = sizes.paragraph_with_inherited_face(raw, &location)?;
+        let (effective, face, inherited_spacing) = sizes.locked_body_paragraph(raw, &location)?;
         if effective.default_size != SIZE || face.latin != Some(LOCKED_CONTROL_FAMILY) {
             return Err(error("expected effective 12 pt DejaVu Sans".into()).into());
         }
@@ -247,6 +249,7 @@ pub fn resolve_locked_weight_control_flow(
             revision_paragraphs.push(index);
         }
         text.push(paragraph);
+        spacing.push(inherited_spacing);
     }
     if doc.body().len() != text.len() {
         return Err(fail("body", "raw and typed paragraphs differ".into()).into());
@@ -258,6 +261,7 @@ pub fn resolve_locked_weight_control_flow(
         control_paragraph,
         bold_range,
         revision_paragraphs,
+        spacing,
     })
 }
 
@@ -446,6 +450,40 @@ mod tests {
     fn check(control: &str, flank: &str, styles: &str) -> Result<ResolvedLockedWeightFlow> {
         let body = format!("<w:body><w:p>{flank}{control}{FLANK}</w:p><w:sectPr/></w:body>");
         resolve_locked_weight_control_flow(&hyphenation_document(&body, styles, ""))
+    }
+
+    #[test]
+    fn locked_spacing_is_inherited_and_does_not_expand_the_format_revision_profile() {
+        let inherited = |rule| {
+            STYLES.replace(
+            "</w:docDefaults>",
+            &format!("<w:pPrDefault><w:pPr><w:spacing w:after='200' w:line='276' w:lineRule='{rule}'/></w:pPr></w:pPrDefault></w:docDefaults>"),
+        )
+        };
+        let styles = inherited("auto");
+        let flow = check(CONTROL, FLANK, &styles).unwrap();
+        assert_eq!(
+            flow.spacing,
+            [ResolvedParagraphSpacing {
+                before_twips: None,
+                after_twips: Some(200),
+                line: Some(super::super::ResolvedLineSpacing::Auto(276)),
+            }]
+        );
+        assert!(check(CONTROL, FLANK, &inherited("exact")).is_err());
+        assert!(
+            check(
+                CONTROL,
+                "<w:pPr><w:spacing w:after='200'/></w:pPr>",
+                &styles
+            )
+            .is_err()
+        );
+        let body = format!(
+            "<w:body><w:p>{FLANK}<w:r><w:rPr><w:b/></w:rPr><w:t>Bold</w:t></w:r>{FLANK}</w:p><w:sectPr/></w:body>"
+        );
+        assert!(resolve_format_weight_flow(&hyphenation_document(&body, STYLES, "")).is_ok());
+        assert!(resolve_format_weight_flow(&hyphenation_document(&body, &styles, "")).is_err());
     }
 
     #[test]

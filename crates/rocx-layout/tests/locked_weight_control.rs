@@ -13,6 +13,48 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn authored_automatic_spacing_changes_locked_flow_without_changing_glyphs() {
+    let mut engine = session();
+    let plain = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-moved-text.docx"
+        ))
+        .unwrap();
+    let spaced = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-spaced-text.docx"
+        ))
+        .unwrap();
+    let a = plain.geometry();
+    let b = spaced.geometry();
+    assert_eq!(a.layout.paragraphs, b.layout.paragraphs);
+    let first_height = |g: &rocx_layout::PhysicalSnapshot| g.rows[0][0].bottom - g.rows[0][0].top;
+    assert_eq!(first_height(b), first_height(a));
+    let point = |g: &rocx_layout::PhysicalSnapshot| {
+        g.caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 0,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap()
+    };
+    let (earlier, later) = (point(a), point(b));
+    assert!((later.page, later.top) > (earlier.page, earlier.top));
+    let caret = b
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    assert_eq!(b.hit_test(caret.page, caret.x, caret.top), Some((2, 2)));
+}
+
+#[test]
 fn matched_move_paints_once_and_keeps_the_paragraph_read_only() {
     let mut engine = session();
     let plain = engine

@@ -11,7 +11,7 @@ from generate_keep_next import deterministic_docx
 from generate_weight_pair_controls import CASES, DIR, generate as locked, node
 
 
-def generate(mode):
+def generate(mode, spacing=False):
     doc = Document(BytesIO(locked(*CASES["terminal"])))
     paragraph = doc.paragraphs[-1].insert_paragraph_before("Lead ")
     result = paragraph.add_run("new")
@@ -46,6 +46,12 @@ def generate(mode):
             else:
                 wrapper.append(result._r)
                 paragraph._p.extend((start, wrapper, end))
+    if spacing:
+        defaults = doc.styles.element.xpath("./w:docDefaults")[0]
+        p_default, p_props = (node(tag) for tag in ("pPrDefault", "pPr"))
+        p_props.append(node("spacing", after="200", line="276", lineRule="auto"))
+        p_default.append(p_props)
+        defaults.append(p_default)
     return deterministic_docx(doc)
 
 
@@ -54,7 +60,10 @@ if __name__ == "__main__":
     parser.add_argument("--generate", action="store_true")
     args = parser.parse_args()
     plain, tracked, move = map(generate, ("plain", "tracked", "move"))
-    for name, data in (("final-text", plain), ("tracked-text", tracked), ("moved-text", move)):
+    spaced = generate("move", spacing=True)
+    for name, data in (
+        ("final-text", plain), ("tracked-text", tracked), ("moved-text", move), ("spaced-text", spaced)
+    ):
         path = DIR / f"physical-locked-weight-{name}.docx"
         if args.generate:
             path.write_bytes(data)
@@ -74,3 +83,9 @@ if __name__ == "__main__":
         final = re.sub(rb"<w:moveFrom\b[^>]*>.*?</w:moveFrom>", b"", final)
         final = re.sub(rb"<w:moveTo\b[^>]*>|</w:moveTo>", b"", final)
         assert final == a.read(main)
+    with ZipFile(BytesIO(move)) as a, ZipFile(BytesIO(spaced)) as b:
+        styles = "word/styles.xml"
+        assert a.namelist() == b.namelist()
+        assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [styles]
+        props = b'<w:pPrDefault><w:pPr><w:spacing w:after="200" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
+        assert b.read(styles).replace(props, b"") == a.read(styles)

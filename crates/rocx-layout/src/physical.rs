@@ -614,11 +614,22 @@ impl LayoutSession {
         flow: &rocx::editor::layout_bridge::ResolvedLockedWeightFlow,
         spec: PageSpec,
     ) -> Result<PhysicalSnapshot, String> {
+        let styles = flow
+            .spacing
+            .iter()
+            .copied()
+            .map(|spacing| {
+                let mut style = FlowStyle::default();
+                crate::import::apply_resolved_spacing(&mut style, spacing)?;
+                Ok(style)
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         self.layout_weighted_body(
             &flow.text,
             flow.control_paragraph,
             flow.bold_range.as_ref(),
             spec,
+            Some(&styles),
         )
     }
 
@@ -628,6 +639,7 @@ impl LayoutSession {
         paragraph: usize,
         bold_range: Option<&std::ops::Range<u32>>,
         spec: PageSpec,
+        styles: Option<&[FlowStyle]>,
     ) -> Result<PhysicalSnapshot, String> {
         let mut spans = Vec::new();
         let mut plans = vec![crate::FacePlan::default(); text.len()];
@@ -651,7 +663,7 @@ impl LayoutSession {
         self.layout_page_plan(
             text,
             &[crate::SectionPages::next(text.len(), spec)],
-            Styles::Uniform(FlowStyle::default()),
+            styles.map_or_else(|| Styles::Uniform(FlowStyle::default()), Styles::Explicit),
             None,
             false,
             Layers {

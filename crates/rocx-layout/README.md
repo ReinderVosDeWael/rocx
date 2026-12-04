@@ -750,6 +750,9 @@ may contain direct `w:b`, whose on/off value selects bold or regular.
 Only soft wrapping is supported. Tables, stories, fields, lists, bindings,
 placeholders, other control types, other font routing, and bold ordinary
 body runs stay guarded.
+Inherited nonnegative paragraph gaps and explicit automatic line spacing
+at or above one line use the existing physical spacing rules. Direct
+paragraph formatting and inherited exact line height remain guarded.
 
 The cache participates in body hits and selection, but the entire
 containing paragraph remains read-only. Separate paragraphs with direct

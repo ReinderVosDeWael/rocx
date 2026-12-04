@@ -1671,6 +1671,23 @@ as the two header catalogs. This is not font or template admission.
 Installed MCP run 2044 found the new layout-only helper unused in a
 build without `layout-bridge`. The helper is now gated by that feature;
 rerun all four hosted checks on the corrected stack.
+
+The template and header catalogs use the same 200-twip after gap and
+276/240 automatic line advance. The locked-body spacing control in
+`/tmp/opencode/rocx-locked-inherited-spacing.6HbcsMeq` introduces that
+default without changing the face, language or text authority. Qualify
+placement separately from the table-cell and story spacing still
+guarded in the header catalog path.
+Native locked-control and format-revision tests passed. The unchanged
+template now stops at `styles: unsupported inherited run property
+w:szCs`. It authors both 11 pt size slots and minor-theme Cambria;
+admitting inactive complex-script metadata would not authorize rendering
+its Latin glyphs with the Book/Bold pair. Cross-host checks are running.
+For weighted cells, `uniform_bands` currently requires contiguous
+line boxes. An automatic multiplier adds reservation rather than ink
+height. Qualify fragment advances and the last-line/after gap before
+reusing this body change in a split row; do not stretch the hit or
+ink boxes to make the guard pass.
 The next #50 slice isolates the actual header variants' first
 centered body paragraph while retaining the existing weighted
 table and face guards. The independent fixture changes only that

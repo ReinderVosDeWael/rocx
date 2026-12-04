@@ -90,6 +90,7 @@ enum Profile {
     CellFontSizes,
     NumberedCellFontSizes,
     LockedWeightControl,
+    FormatWeight,
     WeightedTable,
 }
 
@@ -234,7 +235,11 @@ fn size_resolver<'a>(
     profile: Profile,
 ) -> Result<SizeResolver<'a>> {
     let resolver = SizeResolver::new(styles, baseline, profile)?;
-    if (profile.allows_sections() || matches!(profile, Profile::LockedWeightControl))
+    if (profile.allows_sections()
+        || matches!(
+            profile,
+            Profile::LockedWeightControl | Profile::FormatWeight
+        ))
         && let Some((path, settings)) = Part::Settings.load(&doc.package, &doc.main)?
     {
         let check = || -> Check {
@@ -465,7 +470,10 @@ const PARAGRAPH_IDS: &[&str] = &[
 fn paragraph(node: &Node, profile: Profile) -> Check {
     attrs(node, PARAGRAPH_IDS)?;
     content(node, Children::Elements)?;
-    if matches!(profile, Profile::LockedWeightControl) {
+    if matches!(
+        profile,
+        Profile::LockedWeightControl | Profile::FormatWeight
+    ) {
         return locked_weight_control::verify_paragraph(node);
     }
     if matches!(profile, Profile::WeightedTable) {

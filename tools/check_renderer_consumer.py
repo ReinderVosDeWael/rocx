@@ -64,7 +64,7 @@ SCENES = (
     "fixed-grid-table", "horizontal-table-span", "vertical-table-merge",
     "repeated-table-headers", "table-row-fragments", "renderer-table-layers",
     "locked-weight-regular", "locked-weight-off", "locked-weight-bold", "locked-weight-narrow", "locked-weight-terminal",
-    "locked-weight-final-text", "locked-weight-tracked-text", "locked-weight-moved-text",
+    "locked-weight-final-text", "locked-weight-tracked-text", "locked-weight-moved-text", "locked-weight-spaced-text",
     "weight-cell-regular", "weight-cell-off", "weight-cell-bold", "weight-cell-centered", "weight-cell-look",
     "weight-cell-direct-margins", "weight-cell-inherited-margins",
     "weight-cell-kept-rows", "weight-cell-omitted-rows",

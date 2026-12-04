@@ -205,6 +205,22 @@ impl<'a> SizeResolver<'a> {
         Ok((sizes, defaults.font, spacing))
     }
 
+    pub(super) fn locked_body_paragraph(
+        &mut self,
+        paragraph: &'a Node,
+        location: &str,
+    ) -> Result<(
+        ResolvedParagraphSizes,
+        InheritedFont<'a>,
+        ResolvedParagraphSpacing,
+    )> {
+        // The locked-control markup guard forbids direct paragraph properties
+        // and validates each admitted text wrapper separately. Only inherited
+        // spacing participates; never infer spacing from the stored cache.
+        let (sizes, defaults) = self.paragraph_with_links(paragraph, location, false)?;
+        Ok((sizes, defaults.font, defaults.spacing))
+    }
+
     fn paragraph_with_links(
         &mut self,
         paragraph: &'a Node,
@@ -341,9 +357,10 @@ impl<'a> Catalog<'a> {
         profile: Profile,
     ) -> Check<(Self, StyleDefaults<'a>, bool)> {
         let inherited_faces = match profile {
-            Profile::DirectFontFaces | Profile::LockedWeightControl | Profile::WeightedTable => {
-                InheritedFaces::LatinOnly
-            }
+            Profile::DirectFontFaces
+            | Profile::LockedWeightControl
+            | Profile::FormatWeight
+            | Profile::WeightedTable => InheritedFaces::LatinOnly,
             Profile::SectionedDirectFontFaces => InheritedFaces::WithInactiveSlots,
             _ => InheritedFaces::Disallowed,
         };
@@ -351,7 +368,9 @@ impl<'a> Catalog<'a> {
             inherited_faces,
             allow_spacing: matches!(
                 profile,
-                Profile::SectionedTableFlow | Profile::SectionedDirectFontFaces
+                Profile::SectionedTableFlow
+                    | Profile::SectionedDirectFontFaces
+                    | Profile::LockedWeightControl
             ),
             ..Self::default()
         };

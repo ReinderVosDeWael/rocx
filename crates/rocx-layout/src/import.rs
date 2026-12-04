@@ -1462,17 +1462,7 @@ fn paragraph_style(
         ..FlowStyle::default()
     };
     if let Some(spacing) = spacing {
-        style.before = layout_measure(spacing.before_twips.unwrap_or(0), "paragraph spaceBefore")?;
-        style.after = layout_measure(spacing.after_twips.unwrap_or(0), "paragraph spaceAfter")?;
-        match spacing.line {
-            Some(ResolvedLineSpacing::Auto(height)) if height != 240 => {
-                style.line_multiplier = Some(height);
-            }
-            Some(ResolvedLineSpacing::Minimum(twips)) => {
-                style.line_minimum = layout_measure(twips, "paragraph minimum line height")?;
-            }
-            _ => {}
-        }
+        apply_resolved_spacing(&mut style, spacing)?;
     }
     for (&field, value) in &paragraph.layout {
         match (field, value) {
@@ -1540,6 +1530,24 @@ fn paragraph_style(
         }
     }
     Ok(style)
+}
+
+pub(crate) fn apply_resolved_spacing(
+    style: &mut FlowStyle,
+    spacing: ResolvedParagraphSpacing,
+) -> Result<(), String> {
+    style.before = layout_measure(spacing.before_twips.unwrap_or(0), "paragraph spaceBefore")?;
+    style.after = layout_measure(spacing.after_twips.unwrap_or(0), "paragraph spaceAfter")?;
+    match spacing.line {
+        Some(ResolvedLineSpacing::Auto(height)) if height != 240 => {
+            style.line_multiplier = Some(height);
+        }
+        Some(ResolvedLineSpacing::Minimum(twips)) => {
+            style.line_minimum = layout_measure(twips, "paragraph minimum line height")?;
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn paragraph_text(
