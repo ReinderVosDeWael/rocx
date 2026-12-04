@@ -13,6 +13,30 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn inactive_complex_size_reuses_the_same_locked_geometry() {
+    let mut engine = session();
+    let plain = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-spaced-text.docx"
+        ))
+        .unwrap();
+    let unused = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-metadata-text.docx"
+        ))
+        .unwrap();
+    assert_eq!(plain.geometry().rows, unused.geometry().rows);
+    assert_eq!(
+        plain.geometry().layout.paragraphs,
+        unused.geometry().layout.paragraphs
+    );
+    assert_eq!(
+        unused.geometry().layout.reuse.page_hits,
+        unused.geometry().rows.len()
+    );
+}
+
+#[test]
 fn authored_automatic_spacing_changes_locked_flow_without_changing_glyphs() {
     let mut engine = session();
     let plain = engine

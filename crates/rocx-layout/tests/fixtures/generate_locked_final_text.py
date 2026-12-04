@@ -11,7 +11,7 @@ from generate_keep_next import deterministic_docx
 from generate_weight_pair_controls import CASES, DIR, generate as locked, node
 
 
-def generate(mode, spacing=False):
+def generate(mode, spacing=False, complex_size=None):
     doc = Document(BytesIO(locked(*CASES["terminal"])))
     paragraph = doc.paragraphs[-1].insert_paragraph_before("Lead ")
     result = paragraph.add_run("new")
@@ -52,6 +52,9 @@ def generate(mode, spacing=False):
         p_props.append(node("spacing", after="200", line="276", lineRule="auto"))
         p_default.append(p_props)
         defaults.append(p_default)
+    if complex_size is not None:
+        props = doc.styles.element.xpath("./w:docDefaults/w:rPrDefault/w:rPr")[0]
+        props.append(node("szCs", val=str(complex_size)))
     return deterministic_docx(doc)
 
 
@@ -61,8 +64,10 @@ if __name__ == "__main__":
     args = parser.parse_args()
     plain, tracked, move = map(generate, ("plain", "tracked", "move"))
     spaced = generate("move", spacing=True)
+    metadata = generate("move", spacing=True, complex_size=40)
     for name, data in (
-        ("final-text", plain), ("tracked-text", tracked), ("moved-text", move), ("spaced-text", spaced)
+        ("final-text", plain), ("tracked-text", tracked), ("moved-text", move),
+        ("spaced-text", spaced), ("metadata-text", metadata)
     ):
         path = DIR / f"physical-locked-weight-{name}.docx"
         if args.generate:
@@ -89,3 +94,7 @@ if __name__ == "__main__":
         assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [styles]
         props = b'<w:pPrDefault><w:pPr><w:spacing w:after="200" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault>'
         assert b.read(styles).replace(props, b"") == a.read(styles)
+    with ZipFile(BytesIO(spaced)) as a, ZipFile(BytesIO(metadata)) as b:
+        assert a.namelist() == b.namelist()
+        assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [styles]
+        assert b.read(styles).replace(b'<w:szCs w:val="40"/>', b"") == a.read(styles)

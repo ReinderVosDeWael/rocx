@@ -1544,7 +1544,9 @@ repository signature verification failed in run 1899
 ([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1589)).
 #236 and #237 reached `main` through `b69bb9be` after all four hosted
 gates. #236 passed on its unchanged-pair retry after the runner's apt
-cache ran out of space; #238 is next in the merge queue.
+cache ran out of space. #238 subsequently landed at `2a8f863a` and
+its four integrated worktrees are retired. #239 is next in the queue,
+followed by #240, #241 and #242 on their respective exact bases.
 Keep the authored numId 60 projection as the end-to-end target:
 qualify bounded punctuation templates and aligned tab, space and no
 separator at nested levels. The effective root replacement uses italic
@@ -1685,6 +1687,16 @@ template now stops at `styles: unsupported inherited run property
 w:szCs`. It authors both 11 pt size slots and minor-theme Cambria;
 admitting inactive complex-script metadata would not authorize rendering
 its Latin glyphs with the Book/Bold pair.
+The first spacing parity run mixed a pre-rebase oracle with newer
+expectations and was discarded. The inactive-size
+control separately checks the inactive `w:szCs` under the existing
+printable-ASCII and literal face guards. Native, schema, installed
+Python, 125 native/Wasm cases, 62 demo tests and 343 Firefox SVG/raster
+pairs passed. The byte-identical template
+then rejects `styles: unsupported inherited run property w:lang`.
+Keep theme font and actual script/size support guarded. Any later
+English-language slice must use the existing shaping language/cache
+path, not discard the declaration.
 For weighted cells, `uniform_bands` currently requires contiguous
 line boxes. An automatic multiplier adds reservation rather than ink
 height. Qualify fragment advances and the last-line/after gap before

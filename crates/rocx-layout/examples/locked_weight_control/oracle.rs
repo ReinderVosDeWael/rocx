@@ -15,6 +15,7 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-locked-weight-tracked-text.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-moved-text.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-spaced-text.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-metadata-text.docx").as_slice(),
     ];
     let at = |paragraph, offset| TextPoint { paragraph, offset };
     let cases: Vec<_> = sources

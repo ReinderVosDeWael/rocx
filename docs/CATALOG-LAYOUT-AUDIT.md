@@ -29,6 +29,14 @@ Expected rejections are successful **inventory** results; pass
 status. That flag is only an admission gate, never a layout qualification
 gate. Review baseline changes explicitly when a guard changes.
 
+The pinned weighted table and locked-control openers are separate from
+this audit. Native probes of the byte-identical header variants now
+reach inherited spacing in the weighted table opener; the locked
+template reaches inherited script metadata in its dedicated opener.
+See [the pinned control record](FORMATTED-CONTROL-CACHE-RECORD.md).
+These probes do not change the 15 standard-profile outcomes or count
+as cross-host admission.
+
 The native-only replay on the [#173](http://forgejo.home/reinder/rocx/pulls/173)
 stack (`e0b80c2`) still matched all 15 expected rejections using freshly
 generated Rust packages: seven active grids, five inherited font selections,

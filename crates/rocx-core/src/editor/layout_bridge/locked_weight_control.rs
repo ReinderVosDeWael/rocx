@@ -453,6 +453,32 @@ mod tests {
     }
 
     #[test]
+    fn inherited_complex_size_cannot_change_the_ascii_cache_or_authorize_a_theme() {
+        let with_complex_size =
+            |value| STYLES.replace("</w:rPr>", &format!("<w:szCs w:val='{value}'/></w:rPr>"));
+        let baseline = check(CONTROL, FLANK, STYLES).unwrap();
+        let styles = with_complex_size(40);
+        let sized = check(CONTROL, FLANK, &styles).unwrap();
+        assert_eq!(sized.text, baseline.text);
+        assert_eq!(sized.bold_range, baseline.bold_range);
+        assert_eq!(sized.spacing, baseline.spacing);
+        assert!(check(CONTROL, FLANK, &with_complex_size(0)).is_err());
+        let theme = styles.replace(
+            "w:ascii=\"DejaVu Sans\" w:hAnsi=\"DejaVu Sans\"",
+            "w:asciiTheme=\"minorHAnsi\" w:hAnsiTheme=\"minorHAnsi\"",
+        );
+        assert!(check(CONTROL, FLANK, &theme).is_err());
+        assert!(
+            check(
+                CONTROL,
+                "<w:r><w:rPr><w:cs/></w:rPr><w:t>Q</w:t></w:r>",
+                &styles
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn locked_spacing_is_inherited_and_does_not_expand_the_format_revision_profile() {
         let inherited = |rule| {
             STYLES.replace(

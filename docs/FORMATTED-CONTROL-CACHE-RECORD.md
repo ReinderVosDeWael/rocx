@@ -34,6 +34,7 @@ to preserve the authored cache and revision markup.
 | [#241](http://forgejo.home/reinder/rocx/pulls/241): separate direct text revisions | `body block 4: unsupported w:moveFromRangeStart in locked control profile` |
 | [#242](http://forgejo.home/reinder/rocx/pulls/242): one same-paragraph move pair | `styles: unsupported w:spacing in w:pPr` |
 | Inherited spacing control with 200 twips after and auto 276 | `styles: unsupported inherited run property w:szCs` |
+| Inactive inherited complex size under the ASCII guard | `styles: unsupported inherited run property w:lang` |
 
 The independent controls qualify the guarded features with the Book/Bold
 pair only. The template's actual 11 pt minor Latin theme is Cambria. The
