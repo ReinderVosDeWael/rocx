@@ -100,7 +100,7 @@ def stage(dest):
     )
 
 
-def browser_check(server, script="smoke.mjs"):
+def browser_check(server, script="smoke.mjs", *, collect_detached=False):
     """Run Firefox against the staged site; release driver, server and profile."""
     if not shutil.which("geckodriver"):
         raise SystemExit("The browser checks require geckodriver and Firefox")
@@ -111,6 +111,8 @@ def browser_check(server, script="smoke.mjs"):
     # Firefox Snap and geckodriver need a mutually visible profile directory.
     with tempfile.TemporaryDirectory(prefix="rocx-layout-firefox-", dir=Path.home()) as profile:
         args = ["geckodriver", "--port", str(port), "--profile-root", profile, "--log", "error"]
+        if collect_detached:
+            args.append("--allow-system-access")
         proc = subprocess.Popen(args, stdout=sys.stderr)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -127,6 +129,7 @@ def browser_check(server, script="smoke.mjs"):
                         raise SystemExit("geckodriver did not become ready")
                     time.sleep(0.1)
             env = {**os.environ, "PYTHON": sys.executable}
+            env["ROCX_VIEWPORT_FORCE_COLLECTION"] = "1" if collect_detached else "0"
             snap = Path("/snap/firefox/current/usr/lib/firefox/firefox")
             if snap.is_file():
                 env.setdefault("FIREFOX_BIN", str(snap.resolve()))
@@ -170,7 +173,10 @@ def main():
     modes.add_argument("--check", action="store_true", help="Build and verify staging, then exit")
     modes.add_argument("--smoke", action="store_true", help="Verify real Firefox layout, edits and downloads (requires python-docx, Node and geckodriver)")
     modes.add_argument("--viewport-witness", action="store_true", help="Run the long-DOCX Firefox viewport diagnostic (requires python-docx, Node and geckodriver)")
+    parser.add_argument("--collect-detached", action="store_true", help="With --viewport-witness, request forced Firefox collection in the disposable test profile")
     args = parser.parse_args()
+    if args.collect_detached and not args.viewport_witness:
+        parser.error("--collect-detached requires --viewport-witness")
     preferred = Path("/tmp/opencode")
     with tempfile.TemporaryDirectory(prefix="rocx-layout-demo.", dir=preferred if preferred.is_dir() else None) as tmp:
         dest = Path(tmp)
@@ -184,7 +190,10 @@ def main():
         browser = args.smoke or args.viewport_witness
         with ThreadingHTTPServer(("127.0.0.1", 0 if browser else args.port), handler) as server:
             if browser:
-                browser_check(server, "viewport-witness.mjs" if args.viewport_witness else "smoke.mjs")
+                browser_check(
+                    server, "viewport-witness.mjs" if args.viewport_witness else "smoke.mjs",
+                    collect_detached=args.collect_detached,
+                )
                 return
             print(f"Open http://127.0.0.1:{server.server_port}/ (Ctrl-C to stop)", flush=True)
             server.serve_forever()

@@ -7,6 +7,10 @@ import { promisify } from "node:util";
 
 const [url, driver = "http://127.0.0.1:4444"] = process.argv.slice(2);
 if (!url) throw new Error("usage: node viewport-witness.mjs STAGED_DEMO_URL [WEBDRIVER_URL]");
+const forceCollection = process.env.ROCX_VIEWPORT_FORCE_COLLECTION === "1";
+if (forceCollection && new URL(driver).hostname !== "127.0.0.1") {
+  throw new Error("forced collection requires a disposable loopback GeckoDriver");
+}
 
 let sessionId;
 async function command(path, method = "GET", body) {
@@ -25,6 +29,25 @@ const evaluate = (fn, ...args) => session("/execute/sync", "POST", {
   script: `const w = window.viewportProbe; return (${fn})(...arguments);`, args,
 });
 const asyncScript = (script, ...args) => session("/execute/async", "POST", { script, args });
+
+async function minimizeFirefoxMemory() {
+  await session("/moz/context", "POST", { context: "chrome" });
+  try {
+    const error = await asyncScript(`
+      const [done] = arguments;
+      try {
+        const manager = Components.classes["@mozilla.org/memory-reporter-manager;1"]
+          .getService(Components.interfaces.nsIMemoryReporterManager);
+        manager.minimizeMemoryUsage(() => done(null));
+      } catch (error) {
+        done(String(error));
+      }
+    `);
+    assert.equal(error, null, "Firefox memory minimization completed");
+  } finally {
+    await session("/moz/context", "POST", { context: "content" });
+  }
+}
 
 async function waitFor(fn, label, ...args) {
   const deadline = performance.now() + 10_000;
@@ -313,26 +336,53 @@ try {
   const oldOpening = await evaluate(() => {
     const selector = "#pages svg[data-page], #pages img.page-ink, #source-paragraphs > p";
     const elements = [...document.querySelectorAll(selector)];
-    w.longOpeningElements = elements.map(node => new WeakRef(node));
+    w.longOpeningElements = elements.map(node => [node.localName, new WeakRef(node)]);
     return elements.length;
   });
   assert.ok(oldOpening >= pageCount + original.length);
   assert.equal(await shortCount(), shortPages);
-  const remaining = await evaluate(() => {
-    const connected = w.longOpeningElements.filter(ref => ref.deref()?.isConnected).length;
-    delete w.longOpeningElements;
-    return connected;
-  });
+  const remaining = await evaluate(() =>
+    w.longOpeningElements.filter(([, ref]) => ref.deref()?.isConnected).length);
   assert.equal(remaining, 0, "no prior opening's overlay, ink or source node remains connected");
   assert.deepEqual(await source(), shortSource);
   settledBrowserMemory.smallAfter = await memoryCheckpoint(pid);
+  let detachedCollection;
+  if (forceCollection) {
+    memory.phase("forcedCollection");
+    const live = () => evaluate(() => {
+      const byTag = { svg: 0, img: 0, p: 0 };
+      for (const [tag, ref] of w.longOpeningElements) {
+        if (ref.deref() !== undefined) byTag[tag]++;
+      }
+      return byTag;
+    });
+    const before = await live();
+    await evaluate(() => { w.liveControl = new WeakRef(w.ink(0)); });
+    const rounds = [];
+    for (let i = 0; i < 3; i++) {
+      await minimizeFirefoxMemory();
+      const counts = await live();
+      rounds.push(counts);
+      if (Object.values(counts).every(count => count === 0)) break;
+    }
+    const controlRetained = await evaluate(() => w.liveControl.deref() === w.ink(0) && Boolean(w.ink(0)));
+    const after = rounds.at(-1);
+    detachedCollection = { before, rounds, controlRetained };
+    assert.equal(controlRetained, true, "mounted replacement ink survives forced collection");
+    assert.deepEqual(after, { svg: 0, img: 0, p: 0 }, `prior opening weak references: ${JSON.stringify(detachedCollection)}`);
+    settledBrowserMemory.smallAfterForcedCollection = await memoryCheckpoint(pid);
+  }
+  await evaluate(() => {
+    delete w.longOpeningElements;
+    delete w.liveControl;
+  });
   console.log(JSON.stringify({
     evidence: "headless Firefox: animation-callback DOM/decoded-ink proxies, zero presentation samples",
     browser: `Firefox ${opened.capabilities.browserVersion}`, viewport, pageCount,
     clipboard: { paragraph: 0, start: 4, end, scalars: Array.from(clipboard).length },
     actionToVisibleDecodedDomProxy: { first, coldJump, zoomIn, zoomOut, farJump, evictedRevisit, backToCaret },
     transitions, state, sampledBrowserProcessTreeRss: await memory.stop(),
-    replacement: { shortPages, priorOpeningNodes: oldOpening, stillConnected: remaining },
+    replacement: { shortPages, priorOpeningNodes: oldOpening, stillConnected: remaining, detachedCollection },
     settledBrowserMemory,
   }, null, 2));
 } finally {

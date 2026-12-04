@@ -100,6 +100,33 @@ process startup, Wasm allocation, image caches or graphics surfaces. Keep
 the isolated reclamation gate open; the result does not justify a change in
 the scheduler or a memory budget.
 
+## Forced collection of detached objects
+
+In two fresh headless Firefox 161 sessions on `609ee202`, the opt-in
+`--collect-detached` probe still saw all 343 old objects alive by weak
+reference immediately after replacement. One Firefox memory-minimization
+round in each run cleared all 235 overlay, seven ink image, and 101
+source paragraph weak references. A weak reference to the new mounted
+ink still resolved to that same node. Forced collection ran after the
+timed workload and the ordinary settled checkpoint.
+
+| Browser process-tree PSS (KiB) | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| Short document before long open | 752,042 | 584,130 |
+| Short document reopened, before forcing collection | 836,837 | 653,543 |
+| Short document after forced collection | 607,069 | 555,843 |
+
+The tree shrank from ten processes to seven in both runs. The PSS drop
+cannot be attributed to the detached nodes or a particular cache. The
+weak references establish collection of the tracked DOM objects under
+forced minimization, not spontaneous collection on a deadline or
+release of decoded surfaces, browser caches, or Wasm allocations.
+Those resource-specific gates remain open.
+On the later `6dcd6e66` stack, the default mode still reported 343
+detached nodes without a collection result. The opt-in replay on that
+stack again cleared all 343 references in one round, retained the new
+ink control, and dropped from ten processes to seven.
+
 ## Limits and decision
 
 - Timing ends at the first animation callback with the target page intersecting

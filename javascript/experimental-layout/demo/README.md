@@ -318,6 +318,15 @@ sampled only after settled checkpoints, not during the timing measurements.
 If `Pss` is unreadable for any process, the proportional total is unavailable
 rather than a sum that silently omits processes.
 
+Add `--collect-detached` to request Firefox memory minimization after the
+replacement. This opt-in check requires GeckoDriver with
+`--allow-system-access`. The launcher enables it only for the disposable
+loopback test driver. The report gives the remaining weak references to
+old overlays, ink nodes, and source paragraphs after each round. The
+mounted replacement image is a retained control. This checks collection
+of those objects, not release of decoded images, graphics surfaces, or
+Wasm allocations. It does not affect the earlier timing measurements.
+
 The JSON timings are action-to-animation-callback observations of visible,
 decoded DOM images, not display latency. `first` starts at the long DOCX
 open, after the fixed sample has initialized Wasm. `coldJump` visits a

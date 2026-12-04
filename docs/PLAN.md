@@ -439,6 +439,11 @@ former opening's overlays, mounted ink and source nodes are detached on
 replacement. Record complete Linux process-tree PSS totals when available,
 but keep image/cache reclamation and physical-display latency as separate
 qualification gates.
+The opt-in [forced-collection replay](BROWSER-VIEWPORT-RECORD.md#forced-collection-of-detached-objects)
+cleared all 343 prior-opening weak references in each of two runs; a new
+mounted image remained live. Whole-process PSS fell, but the process
+count also changed. Keep decoded image, Wasm and graphics allocations
+unqualified until measured separately.
 
 For [inline pictures (#55)](http://forgejo.home/reinder/rocx/issues/55),
 the [BMP controls](../crates/rocx-layout/tests/fixtures/inline-bmp.md) in
