@@ -66,6 +66,7 @@ pub struct DirectListSpec {
     pub alignment: NumberingAlignment,
     pub left_twips: i32,
     pub hanging_twips: i32,
+    pub default_tab_twips: i32,
 }
 
 type Check<T> = std::result::Result<T, String>;
@@ -227,7 +228,7 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                 );
             }
             if spec.first_row_gutter && spec.suffix == NumberingSuffix::Tab {
-                spec.hanging_twips = default_tab
+                spec.default_tab_twips = default_tab
                     .get_or_init(|| super::sectioned::declared_default_tab_interval(doc))
                     .as_ref()
                     .map_err(|e| e.to_string())?
@@ -257,7 +258,7 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                     && paint.first_row_gutter
                     && target.first_row_gutter;
                 if paint.first_row_gutter && paint.suffix == NumberingSuffix::Tab {
-                    paint.hanging_twips = default_tab
+                    paint.default_tab_twips = default_tab
                         .get_or_init(|| super::sectioned::declared_default_tab_interval(doc))
                         .as_ref()
                         .map_err(|e| e.to_string())?
@@ -634,6 +635,7 @@ fn read_spec(
             restart: ListRestart::Default,
             left_twips: 0,
             hanging_twips: 0,
+            default_tab_twips: 0,
         });
     }
     let format = match level.format.as_deref() {
@@ -697,7 +699,10 @@ fn read_spec(
         )
     };
     let pattern = pattern.ok_or_else(bad_pattern)?;
-    let default_nested = multilevel && raw.child("w:pPr").is_none();
+    let default_nested = multilevel
+        && raw
+            .child("w:pPr")
+            .is_none_or(|props| props.child("w:tabs").is_none());
     if !default_nested
         && (level.alignment != Some(NumberingAlignment::Left)
             || level.suffix != Some(NumberingSuffix::Tab))
@@ -754,6 +759,15 @@ fn read_spec(
         }
     }
     if default_nested {
+        let (left_twips, hanging_twips) = raw.child("w:pPr").map_or(Ok((0, 0)), |props| {
+            attrs(props, &[])?;
+            content(props, Children::Elements)?;
+            let [ind] = exact(props)?;
+            if ind.name != "w:ind" {
+                return Err("expected only w:ind for an implicit numbering tab".into());
+            }
+            read_numbering_indent(level, ind, true)
+        })?;
         return Ok(DirectListSpec {
             format,
             num_id,
@@ -765,8 +779,9 @@ fn read_spec(
             first_row_gutter: true,
             suffix: level.suffix.unwrap_or(NumberingSuffix::Tab),
             alignment: level.alignment.unwrap_or(NumberingAlignment::Left),
-            left_twips: 0,
-            hanging_twips: 0,
+            left_twips,
+            hanging_twips,
+            default_tab_twips: 0,
         });
     }
     let props = raw.child("w:pPr").ok_or("missing numbering w:pPr")?;
@@ -779,25 +794,13 @@ fn read_spec(
         }
     }
     let ind = props.child("w:ind").ok_or("missing numbering w:ind")?;
-    attrs(ind, &["w:left", "w:hanging"])?;
-    content(ind, Children::Empty)?;
+    let (left_twips, hanging_twips) = read_numbering_indent(level, ind, false)?;
     let twips = |node: &Node, key| {
         node.get(key)
             .and_then(unsigned_decimal)
             .and_then(|n| i32::try_from(n).ok())
             .ok_or_else(|| format!("expected twip integer {key} in {}", node.name))
     };
-    let left_twips = twips(ind, "w:left")?;
-    let hanging_twips = twips(ind, "w:hanging")?;
-    if hanging_twips == 0 || left_twips < hanging_twips {
-        return Err("expected w:left >= w:hanging > 0".into());
-    }
-    if !level.paragraph_format.as_ref().is_some_and(|format| {
-        format.left_indent == Some(f64::from(left_twips) / 20.)
-            && format.first_line_indent == Some(-f64::from(hanging_twips) / 20.)
-    }) {
-        return Err("numbering indents disagree with typed paragraph formatting".into());
-    }
     let tabs = props
         .child("w:tabs")
         .ok_or("missing explicit numbering tab")?;
@@ -833,7 +836,43 @@ fn read_spec(
         alignment: NumberingAlignment::Left,
         left_twips,
         hanging_twips,
+        default_tab_twips: 0,
     })
+}
+
+fn read_numbering_indent(
+    level: &ImportedNumberingLevel,
+    ind: &Node,
+    allow_omitted_hanging: bool,
+) -> Check<(i32, i32)> {
+    attrs(ind, &["w:left", "w:hanging"])?;
+    content(ind, Children::Empty)?;
+    let twips = |key| {
+        ind.get(key)
+            .and_then(unsigned_decimal)
+            .and_then(|n| i32::try_from(n).ok())
+            .ok_or_else(|| format!("expected twip integer {key} in w:ind"))
+    };
+    let left = twips("w:left")?;
+    let hanging = match ind.get("w:hanging") {
+        None if allow_omitted_hanging => None,
+        _ => Some(twips("w:hanging")?),
+    };
+    if left < hanging.unwrap_or(0) || (!allow_omitted_hanging && hanging == Some(0)) {
+        return Err(if allow_omitted_hanging {
+            "expected w:left >= w:hanging"
+        } else {
+            "expected w:left >= w:hanging > 0"
+        }
+        .into());
+    }
+    if !level.paragraph_format.as_ref().is_some_and(|format| {
+        format.left_indent == Some(f64::from(left) / 20.)
+            && format.first_line_indent == hanging.map(|n| -f64::from(n) / 20.)
+    }) {
+        return Err("numbering indents disagree with typed paragraph formatting".into());
+    }
+    Ok((left, hanging.unwrap_or(0)))
 }
 
 fn verify_body_properties(
@@ -917,6 +956,7 @@ mod tests {
         alignment: NumberingAlignment::Left,
         left_twips: 600,
         hanging_twips: 300,
+        default_tab_twips: 0,
     };
 
     fn parse(name: &str, children: &str) -> Node {

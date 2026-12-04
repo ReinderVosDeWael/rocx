@@ -160,15 +160,11 @@ impl LayoutSession {
                 let text = next_label(&mut lists, spec).map_err(context)?;
                 let left = crate::import::layout_measure(spec.left_twips, "list indent")
                     .map_err(context)?;
-                let origin = if spec.first_row_gutter {
-                    0
-                } else {
-                    crate::import::layout_measure(
-                        spec.left_twips - spec.hanging_twips,
-                        "list label indent",
-                    )
-                    .map_err(context)?
-                };
+                let origin = crate::import::layout_measure(
+                    spec.left_twips - spec.hanging_twips,
+                    "list label indent",
+                )
+                .map_err(context)?;
                 let mut measure = |input: &String| {
                     self.paragraph_geometry_sized(
                         std::slice::from_ref(input),
@@ -187,16 +183,24 @@ impl LayoutSession {
                     return Err(context("list label exceeds its gutter".into()));
                 };
                 let (hanging, first_line, fit_origin) = if spec.first_row_gutter {
-                    let label_origin = match spec.alignment {
+                    let align = match spec.alignment {
                         NumberingAlignment::Left | NumberingAlignment::Start => 0,
                         NumberingAlignment::Center => -(line.width / 2),
                         NumberingAlignment::Right | NumberingAlignment::End => -line.width,
                     };
-                    let label_end = label_origin + line.width;
+                    let label_origin = origin + align;
+                    let label_end = label_origin
+                        .checked_add(line.width)
+                        .ok_or_else(|| context("numbering label advance overflows".into()))?;
                     let first_line = match spec.suffix {
                         NumberingSuffix::Tab => {
-                            crate::import::layout_measure(spec.hanging_twips, "default label tab")
-                                .map_err(context)?
+                            let threshold = if left == 0 { 0 } else { label_end.max(origin) };
+                            i32::try_from(crate::text::next_periodic_tab(
+                                spec.default_tab_twips,
+                                i128::from(threshold),
+                                1,
+                            ))
+                            .map_err(|_| context("default label tab overflows".into()))?
                         }
                         NumberingSuffix::Space => {
                             let (spaces, _) = measure(&" ".to_owned())?;
@@ -217,7 +221,7 @@ impl LayoutSession {
                         .ok_or_else(|| context("numbering label offset overflows".into()))?;
                     // Aligned labels may extend left of the body margin.
                     // The final page placement checks the physical bound.
-                    (hanging, first_line, None)
+                    (hanging, first_line - left, None)
                 } else {
                     (left - origin, 0, Some(-origin))
                 };
@@ -405,6 +409,7 @@ mod tests {
             alignment: NumberingAlignment::Left,
             left_twips: 720,
             hanging_twips: 360,
+            default_tab_twips: 0,
         }
     }
 

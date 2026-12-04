@@ -447,6 +447,7 @@ fn main() {
     let numbering_alignment = numbering_alignment_fixture(font.clone(), font_size);
     let numbering_punctuation = numbering_punctuation_fixture(font.clone(), font_size);
     let nested_list_gutters = nested_list_gutter_fixture(font.clone(), font_size);
+    let catalog_indent_only = catalog_indent_only_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-widow-control.docx"
@@ -681,6 +682,7 @@ fn main() {
             "numberingAlignment": numbering_alignment,
             "numberingPunctuation": numbering_punctuation,
             "nestedListGutters": nested_list_gutters,
+            "catalogIndentOnly": catalog_indent_only,
         }),
         json!({
             "writerCorpus": writer_corpus,
@@ -1379,6 +1381,23 @@ fn list_suffix_fixture(font: Vec<u8>, font_size: i32) -> Value {
         [specimen!("tab"), specimen!("space"), specimen!("nothing")]
             .map(|bytes| list_fixture(&mut session, bytes))
     )
+}
+
+fn catalog_indent_only_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let case = list_fixture(
+        &mut session,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-catalog-numbering-deep-wide-unstyled.docx"
+        ),
+    );
+    let rejection = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-catalog-numbering-deep-wide.docx"
+        ))
+        .err()
+        .unwrap();
+    json!({"case": case, "rejection": rejection})
 }
 
 fn nested_list_gutter_fixture(font: Vec<u8>, font_size: i32) -> Value {

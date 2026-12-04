@@ -422,6 +422,15 @@ level's alignment and separator; other instances retain their own
 gutter and counters. Explicit body indents and tabs still reject
 for these default-gutter levels.
 
+A multilevel level can also declare only `w:ind`, with `w:left`
+and an optional hanging indent. The hanging indent anchors the
+label, and continuation rows use `w:left`. A generated space or
+no separator follows the resolved label advance; an implicit tab
+uses the first default stop past the anchor and label advance.
+The replacement level uses its own indent rather than inheriting
+missing indent fields from the abstract level. This does not admit
+styled labels or off-page ink.
+
 An explicit-indent numeric label may end the current counter with
 `)` or enclose it in `(` and `)`. Only the current level's
 placeholder is allowed in these shapes. The stored numeric value and

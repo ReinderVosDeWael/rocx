@@ -75,7 +75,48 @@ fn catalog_deep_label_formatting_stays_guarded() {
         LayoutSession::new(include_bytes!("fonts/DejaVuSans-subset.ttf").to_vec(), 768).unwrap();
     let bytes = include_bytes!("fixtures/physical-catalog-numbering-deep.docx");
     let error = session.open_sized_section_pages(bytes).err().unwrap();
-    assert!(error.contains("left alignment, and tab suffix"), "{error}");
+    assert!(error.contains("content in w:rPr"), "{error}");
+}
+
+#[test]
+fn the_indent_only_control_reaches_all_nine_layout_levels() {
+    let mut session =
+        LayoutSession::new(include_bytes!("fonts/DejaVuSans-subset.ttf").to_vec(), 768).unwrap();
+    let opened = session
+        .open_sized_section_pages(include_bytes!(
+            "fixtures/physical-catalog-numbering-deep-wide-unstyled.docx",
+        ))
+        .unwrap();
+    let g = opened.geometry();
+    let labels: Vec<_> = (0..g.rows.len())
+        .flat_map(|page| g.page_list_labels(page).unwrap())
+        .map(|label| label.text.as_str())
+        .collect();
+    assert_eq!(
+        labels,
+        ["g)", "(4)", "1.", "1.", "1.", "1.", "1.", "1.", "0."]
+    );
+    let first = |paragraph| {
+        g.caret_box(
+            TextPoint {
+                paragraph,
+                offset: 0,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap()
+    };
+    assert_eq!(first(0).x, 56 * 64 + 244);
+    assert!(first(1).x > 20 * 64 && first(1).x < 56 * 64);
+    assert_eq!(first(2).x, 56 * 64);
+    let mut continuations = g
+        .rows
+        .iter()
+        .flat_map(|rows| rows.iter())
+        .filter(|row| row.paragraph == 0 && row.line > 0)
+        .peekable();
+    assert!(continuations.peek().is_some());
+    assert!(continuations.all(|row| row.x == 56 * 64));
 }
 
 #[test]

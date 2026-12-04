@@ -35,6 +35,7 @@ SCENES = (
     "numbering-punctuation-current",
     "numbering-restart-custom",
     "nested-list-gutters-replacement",
+    "catalog-numbering-deep-wide-unstyled",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "math-fraction-stacked", "math-fraction-spill", "math-fraction-literal",
     "column-chart-positive", "column-chart-negative", "column-chart-fractional", "column-chart-wider", "column-chart-zero",

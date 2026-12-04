@@ -1586,12 +1586,20 @@ vertical metrics. No layout session admits it yet. Qualify the
 outline selection and remove the transient directory after fixture
 integration.
 The [nested default-gutter controls](../crates/rocx-layout/tests/fixtures/nested-list-gutters.md)
-passed native and schema checks. They combine a level replacement,
+in [#232](http://forgejo.home/reinder/rocx/pulls/232) passed native
+and schema checks. They combine a level replacement,
 logical alignment and all three separator modes while leaving other
 instances alone. Installed Python, 121 native/Wasm checks, 62 demo
 tests, strict TypeScript and Clippy, and 302 Firefox SVG/raster pairs
-across 109 fixtures passed. The exact deep projection still rejects
-authored indent-only geometry and label formatting.
+across 109 fixtures passed.
+The indent-only slice now opens all nine levels in the unstyled
+control at a 20 pt left margin. The
+original 10 pt synthetic harness puts a right-aligned 12 pt label
+outside the page; do not waive the physical bound. The wider
+styled projection retains exact `word/numbering.xml` but remains
+guarded on label-run formatting. Native, installed Python, 122
+native/Wasm checks, 62 demo tests, strict TypeScript and Clippy,
+and 306 Firefox SVG/raster pairs across 110 fixtures passed.
 
 ## Active interface milestone: local MCP server (#52)
 

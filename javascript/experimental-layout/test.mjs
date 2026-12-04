@@ -2850,6 +2850,43 @@ test("list separators place first-row text without adding source characters", as
   }
 });
 
+test("the unstyled catalog geometry paints all nine levels without making labels source text", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-catalog-numbering-deep-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const opened = session.openSizedSectionPages(await input("wide-unstyled"));
+    const geometry = opened.geometry();
+    try {
+      const native = fixture.catalogIndentOnly.case;
+      checkPhysical(geometry, native.snapshot, 1);
+      const records = [];
+      for (const [page, labels] of native.labels.entries()) {
+        const actual = geometry.pageListLabels(page);
+        assert.deepEqual(actual.map(({ paragraph, text, x }) => [paragraph, text, x]),
+          labels.map(({ paragraph, text, x }) => [paragraph, text, x]));
+        records.push(...actual.map(({ paragraph, text }) => [paragraph, text]));
+        for (const { paragraph, x } of actual) {
+          const caret = geometry.caretBox({ paragraph, offset: 0 }, "downstream");
+          assert.equal(geometry.hitTest(page, x, caret.top), undefined);
+          assert.deepEqual(geometry.hitPosition(page, caret.x, caret.top)?.point, { paragraph, offset: 0 });
+        }
+      }
+      assert.deepEqual(records.map(([, text]) => text), ["g)", "(4)", ...Array(6).fill("1."), "0."]);
+      assert.equal(geometry.caretBox({ paragraph: 0, offset: 0 }, "downstream").x, 56 * 64 + 244);
+      const edit = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+      assert.deepEqual([...opened.previewInsert(edit.page, edit.x, edit.top, "!")], native.export);
+    } finally {
+      geometry.free();
+      opened.free();
+    }
+    const styled = await input("wide");
+    assert.throws(() => session.openSizedSectionPages(styled), { message: fixture.catalogIndentOnly.rejection });
+  } finally {
+    session.free();
+  }
+});
+
 test("a nested replacement can change the alignment and separator of its default gutter", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-nested-list-gutters-${mode}.docx`, import.meta.url));

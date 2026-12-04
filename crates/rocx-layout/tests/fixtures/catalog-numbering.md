@@ -19,6 +19,14 @@ full-document gates in #57.
   the slots and zero start in isolation. Implicit multilevel type,
   heading associations, non-tab suffixes, alignment and styled
   labels remain outside that profile.
+- `deep-wide` preserves the exact numbering part but widens the
+  synthetic harness's left margin from 10 to 20 pt. At 12 pt the
+  pinned face's right-aligned label can cross the narrower page
+  edge. `deep-wide-unstyled` differs from `deep-wide` only by
+  removing the root abstract's bold declaration and the concrete
+  root replacement's italic declaration. The unstyled control
+  admits all nine body items, with `g)`, `(4)` and `0.` at levels
+  0, 1 and 8. The styled control still rejects.
 - `replacement` retains numId 9049 and its exact style-owned
   parenthesized lower-Roman replacement with a concrete start of 6.
   Writer 25.8.7.3 paints `(vi)` at 10.1 pt and starts body text at

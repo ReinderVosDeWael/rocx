@@ -214,6 +214,7 @@ def check(args, target):
         check_numbering_restart(session, target)
         check_catalog_bullets(session, target)
         check_catalog_replacement(session, target)
+        check_catalog_indent_only(session, target)
         check_multilevel_overrides(session, target)
         check_list_suffixes(session, target)
         check_numbering_heading(session, target)
@@ -3126,6 +3127,31 @@ def check_deep_decimal_lists(target):
 
 def check_numbering_alias(_session, target):
     check_deep_decimal_lists(target)
+
+
+def check_catalog_indent_only(session, target):
+    folder = TESTS / "fixtures"
+    path = folder / "physical-catalog-numbering-deep-wide-unstyled.docx"
+    data = path.read_bytes()
+    opened = session.open_sized_section_pages(data)
+    g = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    pages = [json.loads(g.page_list_labels_json(i)) for i in range(g.page_count)]
+    assert pages == [page["labels"] for page in native]
+    labels = [label for page in pages for label in page]
+    assert [label["text"] for label in labels] == ["g)", "(4)", *["1."] * 6, "0."]
+    for label in labels:
+        caret = g.caret_box(label["paragraph"], 0, downstream=True)
+        assert g.hit_test(caret.page, label["x"], caret.top) is None
+        assert g.hit_test(caret.page, caret.x, caret.top) == (label["paragraph"], 0)
+    assert g.caret_box(0, 0, downstream=True).x == 56 * 64 + 244
+    edit = g.caret_box(3, 5, downstream=True)
+    result = opened.preview_insert(edit.page, edit.x, edit.top, "!")
+    assert result == native_output(target, "next_page_sections", path, "--list-edit")
+    with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(result)) as after:
+        assert before.namelist() == after.namelist()
+        assert [n for n in before.namelist() if before.read(n) != after.read(n)] == ["word/document.xml"]
+    check_sectioned_rejection(session, target, folder / "physical-catalog-numbering-deep-wide.docx")
 
 
 def check_catalog_replacement(session, target):

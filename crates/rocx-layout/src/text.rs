@@ -101,7 +101,7 @@ impl TabStop {
     }
 }
 
-fn next_periodic_tab(twips: i32, x: i128, em: i128) -> i128 {
+pub(crate) fn next_periodic_tab(twips: i32, x: i128, em: i128) -> i128 {
     // Solve round(n * twips * 16 / 5) > x / em. Round the final
     // stop once, not the interval, to avoid accumulating drift.
     let floor = x.div_euclid(em) + 1;
