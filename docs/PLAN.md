@@ -1669,8 +1669,10 @@ The original packages then reject omitted
 row properties. The next control in
 `/tmp/opencode/rocx-weighted-default-rows.grrYkQ3r` qualifies omitted
 weighted rows only when the existing uniform-band and inset checks
-pass. Native bridge, table and default-row tests pass; the combined
-cross-host check is running. Explicit `cantSplit=false` stays guarded.
+pass. Native bridge, table and default-row tests, installed Python,
+125 native/Wasm cases, 62 demo tests, strict TypeScript and Clippy,
+and 327 Firefox SVG/raster pairs across 120 fixtures passed.
+Explicit `cantSplit=false` stays guarded.
 With omitted rows admitted, the unchanged header variants now reach
 `body block 2: expected w:jc, found w:sectPr`. The next guard needs
 weighted layout across actual section boundaries and story references,
