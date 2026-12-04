@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use rocx::editor::{
     ImportedDocument,
-    layout_bridge::{DirectListSpec, ListLabelFormat, direct_list_specs},
+    layout_bridge::{DirectListSpec, ListLabelFormat, ListLabelTemplate, direct_list_specs},
 };
 use rocx::{NumberingAlignment, NumberingSuffix};
 use serde::Serialize;
@@ -79,7 +79,7 @@ fn next_label(
         )
     };
     let mut text = String::new();
-    if spec.cumulative {
+    if spec.template == ListLabelTemplate::CumulativeDots {
         for parent in list.counters[..level].iter().copied().flatten() {
             text.push_str(&render(parent)?);
         }
@@ -90,16 +90,19 @@ fn next_label(
         never_restart: spec.never_restart,
     };
     let current = render(counter)?;
-    if spec.parenthesized {
-        text.push('(');
-        text.push_str(
-            current
-                .strip_suffix('.')
-                .ok_or("invalid parenthesized counter")?,
-        );
-        text.push(')');
-    } else {
-        text.push_str(&current);
+    match spec.template {
+        ListLabelTemplate::CurrentClosingParen | ListLabelTemplate::CurrentParenthesized => {
+            if spec.template == ListLabelTemplate::CurrentParenthesized {
+                text.push('(');
+            }
+            text.push_str(
+                current
+                    .strip_suffix('.')
+                    .ok_or("invalid numeric list counter")?,
+            );
+            text.push(')');
+        }
+        _ => text.push_str(&current),
     }
     list.counters[level] = Some(counter);
     list.active_depth = level + 1;
@@ -384,11 +387,14 @@ mod tests {
             num_id,
             level,
             start,
-            cumulative: level > 0,
+            template: if level > 0 {
+                ListLabelTemplate::CumulativeDots
+            } else {
+                ListLabelTemplate::CurrentDot
+            },
             legal: false,
             never_restart: false,
             first_row_gutter: false,
-            parenthesized: false,
             suffix: NumberingSuffix::Tab,
             alignment: NumberingAlignment::Left,
             left_twips: 720,

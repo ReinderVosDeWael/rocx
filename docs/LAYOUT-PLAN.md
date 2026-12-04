@@ -414,6 +414,12 @@ respectively. They do not move the first-row tab. Reject labels whose
 ink falls outside the physical page; logical alignment and authored
 indent combinations remain guarded.
 
+An explicit-indent numeric label may end the current counter with
+`)` or enclose it in `(` and `)`. Only the current level's
+placeholder is allowed in these shapes. The stored numeric value and
+format still feed descendants' dotted templates; a level's legal
+display request changes its own placeholders, not the stored format.
+
 For [#111](https://github.com/ReinderVosDeWael/rocx/issues/111), add direct
 `keepNext` links. A chain includes the paragraph after the last link and
 ends before an explicit `pageBreakBefore` or a section boundary. When the

@@ -28,6 +28,16 @@ pub enum ListLabelFormat {
     Bullet,
 }
 
+/// Bounded punctuation and placeholder patterns for generated list labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListLabelTemplate {
+    Bullet,
+    CurrentDot,
+    CumulativeDots,
+    CurrentClosingParen,
+    CurrentParenthesized,
+}
+
 /// The concrete sequence and geometry of a supported direct list item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DirectListSpec {
@@ -37,16 +47,13 @@ pub struct DirectListSpec {
     pub level: u32,
     /// Starting value of this item's level.
     pub start: u32,
-    /// Print the ancestor counters as well as this item's counter.
-    pub cumulative: bool,
+    pub template: ListLabelTemplate,
     /// Render every numeric placeholder in decimal, regardless of its level format.
     pub legal: bool,
     /// Keep the counter value when an ancestor advances.
     pub never_restart: bool,
     /// Default label spacing affects only the first body row.
     pub first_row_gutter: bool,
-    /// Wrap the current counter in parentheses instead of appending a period.
-    pub parenthesized: bool,
     /// Non-source separator before the first body glyph.
     pub suffix: NumberingSuffix,
     pub alignment: NumberingAlignment,
@@ -551,22 +558,23 @@ fn read_spec(
     raw: &Node,
     multilevel: bool,
 ) -> Check<DirectListSpec> {
+    use ListLabelTemplate::*;
     let start = level
         .start
         .filter(|&v| v > 0)
         .ok_or("expected positive w:start")?;
     let default_format = match (level.format.as_deref(), level.text.as_deref()) {
-        (Some("bullet"), Some("•")) => Some((ListLabelFormat::Bullet, false)),
-        (Some("decimal"), Some("%1.")) => Some((ListLabelFormat::Decimal, false)),
+        (Some("bullet"), Some("•")) => Some((ListLabelFormat::Bullet, Bullet)),
+        (Some("decimal"), Some("%1.")) => Some((ListLabelFormat::Decimal, CurrentDot)),
         (Some("lowerRoman"), Some("(%1)")) if start <= 3999 => {
-            Some((ListLabelFormat::LowerRoman, true))
+            Some((ListLabelFormat::LowerRoman, CurrentParenthesized))
         }
         _ => None,
     };
     if !multilevel
         && level.level == 0
         && level.paragraph_format.is_none()
-        && let Some((format, parenthesized)) = default_format
+        && let Some((format, template)) = default_format
     {
         attrs(raw, &["w:ilvl"])?;
         content(raw, Children::Elements)?;
@@ -605,10 +613,9 @@ fn read_spec(
             num_id,
             level: 0,
             start,
-            cumulative: false,
+            template,
             legal: false,
             first_row_gutter: true,
-            parenthesized,
             suffix: level.suffix.unwrap_or(NumberingSuffix::Tab),
             alignment,
             never_restart: false,
@@ -648,17 +655,39 @@ fn read_spec(
             .map(|level| format!("%{level}."))
             .collect()
     };
-    let current = format!("%{}.", level.level + 1);
-    let permitted_current =
-        format != ListLabelFormat::Bullet && level.text.as_deref() == Some(current.as_str());
-    if (level.text.as_deref() != Some(template.as_str()) && !permitted_current)
-        || level.alignment != Some(NumberingAlignment::Left)
-        || level.suffix != Some(NumberingSuffix::Tab)
-    {
-        return Err(format!(
+    let slot = format!("%{}", level.level + 1);
+    let pattern = match level.text.as_deref() {
+        Some("•") if format == ListLabelFormat::Bullet => Some(Bullet),
+        Some(text) if format != ListLabelFormat::Bullet => {
+            if text.strip_suffix('.') == Some(slot.as_str()) {
+                Some(CurrentDot)
+            } else if text == template {
+                Some(CumulativeDots)
+            } else if text.strip_suffix(')') == Some(slot.as_str()) {
+                Some(CurrentClosingParen)
+            } else if text
+                .strip_prefix('(')
+                .and_then(|text| text.strip_suffix(')'))
+                == Some(slot.as_str())
+            {
+                Some(CurrentParenthesized)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    let bad_pattern = || {
+        format!(
             "expected level {} with label template {template}, left alignment, and tab suffix",
             level.level
-        ));
+        )
+    };
+    let pattern = pattern.ok_or_else(bad_pattern)?;
+    if level.alignment != Some(NumberingAlignment::Left)
+        || level.suffix != Some(NumberingSuffix::Tab)
+    {
+        return Err(bad_pattern());
     }
     // The typed level omits the numbering-only "num" tab and can omit active
     // attributes on paragraph properties. Check the full selected level shape.
@@ -755,11 +784,10 @@ fn read_spec(
         num_id,
         level: u32::from(level.level),
         start,
-        cumulative: level.level > 0 && format != ListLabelFormat::Bullet && !permitted_current,
+        template: pattern,
         legal: level.is_legal.unwrap_or(false),
         never_restart: level.restart == Some(0),
         first_row_gutter: false,
-        parenthesized: false,
         suffix: NumberingSuffix::Tab,
         alignment: NumberingAlignment::Left,
         left_twips,
@@ -832,11 +860,10 @@ mod tests {
         num_id: 7,
         level: 0,
         start: 3,
-        cumulative: false,
+        template: ListLabelTemplate::CurrentDot,
         legal: false,
         never_restart: false,
         first_row_gutter: false,
-        parenthesized: false,
         suffix: NumberingSuffix::Tab,
         alignment: NumberingAlignment::Left,
         left_twips: 600,
@@ -993,7 +1020,7 @@ mod tests {
         let child = DirectListSpec {
             level: 1,
             start: 5,
-            cumulative: true,
+            template: ListLabelTemplate::CumulativeDots,
             left_twips: 960,
             hanging_twips: 420,
             ..SPEC
@@ -1107,7 +1134,7 @@ mod tests {
         }
         check(
             &child,
-            multi(&both.replace("val='%1.'", "val='%1)'")),
+            multi(&both.replace("val='%1.'", "val='[%1]'")),
             "label template %1.",
         );
         check(
@@ -1134,7 +1161,7 @@ mod tests {
                 "positive w:start",
             ),
             ("val='decimal'", "val='none'", "bullet format"),
-            ("val='%1.'", "val='%1)'", "label template %1."),
+            ("val='%1.'", "val='%2)'", "label template %1."),
             ("<w:suff w:val='tab'/>", "", "tab suffix"),
             ("val='left'", "val='right'", "left alignment"),
             (
@@ -1265,6 +1292,7 @@ mod tests {
                 specs(&bullet.replace("val='num'", &format!("val='{tab}'"))).unwrap(),
                 [Some(DirectListSpec {
                     format: ListLabelFormat::Bullet,
+                    template: ListLabelTemplate::Bullet,
                     ..SPEC
                 })]
             );

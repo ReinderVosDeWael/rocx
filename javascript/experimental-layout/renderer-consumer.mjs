@@ -518,7 +518,7 @@ async function witness(name, geometry, page, metrics, svg) {
     }
   } else if (["numbering-alias-override", "numbering-level-replacement-start",
     "mixed-list-labels-legal", "numbering-restart-never", "multilevel-overrides-ordered",
-    "numbering-heading-associated"].includes(name)) {
+    "numbering-heading-associated", "numbering-punctuation-current"].includes(name)) {
     const expected = new Map({
       "numbering-alias-override": [[8, "2.1.1.1.1.1.1.1.7."], [12, "2.1.1.1.1.1.1.1.8."],
         [14, "2.1.1.1.1.1.1.2.7."], [15, "2.2."], [24, "3.1.1.1.1.1.1.1.7."]],
@@ -529,6 +529,7 @@ async function witness(name, geometry, page, metrics, svg) {
       "multilevel-overrides-ordered": [[0, "7."], [1, "iv."], [8, "7.iv.1.1.1.1.1.1.0."],
         [9, "2."], [12, "7.iv.1.1.1.1.1.1.1."], [24, "8.iv.1.1.1.1.1.1.0."]],
       "numbering-heading-associated": [[0, "2."], [8, "2.1.1.1.1.1.1.1.3."], [15, "2.2."]],
+      "numbering-punctuation-current": [[0, "b)"], [1, "(4)"], [2, "b.IV.1."], [15, "(5)"]],
     }[name]);
     for (const label of geometry.pageListLabels(page)) {
       if (expected.has(label.paragraph)) equal(label.text, expected.get(label.paragraph), "concrete counter");
@@ -787,6 +788,7 @@ window.rendererQualification = (async () => {
     "list-suffix-space", "list-suffix-nothing",
     "numbering-heading-associated",
     "numbering-alignment-right",
+    "numbering-punctuation-current",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",

@@ -2850,6 +2850,36 @@ test("list separators place first-row text without adding source characters", as
   }
 });
 
+test("bounded numbering punctuation changes generated labels, not ancestor counter formats", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-numbering-punctuation-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const opened = session.openSizedSectionPages(await input("current"));
+    const geometry = opened.geometry();
+    try {
+      const native = fixture.numberingPunctuation.current;
+      checkPhysical(geometry, native.snapshot, 1);
+      const labels = new Map();
+      for (const [page, expected] of native.labels.entries()) {
+        const actual = geometry.pageListLabels(page).map(({ paragraph, text }) => [paragraph, text]);
+        assert.deepEqual(actual, expected.map(({ paragraph, text }) => [paragraph, text]));
+        for (const [paragraph, text] of actual) labels.set(paragraph, text);
+      }
+      assert.deepEqual([0, 1, 2, 15].map(i => labels.get(i)), ["b)", "(4)", "b.IV.1.", "(5)"]);
+      const edit = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+      assert.deepEqual([...opened.previewInsert(edit.page, edit.x, edit.top, "!")], native.export);
+    } finally {
+      geometry.free();
+      opened.free();
+    }
+    const ancestor = await input("ancestor");
+    assert.throws(() => session.openSizedSectionPages(ancestor), { message: fixture.numberingPunctuation.rejection });
+  } finally {
+    session.free();
+  }
+});
+
 test("physical numbering alignment keeps the first-row tab and body hits fixed", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-numbering-alignment-${mode}.docx`, import.meta.url));

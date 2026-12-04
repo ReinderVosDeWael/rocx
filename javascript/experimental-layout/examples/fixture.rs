@@ -445,6 +445,7 @@ fn main() {
     let list_suffixes = list_suffix_fixture(font.clone(), font_size);
     let associated_heading = numbering_heading_fixture(font.clone(), font_size);
     let numbering_alignment = numbering_alignment_fixture(font.clone(), font_size);
+    let numbering_punctuation = numbering_punctuation_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-widow-control.docx"
@@ -677,6 +678,7 @@ fn main() {
             "listSuffixes": list_suffixes,
             "associatedHeading": associated_heading,
             "numberingAlignment": numbering_alignment,
+            "numberingPunctuation": numbering_punctuation,
         }),
         json!({
             "writerCorpus": writer_corpus,
@@ -1375,6 +1377,20 @@ fn list_suffix_fixture(font: Vec<u8>, font_size: i32) -> Value {
         [specimen!("tab"), specimen!("space"), specimen!("nothing")]
             .map(|bytes| list_fixture(&mut session, bytes))
     )
+}
+
+fn numbering_punctuation_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let current = list_fixture(
+        &mut session,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-numbering-punctuation-current.docx"
+        ),
+    );
+    let rejection = session.open_sized_section_pages(include_bytes!(
+        "../../../crates/rocx-layout/tests/fixtures/physical-numbering-punctuation-ancestor.docx"
+    )).err().unwrap();
+    json!({"current": current, "rejection": rejection})
 }
 
 fn numbering_alignment_fixture(font: Vec<u8>, font_size: i32) -> Value {

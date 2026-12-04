@@ -1554,11 +1554,19 @@ fixtures. The first browser run was interrupted by disk pressure;
 the successful retry kept Firefox Snap's profile under the home
 directory and the disposable build outputs in scratch where possible.
 The heading association is queued as
-[#228](http://forgejo.home/reinder/rocx/pulls/228). The next physical
-alignment controls passed the native alignment, heading and suffix
+[#228](http://forgejo.home/reinder/rocx/pulls/228). The physical
+alignment controls in [#229](http://forgejo.home/reinder/rocx/pulls/229)
+passed the native alignment, heading and suffix
 regressions and independent OOXML validation. Installed Python byte
 parity, 119 native/Wasm checks, 62 demo tests, strict TypeScript and
 Clippy, and 275 Firefox SVG/raster pairs across 106 fixtures passed.
+The [punctuation controls](../crates/rocx-layout/tests/fixtures/numbering-punctuation.md)
+isolate the exact deep list's `n)` and `(n)` forms and preserve the
+stored numeric formats for descendant templates. Native, schema and
+installed Python checks, 120 native/Wasm checks, 62 demo tests, strict
+TypeScript and Clippy, and 284 Firefox SVG/raster pairs across 107
+fixtures passed. Also qualify numbering outside ordinary body
+paragraphs before closing #49.
 
 ## Active interface milestone: local MCP server (#52)
 

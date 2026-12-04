@@ -218,6 +218,7 @@ def check(args, target):
         check_list_suffixes(session, target)
         check_numbering_heading(session, target)
         check_numbering_alignment(session, target)
+        check_numbering_punctuation(session, target)
         check_application_corpus(session, target)
         check_writer_inherited_fonts(target)
         check_direct_fonts(target)
@@ -3196,6 +3197,22 @@ def check_list_suffixes(session, target):
             assert before.namelist() == after.namelist()
             assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
     assert starts[0] == 46 * 64 and starts[1] - starts[2] == 244
+
+
+def check_numbering_punctuation(session, target):
+    folder = TESTS / "fixtures"
+    path = folder / "physical-numbering-punctuation-current.docx"
+    opened = session.open_sized_section_pages(path.read_bytes())
+    g = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    pages = [json.loads(g.page_list_labels_json(i)) for i in range(g.page_count)]
+    assert pages == [page["labels"] for page in native]
+    labels = {label["paragraph"]: label["text"] for page in pages for label in page}
+    assert [labels[i] for i in (0, 1, 2, 15)] == ["b)", "(4)", "b.IV.1.", "(5)"]
+    edit = g.caret_box(3, 5, downstream=True)
+    assert opened.preview_insert(edit.page, edit.x, edit.top, "!") == native_output(
+        target, "next_page_sections", path, "--list-edit")
+    check_sectioned_rejection(session, target, folder / "physical-numbering-punctuation-ancestor.docx")
 
 
 def check_numbering_alignment(session, target):
