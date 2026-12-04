@@ -49,7 +49,8 @@ controls. Square right-angle paint [#195](http://forgejo.home/reinder/rocx/pulls
 and hard-break controls [#196](http://forgejo.home/reinder/rocx/pulls/196)
 landed at `087d7ef5` and `b8d947b9`. [#197](http://forgejo.home/reinder/rocx/pulls/197)
 projects an ordinary linked hard break. [#198](http://forgejo.home/reinder/rocx/pulls/198)
-adds opt-in Firefox forced-collection evidence.
+adds opt-in Firefox forced-collection evidence and
+[#199](http://forgejo.home/reinder/rocx/pulls/199) projects an explicit left linked tab.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
@@ -152,6 +153,12 @@ caret stops, keeps one region across the tab advance, and rejects
 missing and non-left stops. Native, installed Python, 99 native/Wasm
 cases, strict TypeScript and 61 demo checks passed. Firefox matched
 146 SVGs and decoded rasters and 124 diagnostics across 62 fixtures.
+The [picture-link controls](../crates/rocx-layout/tests/fixtures/hyperlink-pictures.md)
+isolate a hyperlink containing only a picture, with an independent media
+relationship and an unchanged extent. The next slice should retain the
+guarded destination with the drawing placement, not invent a body
+scalar or fetch the target. Keep mixed text/image and story-owned link
+placement guarded.
 For the first cross-paragraph slice, preserve the existing start paragraph
 and scalar fields and expose a distinct end paragraph only when needed.
 Keep ranges within consecutive ordinary paragraphs in one section.
