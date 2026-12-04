@@ -307,6 +307,11 @@ and centered label of supported inline rectangles and ellipses.
 The label is box-relative in 1/64 pt and is not a body hit. Rust uses
 `page_labeled_shapes`; Python uses `page_labeled_shapes_json`.
 
+`geometry.pageTextBoxes(index)` reports supported standalone inline
+DrawingML text boxes and box-relative line baselines. Rust uses
+`page_text_boxes`; Python uses `page_text_boxes_json`. The placed
+text has no body hits.
+
 `geometry.pageTableRows(index)` reads fixed-grid table row geometry.
 Each cell contains page-local row coordinates and its own line geometry;
 table-only sheets have an empty body row buffer. Existing pages without

@@ -204,6 +204,7 @@ fn write_output(
                     "fractions": geometry.page_fractions(page),
                     "charts": geometry.page_charts(page),
                     "labeledShapes": geometry.page_labeled_shapes(page),
+                    "textBoxes": geometry.page_text_boxes(page),
                     "underlines": geometry.page_underlines(page),
                     "footnote": geometry.page_footnote(page),
                     "footnotes": geometry.page_footnotes(page),

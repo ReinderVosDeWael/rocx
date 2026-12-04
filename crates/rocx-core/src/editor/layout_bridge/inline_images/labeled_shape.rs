@@ -72,11 +72,66 @@ pub(super) fn measure(node: &Node, outer: (i64, i64)) -> Check<LabeledShapePaint
     if props.get("anchor") != Some("ctr") {
         return Err("labeled shape requires vertical centering".into());
     }
+    let TextBoxLine {
+        text,
+        font_size,
+        rgb: text_rgb,
+    } = measure_line(paragraph, "ctr")?;
+    Ok(LabeledShapePaint {
+        geometry: kind,
+        fill,
+        outline,
+        text,
+        font_size,
+        text_rgb,
+    })
+}
+
+#[derive(Debug)]
+pub struct TextBoxLine {
+    pub text: String,
+    pub font_size: i32,
+    pub rgb: [u8; 3],
+}
+
+#[derive(Debug)]
+pub struct ResolvedTextBox {
+    pub body_index: usize,
+    pub width: i32,
+    pub height: i32,
+    pub lines: Vec<TextBoxLine>,
+}
+
+pub(super) fn measure_box(node: &Node, outer: (i64, i64)) -> Check<Vec<TextBoxLine>> {
+    shape(node, "a:txSp", &[], Children::Elements)?;
+    let [body, transform] = exact(node)?;
+    ellipse::transform(transform, outer, false)?;
+    shape(body, "a:txBody", &[], Children::Elements)?;
+    let mut children = body.elements();
+    let props = children.next().ok_or("missing text box body properties")?;
+    leaf(props, "a:bodyPr", &["anchor"])?;
+    if props.get("anchor") != Some("ctr") {
+        return Err("text box requires vertical centering".into());
+    }
+    let mut lines = Vec::new();
+    for paragraph in children {
+        if lines.len() == 4 {
+            return Err("text box allows at most four paragraphs".into());
+        }
+        lines.push(measure_line(paragraph, "l")?);
+    }
+    if lines.is_empty() {
+        return Err("text box requires at least one paragraph".into());
+    }
+    Ok(lines)
+}
+
+fn measure_line(paragraph: &Node, expected_alignment: &str) -> Check<TextBoxLine> {
     shape(paragraph, "a:p", &[], Children::Elements)?;
     let [alignment, run, end] = exact(paragraph)?;
     leaf(alignment, "a:pPr", &["algn"])?;
-    if alignment.get("algn") != Some("ctr") {
-        return Err("labeled shape requires a centered paragraph".into());
+    if alignment.get("algn") != Some(expected_alignment) {
+        return Err("unsupported drawing label paragraph alignment".into());
     }
     shape(run, "a:r", &[], Children::Elements)?;
     let [style, text] = exact(run)?;
@@ -101,13 +156,10 @@ pub(super) fn measure(node: &Node, outer: (i64, i64)) -> Check<LabeledShapePaint
     {
         return Err("labeled shape requires one short ordinary ASCII line".into());
     }
-    Ok(LabeledShapePaint {
-        geometry: kind,
-        fill,
-        outline,
+    Ok(TextBoxLine {
         text,
         font_size: (size * 64 + 50) / 100,
-        text_rgb: color,
+        rgb: color,
     })
 }
 

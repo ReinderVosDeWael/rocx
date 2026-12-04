@@ -1314,14 +1314,18 @@ fn labeled_shape_fixture(font: Vec<u8>, font_size: i32) -> Value {
         };
     }
     let mut session = LayoutSession::new(font, font_size).unwrap();
-    let cases = [specimen!("rectangle"), specimen!("ellipse")].map(|bytes| {
+    let cases = [specimen!("rectangle"), specimen!("ellipse"), specimen!("textbox-wide"), specimen!("textbox-mixed")].map(|bytes| {
         let source = session.open_sized_section_pages(bytes).unwrap();
         let g = source.geometry();
-        let pages: Vec<_> = (0..g.rows.len()).map(|i| g.page_labeled_shapes(i).unwrap()).collect();
+        let pages: Vec<_> = (0..g.rows.len()).map(|i| json!({
+            "shapes": g.page_labeled_shapes(i).unwrap(),
+            "boxes": g.page_text_boxes(i).unwrap(),
+        })).collect();
         let caret = g.caret_box(TextPoint { paragraph: 2, offset: 2 }, Affinity::Downstream).unwrap();
         json!({"pages": pages, "export": source.preview_insert(caret.page, caret.x, caret.top, "!").unwrap()})
     });
     let rejected = [
+        specimen!("textbox-tiny"),
         specimen!("textbox"),
         specimen!("floating"),
         specimen!("oversize"),

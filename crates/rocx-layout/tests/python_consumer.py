@@ -1585,7 +1585,7 @@ def check_labeled_shapes(session, target):
     from lxml import etree
 
     folder = TESTS / "fixtures"
-    for kind in ("rectangle", "ellipse"):
+    for kind in ("rectangle", "ellipse", "textbox-wide", "textbox-mixed"):
         path = folder / f"physical-labeled-shape-{kind}.docx"
         source = path.read_bytes()
         opened = session.open_sized_section_pages(source)
@@ -1595,7 +1595,11 @@ def check_labeled_shapes(session, target):
             page["labeledShapes"] for page in native
         ]
         assert g.page_labeled_shapes_json(g.page_count) is None
-        shape, = native[0]["labeledShapes"]
+        assert [json.loads(g.page_text_boxes_json(i)) for i in range(g.page_count)] == [
+            page["textBoxes"] for page in native
+        ]
+        assert g.page_text_boxes_json(g.page_count) is None
+        shape, = native[0]["labeledShapes"] + native[0]["textBoxes"]
         assert g.hit_test(0, shape["x"] + shape["width"] // 2, shape["top"] + shape["height"] // 2) is None
         caret = g.caret_box(2, 2, downstream=True)
         edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
@@ -1609,7 +1613,7 @@ def check_labeled_shapes(session, target):
             assert etree.tostring(nodes[0], method="c14n", exclusive=True) == etree.tostring(
                 nodes[1], method="c14n", exclusive=True
             )
-    for kind in ("textbox", "floating", "oversize"):
+    for kind in ("textbox-tiny", "textbox", "floating", "oversize"):
         check_sectioned_rejection(session, target, folder / f"physical-labeled-shape-{kind}.docx")
 
 

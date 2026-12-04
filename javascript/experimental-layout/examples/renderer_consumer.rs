@@ -112,6 +112,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "fractions": snapshot.page_fractions(index),
                     "charts": snapshot.page_charts(index),
                     "labeledShapes": snapshot.page_labeled_shapes(index),
+                    "textBoxes": snapshot.page_text_boxes(index),
                     "links": snapshot.page_links(index),
                     "parityBlank": snapshot.is_parity_blank(index),
                     "paint": paint,

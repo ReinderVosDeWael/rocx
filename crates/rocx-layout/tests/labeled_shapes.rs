@@ -19,12 +19,6 @@ fn labeled_shapes_use_the_declared_extent_without_body_offsets() {
             None,
         ),
         (
-            include_bytes!("fixtures/physical-labeled-shape-textbox.docx").as_slice(),
-            "textBox",
-            "First line\nSecond line",
-            Some("expected a:sp, found a:txSp"),
-        ),
-        (
             include_bytes!("fixtures/physical-labeled-shape-floating.docx").as_slice(),
             "textBox",
             "First line\nSecond line",
@@ -105,4 +99,79 @@ fn labeled_shapes_use_the_declared_extent_without_body_offsets() {
             reopened.geometry().page_labeled_shapes(0)
         );
     }
+}
+
+#[test]
+fn inline_text_boxes_keep_two_styled_lines_and_their_exact_atomic_extent() {
+    let mut session =
+        LayoutSession::new(include_bytes!("fonts/DejaVuSans-subset.ttf").to_vec(), 768).unwrap();
+    let original = include_bytes!("fixtures/physical-labeled-shape-textbox-wide.docx");
+    let mixed = include_bytes!("fixtures/physical-labeled-shape-textbox-mixed.docx");
+    let regular = session.open_sized_section_pages(original).unwrap();
+    let opened = session.open_sized_section_pages(mixed).unwrap();
+    let g = opened.geometry();
+    let [paint] = g.page_text_boxes(0).unwrap() else {
+        panic!("expected one box")
+    };
+    let [first, second] = paint.lines.as_slice() else {
+        panic!("expected two lines")
+    };
+    assert_eq!(
+        (paint.body_index, paint.width, paint.height),
+        (1, 84 * 64, 44 * 64)
+    );
+    assert_eq!(
+        (&*first.label.text, &*second.label.text),
+        ("First line", "Second line")
+    );
+    assert_eq!((first.rgb, second.rgb), ([32, 80, 176], [192, 32, 48]));
+    assert_eq!((first.label.x, second.label.x), (461, 461));
+    assert!(first.label.baseline < second.label.baseline && second.label.baseline < paint.height);
+    assert!(first.label.glyphs.iter().all(|g| g.font_size == 640));
+    assert!(second.label.glyphs.iter().all(|g| g.font_size == 704));
+    let neighbor = TextPoint {
+        paragraph: 2,
+        offset: 2,
+    };
+    let caret = g.caret_box(neighbor, Affinity::Downstream).unwrap();
+    assert_eq!(
+        Some(&caret),
+        regular
+            .geometry()
+            .caret_box(neighbor, Affinity::Downstream)
+            .as_ref()
+    );
+    assert!(
+        g.hit_test(
+            0,
+            paint.x + second.label.x,
+            paint.top + second.label.baseline
+        )
+        .is_none()
+    );
+    assert!(
+        g.caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 0
+            },
+            Affinity::Downstream
+        )
+        .is_none()
+    );
+    let bytes = opened
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    let reopened = session.open_sized_section_pages(&bytes).unwrap();
+    assert_eq!(g.page_text_boxes(0), reopened.geometry().page_text_boxes(0));
+    let tiny = include_bytes!("fixtures/physical-labeled-shape-textbox-tiny.docx");
+    assert_eq!(
+        session.open_sized_section_pages(tiny).err().unwrap(),
+        "body block 1: text box paragraphs do not fit its height"
+    );
+    let narrow = include_bytes!("fixtures/physical-labeled-shape-textbox.docx");
+    assert_eq!(
+        session.open_sized_section_pages(narrow).err().unwrap(),
+        "body block 1: text box paragraph does not fit its width"
+    );
 }

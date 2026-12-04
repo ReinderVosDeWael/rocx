@@ -86,6 +86,14 @@ impl Measured {
             glyphs: self.glyphs,
         }
     }
+
+    pub(crate) fn above_baseline(&self) -> i32 {
+        -self.bounds.top
+    }
+
+    pub(crate) fn below_baseline(&self) -> i32 {
+        self.bounds.bottom
+    }
 }
 
 pub(crate) fn measure(

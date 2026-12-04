@@ -573,6 +573,12 @@ rectangles and ellipses. Each reserves the declared extent and paints
 a centered, single-line label using the pinned face. Label coordinates
 are box-relative in 1/64 pt. The box has no body text offsets or hits.
 
+`page_text_boxes` (Rust), `page_text_boxes_json` (Python), and
+`pageTextBoxes` (JavaScript) report standalone inline DrawingML text
+boxes and their separately sized and colored lines. Positions use
+1/64 pt with box-relative label coordinates. The text is read-only
+and not part of body source offsets.
+
 Direct single underlines on eligible sectioned body runs use the pinned
 font and run size. Each visible line fragment reports a separate paint
 rectangle with a half-open source scalar range. An absent RGB override

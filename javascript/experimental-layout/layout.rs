@@ -739,6 +739,19 @@ impl ExperimentalPhysicalLayoutSnapshot {
         to_js(&shapes)
     }
 
+    /// Copy standalone inline text box placements.
+    #[wasm_bindgen(js_name = pageTextBoxes, unchecked_return_type = "readonly ExperimentalLayoutTextBoxPlacement[] | undefined")]
+    pub fn page_text_boxes(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] index: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let index = integer(&index, "page", 0, u32::MAX.into())? as usize;
+        let Some(boxes) = self.snapshot.page_text_boxes(index) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        to_js(&boxes)
+    }
+
     /// Copy a supported internal PNG part by name, or return undefined if absent.
     #[wasm_bindgen(js_name = imagePng, unchecked_return_type = "Uint8Array<ArrayBuffer> | undefined")]
     pub fn image_png(&self, part_name: &str) -> JsValue {

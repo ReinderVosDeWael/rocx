@@ -23,6 +23,7 @@ mod physical;
 mod selection;
 mod stories;
 mod table_layout;
+mod text_boxes;
 mod underlines;
 pub use bookmarks::{BookmarkLink, BookmarkRange};
 pub use comments::{CommentRange, CommentRun};
@@ -49,6 +50,7 @@ pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
 pub(crate) use stories::PageStories;
 pub use stories::{StoryGeometry, StoryKind, StoryLinkRegion};
 pub use table_layout::{TableCell, TableRow};
+pub use text_boxes::{TextBoxLabel, TextBoxPlacement};
 pub use underlines::UnderlineSegment;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

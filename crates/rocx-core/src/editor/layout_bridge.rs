@@ -47,7 +47,8 @@ pub use direct_faces::{
 pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::{ResolvedBodyHyperlink, ResolvedHyperlinkTarget};
 pub use inline_images::{
-    ImageFormat, ResolvedBodyChart, ResolvedBodyImage, ResolvedLabeledShape, ShapeOutlinePaint,
+    ImageFormat, ResolvedBodyChart, ResolvedBodyImage, ResolvedLabeledShape, ResolvedTextBox,
+    ShapeOutlinePaint,
 };
 pub use locked_weight_control::{
     LOCKED_CONTROL_FAMILY, ResolvedFormatWeightFlow, ResolvedLockedWeightFlow,

@@ -415,6 +415,7 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                     || !resolved.ellipses.is_empty()
                     || !resolved.charts.is_empty()
                     || !resolved.labeled_shapes.is_empty()
+                    || !resolved.text_boxes.is_empty()
                     || !resolved.fractions.is_empty()
                     || !resolved.tables.is_empty()
                     || !resolved.footnotes.is_empty()
@@ -465,6 +466,13 @@ fn project_section(doc: &ImportedDocument, profile: Profile<'_>) -> Result<Proje
                 let body_index = shape.body_index;
                 drawings.push(
                     crate::labeled_shapes::prepare(shape, font)
+                        .map_err(|error| format!("body block {body_index}: {error}"))?,
+                );
+            }
+            for text_box in resolved.text_boxes {
+                let body_index = text_box.body_index;
+                drawings.push(
+                    crate::text_boxes::prepare(text_box, font)
                         .map_err(|error| format!("body block {body_index}: {error}"))?,
                 );
             }

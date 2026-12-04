@@ -165,6 +165,10 @@ The [labeled rectangle and ellipse controls](../crates/rocx-layout/tests/fixture
 exercise `page_labeled_shapes` (Rust), `page_labeled_shapes_json` (Python),
 and `pageLabeledShapes` (JavaScript), separately from the catalog's text
 boxes and broader shape formatting.
+The same controls exercise a guarded, multiline inline DrawingML box
+with separately sized and colored lines via `page_text_boxes` (Rust),
+`page_text_boxes_json` (Python), and `pageTextBoxes` (JavaScript).
+They do not establish floating or WPS text box layout.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

@@ -376,6 +376,19 @@ export interface ExperimentalLayoutLabeledShapePlacement {
   readonly text_rgb: readonly [number, number, number];
 }
 
+/** Atomic text box and box-relative lines in 1/64 pt, not body offsets. */
+export interface ExperimentalLayoutTextBoxPlacement {
+  readonly body_index: number;
+  readonly x: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  readonly lines: readonly {
+    readonly label: ExperimentalLayoutObjectLabel;
+    readonly rgb: readonly [number, number, number];
+  }[];
+}
+
 export interface ExperimentalLayoutChartRect {
   readonly left: number;
   readonly top: number;

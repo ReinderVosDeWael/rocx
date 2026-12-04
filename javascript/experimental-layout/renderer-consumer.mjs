@@ -295,6 +295,25 @@ async function witness(name, geometry, page, metrics, svg) {
     const back = count(color(32, 48, 96)) > 0;
     const front = count(color(136, 68, 34)) > 0;
     equal([back, front], [page === 0, page === 5], "section border colors/visibility");
+  } else if (name === "labeled-shape-textbox-mixed" && geometry.pageTextBoxes(page).length) {
+    const [box] = geometry.pageTextBoxes(page);
+    const [left, top] = [pt(box.x), pt(box.top)];
+    const [right, bottom] = [left + pt(box.width), top + pt(box.height)];
+    const [first, second] = box.lines;
+    equal(box.lines.map(({label}) => label.text), ["First line", "Second line"], "text box lines");
+    const split = top + pt(first.label.baseline) + 2;
+    const blue = color(32, 80, 176), red = color(192, 32, 48);
+    check(count(blue, [left, top, right, split]) > 0 &&
+      count(red, [left, split, right, bottom]) > 0, "separate decoded colored lines");
+    equal(count(blue), count(blue, [left, top, right, bottom]), "blue ink stays in box");
+    equal(count(red), count(red, [left, top, right, bottom]), "red ink stays in box");
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const ink = doc.querySelector("g[data-inline-text-box] > g[clip-path]");
+    equal([...ink.querySelectorAll("g[data-box-label]")].map(el => el.getAttribute("fill")),
+      ["#2050b0", "#c02030"], "two box lines in clipped paint order");
+    equal(geometry.hitTest(page, box.x + second.label.x, box.top + second.label.baseline), undefined,
+      "text box label is not a body hit");
+    return name;
   } else if (name.startsWith("labeled-shape-") && geometry.pageLabeledShapes(page).length) {
     const [shape] = geometry.pageLabeledShapes(page);
     const rectangle = name.endsWith("-rectangle");
@@ -546,6 +565,7 @@ window.rendererQualification = (async () => {
             equal(geometry.pageFractions(page), expected.fractions, "fraction geometry");
             equal(geometry.pageCharts(page), expected.charts, "chart geometry");
             equal(geometry.pageLabeledShapes(page), expected.labeledShapes, "labeled shape geometry");
+            equal(geometry.pageTextBoxes(page), expected.textBoxes, "text box geometry");
             equal(geometry.pageLinks(page), expected.links, "page link metadata");
             equal(geometry.isParityBlank(page), expected.parityBlank, "parity");
             const svg = engine.paintPageSvg(geometry, page);
@@ -695,6 +715,7 @@ window.rendererQualification = (async () => {
     "math-fraction-stacked", "math-fraction-spill", "math-fraction-literal",
     "column-chart-positive", "column-chart-negative", "column-chart-fractional", "column-chart-wider", "column-chart-zero",
     "labeled-shape-rectangle", "labeled-shape-ellipse",
+    "labeled-shape-textbox-mixed",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",

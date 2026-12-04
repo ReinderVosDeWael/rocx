@@ -82,6 +82,7 @@ pub struct ResolvedSectionedFlow {
     pub ellipses: Vec<inline_images::ResolvedBodyEllipse>,
     pub charts: Vec<inline_images::ResolvedBodyChart>,
     pub labeled_shapes: Vec<inline_images::ResolvedLabeledShape>,
+    pub text_boxes: Vec<inline_images::ResolvedTextBox>,
     /// Guarded standalone stacked fractions, in physical body order.
     pub fractions: Vec<super::ResolvedBodyFraction>,
     pub footnotes: Vec<super::ResolvedFootnote>,
@@ -218,6 +219,7 @@ pub fn resolve_sectioned_table_flow(
         ellipses,
         charts,
         labeled_shapes,
+        text_boxes,
     } = inline_images::resolve(doc, images)?;
     let tables = tables
         .into_iter()
@@ -235,6 +237,7 @@ pub fn resolve_sectioned_table_flow(
         ellipses,
         charts,
         labeled_shapes,
+        text_boxes,
         fractions,
         footnotes,
         page_borders,

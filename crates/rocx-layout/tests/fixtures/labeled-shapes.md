@@ -21,7 +21,12 @@ opener admits the rectangle and ellipse as atomic boxes. It uses
 the pinned static TrueType face at the authored size, centers the
 measured label, and clips paint to the box. A label too wide or tall
 for the interior rejects instead of wrapping or shrinking. Standalone
-text boxes, floating placement and wrapping remain guarded.
+inline boxes use vertically centered left-aligned lines. Both
+`textbox-wide` and `textbox-mixed` are 84 × 44 pt. The mixed control
+changes the second line to 11 pt red without moving neighboring body
+text. The 72 pt-wide original and the 18 pt-high `textbox-tiny`
+controls reject rather than wrapping or clipping away a line.
+Floating placement and wrapping remain guarded.
 
 The separate [Writer-authored WPS witness](application-corpus/writer-text-boxes.fodt)
 does draw both inline and floating formatted text boxes. Its floating

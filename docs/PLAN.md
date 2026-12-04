@@ -6,9 +6,10 @@
 [#210](http://forgejo.home/reinder/rocx/pulls/210), #211 and #212
 reached `main` at `5ab521f5`, `874c0927` and `5e64f544` after all four
 exact-pair gates passed. The closure audit also verified every earlier
-acceptance commit on `main`. The chart implementation worktree
-`/tmp/opencode/rocx-column-chart-layout.RBLjpWNT` is the next #56 slice
-while the final #52 PRs run their hosted gates; remove it once integrated.
+acceptance commit on `main`. The #56 stack is [#215](http://forgejo.home/reinder/rocx/pulls/215)
+(column chart), #216 (independent shape controls) and #217 (labeled
+rectangles and ellipses). It follows #214. Remove each finished topic
+worktree once integrated and no longer in use.
 
 The cross-paragraph comment slice passed native, installed Python,
 106 native/Wasm cases, TypeScript and 61 demo tests. Firefox matched
@@ -33,10 +34,13 @@ content (#48), notes (#53), mixed text and picture placement (#55),
 and catalog combinations (#57) still have independent acceptance.
 
 **Closure focus: [#52](http://forgejo.home/reinder/rocx/issues/52).**
-[#213](http://forgejo.home/reinder/rocx/pulls/213) compares a clean
-locked simple result and one locked child with literal RGB text.
-The next slice does the same for a complex result. Keep the TOC/raw,
-dirty/unlocked, unbalanced and deeper-cache rejections explicit.
+[#213](http://forgejo.home/reinder/rocx/pulls/213) reached `main` at
+`4e96b4c1` after all four gates; its topic worktree and branches were
+removed. [#214](http://forgejo.home/reinder/rocx/pulls/214) qualifies
+the corresponding complex result. Verification run 1805 failed
+during hosted setup; the unchanged pair was requeued as run 1825.
+Keep TOC/raw, dirty/unlocked, unbalanced and deeper-cache rejections
+explicit.
 
 ### #52 acceptance evidence
 
@@ -1427,11 +1431,15 @@ passed. Firefox matched 218 SVGs and decoded rasters and 184 diagnostics
 across 92 fixtures.
 Writer's own WPS export renders both formatted inline and floating text
 boxes, unlike its import of top-level locked-canvas `a:txSp`. The two
-encodings are separate witnesses. Qualify the authored inline box
-first, with bounded paragraph count, explicit run size and RGB,
-clipped paint, and no source mappings into the box. Qualify any
-floating admission separately with page-relative placement and
-unchanged body flow; do not infer square wrapping or general WPS.
+encodings are separate witnesses. The authored inline box worktree
+`/tmp/opencode/rocx-writer-textboxes.1pNIuXV1` adds a bounded paragraph
+count, explicit run size and RGB, clipping, and no source mappings
+into the box. Qualify floating separately under #55/#56: bind a
+foreground page-relative `wrapNone` box to the sheet containing its
+anchor paragraph, keep the anchor paragraph's normal flow, and reject
+out-of-page bounds. Compare an otherwise identical empty anchor
+paragraph before and after repagination. Do not infer square wrapping,
+multi-object stacking, or general WPS.
 
 ## Active interface milestone: local MCP server (#52)
 

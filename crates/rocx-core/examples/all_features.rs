@@ -25,6 +25,7 @@
 //! Includes one labeled workbook-free inline column chart.
 //! Standalone column chart layout is qualified separately from the catalog.
 //! Guarded labeled rectangle and ellipse layout is tested separately.
+//! Formatted inline DrawingML text box layout has separate controls.
 //! Includes a labeled stacked Office Math fraction between text runs.
 //! The template-edit sample uses an unsigned template and labels the signature policy.
 //! The template-edit sample also updates string and boolean custom document properties.

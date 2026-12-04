@@ -31,6 +31,7 @@ SCENES = (
     "math-fraction-stacked", "math-fraction-spill", "math-fraction-literal",
     "column-chart-positive", "column-chart-negative", "column-chart-fractional", "column-chart-wider", "column-chart-zero",
     "labeled-shape-rectangle", "labeled-shape-ellipse",
+    "labeled-shape-textbox-mixed",
     "inline-flip-horizontal", "inline-flip-vertical", "inline-flip-off",
     "inline-rotation-zero", "inline-rotation-quarter", "inline-rotation-half", "inline-rotation-three-quarter",
     "bookmarks-plain", "bookmarks-overlap", "bookmarks-nested",

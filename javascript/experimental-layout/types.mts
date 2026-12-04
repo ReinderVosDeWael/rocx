@@ -9,6 +9,7 @@ import init, {
   type ExperimentalLayoutFractionPlacement,
   type ExperimentalLayoutChartPlacement,
   type ExperimentalLayoutLabeledShapePlacement,
+  type ExperimentalLayoutTextBoxPlacement,
   type ExperimentalLayoutLinkRegion,
   type ExperimentalLayoutBookmarkLink,
   type ExperimentalLayoutBookmarkRange,
@@ -233,6 +234,7 @@ const ellipses: readonly ExperimentalLayoutEllipsePlacement[] | undefined = phys
 const fractions: readonly ExperimentalLayoutFractionPlacement[] | undefined = physical.pageFractions(0);
 const charts: readonly ExperimentalLayoutChartPlacement[] | undefined = physical.pageCharts(0);
 const labeledShapes: readonly ExperimentalLayoutLabeledShapePlacement[] | undefined = physical.pageLabeledShapes(0);
+const textBoxes: readonly ExperimentalLayoutTextBoxPlacement[] | undefined = physical.pageTextBoxes(0);
 void ellipses;
 const image = images?.[0];
 if (image) {

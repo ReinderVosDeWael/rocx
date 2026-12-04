@@ -15,7 +15,7 @@ from generate_keep_next import W, base_document, deterministic_docx
 
 WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
-MODES = ("rectangle", "ellipse", "textbox", "floating", "oversize")
+MODES = ("rectangle", "ellipse", "textbox", "floating", "oversize", "textbox-wide", "textbox-mixed", "textbox-tiny")
 WIDTH, HEIGHT = 72 * 12700, 44 * 12700
 
 
@@ -34,17 +34,30 @@ def texts(mode):
     }.get(mode, ("First line", "Second line"))
 
 
-def label(parent, lines, multiline):
+def line_style(mode, index):
+    return ("1100", "C02030") if mode == "textbox-mixed" and index == 1 else ("1000", "2050B0")
+
+
+def height(mode):
+    return 18 * 12700 if mode == "textbox-tiny" else HEIGHT
+
+
+def width(mode):
+    return 84 * 12700 if mode in ("textbox-wide", "textbox-mixed", "textbox-tiny") else WIDTH
+
+
+def label(parent, lines, multiline, mode):
     box = etree.SubElement(parent, a("txSp"))
     body = etree.SubElement(box, a("txBody"))
     etree.SubElement(body, a("bodyPr"), anchor="ctr")
-    for line in lines:
+    for index, line in enumerate(lines):
         p = etree.SubElement(body, a("p"))
         etree.SubElement(p, a("pPr"), algn="l" if multiline else "ctr")
         r = etree.SubElement(p, a("r"))
-        props = etree.SubElement(r, a("rPr"), sz="1000", b="0", i="0")
+        size, rgb = line_style(mode, index)
+        props = etree.SubElement(r, a("rPr"), sz=size, b="0", i="0")
         fill = etree.SubElement(props, a("solidFill"))
-        etree.SubElement(fill, a("srgbClr"), val="2050B0")
+        etree.SubElement(fill, a("srgbClr"), val=rgb)
         etree.SubElement(r, a("t")).text = line
         end = etree.SubElement(p, a("endParaRPr"), **dict(props.attrib))
         end.append(etree.fromstring(etree.tostring(fill)))
@@ -58,7 +71,7 @@ def generate(mode):
     doc.add_paragraph("Before")
     run = doc.add_paragraph().add_run()
     drawing = etree.fromstring(
-        DRAWING.replace('cx="508000"', f'cx="{WIDTH}"').replace('cy="304800"', f'cy="{HEIGHT}"'),
+        DRAWING.replace('cx="508000"', f'cx="{width(mode)}"').replace('cy="304800"', f'cy="{height(mode)}"'),
         etree.XMLParser(remove_blank_text=True),
     )
     canvas = drawing.find(f".//{{{CANVAS}}}lockedCanvas")
@@ -69,10 +82,10 @@ def generate(mode):
         properties.find(f"{a('solidFill')}/{a('srgbClr')}").set("val", "F0EFE0")
         outline = etree.SubElement(properties, a("ln"), w="12700")
         etree.SubElement(etree.SubElement(outline, a("solidFill")), a("srgbClr"), val="202020")
-        box = label(shape, texts(mode), False)
+        box = label(shape, texts(mode), False, mode)
         etree.SubElement(box, a("useSpRect"))
     else:
-        box = label(canvas, texts(mode), True)
+        box = label(canvas, texts(mode), True, mode)
         box.append(properties.find(a("xfrm")))
         canvas.remove(shape)
     if mode == "floating":
@@ -98,14 +111,15 @@ def verify(data, mode):
         drawing = ET.fromstring(package.read(MAIN)).find(f".//{W}drawing")
         placement, = drawing
         assert placement.tag == wp("anchor" if mode == "floating" else "inline")
-        assert placement.find(wp("extent")).attrib == {"cx": str(WIDTH), "cy": str(HEIGHT)}
+        assert placement.find(wp("extent")).attrib == {"cx": str(width(mode)), "cy": str(height(mode))}
         assert tuple(t.text for t in drawing.iter(a("t"))) == texts(mode)
         if mode == "floating":
             assert placement.find(wp("wrapNone")) is not None
             assert all(placement.find(wp(f"position{axis}")).get("relativeFrom") == "page" for axis in ("H", "V"))
-        for props in drawing.iter(a("rPr")):
-            assert props.get("sz") == "1000"
-            assert props.find(f"{a('solidFill')}/{a('srgbClr')}").get("val") == "2050B0"
+        for index, props in enumerate(drawing.iter(a("rPr"))):
+            size, rgb = line_style(mode, index)
+            assert props.get("sz") == size
+            assert props.find(f"{a('solidFill')}/{a('srgbClr')}").get("val") == rgb
 
 
 if __name__ == "__main__":

@@ -2526,20 +2526,23 @@ test("first/even story links retain owner URLs after a body edit moves the next 
   }
 });
 
-test("centered shape label geometry, non-body hits and neighboring previews match native", async () => {
+test("shape and inline text box geometry, non-body hits and neighboring previews match native", async () => {
   const input = kind => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-labeled-shape-${kind}.docx`, import.meta.url));
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
-    for (const [i, kind] of ["rectangle", "ellipse"].entries()) {
+    for (const [i, kind] of ["rectangle", "ellipse", "textbox-wide", "textbox-mixed"].entries()) {
       const opened = session.openSizedSectionPages(await input(kind));
       const g = opened.geometry();
       try {
         const native = fixture.labeledShapes.cases[i];
         assert.equal(g.pageCount, native.pages.length);
-        assert.deepEqual(native.pages.map((_, i) => g.pageLabeledShapes(i)), native.pages);
+        assert.deepEqual(native.pages.map((_, i) => ({
+          shapes: g.pageLabeledShapes(i), boxes: g.pageTextBoxes(i),
+        })), native.pages);
         assert.equal(g.pageLabeledShapes(g.pageCount), undefined);
-        const [shape] = g.pageLabeledShapes(0);
+        assert.equal(g.pageTextBoxes(g.pageCount), undefined);
+        const [shape] = [...g.pageLabeledShapes(0), ...g.pageTextBoxes(0)];
         assert.equal(g.hitTest(0, shape.x + shape.width / 2, shape.top + shape.height / 2), undefined);
         const caret = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
         assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
@@ -2548,7 +2551,7 @@ test("centered shape label geometry, non-body hits and neighboring previews matc
         opened.free();
       }
     }
-    for (const [i, kind] of ["textbox", "floating", "oversize"].entries()) {
+    for (const [i, kind] of ["textbox-tiny", "textbox", "floating", "oversize"].entries()) {
       const bytes = await input(kind);
       assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.labeledShapes.rejected[i] });
     }

@@ -5,7 +5,7 @@ use rocx::editor::layout_bridge::ImageFormat;
 use serde::Serialize;
 
 use crate::math_fractions::{FractionInk, FractionPlacement};
-use crate::{ChartPlacement, LabeledShapePlacement};
+use crate::{ChartPlacement, LabeledShapePlacement, TextBoxPlacement};
 use crate::{PhysicalSnapshot, SectionPages};
 
 pub(crate) struct ImageInput {
@@ -32,6 +32,7 @@ pub(crate) enum DrawingPaint {
     Fraction(FractionInk),
     Chart(ChartPlacement),
     LabeledShape(LabeledShapePlacement),
+    TextBox(TextBoxPlacement),
 }
 
 pub(crate) type PreparedImages<'a> = BTreeMap<usize, &'a ImageInput>;
@@ -151,6 +152,7 @@ pub(crate) struct PageImages {
     fractions: Vec<Vec<FractionPlacement>>,
     charts: Vec<Vec<ChartPlacement>>,
     labeled_shapes: Vec<Vec<LabeledShapePlacement>>,
+    text_boxes: Vec<Vec<TextBoxPlacement>>,
     assets: BTreeMap<Arc<str>, Media>,
 }
 
@@ -168,6 +170,7 @@ impl PageImages {
         let mut fractions = Vec::new();
         let mut charts = Vec::new();
         let mut labeled_shapes = Vec::new();
+        let mut text_boxes = Vec::new();
         for &PlacedImage { body_index, x, top } in positioned {
             let ImageInput {
                 width,
@@ -245,6 +248,12 @@ impl PageImages {
                     placed.top = top;
                     labeled_shapes.push(placed);
                 }
+                DrawingPaint::TextBox(box_) => {
+                    let mut placed = box_.clone();
+                    placed.x = x;
+                    placed.top = top;
+                    text_boxes.push(placed);
+                }
             }
         }
         self.pages.push(pictures);
@@ -252,6 +261,7 @@ impl PageImages {
         self.fractions.push(fractions);
         self.charts.push(charts);
         self.labeled_shapes.push(labeled_shapes);
+        self.text_boxes.push(text_boxes);
     }
 }
 
@@ -289,6 +299,12 @@ impl PhysicalSnapshot {
                 .get(index)
                 .map_or(&[], Vec::as_slice),
         )
+    }
+
+    /// Standalone inline DrawingML text boxes, separate from body hits.
+    pub fn page_text_boxes(&self, index: usize) -> Option<&[TextBoxPlacement]> {
+        self.rows.get(index)?;
+        Some(self.images.text_boxes.get(index).map_or(&[], Vec::as_slice))
     }
 
     /// Borrow the original bytes of a supported image behind a reported part name.

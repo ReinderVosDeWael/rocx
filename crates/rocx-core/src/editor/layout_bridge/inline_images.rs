@@ -5,7 +5,7 @@ mod ellipse;
 mod gif;
 mod labeled_shape;
 mod tiff;
-pub use labeled_shape::{ResolvedLabeledShape, ShapeOutlinePaint};
+pub use labeled_shape::{ResolvedLabeledShape, ResolvedTextBox, ShapeOutlinePaint};
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -97,6 +97,7 @@ pub(super) struct ResolvedDrawings {
     pub(super) ellipses: Vec<ResolvedBodyEllipse>,
     pub(super) charts: Vec<ResolvedBodyChart>,
     pub(super) labeled_shapes: Vec<ResolvedLabeledShape>,
+    pub(super) text_boxes: Vec<ResolvedTextBox>,
 }
 
 enum DrawingSource<'a> {
@@ -109,6 +110,10 @@ enum DrawingSource<'a> {
     Ellipse(ellipse::MeasuredEllipse),
     Chart(&'a str),
     LabeledShape(labeled_shape::LabeledShapePaint),
+    TextBox {
+        lines: Vec<labeled_shape::TextBoxLine>,
+        text: String,
+    },
 }
 
 pub(super) struct GuardedDrawing<'a> {
@@ -262,16 +267,17 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
             return Err("linked inline shapes are unsupported".into());
         }
         let outer = (width_emu, height_emu);
-        let has_label = data
-            .elements()
-            .next()
-            .and_then(|canvas| canvas.child("a:sp"))
-            .is_some_and(|shape| shape.child("a:txSp").is_some());
-        let source = if has_label {
-            DrawingSource::LabeledShape(labeled_shape::measure(
-                ellipse::canvas_shape(data, outer)?,
-                outer,
-            )?)
+        let node = ellipse::canvas_shape(data, outer)?;
+        let source = if node.name == "a:txSp" {
+            let lines = labeled_shape::measure_box(node, outer)?;
+            let text = lines
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            DrawingSource::TextBox { lines, text }
+        } else if node.child("a:txSp").is_some() {
+            DrawingSource::LabeledShape(labeled_shape::measure(node, outer)?)
         } else {
             DrawingSource::Ellipse(ellipse::measure(data, outer)?)
         };
@@ -465,6 +471,15 @@ impl GuardedDrawing<'_> {
                 None,
                 "raw and typed labeled shape projections differ",
             ),
+            DrawingSource::TextBox { .. } => (
+                "shape",
+                None,
+                Some("textBox"),
+                None,
+                [None, None],
+                None,
+                "raw and typed text box projections differ",
+            ),
         };
         let mismatch = || diagnostic.to_owned();
         let Some(BodyBlock::Paragraph(paragraph)) = doc.body().get(self.body_index) else {
@@ -489,6 +504,7 @@ impl GuardedDrawing<'_> {
         let is_drawing = |items: &[ImportedInline]| matches!(items, [ImportedInline::Opaque(name)] if name == "w:drawing");
         let shape_text = match &self.source {
             DrawingSource::LabeledShape(paint) => Some(paint.text.as_str()),
+            DrawingSource::TextBox { text, .. } => Some(text.as_str()),
             _ => None,
         };
         if !paragraph.text.is_empty()
@@ -601,6 +617,7 @@ pub(super) fn resolve(
     let mut ellipses = Vec::new();
     let mut charts = Vec::new();
     let mut labeled_shapes = Vec::new();
+    let mut text_boxes = Vec::new();
     let images = images
         .into_iter()
         .map(|image| {
@@ -636,6 +653,15 @@ pub(super) fn resolve(
                     let width = layout_extent(image.width_emu, "labeled shape").map_err(error)?;
                     let height = layout_extent(image.height_emu, "labeled shape").map_err(error)?;
                     labeled_shapes.push(ResolvedLabeledShape { body_index: image.body_index, width, height, paint });
+                    return Ok(None);
+                }
+                DrawingSource::TextBox { lines, .. } => {
+                    if text_boxes.len() == 64 {
+                        return Err(error("too many text boxes".into()).into());
+                    }
+                    let width = layout_extent(image.width_emu, "text box").map_err(error)?;
+                    let height = layout_extent(image.height_emu, "text box").map_err(error)?;
+                    text_boxes.push(ResolvedTextBox { body_index: image.body_index, width, height, lines });
                     return Ok(None);
                 }
             };
@@ -705,6 +731,7 @@ pub(super) fn resolve(
         ellipses,
         charts,
         labeled_shapes,
+        text_boxes,
     })
 }
 

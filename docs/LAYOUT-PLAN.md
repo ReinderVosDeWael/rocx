@@ -812,7 +812,20 @@ centered explicitly sized regular RGB label. Shape the label with the
 pinned static face. Reject text that does not fit inside the box's
 conservative interior. Paint fill and outline below the label, clipped
 to the declared extent. Keep labels out of body text, hit and caret
-geometry. Standalone, wrapped and floating text boxes remain guarded.
+geometry. Wrapped and floating text boxes remain guarded.
+
+### Formatted inline DrawingML text boxes (#56)
+
+For a direct body locked-canvas `a:txSp`, reserve the declared extent.
+Support one to four left-aligned paragraphs with one regular upright
+run each, explicit 6–36 pt size and solid RGB. Use the pinned font
+and the default DrawingML insets. Center the stack of line boxes
+vertically; use the pinned face's rounded ascent and descent per
+run, enlarged if necessary to contain actual glyph bounds. Reject an
+oversized line or stack instead of wrapping or shrinking. Clip paint
+to the box and keep the separate label glyphs out of source hits,
+selections and edits. Writer's WPS text boxes are a separate format;
+this profile does not admit WPS markup or floating placement.
 
 ## Delivery order and exit tests
 

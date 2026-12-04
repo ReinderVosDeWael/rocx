@@ -379,6 +379,42 @@ impl PagePainter {
         }
         let mut chart_ink = String::new();
         let mut labeled_ink = String::new();
+        for box_ in snapshot
+            .page_text_boxes(page)
+            .ok_or_else(|| invalid.clone())?
+        {
+            let (index, x, top, width, height) =
+                (box_.body_index, box_.x, box_.top, box_.width, box_.height);
+            if width <= 0
+                || height <= 0
+                || x < 0
+                || top < 0
+                || x.checked_add(width).is_none_or(|end| end > spec.width)
+                || top.checked_add(height).is_none_or(|end| end > spec.height)
+            {
+                return Err(invalid);
+            }
+            writeln!(
+                labeled_ink,
+                r#"<g data-inline-text-box="{index}" transform="translate({x} {top})">"#
+            )
+            .unwrap();
+            writeln!(labeled_ink, r#"<clipPath id="box-{index}-clip"><rect width="{width}" height="{height}"/></clipPath>"#).unwrap();
+            writeln!(labeled_ink, r#"<g clip-path="url(#box-{index}-clip)">"#).unwrap();
+            for line in &box_.lines {
+                labeled_ink.push_str("<g data-box-label=\"\"");
+                write_fill(&mut labeled_ink, line.rgb);
+                labeled_ink.push_str(">\n");
+                write_glyphs(
+                    &mut labeled_ink,
+                    (line.label.x, line.label.baseline),
+                    &line.label.glyphs,
+                    &[],
+                )?;
+                labeled_ink.push_str("</g>\n");
+            }
+            labeled_ink.push_str("</g>\n</g>\n");
+        }
         for shape in snapshot
             .page_labeled_shapes(page)
             .ok_or_else(|| invalid.clone())?
