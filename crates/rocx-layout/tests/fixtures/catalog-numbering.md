@@ -26,7 +26,11 @@ full-document gates in #57.
   removing the root abstract's bold declaration and the concrete
   root replacement's italic declaration. The unstyled control
   admits all nine body items, with `g)`, `(4)` and `0.` at levels
-  0, 1 and 8. The styled control still rejects.
+  0, 1 and 8. With the pinned Book/Oblique pair, the styled control
+  renders the same counter values. Only the concrete root's effective
+  italic label uses slot 1; the superseded abstract bold declaration
+  does not require a supplied Bold face. The original narrower
+  projection still rejects off-page ink.
 - `replacement` retains numId 9049 and its exact style-owned
   parenthesized lower-Roman replacement with a concrete start of 6.
   Writer 25.8.7.3 paints `(vi)` at 10.1 pt and starts body text at

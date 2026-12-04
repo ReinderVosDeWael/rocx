@@ -2850,6 +2850,36 @@ test("list separators place first-row text without adding source characters", as
   }
 });
 
+test("the exact catalog numbering uses the pinned oblique face for the effective root only", async () => {
+  const oblique = await readFile(new URL("../../crates/rocx-layout/tests/fonts/DejaVuSans-Oblique-subset.ttf", import.meta.url));
+  const input = await readFile(new URL("../../crates/rocx-layout/tests/fixtures/physical-catalog-numbering-deep-wide.docx", import.meta.url));
+  assert.throws(() => wasm.ExperimentalLayoutSession.withNumberingOblique(font, font), /pinned DejaVu Sans Book\/Oblique/);
+  const session = wasm.ExperimentalLayoutSession.withNumberingOblique(font, oblique);
+  const opened = session.openSizedSectionPages(input);
+  const geometry = opened.geometry();
+  try {
+    const native = fixture.catalogOblique;
+    checkPhysical(geometry, native.snapshot, 1);
+    for (const [page, labels] of native.labels.entries()) {
+      assert.deepEqual(geometry.pageListLabels(page), labels.map(({ glyphs, ...label }) => ({
+        ...label,
+        glyphs: glyphs.map(({ font_size, font_slot, ...g }) => ({ ...g, fontSize: font_size, fontSlot: font_slot })),
+      })));
+      for (const label of geometry.pageListLabels(page)) {
+        assert(label.glyphs.every(g => g.fontSlot === Number(label.paragraph === 0)));
+        const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+        assert.equal(geometry.hitTest(page, label.x, caret.top), undefined);
+      }
+    }
+    const edit = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+    assert.deepEqual([...opened.previewInsert(edit.page, edit.x, edit.top, "!")], native.export);
+  } finally {
+    geometry.free();
+    opened.free();
+    session.free();
+  }
+});
+
 test("the unstyled catalog geometry paints all nine levels without making labels source text", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-catalog-numbering-deep-${mode}.docx`, import.meta.url));

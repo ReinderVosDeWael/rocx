@@ -75,7 +75,64 @@ fn catalog_deep_label_formatting_stays_guarded() {
         LayoutSession::new(include_bytes!("fonts/DejaVuSans-subset.ttf").to_vec(), 768).unwrap();
     let bytes = include_bytes!("fixtures/physical-catalog-numbering-deep.docx");
     let error = session.open_sized_section_pages(bytes).err().unwrap();
-    assert!(error.contains("content in w:rPr"), "{error}");
+    assert!(
+        error.contains("italic numbering requires the pinned Book/Oblique pair"),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_exact_catalog_numbering_paints_only_the_effective_root_in_oblique() {
+    let book = include_bytes!("fonts/DejaVuSans-subset.ttf");
+    let oblique = include_bytes!("fonts/DejaVuSans-Oblique-subset.ttf");
+    assert!(LayoutSession::with_numbering_oblique(book.to_vec(), book.to_vec()).is_err());
+    let mut session =
+        LayoutSession::with_numbering_oblique(book.to_vec(), oblique.to_vec()).unwrap();
+    let wide = include_bytes!("fixtures/physical-catalog-numbering-deep-wide.docx");
+    let opened = session.open_sized_section_pages(wide).unwrap();
+    let g = opened.geometry();
+    let labels: Vec<_> = (0..g.rows.len())
+        .flat_map(|page| g.page_list_labels(page).unwrap())
+        .collect();
+    assert_eq!(
+        labels
+            .iter()
+            .map(|label| label.text.as_str())
+            .collect::<Vec<_>>(),
+        ["g)", "(4)", "1.", "1.", "1.", "1.", "1.", "1.", "0."]
+    );
+    for label in labels {
+        assert!(
+            label
+                .glyphs
+                .iter()
+                .all(|glyph| glyph.font_slot == u8::from(label.paragraph == 0))
+        );
+        let point = TextPoint {
+            paragraph: label.paragraph,
+            offset: 0,
+        };
+        let caret = g.caret_box(point, Affinity::Downstream).unwrap();
+        assert!(g.hit_test(caret.page, label.x, caret.top).is_none());
+        assert_eq!(
+            g.hit_test(caret.page, caret.x, caret.top),
+            Some((point.paragraph, 0))
+        );
+    }
+    assert!(
+        g.layout
+            .paragraphs
+            .iter()
+            .flat_map(|lines| lines.iter())
+            .flat_map(|line| line.glyphs.iter())
+            .all(|glyph| glyph.font_slot == 0)
+    );
+    let narrow = include_bytes!("fixtures/physical-catalog-numbering-deep.docx");
+    let error = session.open_sized_section_pages(narrow).err().unwrap();
+    assert!(
+        error.contains("list label extends outside the page"),
+        "{error}"
+    );
 }
 
 #[test]

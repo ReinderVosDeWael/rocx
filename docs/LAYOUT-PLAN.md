@@ -428,8 +428,15 @@ label, and continuation rows use `w:left`. A generated space or
 no separator follows the resolved label advance; an implicit tab
 uses the first default stop past the anchor and label advance.
 The replacement level uses its own indent rather than inheriting
-missing indent fields from the abstract level. This does not admit
-styled labels or off-page ink.
+missing indent fields from the abstract level. Keep off-page ink rejected.
+
+The implicit-gutter multilevel profile admits direct bold or italic
+label toggles separately from body formatting. Shape and paint only
+the effective label in the matching pinned face. Bold uses the
+Book/Bold pair; italic uses Rust/Python `with_numbering_oblique` or
+JavaScript `withNumberingOblique`, followed by sized section import.
+An absent face, a combined bold-italic request, or other label-run
+formatting rejects instead of falling back.
 
 An explicit-indent numeric label may end the current counter with
 `)` or enclose it in `(` and `)`. Only the current level's

@@ -1577,14 +1577,6 @@ triggers from never restarting and from default branch resets.
 Native, installed Python, 120 native/Wasm checks, 62 demo tests,
 strict TypeScript and Clippy, and 293 Firefox SVG/raster pairs
 across 108 fixtures passed.
-The proposed oblique witness is the genuine DejaVu Sans Oblique face,
-subset with the regular/bold HarfBuzz ranges. The transient sample at
-`/tmp/opencode/rocx-oblique-witness.cRNJv2IK` hashes to
-`ff1046f09ad200d2713f8b8e9309efaff8c3f08e4b5cba31fff012dc9a16945e`.
-The sample and Book face have the same UPEM, `hhea` and `OS/2`
-vertical metrics. No layout session admits it yet. Qualify the
-outline selection and remove the transient directory after fixture
-integration.
 The [nested default-gutter controls](../crates/rocx-layout/tests/fixtures/nested-list-gutters.md)
 in [#232](http://forgejo.home/reinder/rocx/pulls/232) passed native
 and schema checks. They combine a level replacement,
@@ -1592,14 +1584,25 @@ logical alignment and all three separator modes while leaving other
 instances alone. Installed Python, 121 native/Wasm checks, 62 demo
 tests, strict TypeScript and Clippy, and 302 Firefox SVG/raster pairs
 across 109 fixtures passed.
-The indent-only slice now opens all nine levels in the unstyled
+The indent-only slice in [#233](http://forgejo.home/reinder/rocx/pulls/233)
+opens all nine levels in the unstyled
 control at a 20 pt left margin. The
 original 10 pt synthetic harness puts a right-aligned 12 pt label
 outside the page; do not waive the physical bound. The wider
-styled projection retains exact `word/numbering.xml` but remains
-guarded on label-run formatting. Native, installed Python, 122
+styled projection retains exact `word/numbering.xml`. Native, installed Python, 122
 native/Wasm checks, 62 demo tests, strict TypeScript and Clippy,
 and 306 Firefox SVG/raster pairs across 110 fixtures passed.
+Layout now opens the wider projection with exact `word/numbering.xml` using the
+Book/Oblique pair. Only `g)` from the concrete root replacement uses
+Oblique; body runs and the other eight labels use Book. The narrower
+projection retains the off-page guard. Native, installed Python,
+123 native/Wasm checks, 62 demo tests, strict TypeScript and Clippy,
+and 310 Firefox SVG/raster pairs across 111 fixtures passed.
+Next qualify numbering outside the body in a read-only fixed-grid
+cell witness, keeping cell labels separate from body hits. Reuse the
+existing level resolver and counter implementation rather than
+duplicating them for table layout. Keep shared body/cell scope and
+other stories explicit until independently qualified.
 
 ## Active interface milestone: local MCP server (#52)
 

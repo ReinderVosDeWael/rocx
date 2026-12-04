@@ -520,7 +520,7 @@ async function witness(name, geometry, page, metrics, svg) {
     "mixed-list-labels-legal", "numbering-restart-never", "multilevel-overrides-ordered",
     "numbering-heading-associated", "numbering-punctuation-current",
     "numbering-restart-custom", "nested-list-gutters-replacement",
-    "catalog-numbering-deep-wide-unstyled"].includes(name)) {
+    "catalog-numbering-deep-wide-unstyled", "catalog-numbering-deep-wide"].includes(name)) {
     const expected = new Map({
       "numbering-alias-override": [[8, "2.1.1.1.1.1.1.1.7."], [12, "2.1.1.1.1.1.1.1.8."],
         [14, "2.1.1.1.1.1.1.2.7."], [15, "2.2."], [24, "3.1.1.1.1.1.1.1.7."]],
@@ -536,9 +536,13 @@ async function witness(name, geometry, page, metrics, svg) {
         [24, "3.1.1.1.1.1.1.1.3."]],
       "nested-list-gutters-replacement": [[1, "(4)"], [2, "1."], [3, "1."], [10, "1."], [17, "(4)"]],
       "catalog-numbering-deep-wide-unstyled": [[0, "g)"], [1, "(4)"], [8, "0."]],
+      "catalog-numbering-deep-wide": [[0, "g)"], [1, "(4)"], [8, "0."]],
     }[name]);
     for (const label of geometry.pageListLabels(page)) {
       if (expected.has(label.paragraph)) equal(label.text, expected.get(label.paragraph), "concrete counter");
+      if (name === "catalog-numbering-deep-wide") {
+        check(label.glyphs.every(g => g.fontSlot === Number(label.paragraph === 0)), "effective oblique root only");
+      }
       const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
       equal(caret.page, page, "label owner sheet");
       inertInk(geometry, page, image, [pt(label.x), pt(caret.top), pt(caret.x), pt(caret.bottom)],
@@ -567,6 +571,9 @@ window.rendererQualification = (async () => {
   const weightPair = ExperimentalLayoutSession.withWeightPair(
     font, new Uint8Array(await (await fetchFile("bold.ttf")).arrayBuffer()),
   );
+  const obliquePair = ExperimentalLayoutSession.withNumberingOblique(
+    font, new Uint8Array(await (await fetchFile("oblique.ttf")).arrayBuffer()),
+  );
   const foreign = new ExperimentalLayoutSession(font, 768);
   let painted = 0, rasters = 0, errors = 0;
   const witnesses = new Set();
@@ -589,7 +596,8 @@ window.rendererQualification = (async () => {
       const locked = ref.file.startsWith("physical-locked-weight-");
       const weightedTable = ref.file.startsWith("physical-weight-cell-");
       const formatRevision = ref.file.startsWith("physical-format-revision-");
-      const engine = locked || weightedTable || formatRevision ? weightPair : session;
+      const engine = ref.file === "physical-catalog-numbering-deep-wide.docx" ? obliquePair :
+        locked || weightedTable || formatRevision ? weightPair : session;
       const bytes = new Uint8Array(await (await fetchFile(ref.file)).arrayBuffer());
       const source = weightedTable ? engine.openWeightPairTablePages(bytes) :
         formatRevision ? engine.openWeightPairFormatRevisionPages(bytes) :
@@ -773,6 +781,7 @@ window.rendererQualification = (async () => {
   } finally {
     foreign.free();
     weightPair.free();
+    obliquePair.free();
     session.free();
   }
   for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp", "inline-tiff", "inline-crop",
@@ -798,6 +807,7 @@ window.rendererQualification = (async () => {
     "numbering-restart-custom",
     "nested-list-gutters-replacement",
     "catalog-numbering-deep-wide-unstyled",
+    "catalog-numbering-deep-wide",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",

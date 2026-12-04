@@ -195,6 +195,12 @@ The [multilevel override controls](../crates/rocx-layout/tests/fixtures/multilev
 exercise independent concrete slots and a zero-start decimal level.
 The [physical alignment controls](../crates/rocx-layout/tests/fixtures/numbering-alignment.md)
 keep the body tab fixed while generated label alignment changes.
+The wider-margin catalog projection preserves the original nine-level
+numbering part. Use Rust `LayoutSession::with_numbering_oblique`, Python
+`LayoutSession.with_numbering_oblique`, or JavaScript
+`ExperimentalLayoutSession.withNumberingOblique` with the pinned
+Book/Oblique pair, then open sized section pages. Only the effective
+italic label uses the oblique face; the body remains regular.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

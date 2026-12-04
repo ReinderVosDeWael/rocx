@@ -46,10 +46,19 @@ pub enum ListRestart {
     AfterAncestor(u8),
 }
 
+/// Generated label face selection, independent of body runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListLabelFace {
+    Regular,
+    Bold,
+    Oblique,
+}
+
 /// The concrete sequence and geometry of a supported direct list item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DirectListSpec {
     pub format: ListLabelFormat,
+    pub face: ListLabelFace,
     pub num_id: u32,
     /// Explicit zero-based level (0–8).
     pub level: u32,
@@ -624,6 +633,7 @@ fn read_spec(
         }
         return Ok(DirectListSpec {
             format,
+            face: ListLabelFace::Regular,
             num_id,
             level: 0,
             start,
@@ -715,6 +725,7 @@ fn read_spec(
     content(raw, Children::Elements)?;
     unique_properties(raw)?;
     let mut restart = ListRestart::Default;
+    let mut face = ListLabelFace::Regular;
     for child in raw.elements() {
         match child.name.as_str() {
             // The typed reader already checks these required scalar leaves.
@@ -753,7 +764,11 @@ fn read_spec(
             }
             "w:rPr" => {
                 attrs(child, &[])?;
-                content(child, Children::Empty)?;
+                if default_nested {
+                    face = read_label_face(level, child)?;
+                } else {
+                    content(child, Children::Empty)?;
+                }
             }
             _ => return Err(format!("unsupported {} in w:lvl", child.name)),
         }
@@ -770,6 +785,7 @@ fn read_spec(
         })?;
         return Ok(DirectListSpec {
             format,
+            face,
             num_id,
             level: u32::from(level.level),
             start,
@@ -825,6 +841,7 @@ fn read_spec(
     }
     Ok(DirectListSpec {
         format,
+        face: ListLabelFace::Regular,
         num_id,
         level: u32::from(level.level),
         start,
@@ -838,6 +855,41 @@ fn read_spec(
         hanging_twips,
         default_tab_twips: 0,
     })
+}
+
+fn read_label_face(level: &ImportedNumberingLevel, props: &Node) -> Check<ListLabelFace> {
+    content(props, Children::Elements)?;
+    unique_properties(props)?;
+    let mut bold = None;
+    let mut italic = None;
+    for child in props.elements() {
+        let toggle = match child.name.as_str() {
+            "w:b" => &mut bold,
+            "w:i" => &mut italic,
+            _ => {
+                return Err(format!(
+                    "unsupported numbering label property {}",
+                    child.name
+                ));
+            }
+        };
+        *toggle = Some(super::sectioned::on_off_switch(
+            child,
+            "numbering label property",
+        )?);
+    }
+    let typed = level.label_format.as_ref();
+    if typed.and_then(|format| format.bold) != bold
+        || typed.and_then(|format| format.italic) != italic
+    {
+        return Err("numbering label toggles disagree with typed run formatting".into());
+    }
+    match (bold == Some(true), italic == Some(true)) {
+        (true, true) => Err("combined bold and italic numbering labels are unsupported".into()),
+        (true, false) => Ok(ListLabelFace::Bold),
+        (false, true) => Ok(ListLabelFace::Oblique),
+        (false, false) => Ok(ListLabelFace::Regular),
+    }
 }
 
 fn read_numbering_indent(
@@ -945,6 +997,7 @@ mod tests {
     const INSTANCE: &str = "<w:num w:numId='7'><w:abstractNumId w:val='2'/></w:num>";
     const SPEC: DirectListSpec = DirectListSpec {
         format: ListLabelFormat::Decimal,
+        face: ListLabelFace::Regular,
         num_id: 7,
         level: 0,
         start: 3,

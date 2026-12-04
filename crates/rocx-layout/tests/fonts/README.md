@@ -41,6 +41,21 @@ regular `fi` uses ID 347 and bold `fi` uses ID 326. The full-font and subset
 probes agree on advances, extent measurements, and the 4669-unit mixed
 line at 12 pt. These subsets are test resources, not a DOCX weight catalog.
 
+## DejaVu Sans Oblique numbering witness (#49)
+
+`DejaVuSans-Oblique-subset.ttf` is the genuine DejaVu Sans 2.37 Oblique
+face from Debian `fonts-dejavu-core` 2.37-8. It uses the Book font's
+HarfBuzz 10.2.0 subset ranges and shares its UPEM, `hhea` and `OS/2`
+vertical metrics. Its `post` italic angle is −11°. See [LICENSE.txt](LICENSE.txt).
+
+- Source: `2d7b524ce7d51db78591b4e19c8185b89f3af0aa6534c5e524cf0c6f4ea673de`
+- Subset (53,532 bytes): `ff1046f09ad200d2713f8b8e9309efaff8c3f08e4b5cba31fff012dc9a16945e`
+
+```sh
+python3 -B generate-dejavu-oblique-subset.py \
+  /usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf DejaVuSans-Oblique-subset.ttf
+```
+
 ## Noto Sans derivative (#159)
 
 `NotoSans-subset.ttf` is a 23,936-byte subset of Noto Sans Regular 2.004

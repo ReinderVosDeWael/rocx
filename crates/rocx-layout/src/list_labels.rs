@@ -4,13 +4,17 @@ use std::collections::BTreeMap;
 use rocx::editor::{
     ImportedDocument,
     layout_bridge::{
-        DirectListSpec, ListLabelFormat, ListLabelTemplate, ListRestart, direct_list_specs,
+        DirectListSpec, ListLabelFace, ListLabelFormat, ListLabelTemplate, ListRestart,
+        direct_list_specs,
     },
 };
 use rocx::{NumberingAlignment, NumberingSuffix};
 use serde::Serialize;
 
-use crate::{FlowAlign, FlowStyle, Glyph, LayoutSession, ParagraphSize, PhysicalSnapshot, Widths};
+use crate::{
+    FacePlan, FlowAlign, FlowStyle, Glyph, LayoutSession, ParagraphInput, ParagraphSize,
+    PhysicalSnapshot, Widths, Wrap,
+};
 
 /// A generated label on the first physical row of a numbered paragraph.
 /// Its glyph positions are relative to `x`/`baseline`; glyph clusters in
@@ -27,6 +31,7 @@ pub struct ListLabel {
 pub(crate) struct PreparedLabel {
     text: String,
     hanging: i32,
+    slot: u8,
     glyphs: Vec<Glyph>,
 }
 
@@ -158,6 +163,21 @@ impl LayoutSession {
                     ));
                 }
                 let text = next_label(&mut lists, spec).map_err(context)?;
+                let slot = match spec.face {
+                    ListLabelFace::Regular => 0,
+                    ListLabelFace::Bold if self.weight_pair_bold.is_some() => 1,
+                    ListLabelFace::Oblique if self.numbering_oblique.is_some() => 1,
+                    ListLabelFace::Bold => {
+                        return Err(context(
+                            "bold numbering requires the pinned Book/Bold pair".into(),
+                        ));
+                    }
+                    ListLabelFace::Oblique => {
+                        return Err(context(
+                            "italic numbering requires the pinned Book/Oblique pair".into(),
+                        ));
+                    }
+                };
                 let left = crate::import::layout_measure(spec.left_twips, "list indent")
                     .map_err(context)?;
                 let origin = crate::import::layout_measure(
@@ -166,15 +186,24 @@ impl LayoutSession {
                 )
                 .map_err(context)?;
                 let mut measure = |input: &String| {
-                    self.paragraph_geometry_sized(
+                    self.paragraph_geometry_filtered(
                         std::slice::from_ref(input),
                         |_| {
-                            Ok(Widths {
-                                first: i32::MAX,
-                                rest: i32::MAX,
+                            Ok(Wrap {
+                                widths: Widths {
+                                    first: i32::MAX,
+                                    rest: i32::MAX,
+                                },
+                                justify: false,
                             })
                         },
                         &[ParagraphSize::uniform(size.default)],
+                        &[],
+                        &[FacePlan {
+                            default: slot,
+                            ..FacePlan::default()
+                        }],
+                        |_| ParagraphInput::Text,
                     )
                     .map_err(context)
                 };
@@ -230,7 +259,8 @@ impl LayoutSession {
                 } else {
                     line.width >= hanging
                 };
-                if too_wide || !label_fits(&self.font, &line.glyphs, fit_origin, hanging) {
+                let font = self.font_for_slot(slot).expect("checked numbering face");
+                if too_wide || !label_fits(font, &line.glyphs, fit_origin, hanging) {
                     let message = if spec.suffix == NumberingSuffix::Tab {
                         "list label does not fit before its tab stop"
                     } else {
@@ -246,6 +276,7 @@ impl LayoutSession {
                 Ok(Some(PreparedLabel {
                     text,
                     hanging,
+                    slot,
                     glyphs: line.glyphs.clone(),
                 }))
             })
@@ -343,7 +374,7 @@ impl PhysicalSnapshot {
     pub(crate) fn place_list_labels(
         &mut self,
         inputs: &[Option<PreparedLabel>],
-        font: &[u8],
+        session: &LayoutSession,
     ) -> Result<(), String> {
         if !inputs.iter().any(Option::is_some) {
             return Ok(());
@@ -362,6 +393,9 @@ impl PhysicalSnapshot {
                     .filter(|row| row.line == 0)
                     .filter_map(|row| {
                         let label = inputs[row.paragraph].as_ref()?;
+                        let font = session
+                            .font_for_slot(label.slot)
+                            .expect("prepared numbering face");
                         let x = row.x - label.hanging;
                         if x < 0
                             || x >= width
@@ -394,6 +428,7 @@ mod tests {
     fn decimal(num_id: u32, level: u32, start: u32) -> DirectListSpec {
         DirectListSpec {
             format: ListLabelFormat::Decimal,
+            face: ListLabelFace::Regular,
             num_id,
             level,
             start,

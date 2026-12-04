@@ -482,6 +482,7 @@ pub struct LayoutSession {
     font: Arc<[u8]>,
     direct_fonts: Option<DirectFonts>,
     weight_pair_bold: Option<Arc<[u8]>>,
+    numbering_oblique: Option<Arc<[u8]>>,
     size: i32,
     entries: LruCache<u64, Entry>,
     cache_hash: RandomState,
@@ -511,6 +512,25 @@ impl LayoutSession {
         }
         let mut session = Self::new(book, 12 * 64)?;
         session.weight_pair_bold = Some(bold.into());
+        session.verify_equal_face_metrics()?;
+        Ok(session)
+    }
+
+    /// Use the pinned Book/Oblique pair at 12 pt for generated numbering.
+    /// Slot 1 is only selected by a qualified italic list label.
+    pub fn with_numbering_oblique(book: Vec<u8>, oblique: Vec<u8>) -> Result<Self, String> {
+        use sha2::{Digest, Sha256};
+        const BOOK: &str = "ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4";
+        const OBLIQUE: &str = "ff1046f09ad200d2713f8b8e9309efaff8c3f08e4b5cba31fff012dc9a16945e";
+        if book.len() != 52_736
+            || oblique.len() != 53_532
+            || format!("{:x}", Sha256::digest(&book)) != BOOK
+            || format!("{:x}", Sha256::digest(&oblique)) != OBLIQUE
+        {
+            return Err("expected the pinned DejaVu Sans Book/Oblique pair in that order".into());
+        }
+        let mut session = Self::new(book, 12 * 64)?;
+        session.numbering_oblique = Some(oblique.into());
         session.verify_equal_face_metrics()?;
         Ok(session)
     }
@@ -563,11 +583,14 @@ impl LayoutSession {
     }
 
     fn alternate_font(&self) -> Option<&Arc<[u8]>> {
-        self.weight_pair_bold.as_ref().or_else(|| {
-            self.direct_fonts
-                .as_ref()
-                .map(|direct| &direct.alternate_font)
-        })
+        self.weight_pair_bold
+            .as_ref()
+            .or(self.numbering_oblique.as_ref())
+            .or_else(|| {
+                self.direct_fonts
+                    .as_ref()
+                    .map(|direct| &direct.alternate_font)
+            })
     }
 
     /// Immutable face bytes at index zero, in glyph face-slot order.
@@ -615,6 +638,7 @@ impl LayoutSession {
             font: font.into(),
             direct_fonts: None,
             weight_pair_bold: None,
+            numbering_oblique: None,
             size,
             // Grow on demand. Enforce both limits at insertion, without
             // allocating a full hash table for a one-paragraph session.

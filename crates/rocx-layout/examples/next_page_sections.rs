@@ -8,7 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let usage = concat!(
         "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--bookmark-links|--comment-ranges",
-        "|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit",
+        "|--edit|--column-edit|--story-edit|--list-edit|--oblique-list|--oblique-list-edit|--border-edit|--table-edit|--image-edit",
         "|--spacing-edit|--auto-spacing|--auto-spacing-edit|--inherited-spacing-edit|--variant-link-reflow",
         "|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
         "|--bookmark-link-edit|--cross-bookmark-edit|--comment-range-edit|--cross-comment-edit|--underline-edit|--tab-edit|--default-tab-edit|--field-edit|--revision-edit",
@@ -19,11 +19,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reflow = " Alpha".repeat(24);
     let mut insert = "!";
     let mode = args.next();
+    let oblique = mode
+        .as_ref()
+        .is_some_and(|mode| mode == "--oblique-list" || mode == "--oblique-list-edit");
     let single_section = mode
         .as_ref()
         .is_some_and(|mode| mode == "--auto-spacing" || mode == "--auto-spacing-edit");
     let edit = match mode {
         None => None,
+        Some(mode) if mode == "--oblique-list" && args.next().is_none() => None,
         Some(mode) if mode == "--comment-ranges" && args.next().is_none() => {
             let opened = LayoutSession::new(font, 768)?.open_sized_section_pages(&input)?;
             println!(
@@ -105,10 +109,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 offset: 5,
             })
         }
-        Some(mode) if mode == "--list-edit" && args.next().is_none() => Some(TextPoint {
-            paragraph: 3,
-            offset: 5,
-        }),
+        Some(mode)
+            if (mode == "--list-edit" || mode == "--oblique-list-edit")
+                && args.next().is_none() =>
+        {
+            Some(TextPoint {
+                paragraph: 3,
+                offset: 5,
+            })
+        }
         Some(mode) if mode == "--border-edit" && args.next().is_none() => Some(TextPoint {
             paragraph: 4,
             offset: 2,
@@ -172,7 +181,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => return Err(usage.into()),
     };
-    let mut session = LayoutSession::new(font, 768)?;
+    let mut session = if oblique {
+        LayoutSession::with_numbering_oblique(
+            font,
+            include_bytes!("../tests/fonts/DejaVuSans-Oblique-subset.ttf").to_vec(),
+        )?
+    } else {
+        LayoutSession::new(font, 768)?
+    };
     if single_section {
         let source = session.open_sized_pages(&input)?;
         return write_output(source.geometry(), edit, |page, x, y| {

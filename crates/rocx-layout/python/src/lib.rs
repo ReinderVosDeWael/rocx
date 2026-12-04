@@ -129,6 +129,14 @@ impl Session {
             .map_err(PyValueError::new_err)
     }
 
+    /// Create a 12 pt session with a pinned Oblique face for numbering labels.
+    #[staticmethod]
+    fn with_numbering_oblique(book: Vec<u8>, oblique: Vec<u8>) -> PyResult<Self> {
+        LayoutSession::with_numbering_oblique(book, oblique)
+            .map(Self)
+            .map_err(PyValueError::new_err)
+    }
+
     #[getter]
     fn cache_stats(&self) -> crate::CacheStats {
         self.0.cache_stats().into()

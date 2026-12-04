@@ -448,6 +448,7 @@ fn main() {
     let numbering_punctuation = numbering_punctuation_fixture(font.clone(), font_size);
     let nested_list_gutters = nested_list_gutter_fixture(font.clone(), font_size);
     let catalog_indent_only = catalog_indent_only_fixture(font.clone(), font_size);
+    let catalog_oblique = catalog_oblique_fixture(font.clone());
     let widow_control = {
         let input = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-widow-control.docx"
@@ -683,6 +684,7 @@ fn main() {
             "numberingPunctuation": numbering_punctuation,
             "nestedListGutters": nested_list_gutters,
             "catalogIndentOnly": catalog_indent_only,
+            "catalogOblique": catalog_oblique,
         }),
         json!({
             "writerCorpus": writer_corpus,
@@ -1380,6 +1382,21 @@ fn list_suffix_fixture(font: Vec<u8>, font_size: i32) -> Value {
     json!(
         [specimen!("tab"), specimen!("space"), specimen!("nothing")]
             .map(|bytes| list_fixture(&mut session, bytes))
+    )
+}
+
+fn catalog_oblique_fixture(font: Vec<u8>) -> Value {
+    let mut session = LayoutSession::with_numbering_oblique(
+        font,
+        include_bytes!("../../../crates/rocx-layout/tests/fonts/DejaVuSans-Oblique-subset.ttf")
+            .to_vec(),
+    )
+    .unwrap();
+    list_fixture(
+        &mut session,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-catalog-numbering-deep-wide.docx"
+        ),
     )
 }
 

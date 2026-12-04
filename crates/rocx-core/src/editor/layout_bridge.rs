@@ -56,7 +56,8 @@ pub use locked_weight_control::{
 };
 pub use math_fractions::ResolvedBodyFraction;
 pub use numbering::{
-    DirectListSpec, ListLabelFormat, ListLabelTemplate, ListRestart, direct_list_specs,
+    DirectListSpec, ListLabelFace, ListLabelFormat, ListLabelTemplate, ListRestart,
+    direct_list_specs,
 };
 pub use spacing::{ResolvedLineSpacing, ResolvedParagraphSpacing};
 pub use stored_fields::{ResolvedStoredInline, StoredColor, StoredInlineKind, StoredRunKind};

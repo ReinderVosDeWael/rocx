@@ -28,6 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let font = std::fs::read(args.next().ok_or("expected FONT.ttf DOCX...")?)?;
     let mut weighted = None;
+    let mut oblique = None;
     let mut session = LayoutSession::new(font.clone(), 768)?;
     let foreign = LayoutSession::new(font, 768)?;
     let mut painter = PagePainter::default();
@@ -62,6 +63,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     session.open_weight_pair_section_pages(&bytes)?
                 };
                 (session, opened)
+            } else if name == "physical-catalog-numbering-deep-wide.docx" {
+                let book =
+                    include_bytes!("../../../crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf");
+                let italic = include_bytes!(
+                    "../../../crates/rocx-layout/tests/fonts/DejaVuSans-Oblique-subset.ttf"
+                );
+                let engine = oblique.insert(LayoutSession::with_numbering_oblique(
+                    book.to_vec(),
+                    italic.to_vec(),
+                )?);
+                let opened = engine.open_sized_section_pages(&bytes)?;
+                (engine, opened)
             } else {
                 let opened = session.open_sized_section_pages(&bytes)?;
                 (&mut session, opened)

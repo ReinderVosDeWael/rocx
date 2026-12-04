@@ -125,6 +125,16 @@ impl ExperimentalLayoutSession {
         })
     }
 
+    /// Create a 12 pt session with a pinned Oblique face for numbering labels.
+    #[wasm_bindgen(js_name = withNumberingOblique)]
+    pub fn with_numbering_oblique(book: Vec<u8>, oblique: Vec<u8>) -> Result<Self, JsError> {
+        Ok(Self {
+            session: LayoutSession::with_numbering_oblique(book, oblique).map_err(js_error)?,
+            revision: 0,
+            painter: Default::default(),
+        })
+    }
+
     /// Paint an existing body-only physical page without shaping or reflow.
     #[wasm_bindgen(js_name = paintPageSvg)]
     pub fn paint_page_svg(

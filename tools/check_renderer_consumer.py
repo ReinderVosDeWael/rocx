@@ -36,6 +36,7 @@ SCENES = (
     "numbering-restart-custom",
     "nested-list-gutters-replacement",
     "catalog-numbering-deep-wide-unstyled",
+    "catalog-numbering-deep-wide",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "math-fraction-stacked", "math-fraction-spill", "math-fraction-literal",
     "column-chart-positive", "column-chart-negative", "column-chart-fractional", "column-chart-wider", "column-chart-zero",
@@ -93,6 +94,7 @@ def stage(site, scratch, cli):
         shutil.copyfile(source, site / source.name)
     shutil.copyfile(font, site / "font.ttf")
     shutil.copyfile(font.with_name("DejaVuSans-Bold-subset.ttf"), site / "bold.ttf")
+    shutil.copyfile(font.with_name("DejaVuSans-Oblique-subset.ttf"), site / "oblique.ttf")
     (site / "index.html").write_text(
         '<!doctype html><meta charset="utf-8"><title>Renderer qualification</title>'
         '<script type="module" src="./renderer-consumer.mjs"></script>',

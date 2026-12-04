@@ -325,7 +325,7 @@ impl PagePainter {
                 label.paragraph
             )
             .unwrap();
-            // Generated labels use the primary face and have no source-run color.
+            // Generated labels retain their selected face slot, with no source-run color.
             write_glyphs(&mut list_ink, (label.x, label.baseline), &label.glyphs, &[])?;
             list_ink.push_str("</g>\n");
         }
