@@ -331,4 +331,40 @@ mod tests {
         assert_eq!(after.layout.reuse.page_hits, 1);
         assert_eq!(after.page_images(0).unwrap()[0].top, 640 + 894);
     }
+
+    #[test]
+    fn old_opening_media_expires_when_its_snapshot_is_released() {
+        let mut session = crate::LayoutSession::new(
+            include_bytes!("../tests/fonts/DejaVuSans-subset.ttf").to_vec(),
+            768,
+        )
+        .unwrap();
+        let former = session
+            .open_sized_section_pages(include_bytes!(
+                "../tests/fixtures/physical-inline-tiff.docx"
+            ))
+            .unwrap();
+        let media = former.geometry().images.assets.values().next().unwrap();
+        let package = Arc::downgrade(&media.bytes);
+        let derivative = Arc::downgrade(media.paint_bmp.as_ref().unwrap());
+        let replacement = session
+            .open_sized_section_pages(include_bytes!("../tests/fixtures/physical-inline-bmp.docx"))
+            .unwrap();
+        let replacement = replacement.geometry();
+        assert_eq!(replacement.layout.reuse.page_hits, replacement.rows.len());
+        assert!(package.upgrade().is_some() && derivative.upgrade().is_some());
+
+        drop(former);
+        assert!(package.upgrade().is_none());
+        assert!(derivative.upgrade().is_none());
+        let [image] = replacement.page_images(1).unwrap() else {
+            panic!("replacement should retain its own bitmap placement");
+        };
+        assert!(
+            replacement
+                .image_bytes(&image.part_name)
+                .unwrap()
+                .starts_with(b"BM")
+        );
+    }
 }

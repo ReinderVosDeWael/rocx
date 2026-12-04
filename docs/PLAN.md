@@ -496,6 +496,11 @@ cleared all 343 prior-opening weak references in each of two runs; a new
 mounted image remained live. Whole-process PSS fell, but the process
 count also changed. Keep decoded image, Wasm and graphics allocations
 unqualified until measured separately.
+The native ownership controls verify that warm BMP replacement does not
+pin the former opening's TIFF or derivative after dropping that snapshot,
+and that rebinding or clearing the painter releases its old face and
+outline entries. They test specific Rust resources, not browser decode,
+Wasm allocator or physical-display behavior.
 
 For [inline pictures (#55)](http://forgejo.home/reinder/rocx/issues/55),
 the [BMP controls](../crates/rocx-layout/tests/fixtures/inline-bmp.md) in

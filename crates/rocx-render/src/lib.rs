@@ -694,6 +694,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn outline_cache_drops_the_old_face_on_replacement_and_clear() {
+        let open = |text: &str| {
+            let mut session = LayoutSession::new(
+                include_bytes!("../../rocx-layout/tests/fonts/DejaVuSans-subset.ttf").to_vec(),
+                768,
+            )
+            .unwrap();
+            let geometry = session
+                .layout_pages(
+                    &[text.into()],
+                    rocx_layout::PageSpec {
+                        width: 4096,
+                        height: 4096,
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        bottom: 0,
+                        space_before: 0,
+                        space_after: 0,
+                    },
+                )
+                .unwrap();
+            (session, geometry)
+        };
+        let mut painter = PagePainter::default();
+        let (first, old) = open("A");
+        painter.paint_page_svg(&first, &old, 0).unwrap();
+        let old_face = Arc::downgrade(painter.faces[0].bytes.as_ref().unwrap());
+        let old_glyph = *painter.faces[0].outlines.keys().next().unwrap();
+        drop((first, old));
+        assert!(old_face.upgrade().is_some());
+
+        let (second, new) = open("B");
+        painter.paint_page_svg(&second, &new, 0).unwrap();
+        assert!(old_face.upgrade().is_none());
+        assert!(!painter.faces[0].outlines.contains_key(&old_glyph));
+        let new_face = Arc::downgrade(painter.faces[0].bytes.as_ref().unwrap());
+        drop((second, new));
+        assert!(new_face.upgrade().is_some());
+        painter.clear_cache();
+        assert!(new_face.upgrade().is_none());
+        assert!(painter.faces.iter().all(|face| face.outlines.is_empty()));
+    }
+
+    #[test]
     fn malformed_table_fragments_fail_closed() {
         let mut session = LayoutSession::new(
             include_bytes!("../../rocx-layout/tests/fonts/DejaVuSans-subset.ttf").to_vec(),

@@ -127,6 +127,26 @@ detached nodes without a collection result. The opt-in replay on that
 stack again cleared all 343 references in one round, retained the new
 ink control, and dropped from ten processes to seven.
 
+## Native resource ownership controls
+
+The TIFF snapshot retains the validated source and BMP derivative
+while it is still in use. A replacement BMP opening reuses the same
+page positions; dropping the former snapshot then releases both old
+allocations, as checked by weak references to the actual asset buffers.
+The replacement remains readable. The painter test independently
+checks that rebinding a new face releases the previous face and does
+not retain its glyph outline entries. Clearing the cache releases the
+remaining cached face once its source session and snapshot are dropped.
+
+```sh
+cargo test --locked -p rocx-layout --lib old_opening_media
+cargo test --locked -p rocx-render --lib outline_cache_drops
+```
+
+These tests observe ownership in the shared Rust kernel. They do not
+measure allocator RSS, JavaScript wrappers, decoded pixels, or the
+browser's graphics surfaces.
+
 ## Limits and decision
 
 - Timing ends at the first animation callback with the target page intersecting
