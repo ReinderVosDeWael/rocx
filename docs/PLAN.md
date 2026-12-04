@@ -30,11 +30,14 @@ final-view format revisions, saved margin metadata and default-tab intervals.
 [#184](http://forgejo.home/reinder/rocx/pulls/184) then landed at
 `34372d73` and `134f3fc9`, with locked page-number story caches
 and TIFF decode controls. The TIFF controls did not change admission.
-[#185](http://forgejo.home/reinder/rocx/pulls/185) adds guarded TIFF
-painting as a separate BMP derivative, followed by the direct crop
-controls in [#186](http://forgejo.home/reinder/rocx/pulls/186).
+[#185](http://forgejo.home/reinder/rocx/pulls/185) and
+[#186](http://forgejo.home/reinder/rocx/pulls/186) landed at `22d72749`
+and `320328c2`, adding guarded TIFF paint and direct crop controls.
 [#187](http://forgejo.home/reinder/rocx/pulls/187) adds the crop painter.
 [#188](http://forgejo.home/reinder/rocx/pulls/188) adds axis-only mirrors.
+[#189](http://forgejo.home/reinder/rocx/pulls/189) adds overlapping
+paragraph-local bookmarks. Reopened #187 on `320328c2..6decdf0d`
+after installed MCP run 1568 could not resolve `index.crates.io`.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. Requalify the new
@@ -108,7 +111,17 @@ one paragraph and reports ranges in start-marker order. Native, installed
 Python, and 95 native/Wasm cases passed, including exact neighboring
 preview bytes. Firefox 161 matched 116 SVGs and decoded rasters and 96
 diagnostics across 48 fixtures. The marked and plain controls paint
-identically. Keep cross-paragraph bookmarks and comment stories guarded.
+identically. The next [cross-paragraph controls](../crates/rocx-layout/tests/fixtures/cross-bookmarks.md)
+place the two endpoint paragraphs on consecutive sheets. Keep the guard
+until the metadata can represent both paragraph identities, and preview,
+selection and explicit jump behavior are qualified. Comment stories
+remain separate.
+For the first cross-paragraph slice, preserve the existing start paragraph
+and scalar fields and expose a distinct end paragraph only when needed.
+Keep ranges within consecutive ordinary paragraphs in one section.
+Protect all covered paragraphs from preview edits and keep existing jumps
+at the start. Use the unmatched-ID control to check that a cross-paragraph
+scan does not pair unrelated markers.
 
 For [stored field results (#52)](http://forgejo.home/reinder/rocx/issues/52),
 [#173](http://forgejo.home/reinder/rocx/pulls/173) makes simple `PAGE` and
