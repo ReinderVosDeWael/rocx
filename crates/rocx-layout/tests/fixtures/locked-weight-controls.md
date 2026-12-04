@@ -36,7 +36,7 @@ rest of the body remained byte-exact (the XML declaration and root
 namespace bindings may be normalized). This is not a claim that the
 unchanged Cambria template or any table admits mixed weights.
 
-`generate_locked_final_text.py` reproduces five terminal-cache packages.
+`generate_locked_final_text.py` reproduces six terminal-cache packages.
 The matched plain and tracked paragraphs both display `Lead new`.
 The tracked version wraps `new` as a direct insertion and stores
 `obsolete` as a deletion. It preserves that markup when the following
@@ -51,3 +51,6 @@ the same glyphs and hit-box heights with changed physical placement.
 `metadata-text` adds only a document-default `w:szCs` of 40 half-points to
 `spaced-text`. The strictly ASCII input still uses the 12 pt Latin size
 and must reuse the same geometry. Direct script forcing remains rejected.
+`english-text` adds only the catalog's exact English Latin language
+declaration to `metadata-text`. The first open takes a new shaping-cache
+key; warm and fresh English opens agree on geometry and hits.

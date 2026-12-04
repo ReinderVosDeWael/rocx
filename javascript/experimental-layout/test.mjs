@@ -86,7 +86,7 @@ test("pinned locked control matches native geometry, switches and preview bytes"
   try {
     for (const [i, name] of [
       "regular", "off", "bold", "narrow", "terminal", "final-text", "tracked-text", "moved-text",
-      "spaced-text", "metadata-text",
+      "spaced-text", "metadata-text", "english-text",
     ].entries()) {
       const ref = expected.cases[i];
       const source = session.openWeightPairSectionPages(await read(`locked-weight-${name}`));

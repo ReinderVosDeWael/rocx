@@ -12,8 +12,9 @@ use crate::{
 };
 
 use super::{
-    Check, Children, ImportedDocument, Node, Profile, RUN_IDS, ResolvedParagraphSpacing, attrs,
-    content, inline_controls, sectioned, size_resolver, verify_document_profile,
+    Check, Children, ImportedDocument, LatinLanguage, Node, Profile, RUN_IDS,
+    ResolvedParagraphSpacing, attrs, content, inline_controls, sectioned, size_resolver,
+    verify_document_profile,
 };
 
 pub const LOCKED_CONTROL_FAMILY: &str = "DejaVu Sans";
@@ -25,6 +26,7 @@ pub struct ResolvedLockedWeightFlow {
     pub bold_range: Option<Range<u32>>,
     pub revision_paragraphs: Vec<usize>,
     pub spacing: Vec<ResolvedParagraphSpacing>,
+    pub languages: Vec<Option<LatinLanguage>>,
 }
 
 pub struct ResolvedFormatWeightFlow {
@@ -151,6 +153,7 @@ pub fn resolve_locked_weight_control_flow(
     let mut control = None;
     let mut revision_paragraphs = Vec::new();
     let mut spacing = Vec::new();
+    let mut languages = Vec::new();
     let mut saw_move = false;
     for (index, raw) in paragraphs.enumerate() {
         let location = format!("body block {index}");
@@ -250,6 +253,7 @@ pub fn resolve_locked_weight_control_flow(
         }
         text.push(paragraph);
         spacing.push(inherited_spacing);
+        languages.push(effective.language);
     }
     if doc.body().len() != text.len() {
         return Err(fail("body", "raw and typed paragraphs differ".into()).into());
@@ -262,6 +266,7 @@ pub fn resolve_locked_weight_control_flow(
         bold_range,
         revision_paragraphs,
         spacing,
+        languages,
     })
 }
 
@@ -450,6 +455,25 @@ mod tests {
     fn check(control: &str, flank: &str, styles: &str) -> Result<ResolvedLockedWeightFlow> {
         let body = format!("<w:body><w:p>{flank}{control}{FLANK}</w:p><w:sectPr/></w:body>");
         resolve_locked_weight_control_flow(&hyphenation_document(&body, styles, ""))
+    }
+
+    #[test]
+    fn inherited_english_carries_the_explicit_language_without_authorizing_direct_routing() {
+        let styles = STYLES.replace(
+            "</w:rPr>",
+            "<w:lang w:val='en-US' w:eastAsia='en-US' w:bidi='ar-SA'/></w:rPr>",
+        );
+        let flow = check(CONTROL, FLANK, &styles).unwrap();
+        assert_eq!(flow.languages, [Some(LatinLanguage::EnUs)]);
+        assert!(check(CONTROL, FLANK, &styles.replace("en-US", "de-DE")).is_err());
+        assert!(
+            check(
+                CONTROL,
+                "<w:r><w:rPr><w:rtl/></w:rPr><w:t>Q</w:t></w:r>",
+                &styles
+            )
+            .is_err()
+        );
     }
 
     #[test]

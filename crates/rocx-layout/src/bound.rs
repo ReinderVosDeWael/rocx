@@ -246,6 +246,7 @@ impl LayoutSession {
             flow.bold_range.as_ref(),
             spec,
             None,
+            None,
         )?);
         Ok(SectionedPages(BoundPages {
             source,

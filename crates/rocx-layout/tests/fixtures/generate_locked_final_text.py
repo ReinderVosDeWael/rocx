@@ -11,7 +11,7 @@ from generate_keep_next import deterministic_docx
 from generate_weight_pair_controls import CASES, DIR, generate as locked, node
 
 
-def generate(mode, spacing=False, complex_size=None):
+def generate(mode, spacing=False, complex_size=None, english=False):
     doc = Document(BytesIO(locked(*CASES["terminal"])))
     paragraph = doc.paragraphs[-1].insert_paragraph_before("Lead ")
     result = paragraph.add_run("new")
@@ -55,6 +55,9 @@ def generate(mode, spacing=False, complex_size=None):
     if complex_size is not None:
         props = doc.styles.element.xpath("./w:docDefaults/w:rPrDefault/w:rPr")[0]
         props.append(node("szCs", val=str(complex_size)))
+    if english:
+        props = doc.styles.element.xpath("./w:docDefaults/w:rPrDefault/w:rPr")[0]
+        props.append(node("lang", val="en-US", eastAsia="en-US", bidi="ar-SA"))
     return deterministic_docx(doc)
 
 
@@ -65,9 +68,10 @@ if __name__ == "__main__":
     plain, tracked, move = map(generate, ("plain", "tracked", "move"))
     spaced = generate("move", spacing=True)
     metadata = generate("move", spacing=True, complex_size=40)
+    english = generate("move", spacing=True, complex_size=40, english=True)
     for name, data in (
         ("final-text", plain), ("tracked-text", tracked), ("moved-text", move),
-        ("spaced-text", spaced), ("metadata-text", metadata)
+        ("spaced-text", spaced), ("metadata-text", metadata), ("english-text", english)
     ):
         path = DIR / f"physical-locked-weight-{name}.docx"
         if args.generate:
@@ -98,3 +102,7 @@ if __name__ == "__main__":
         assert a.namelist() == b.namelist()
         assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [styles]
         assert b.read(styles).replace(b'<w:szCs w:val="40"/>', b"") == a.read(styles)
+    with ZipFile(BytesIO(metadata)) as a, ZipFile(BytesIO(english)) as b:
+        assert a.namelist() == b.namelist()
+        assert [name for name in a.namelist() if a.read(name) != b.read(name)] == [styles]
+        assert b.read(styles).replace(b'<w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/>', b"") == a.read(styles)

@@ -313,7 +313,7 @@ enum InheritedFaces {
     #[default]
     Disallowed,
     LatinOnly,
-    LiteralLatinWithInactiveComplexSize,
+    LiteralAscii,
     WithInactiveSlots,
 }
 
@@ -361,7 +361,7 @@ impl<'a> Catalog<'a> {
             Profile::DirectFontFaces | Profile::FormatWeight | Profile::WeightedTable => {
                 InheritedFaces::LatinOnly
             }
-            Profile::LockedWeightControl => InheritedFaces::LiteralLatinWithInactiveComplexSize,
+            Profile::LockedWeightControl => InheritedFaces::LiteralAscii,
             Profile::SectionedDirectFontFaces => InheritedFaces::WithInactiveSlots,
             _ => InheritedFaces::Disallowed,
         };
@@ -604,16 +604,12 @@ fn inherited_run_properties(
     let named_section = matches!(inherited_faces, InheritedFaces::WithInactiveSlots);
     // The locked-control profile accepts only printable ASCII and rejects
     // script-forcing properties in ordinary and stored runs alike.
-    let inactive_complex_size = named_section
-        || matches!(
-            inherited_faces,
-            InheritedFaces::LiteralLatinWithInactiveComplexSize
-        );
+    let guarded_latin_metadata =
+        named_section || matches!(inherited_faces, InheritedFaces::LiteralAscii);
     for child in props.elements() {
         match child.name.as_str() {
             "w:sz" => (),
-            "w:szCs" if inactive_complex_size => (),
-            "w:lang" if named_section => (),
+            "w:szCs" | "w:lang" if guarded_latin_metadata => (),
             "w:rFonts" if !matches!(inherited_faces, InheritedFaces::Disallowed) => (),
             _ => return Err(format!("unsupported inherited run property {}", child.name)),
         }
@@ -621,10 +617,7 @@ fn inherited_run_properties(
     let size = run_size(props)?;
     let language = one(props, "w:lang")?.map(latin_language).transpose()?;
     let mut font = match (one(props, "w:rFonts")?, inherited_faces) {
-        (
-            Some(fonts),
-            InheritedFaces::LatinOnly | InheritedFaces::LiteralLatinWithInactiveComplexSize,
-        ) => InheritedFont {
+        (Some(fonts), InheritedFaces::LatinOnly | InheritedFaces::LiteralAscii) => InheritedFont {
             latin: Some(direct_faces::declaration(fonts)?),
             ..InheritedFont::default()
         },

@@ -13,6 +13,24 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn inherited_english_participates_in_cached_shaping() {
+    let mut engine = session();
+    let base = include_bytes!("fixtures/physical-locked-weight-metadata-text.docx");
+    let english = include_bytes!("fixtures/physical-locked-weight-english-text.docx");
+    engine.open_weight_pair_section_pages(base).unwrap();
+    let first = engine.open_weight_pair_section_pages(english).unwrap();
+    assert_eq!(first.geometry().layout.reuse.shaped_hits, 0);
+    let warm = engine.open_weight_pair_section_pages(english).unwrap();
+    assert!(warm.geometry().layout.reuse.shaped_hits > 0);
+    let cold = session().open_weight_pair_section_pages(english).unwrap();
+    assert_eq!(warm.geometry().rows, cold.geometry().rows);
+    assert_eq!(
+        warm.geometry().layout.paragraphs,
+        cold.geometry().layout.paragraphs
+    );
+}
+
+#[test]
 fn inactive_complex_size_reuses_the_same_locked_geometry() {
     let mut engine = session();
     let plain = engine

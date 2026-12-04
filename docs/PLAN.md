@@ -1545,8 +1545,9 @@ repository signature verification failed in run 1899
 #236 and #237 reached `main` through `b69bb9be` after all four hosted
 gates. #236 passed on its unchanged-pair retry after the runner's apt
 cache ran out of space. #238 subsequently landed at `2a8f863a` and
-its four integrated worktrees are retired. #239 is next in the queue,
-followed by #240, #241 and #242 on their respective exact bases.
+its four integrated worktrees are retired. #239 landed at `b59ddc37`
+and #240 at `87890046` after all four gates on each. Both worktrees
+are retired. #241 is next, followed by #242–#244 on their exact bases.
 Keep the authored numId 60 projection as the end-to-end target:
 qualify bounded punctuation templates and aligned tab, space and no
 separator at nested levels. The effective root replacement uses italic
@@ -1697,6 +1698,13 @@ then rejects `styles: unsupported inherited run property w:lang`.
 Keep theme font and actual script/size support guarded. Any later
 English-language slice must use the existing shaping language/cache
 path, not discard the declaration.
+The local English-only control in
+`/tmp/opencode/rocx-locked-inherited-language.fbVfA2id` routes the
+exact inherited language triple through normal shaping-cache keys.
+Native bridge, layout and schema checks passed; cross-host checks are
+running. The unchanged template reaches `styles: unsupported w:rFonts
+attribute w:asciiTheme`. The next theme control must match the exact
+resolved family to the pinned pair, never render Cambria as DejaVu Sans.
 For weighted cells, `uniform_bands` currently requires contiguous
 line boxes. An automatic multiplier adds reservation rather than ink
 height. Qualify fragment advances and the last-line/after gap before

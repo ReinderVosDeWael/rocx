@@ -624,12 +624,21 @@ impl LayoutSession {
                 Ok(style)
             })
             .collect::<Result<Vec<_>, String>>()?;
+        let sizes = flow
+            .languages
+            .iter()
+            .map(|&language| ParagraphSize {
+                language,
+                ..ParagraphSize::uniform(self.size)
+            })
+            .collect::<Vec<_>>();
         self.layout_weighted_body(
             &flow.text,
             flow.control_paragraph,
             flow.bold_range.as_ref(),
             spec,
             Some(&styles),
+            Some(&sizes),
         )
     }
 
@@ -640,6 +649,7 @@ impl LayoutSession {
         bold_range: Option<&std::ops::Range<u32>>,
         spec: PageSpec,
         styles: Option<&[FlowStyle]>,
+        sizes: Option<&[ParagraphSize]>,
     ) -> Result<PhysicalSnapshot, String> {
         let mut spans = Vec::new();
         let mut plans = vec![crate::FacePlan::default(); text.len()];
@@ -664,7 +674,7 @@ impl LayoutSession {
             text,
             &[crate::SectionPages::next(text.len(), spec)],
             styles.map_or_else(|| Styles::Uniform(FlowStyle::default()), Styles::Explicit),
-            None,
+            sizes,
             false,
             Layers {
                 face_plans: &plans,
