@@ -523,7 +523,12 @@ fn write_images<'a>(
                 *entry.insert(next_id)
             }
         };
+        let flip_h = image.flip_horizontal == Some(true);
+        let flip_v = image.flip_vertical == Some(true);
         if let Some([l, t, r, b]) = image.crop {
+            if flip_h || flip_v {
+                return Err(invalid);
+            }
             if [l, t, r, b]
                 .into_iter()
                 .any(|inset| !(0..100_000).contains(&inset))
@@ -538,6 +543,16 @@ fn write_images<'a>(
                 r##"<svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="{l} {t} {cw} {ch}" preserveAspectRatio="none" overflow="hidden"><use href="#m{id}" transform="scale(100000)"/></svg>"##
             ).unwrap();
         } else {
+            let (x, w) = if flip_h {
+                (i64::from(x) + i64::from(w), -w)
+            } else {
+                (i64::from(x), w)
+            };
+            let (y, h) = if flip_v {
+                (i64::from(y) + i64::from(h), -h)
+            } else {
+                (i64::from(y), h)
+            };
             writeln!(
                 placed,
                 r##"<use href="#m{id}" transform="translate({x} {y}) scale({w} {h})"/>"##
@@ -703,6 +718,8 @@ mod tests {
             part_name: Arc::from("word/media/image1.png"),
             mime_type: "image/png",
             crop: None,
+            flip_horizontal: None,
+            flip_vertical: None,
             x: 1,
             top: 2,
             width: 3,

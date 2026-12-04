@@ -14,6 +14,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.
 // The baseline TIFF fixture preserves source media separately from browser paint.
 // Crop layout uses isolated source rectangles, not combined transforms.
+// Axis-only flip controls keep source media and drawing geometry unchanged.
 // The solid textless ellipse fixture does not qualify the outlined shape gallery.
 // Direct bold format-revision layout uses separate tracked/current-weight controls.
 // Saved metadata fields and locked page fields in margin stories have dedicated layout controls.

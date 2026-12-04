@@ -233,11 +233,13 @@ if (image) {
   const paintMime: "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | undefined = painted?.[0];
   const mime: "image/png" | "image/jpeg" | "image/gif" | "image/bmp" | "image/tiff" = image.mime_type;
   const crop: readonly [number, number, number, number] | undefined = image.crop;
+  const flipHorizontal: boolean | undefined = image.flip_horizontal;
+  const flipVertical: boolean | undefined = image.flip_vertical;
   // @ts-expect-error Image placement keys follow Rust, not camelCase.
   image.partName;
   // @ts-expect-error Image placements are read-only.
   image.width = 0;
-  void [body_index, x, top, width, height, png, media, paintMime, mime, crop];
+  void [body_index, x, top, width, height, png, media, paintMime, mime, crop, flipHorizontal, flipVertical];
 }
 // @ts-expect-error The image placement array is read-only.
 images?.pop();

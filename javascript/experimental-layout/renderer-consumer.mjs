@@ -307,6 +307,21 @@ async function witness(name, geometry, page, metrics, svg) {
     check(color(255, 255, 255)(...sample(left + 1, top + 1)), "ellipse paints its bounding-box corner");
     equal(geometry.hitTest(page, ellipse.x + 10, ellipse.top + 10), undefined, "no body hit in ellipse");
     return name;
+  } else if (name.startsWith("inline-flip-") && geometry.pageImages(page).length) {
+    const [picture] = geometry.pageImages(page);
+    const colors = [[24, 96, 180], [224, 104, 48], [40, 144, 72], [144, 48, 112]];
+    const mode = name.slice("inline-flip-".length);
+    const expected = { horizontal: [1, 0, 3, 2], vertical: [2, 3, 0, 1], off: [0, 1, 2, 3] }[mode];
+    equal([picture.flip_horizontal, picture.flip_vertical], {
+      horizontal: [true, undefined], vertical: [undefined, true], off: [false, false],
+    }[mode], "authored picture flip switches");
+    [[11, 12], [48, 12], [11, 42], [48, 42]].forEach(([x, y], i) => {
+      check(color(...colors[expected[i]])(...sample(x, y)), "incorrect flipped quadrant");
+    });
+    check(color(255, 255, 255)(...sample(9, 20)) && color(255, 255, 255)(...sample(51, 20)),
+      "flipped ink escapes the declared extent");
+    equal(geometry.hitTest(page, picture.x + 10, picture.top + 10), undefined, "flip leaked a body hit");
+    return name;
   } else if (name === "inline-crop" && geometry.pageImages(page).length) {
     const [cropped] = geometry.pageImages(page);
     equal(cropped.crop, [50000, 50000, 0, 0], "authored source rectangle");
@@ -476,6 +491,7 @@ window.rendererQualification = (async () => {
     session.free();
   }
   for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp", "inline-tiff", "inline-crop",
+    "inline-flip-horizontal", "inline-flip-vertical", "inline-flip-off",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
     "page-cache-stories-plain", "page-cache-stories-locked",

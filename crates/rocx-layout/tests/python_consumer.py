@@ -1211,7 +1211,8 @@ def check_inline_images(session, target):
         "tiff": ("truncated", "wrong-mime"),
         "crop": ("empty",),
     }
-    for name in ("png", "png-alternate", "jpeg", "gif", "bmp", "tiff", "crop"):
+    for name in ("png", "png-alternate", "jpeg", "gif", "bmp", "tiff", "crop",
+                 "flip-horizontal", "flip-vertical", "flip-off"):
         for suffix in controls.get(name, ()):
             invalid = TESTS / "fixtures" / f"physical-inline-{name}-{suffix}.docx"
             expected = json.loads(native_output(target, "next_page_sections", invalid, "--diagnostic"))
@@ -1226,8 +1227,12 @@ def check_inline_images(session, target):
             assert json.loads(snapshot.page_images_json(page)) == output["images"]
             assert json.loads(snapshot.page_json(page)) == output["rows"]
         image, = native[1]["images"]
-        assert image["mime_type"] == ("image/bmp" if name == "crop" else f"image/{name.split('-')[0]}")
+        assert image["mime_type"] == (
+            "image/bmp" if name == "crop" or name.startswith("flip-") else f"image/{name.split('-')[0]}"
+        )
         assert image.get("crop") == ([50000, 50000, 0, 0] if name == "crop" else None)
+        assert image.get("flip_horizontal") == {"flip-horizontal": True, "flip-off": False}.get(name)
+        assert image.get("flip_vertical") == {"flip-vertical": True, "flip-off": False}.get(name)
         assert snapshot.page_images_json(3) is None
         assert snapshot.image_png("word/media/absent.png") is None
         assert snapshot.image_bytes("word/media/absent.png") is None
@@ -1259,6 +1264,9 @@ def check_inline_images(session, target):
             assert {n for n in before.namelist() if before.read(n) != after.read(n)} == {"word/document.xml"}
         original_picture, = Document(BytesIO(source)).inline_shapes
         assert picture_markup(picture._inline) == picture_markup(original_picture._inline)
+
+
+    check_sectioned_rejection(session, target, TESTS / "fixtures/physical-inline-flip-with-crop.docx")
 
 
 def check_inline_ellipses(target):

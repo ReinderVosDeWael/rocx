@@ -698,7 +698,9 @@ Direct `a:srcRect` cropping of a standalone picture accepts nonnegative
 integer insets below 100 percent and a nonempty source rectangle.
 Stretch only that rectangle to the declared viewport in both painters.
 Crop-only changes reuse placement and do not alter media or add text
-hits. Rotation, flips, and drawing transforms stay guarded.
+hits. Axis-only `flipH` and `flipV` switches mirror an uncropped picture
+inside the same region without changing source media or geometry. Keep
+rotation and active flips combined with crop guarded.
 
 ### Standalone inline ellipse (#56)
 

@@ -33,6 +33,11 @@ and TIFF decode controls. The TIFF controls did not change admission.
 [#185](http://forgejo.home/reinder/rocx/pulls/185) adds guarded TIFF
 painting as a separate BMP derivative, followed by the direct crop
 controls in [#186](http://forgejo.home/reinder/rocx/pulls/186).
+[#187](http://forgejo.home/reinder/rocx/pulls/187) adds the crop painter.
+Hosted Verification 1545 and 1549 failed on the new stable Clippy
+constant-chunk lint in the TIFF loop. The fixed-size slice conversion
+passed the Rust 1.88 TIFF test and local strict Clippy. Requalify the new
+exact pairs for #185 (`22d7274`), #186 (`320328c`) and #187 (`6decdf0`).
 Hosted runs 1485, 1486, and 1488 for #179 ran out of disk space during
 runner checkout. Reopened the unchanged `b4431dbf..87531896` PR for fresh
 qualification. Runs 1505–1508 passed on the exact unchanged pair before integration.
@@ -418,6 +423,10 @@ installed Python, 94 native/Wasm cases, strict TypeScript and 61 demo
 tests passed. Firefox 161 matched 98 SVGs and decoded rasters and 84
 diagnostics across 42 fixtures. Require exact-pair hosted qualification
 before merging.
+The [axis-only controls](../crates/rocx-layout/tests/fixtures/inline-flip.md)
+isolate standalone horizontal and vertical switches without changing
+embedded media or drawing extent. Keep combined crop/flip and rotation
+guarded until their paint order is qualified.
 
 ## Interactive working text (#98, landed)
 

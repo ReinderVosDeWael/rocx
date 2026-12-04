@@ -279,7 +279,7 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
     root.append(labelInk);
   }
   if (page.tableRows.length) root.append(paintTableRows(page.tableRows, paintGlyph));
-  for (const { body_index, part_name, x, top, width, height, crop } of page.images) {
+  for (const { body_index, part_name, x, top, width, height, crop, flip_horizontal, flip_vertical } of page.images) {
     const href = imageUrls.get(part_name);
     if (!href) throw new Error("missing paint data for a placed image");
     if (crop) {
@@ -295,9 +295,13 @@ function renderPage(page, source, imageUrls, alternateAtlas) {
       root.append(viewport);
       continue;
     }
+    const flip = flip_horizontal || flip_vertical;
+    const transform = flip ? {
+      transform: `translate(${flip_horizontal ? x + width : x} ${flip_vertical ? top + height : top}) scale(${flip_horizontal ? -1 : 1} ${flip_vertical ? -1 : 1})`,
+    } : {};
     root.append(svg("image", {
       "data-body-index": body_index, "pointer-events": "none",
-      x, y: top, width, height, href, preserveAspectRatio: "none",
+      x: flip ? 0 : x, y: flip ? 0 : top, width, height, href, preserveAspectRatio: "none", ...transform,
     }));
   }
   for (const { body_index, rgb, x, top, width, height } of page.ellipses ?? []) {

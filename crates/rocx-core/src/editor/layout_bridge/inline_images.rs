@@ -61,6 +61,8 @@ pub struct ResolvedBodyImage {
     pub paint_bmp: Option<Arc<[u8]>>,
     /// Insets in [left, top, right, bottom] order, in 1/1000 percent.
     pub crop: Option<[i32; 4]>,
+    pub flip_horizontal: Option<bool>,
+    pub flip_vertical: Option<bool>,
 }
 
 /// A standalone solid ellipse, measured in 1/64 point.
@@ -73,7 +75,11 @@ pub struct ResolvedBodyEllipse {
 }
 
 enum DrawingSource<'a> {
-    Picture(&'a str, Option<[i32; 4]>),
+    Picture {
+        id: &'a str,
+        crop: Option<[i32; 4]>,
+        flips: [Option<bool>; 2],
+    },
     Ellipse(ellipse::MeasuredEllipse),
 }
 
@@ -265,7 +271,19 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
 
     shape(props, "pic:spPr", &[], Children::Elements)?;
     let [transform, geometry] = exact(props)?;
-    shape(transform, "a:xfrm", &[], Children::Elements)?;
+    shape(transform, "a:xfrm", &["flipH", "flipV"], Children::Elements)?;
+    let flag = |name| -> Check<Option<bool>> {
+        match transform.get(name) {
+            None => Ok(None),
+            Some("1" | "true") => Ok(Some(true)),
+            Some("0" | "false") => Ok(Some(false)),
+            _ => Err(format!("picture {name} requires a boolean value")),
+        }
+    };
+    let flips = [flag("flipH")?, flag("flipV")?];
+    if crop.is_some() && flips.contains(&Some(true)) {
+        return Err("combined picture crop and flip are unsupported".into());
+    }
     let [offset, intrinsic_extent] = exact(transform)?;
     leaf(offset, "a:off", &["x", "y"])?;
     let origin = |key| offset.get(key).and_then(|s| s.parse::<i64>().ok()) == Some(0);
@@ -287,18 +305,23 @@ pub(super) fn verify_shape(paragraph: &Node, body_index: usize) -> Check<Guarded
         width_emu,
         height_emu,
         doc_properties,
-        source: DrawingSource::Picture(relationship_id, crop),
+        source: DrawingSource::Picture {
+            id: relationship_id,
+            crop,
+            flips,
+        },
     })
 }
 
 impl GuardedDrawing<'_> {
     fn verify_typed(&self, doc: &ImportedDocument) -> Check<()> {
-        let (kind, relationship, geometry, crop, diagnostic) = match &self.source {
-            DrawingSource::Picture(id, crop) => (
+        let (kind, relationship, geometry, crop, flips, diagnostic) = match &self.source {
+            DrawingSource::Picture { id, crop, flips } => (
                 "image",
                 Some(*id),
                 None,
                 *crop,
+                *flips,
                 "raw and typed inline image projections differ",
             ),
             DrawingSource::Ellipse(_) => (
@@ -306,6 +329,7 @@ impl GuardedDrawing<'_> {
                 None,
                 Some("ellipse"),
                 None,
+                [None, None],
                 "raw and typed inline ellipse projections differ",
             ),
         };
@@ -339,8 +363,7 @@ impl GuardedDrawing<'_> {
             || drawing.shape_text.is_some()
             || drawing.crop != crop
             || drawing.rotation.is_some()
-            || drawing.flip_horizontal.is_some()
-            || drawing.flip_vertical.is_some()
+            || [drawing.flip_horizontal, drawing.flip_vertical] != flips
         {
             return Err(mismatch());
         }
@@ -435,7 +458,7 @@ pub(super) fn resolve(
                     .at(format!("body block {}", image.body_index))
             };
             image.verify_typed(doc).map_err(error)?;
-            let DrawingSource::Picture(id, crop) = image.source else {
+            let DrawingSource::Picture { id, crop, flips: [flip_horizontal, flip_vertical] } = image.source else {
                 let DrawingSource::Ellipse(measured) = image.source else { unreachable!() };
                 let [_, r, g, b] = measured.rgb.to_be_bytes();
                 ellipses.push(ResolvedBodyEllipse {
@@ -498,6 +521,8 @@ pub(super) fn resolve(
                 bytes,
                 paint_bmp,
                 crop,
+                flip_horizontal,
+                flip_vertical,
             }))
         })
         .collect::<Result<Vec<_>>>()?;

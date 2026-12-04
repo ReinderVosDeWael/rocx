@@ -470,6 +470,8 @@ returns `{ body_index, part_name, mime_type, x, top, width, height }` in
 page-local 1/64 pt. A direct crop also reports `[left, top, right, bottom]`
 in `crop`, in 1/1000 percent. The reference painter clips inside the
 declared viewport; the crop creates no hit region.
+An uncropped drawing can also report `flip_horizontal` or
+`flip_vertical`. The painter mirrors inside the same viewport.
 `imageBytes(part_name)` (`image_bytes` in Rust and
 Python) looks up original embedded media; JavaScript and Python receive
 copies. `imagePng(part_name)` (`image_png` in Rust and Python) still returns

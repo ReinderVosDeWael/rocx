@@ -507,8 +507,11 @@ JPEG parts and distinct GIF parts have separate 32 Mi-pixel validation
 budgets. Direct nonnegative integer source insets in `a:srcRect` may
 crop a standalone picture as long as the visible source rectangle is
 nonempty. The crop is paint-only and still fills the original extent.
-External, floating, rotated, flipped, or mixed text/image content
-remains outside this profile.
+Direct horizontal and vertical flip switches may mirror an uncropped
+standalone picture inside its original extent. The optional
+`flip_horizontal` and `flip_vertical` properties retain explicit false
+values. External, floating, rotated, cropped-and-flipped, or mixed
+text/image content remains outside this profile.
 
 A standalone locked-canvas ellipse with solid sRGB fill and matching
 declared, group and shape extents uses the same atomic placement. It has

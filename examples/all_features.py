@@ -12,6 +12,7 @@ Standalone uncompressed BMP layout coverage does not include the transformed
 pictures authored here.
 The baseline TIFF layout fixture preserves media bytes separately from its paint.
 Direct crop layout uses isolated source-rectangle controls, not combined transforms.
+Axis-only flip controls keep source media and drawing geometry unchanged.
 The solid textless ellipse layout fixture likewise excludes outlined shapes.
 Direct bold format-revision layout uses separate tracked/current-weight controls.
 Saved metadata fields and locked page fields in margin stories have dedicated layout controls.

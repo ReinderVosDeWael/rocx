@@ -1098,6 +1098,25 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
     let crop_svg = rocx_render::PagePainter::default()
         .paint_page_svg(&session, crop.geometry(), 1)
         .unwrap();
+    let flip_errors = [session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-flip-with-crop.docx"
+        ))
+        .err()
+        .unwrap()];
+    let flips = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-flip-horizontal.docx"
+        )
+        .as_slice(),
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-inline-flip-vertical.docx"
+        )
+        .as_slice(),
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-inline-flip-off.docx")
+            .as_slice(),
+    ]
+    .map(|input| session.open_sized_section_pages(input).unwrap());
     let describe = |geometry: &PhysicalSnapshot| {
         let pages: Vec<_> = (0..geometry.rows.len())
             .map(|page| geometry.page_images(page).unwrap())
@@ -1127,7 +1146,13 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
         "gif": describe(gif.geometry()), "gifErrors": gif_errors, "gifExport": edit(&gif), "gifSvg": gif_svg,
         "bmp": describe(bmp.geometry()), "bmpErrors": bmp_errors, "bmpExport": edit(&bmp), "bmpSvg": bmp_svg,
         "tiff": describe(tiff.geometry()), "tiffErrors": tiff_errors, "tiffExport": edit(&tiff), "tiffSvg": tiff_svg,
-        "crop": describe(crop.geometry()), "cropErrors": crop_errors, "cropExport": edit(&crop), "cropSvg": crop_svg})
+        "crop": describe(crop.geometry()), "cropErrors": crop_errors, "cropExport": edit(&crop), "cropSvg": crop_svg,
+        "flipErrors": flip_errors,
+        "flips": flips.iter().map(|f| json!({
+            "geometry": describe(f.geometry()),
+            "export": edit(f),
+            "svg": rocx_render::PagePainter::default().paint_page_svg(&session, f.geometry(), 1).unwrap()
+        })).collect::<Vec<_>>()})
 }
 
 fn ellipse_fixture(font: Vec<u8>, font_size: i32) -> Value {
