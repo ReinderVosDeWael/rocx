@@ -1537,12 +1537,12 @@ qualify implicit depth and existing paragraph-style associations without
 restyling direct paragraphs. They passed native and installed Python,
 118 native/Wasm checks, 62 demo checks, strict TypeScript and Clippy,
 and 274 Firefox SVG/raster pairs across 105 fixtures.
-#222–#234 reached `main` through `0e48331c` after all four hosted gates
+#222–#235 reached `main` through `16f21d78` after all four hosted gates
 on each exact pair. Their worktrees and topic branches are retired.
 #226 cleared all gates on an unchanged-pair retry after Debian
 repository signature verification failed in run 1899
 ([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1589)).
-#235 is the next merge candidate; keep all four exact-pair gates.
+#236 is the next merge candidate; keep all four exact-pair gates.
 Keep the authored numId 60 projection as the end-to-end target:
 qualify bounded punctuation templates and aligned tab, space and no
 separator at nested levels. The effective root replacement uses italic
@@ -1624,7 +1624,7 @@ across-page restarts and independent counters, and the table and
 margin fixtures' inert label paint and exact neighboring edits.
 Record host parity separately from Word fidelity. Do not count
 these isolated documents as full-catalog admissions for #57.
-While #235–#236 qualify on the hosted queue, check the two
+While #236 qualifies on the hosted queue, check the two
 `header-shared`/`header-local` variants and the `template` variant
 through their existing pinned Book/Bold openers. This is a
 native-only diagnostic probe in
@@ -1638,7 +1638,10 @@ The next #54 control isolates that terminal position and verifies
 that its final glyph and caret retain the cached weight and
 read-only source policy. Native tests and schema validation passed.
 The byte-identical template then rejects `body block 3: unsupported
-w:ins in locked control profile`. Cross-host checks are pending.
+w:ins in locked control profile`. Installed Python matched complete
+neighboring previews. All 125 native/Wasm cases, 62 demo tests,
+strict TypeScript and Clippy, and 317 Firefox SVG/raster pairs
+across 114 fixtures passed.
 Do not count the probe as an admission of the Cambria template
 or either header variant.
 
