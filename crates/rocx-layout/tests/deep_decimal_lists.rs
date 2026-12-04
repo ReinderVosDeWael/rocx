@@ -103,3 +103,74 @@ fn nine_levels_continue_across_pages_and_restart_without_moving_body_rows() {
     };
     assert_eq!(p.text, "Branc!h 9");
 }
+
+#[test]
+fn a_single_reciprocal_alias_uses_its_own_counters_and_start_override() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let open =
+        |session: &mut LayoutSession, bytes| session.open_sized_section_pages(bytes).unwrap();
+    let direct = open(
+        &mut session,
+        include_bytes!("fixtures/physical-numbering-alias-direct.docx").as_slice(),
+    );
+    let alias = open(
+        &mut session,
+        include_bytes!("fixtures/physical-numbering-alias-alias.docx").as_slice(),
+    );
+    let overridden = open(
+        &mut session,
+        include_bytes!("fixtures/physical-numbering-alias-override.docx").as_slice(),
+    );
+    let control = open(&mut session, ALT);
+    assert_eq!(direct.geometry().rows, alias.geometry().rows);
+    assert_eq!(direct.geometry().rows, overridden.geometry().rows);
+    assert_eq!(
+        alias.geometry().layout.reuse.page_hits,
+        alias.geometry().rows.len()
+    );
+    for page in 0..alias.geometry().rows.len() {
+        assert_eq!(
+            alias.geometry().page_list_labels(page),
+            direct.geometry().page_list_labels(page)
+        );
+        assert_eq!(
+            overridden.geometry().page_list_labels(page),
+            control.geometry().page_list_labels(page)
+        );
+    }
+    let expected = labels(overridden.geometry());
+    let caret = overridden
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 8,
+                offset: 5,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let edited = overridden
+        .preview_insert(caret.page, caret.x, caret.top, "!")
+        .unwrap();
+    assert_eq!(labels(open(&mut session, &edited).geometry()), expected);
+}
+
+#[test]
+fn numbering_styles_do_not_follow_dangling_or_cyclic_aliases() {
+    let mut session = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    for (bytes, diagnostic) in [
+        (
+            include_bytes!("fixtures/physical-numbering-alias-missing.docx").as_slice(),
+            "missing numbering alias style",
+        ),
+        (
+            include_bytes!("fixtures/physical-numbering-alias-loop.docx").as_slice(),
+            "numbering style links require a reciprocal terminal definition",
+        ),
+    ] {
+        assert_eq!(
+            session.open_sized_section_pages(bytes).err().unwrap(),
+            format!("body block 0: {diagnostic}")
+        );
+    }
+}

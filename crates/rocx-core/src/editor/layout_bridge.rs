@@ -408,6 +408,31 @@ fn content(node: &Node, children: Children) -> Check {
     }
 }
 
+fn shape(node: &Node, name: &str, allowed: &[&str], children: Children) -> Check {
+    if node.name != name {
+        return Err(format!("expected {name}, found {}", node.name));
+    }
+    attrs(node, allowed)?;
+    content(node, children)
+}
+
+fn leaf(node: &Node, name: &str, allowed: &[&str]) -> Check {
+    shape(node, name, allowed, Children::Empty)
+}
+
+fn exact<const N: usize>(node: &Node) -> std::result::Result<[&Node; N], String> {
+    let mut children = node.elements();
+    let mut items = [node; N];
+    let error = || format!("expected exactly {N} children in {}", node.name);
+    for item in &mut items {
+        *item = children.next().ok_or_else(error)?;
+    }
+    if children.next().is_some() {
+        return Err(error());
+    }
+    Ok(items)
+}
+
 fn unique_properties(props: &Node) -> Check {
     let mut names = BTreeSet::new();
     for item in props.elements() {

@@ -2703,12 +2703,13 @@ test("two-level lists restart per parent and repaint without repaginating", asyn
   }
 });
 
-test("nine-level decimal lists preserve body pages and repaint deepest labels", async () => {
+test("nine-level decimal lists and a numbering style alias preserve body pages", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   try {
-    for (const [i, suffix] of ["", "-alt"].entries()) {
+    const files = ["deep-decimal", "deep-decimal-alt", "numbering-alias-direct", "numbering-alias-alias", "numbering-alias-override"];
+    for (const [i, file] of files.entries()) {
       const docx = await readFile(new URL(
-        `../../crates/rocx-layout/tests/fixtures/physical-deep-decimal${suffix}.docx`, import.meta.url));
+        `../../crates/rocx-layout/tests/fixtures/physical-${file}.docx`, import.meta.url));
       const source = session.openSizedSectionPages(docx);
       const geometry = source.geometry();
       try {
@@ -2730,8 +2731,9 @@ test("nine-level decimal lists preserve body pages and repaint deepest labels", 
             assert.equal(geometry.hitTest(page, label.x, caret.top), undefined);
           }
         }
-        assert.equal(texts.get(8), `2.1.1.1.1.1.1.1.${i ? 7 : 3}.`);
-        assert.equal(texts.get(14), `2.1.1.1.1.1.1.2.${i ? 7 : 3}.`);
+        const start = i === 1 || file.endsWith("-override") ? 7 : 3;
+        assert.equal(texts.get(8), `2.1.1.1.1.1.1.1.${start}.`);
+        assert.equal(texts.get(14), `2.1.1.1.1.1.1.2.${start}.`);
         assert.equal(texts.get(15), "2.2.");
         assert.equal(texts.has(11), false);
         const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
@@ -2740,6 +2742,11 @@ test("nine-level decimal lists preserve body pages and repaint deepest labels", 
         geometry.free();
         source.free();
       }
+    }
+    for (const [i, mode] of ["missing", "loop"].entries()) {
+      const bytes = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-numbering-alias-${mode}.docx`, import.meta.url));
+      assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.deepListRejections[i] });
     }
   } finally {
     session.free();

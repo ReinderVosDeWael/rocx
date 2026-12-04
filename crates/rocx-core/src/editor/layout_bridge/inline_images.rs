@@ -16,7 +16,7 @@ use std::{
 
 use jpeg_decoder::{CodingProcess, Decoder, PixelFormat};
 
-use super::{Children, ImportedDocument, PARAGRAPH_IDS, RUN_IDS, attrs, content};
+use super::{Children, ImportedDocument, PARAGRAPH_IDS, RUN_IDS, exact, leaf, shape};
 use crate::{
     Diagnostic, Result, Rule, RunFormat,
     editor::{BodyBlock, ImportedInline, ImportedInlineNode},
@@ -136,31 +136,6 @@ pub(super) fn has_direct_drawing(paragraph: &Node) -> bool {
     paragraph.elements().any(|node| {
         drawing_run(node) || (node.name == "w:hyperlink" && node.elements().any(drawing_run))
     })
-}
-
-fn shape(node: &Node, name: &str, allowed: &[&str], children: Children) -> Check<()> {
-    if node.name != name {
-        return Err(format!("expected {name}, found {}", node.name));
-    }
-    attrs(node, allowed)?;
-    content(node, children)
-}
-
-fn leaf(node: &Node, name: &str, allowed: &[&str]) -> Check<()> {
-    shape(node, name, allowed, Children::Empty)
-}
-
-fn exact<const N: usize>(node: &Node) -> Check<[&Node; N]> {
-    let mut children = node.elements();
-    let mut items = [node; N];
-    let error = || format!("expected exactly {N} children in {}", node.name);
-    for item in &mut items {
-        *item = children.next().ok_or_else(error)?;
-    }
-    if children.next().is_some() {
-        return Err(error());
-    }
-    Ok(items)
 }
 
 fn without_empty_properties<'a>(node: &'a Node, properties: &str) -> Check<&'a Node> {

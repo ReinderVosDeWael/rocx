@@ -6,10 +6,12 @@
 [#210](http://forgejo.home/reinder/rocx/pulls/210), #211 and #212
 reached `main` at `5ab521f5`, `874c0927` and `5e64f544` after all four
 exact-pair gates passed. The closure audit also verified every earlier
-acceptance commit on `main`. The #56 stack is [#215](http://forgejo.home/reinder/rocx/pulls/215)
-(column chart), #216 (independent shape controls) and #217 (labeled
-rectangles and ellipses). It follows #214. Remove each finished topic
-worktree once integrated and no longer in use.
+acceptance commit on `main`. For #56, [#215](http://forgejo.home/reinder/rocx/pulls/215)
+(column chart) and #216 (independent shape controls) reached `main`
+at `0c1a7103` and `ab553f42`; their topics were cleaned up. #217
+(labeled geometry), #218 (formatted inline box), and #219
+(foreground floating box) are locally qualified and await their
+hosted gates in that order.
 
 The cross-paragraph comment slice passed native, installed Python,
 106 native/Wasm cases, TypeScript and 61 demo tests. Firefox matched
@@ -33,12 +35,13 @@ previous link button. Broader rich margin
 content (#48), notes (#53), mixed text and picture placement (#55),
 and catalog combinations (#57) still have independent acceptance.
 
-**Closure focus: [#52](http://forgejo.home/reinder/rocx/issues/52).**
+**Closed: [#52](http://forgejo.home/reinder/rocx/issues/52#issuecomment-1501).**
 [#213](http://forgejo.home/reinder/rocx/pulls/213) reached `main` at
 `4e96b4c1` after all four gates; its topic worktree and branches were
 removed. [#214](http://forgejo.home/reinder/rocx/pulls/214) qualifies
-the corresponding complex result. Verification run 1805 failed
-during hosted setup; the unchanged pair was requeued as run 1825.
+the corresponding complex result and reached `main` at `2375986d`;
+its topic was removed. Verification run 1805 failed during hosted
+setup. The unchanged pair passed the retried gates (1825–1828).
 Keep TOC/raw, dirty/unlocked, unbalanced and deeper-cache rejections
 explicit.
 
@@ -51,8 +54,8 @@ explicit.
 | Nested and rich results | The [nested cache controls](../crates/rocx-layout/tests/fixtures/nested-cache.md) compare one locked same-encoding child in both forms and a saved direct RGB run with an ordinary literal. They compare source selection, byte-identical previews and unchanged field XML. |
 | Dirty/malformed and unsupported instructions | Dirty or unlocked nested caches, missing complex end markers, deeper or mixed nesting, `TOC`, unknown instructions and switches stay guarded. There is no evaluation, linked fetch, bookmark navigation or automatic cache refresh. |
 
-Close #52 only after both nested/cache PRs pass the hosted gates and are
-on `main`. Page-dependent evaluation, broader authoring/editing of fields
+Both nested-cache PRs passed the hosted gates and are on `main`.
+Page-dependent evaluation, broader authoring/editing of fields
 and mixed catalog combinations are not implied by this stored-result policy.
 The complex cache passed native, installed Python, 108 native/Wasm cases,
 strict Clippy and TypeScript, and 62 demo checks locally. Firefox matched
@@ -1464,6 +1467,19 @@ Floating-box qualification passed native assertions for exact
 baselines, installed Python byte parity, 111 native/Wasm cases,
 strict TypeScript and Clippy, and 62 demo tests. Firefox matched
 222 SVGs and decoded rasters and 190 diagnostics across 95 fixtures.
+
+**Next #49 acceptance work.** A [one-hop alias control](../crates/rocx-layout/tests/fixtures/numbering-alias.md)
+uses reciprocal numbering-style ownership and nine guarded decimal
+levels. It isolates a concrete deepest-level start override and
+missing/cyclic aliases. Writer groups the two IDs differently and
+does not use the override again on every restart; desktop Word
+evidence is still distinct. Mixed-format catalog levels, heading
+style links and concrete replacement levels remain unqualified.
+Native and installed Python byte parity, 111 native/Wasm cases,
+strict TypeScript and Clippy, and 62 demo tests passed for the alias.
+Firefox matched 231 SVGs and decoded rasters and 192 diagnostics over
+96 fixtures. The next concrete-replacement controls are in
+`/tmp/opencode/rocx-numbering-replacement.QlU9g0LN`.
 
 ## Active interface milestone: local MCP server (#52)
 

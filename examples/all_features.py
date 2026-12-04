@@ -17,6 +17,7 @@ Standalone stacked-fraction controls are separate from the catalog's mixed inlin
 Standalone column chart layout is qualified separately from the catalog.
 Guarded labeled rectangle and ellipse layout is tested separately.
 Formatted inline and page-relative DrawingML text boxes have separate controls.
+Linked mixed-format catalog numbering is separate from the decimal alias layout controls.
 Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 Square right-angle rotations have separate layout controls; the combined catalog image is not qualified for layout.
 Standalone uncompressed BMP layout coverage does not include the transformed

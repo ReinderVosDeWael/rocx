@@ -171,6 +171,12 @@ with separately sized and colored lines via `page_text_boxes` (Rust),
 A separate fixture exercises one foreground page-relative `wrapNone`
 box through the same APIs. Neither profile establishes WPS or
 wrapped floating text box layout.
+
+The [nine-level numbering alias controls](../crates/rocx-layout/tests/fixtures/numbering-alias.md)
+exercise one reciprocal decimal numbering alias via `page_list_labels`
+(Rust), `page_list_labels_json` (Python), and `pageListLabels`
+(JavaScript). The catalog's mixed-format linked levels are not covered
+by this isolated layout profile.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

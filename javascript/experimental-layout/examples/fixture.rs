@@ -401,9 +401,18 @@ fn main() {
             list_fixture(&mut session, second)
         ])
     };
-    let deep_lists = {
+    let (deep_lists, deep_list_rejections) = {
+        macro_rules! alias_specimen {
+            ($mode:literal) => {
+                include_bytes!(concat!(
+                    "../../../crates/rocx-layout/tests/fixtures/physical-numbering-alias-",
+                    $mode,
+                    ".docx"
+                ))
+            };
+        }
         let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
-        json!([
+        let lists = json!([
             list_fixture(
                 &mut session,
                 include_bytes!(
@@ -416,7 +425,16 @@ fn main() {
                     "../../../crates/rocx-layout/tests/fixtures/physical-deep-decimal-alt.docx"
                 )
             ),
-        ])
+            list_fixture(&mut session, alias_specimen!("direct")),
+            list_fixture(&mut session, alias_specimen!("alias")),
+            list_fixture(&mut session, alias_specimen!("override"))
+        ]);
+        let rejected = [
+            alias_specimen!("missing").as_slice(),
+            alias_specimen!("loop").as_slice(),
+        ]
+        .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+        (lists, rejected)
     };
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let widow_control = {
@@ -642,6 +660,7 @@ fn main() {
             "bullets": bullets,
             "nestedLists": nested_lists,
             "deepLists": deep_lists,
+            "deepListRejections": deep_list_rejections,
         }),
         json!({
             "writerCorpus": writer_corpus,

@@ -1,9 +1,12 @@
 //! Guarded direct list labels for the sectioned profile, not effective numbering.
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cell::OnceCell,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use super::{
-    Children, IGNORABLE, ImportedDocument, Node, Profile, attrs, content, missing_body,
-    paragraph_properties, unique_properties,
+    Children, IGNORABLE, ImportedDocument, Node, Profile, attrs, content, exact, leaf,
+    missing_body, paragraph_properties, shape, unique_properties,
 };
 use crate::{
     Diagnostic, NumberingAlignment, NumberingReference, NumberingSuffix, Result, Rule,
@@ -89,25 +92,63 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
         .iter()
         .map(|a| (a.abstract_id, a))
         .collect();
+    let styles = OnceCell::new();
     let resolve = |num_id| {
         let instance = instances.get(&num_id).ok_or("missing numbering instance")?;
         if !instance.level_overrides.is_empty() || !instance.style_ids.is_empty() {
             return Err("numbering replacement levels and style links are unsupported".into());
         }
-        let start_override = raw.verify_instance(num_id)?;
-        match (start_override, instance.start_overrides.as_slice()) {
-            (None, []) => {}
-            (Some(start), [typed]) if typed.level == 0 && typed.start == start => {}
-            _ => return Err("raw and typed numbering start overrides disagree".into()),
-        }
-        let abstract_num = abstracts
+        let selected = abstracts
             .get(&instance.abstract_id)
             .ok_or("missing abstract numbering definition")?;
-        if abstract_num.style_link.is_some() || abstract_num.num_style_link.is_some() {
-            return Err("numbering style links are unsupported".into());
+        let style = selected.num_style_link.as_deref();
+        let start_override = raw.verify_instance(num_id, style.is_some())?;
+        match (start_override, instance.start_overrides.as_slice()) {
+            (None, []) => {}
+            (Some((level, start)), [typed])
+                if usize::from(typed.level) == level && typed.start == start => {}
+            _ => return Err("raw and typed numbering start overrides disagree".into()),
         }
+        let abstract_num = if let Some(style) = style {
+            if selected.style_link.is_some() || !selected.levels.is_empty() {
+                return Err("numbering style links require a separate alias without levels".into());
+            }
+            raw.verify_alias(instance.abstract_id, style)?;
+            let (_, styles) = styles
+                .get_or_init(|| doc.style_part())
+                .as_ref()
+                .map_err(|e| e.to_string())?
+                .as_ref()
+                .ok_or("missing relationship-selected styles part for numbering style links")?;
+            let owner_id = resolve_numbering_style(styles, style)?;
+            let owner = instances
+                .get(&owner_id)
+                .ok_or("missing style-owned numbering instance")?;
+            if owner.style_ids.as_slice() != [style]
+                || !owner.level_overrides.is_empty()
+                || !owner.start_overrides.is_empty()
+                || raw.verify_instance(owner_id, false)?.is_some()
+            {
+                return Err(
+                    "style-owned numbering instance must have one owner and no overrides".into(),
+                );
+            }
+            let concrete = abstracts
+                .get(&owner.abstract_id)
+                .ok_or("missing style-owned numbering definition")?;
+            if concrete.style_link.as_deref() != Some(style) || concrete.num_style_link.is_some() {
+                return Err(
+                    "numbering style links require a reciprocal terminal definition".into(),
+                );
+            }
+            concrete
+        } else if selected.style_link.is_some() {
+            return Err("numbering style links are unsupported".into());
+        } else {
+            selected
+        };
         // A paragraph selects one validated level, not a partially checked list.
-        let raw_levels = raw.levels(instance.abstract_id)?;
+        let raw_levels = raw.levels(abstract_num.abstract_id, style)?;
         let multilevel = raw_levels.len() > 1;
         if abstract_num.levels.len() != raw_levels.len() {
             return Err("raw and typed numbering levels disagree".into());
@@ -121,12 +162,14 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                 .ok_or("raw and typed numbering levels disagree")?;
             specs[index] = Some(read_spec(num_id, level, raw_level, multilevel)?);
         }
-        if let Some(start) = start_override {
-            let first = specs[0].as_mut().ok_or("missing numbering level 0")?;
-            if multilevel || first.format != ListLabelFormat::Decimal {
+        if let Some((level, start)) = start_override {
+            let target = specs[level]
+                .as_mut()
+                .ok_or("start override selects a missing numbering level")?;
+            if target.format != ListLabelFormat::Decimal || (multilevel && style.is_none()) {
                 return Err("start override requires a single-level decimal list".into());
             }
-            first.start = start;
+            target.start = start;
         }
         Ok(specs)
     };
@@ -169,6 +212,30 @@ fn body_error(index: usize, message: String) -> Diagnostic {
     unsupported(&format!("body block {index}"), message)
 }
 
+fn resolve_numbering_style(styles: &Node, style: &str) -> Check<u32> {
+    let mut candidates = styles
+        .elements()
+        .filter(|node| node.name == "w:style" && node.get("w:styleId") == Some(style));
+    let node = candidates.next().ok_or("missing numbering alias style")?;
+    if candidates.next().is_some() || node.get("w:type") != Some("numbering") {
+        return Err("numbering alias requires one numbering style".into());
+    }
+    attrs(node, &["w:type", "w:styleId"])?;
+    content(node, Children::Elements)?;
+    let [name, props] = exact(node)?;
+    leaf(name, "w:name", &["w:val"])?;
+    shape(props, "w:pPr", &[], Children::Elements)?;
+    let [numbering] = exact(props)?;
+    shape(numbering, "w:numPr", &[], Children::Elements)?;
+    let [number] = exact(numbering)?;
+    leaf(number, "w:numId", &["w:val"])?;
+    number
+        .get("w:val")
+        .and_then(unsigned_decimal)
+        .filter(|id| *id > 0)
+        .ok_or_else(|| "numbering alias style requires a positive numId".into())
+}
+
 // Resolve only referenced definitions, but reject root markup that could hide
 // another definition. The typed catalog checks identities and duplicates.
 #[derive(Default)]
@@ -194,7 +261,7 @@ impl<'a> RawCatalog<'a> {
         Ok(catalog)
     }
 
-    fn verify_instance(&self, num_id: u32) -> Check<Option<u32>> {
+    fn verify_instance(&self, num_id: u32, alias: bool) -> Check<Option<(usize, u32)>> {
         let node = self.instances.get(&num_id).ok_or("missing raw w:num")?;
         attrs(node, &["w:numId"])?;
         content(node, Children::Elements)?;
@@ -210,8 +277,12 @@ impl<'a> RawCatalog<'a> {
         }
         attrs(override_level, &["w:ilvl"])?;
         content(override_level, Children::Elements)?;
-        if id(override_level, "w:ilvl").map_err(|e| e.to_string())? != 0 {
+        let level = id(override_level, "w:ilvl").map_err(|e| e.to_string())? as usize;
+        if !alias && level != 0 {
             return Err("start override requires level 0".into());
+        }
+        if level >= LIST_LEVELS {
+            return Err("start override selects a level outside 0–8".into());
         }
         let mut payload = override_level.elements();
         let start = payload
@@ -227,11 +298,36 @@ impl<'a> RawCatalog<'a> {
             .get("w:val")
             .and_then(unsigned_decimal)
             .filter(|start| *start > 0)
-            .map(Some)
+            .map(|start| Some((level, start)))
             .ok_or_else(|| "expected positive w:startOverride".into())
     }
 
-    fn levels(&self, abstract_id: u32) -> Check<Vec<&'a Node>> {
+    fn verify_alias(&self, abstract_id: u32, style: &str) -> Check<()> {
+        let node = self
+            .abstracts
+            .get(&abstract_id)
+            .ok_or("missing raw numbering alias")?;
+        attrs(node, &["w:abstractNumId"])?;
+        content(node, Children::Elements)?;
+        let mut children = node.elements();
+        let first = children.next().ok_or("missing w:numStyleLink")?;
+        let link = if first.name == "w:multiLevelType" {
+            leaf(first, "w:multiLevelType", &["w:val"])?;
+            if !matches!(first.get("w:val"), Some("singleLevel" | "multilevel")) {
+                return Err("unsupported alias w:multiLevelType value".into());
+            }
+            children.next().ok_or("missing w:numStyleLink")?
+        } else {
+            first
+        };
+        leaf(link, "w:numStyleLink", &["w:val"])?;
+        if link.get("w:val") != Some(style) || children.next().is_some() {
+            return Err("unsupported numbering alias metadata".into());
+        }
+        Ok(())
+    }
+
+    fn levels(&self, abstract_id: u32, owner: Option<&str>) -> Check<Vec<&'a Node>> {
         let node = self
             .abstracts
             .get(&abstract_id)
@@ -272,6 +368,12 @@ impl<'a> RawCatalog<'a> {
                         Some("multilevel") => true,
                         _ => return Err("unsupported w:multiLevelType value".into()),
                     };
+                }
+                "w:styleLink" if owner.is_some() => {
+                    leaf(child, "w:styleLink", &["w:val"])?;
+                    if child.get("w:val") != owner {
+                        return Err("raw and typed numbering style links disagree".into());
+                    }
                 }
                 _ => return Err(format!("unsupported {} in w:abstractNum", child.name)),
             }

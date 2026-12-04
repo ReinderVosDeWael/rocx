@@ -356,6 +356,14 @@ change can reuse cached body wraps and page placements. Rebuild the label
 paint from current counters even on cache hits. Labels are not source
 text and are excluded from caret and selection geometry.
 
+The sectioned list resolver can follow one reciprocal numbering-style
+alias from an explicit body `numId`. The alias supplies no levels;
+one plain numbering style selects a single owner with explicit levels
+in an inversely linked abstract. Body instances still own their own
+counters and a single concrete start override may select one valid
+decimal level. Missing styles, cycles, chained aliases, and level
+replacement stay guarded.
+
 For [#111](https://github.com/ReinderVosDeWael/rocx/issues/111), add direct
 `keepNext` links. A chain includes the paragraph after the last link and
 ends before an explicit `pageBreakBefore` or a section boundary. When the

@@ -3077,14 +3077,18 @@ def check_deep_decimal_lists(target):
     from docx import Document
 
     session = LayoutSession(FONT.read_bytes(), 768)
-    for start, suffix in ((3, ""), (7, "-alt")):
-        path = TESTS / "fixtures" / f"physical-deep-decimal{suffix}.docx"
+    cases = (
+        (3, "deep-decimal"), (7, "deep-decimal-alt"), (3, "numbering-alias-direct"),
+        (3, "numbering-alias-alias"), (7, "numbering-alias-override"),
+    )
+    for index, (start, case) in enumerate(cases):
+        path = TESTS / "fixtures" / f"physical-{case}.docx"
         data = path.read_bytes()
         opened = session.open_sized_section_pages(data)
         snapshot = opened.geometry
         native = json.loads(native_output(target, "next_page_sections", path))
         assert snapshot.page_count == len(native)
-        if suffix:
+        if index:
             assert snapshot.reuse[2] == snapshot.page_count
         texts = {}
         for page, reference in enumerate(native):
@@ -3105,6 +3109,12 @@ def check_deep_decimal_lists(target):
         with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
             assert before.namelist() == after.namelist()
             assert {part for part in before.namelist() if before.read(part) != after.read(part)} == {"word/document.xml"}
+    for mode in ("missing", "loop"):
+        check_sectioned_rejection(session, target, TESTS / "fixtures" / f"physical-numbering-alias-{mode}.docx")
+
+
+def check_numbering_alias(_session, target):
+    check_deep_decimal_lists(target)
 
 
 def check_multiple_footnotes(session, target):

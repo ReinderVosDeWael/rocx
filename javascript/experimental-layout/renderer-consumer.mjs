@@ -492,6 +492,16 @@ async function witness(name, geometry, page, metrics, svg) {
       }
     }
     check(continuations > 0, "fixture never wrapped a list item");
+  } else if (name === "numbering-alias-override") {
+    const expected = new Map([[8, "2.1.1.1.1.1.1.1.7."], [12, "2.1.1.1.1.1.1.1.8."],
+      [14, "2.1.1.1.1.1.1.2.7."], [15, "2.2."], [24, "3.1.1.1.1.1.1.1.7."]]);
+    for (const label of geometry.pageListLabels(page)) {
+      if (expected.has(label.paragraph)) equal(label.text, expected.get(label.paragraph), "alias counter");
+      const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+      equal(caret.page, page, "label owner sheet");
+      inertInk(geometry, page, image, [pt(label.x), pt(caret.top), pt(caret.x), pt(caret.bottom)],
+        dark, "alias label gutter");
+    }
   } else if (name.startsWith("multiple-footnotes")) {
     const notes = JSON.parse(geometry.pageFootnotesJson(page));
     const expected = name.endsWith("-spill") ? [[1], [2]] : [[1, 2]];
@@ -732,7 +742,7 @@ window.rendererQualification = (async () => {
     "labeled-shape-rectangle", "labeled-shape-ellipse",
     "labeled-shape-textbox-mixed",
     "floating-textbox-normal", "floating-textbox-short",
-    "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
+    "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists", "numbering-alias-override",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",
