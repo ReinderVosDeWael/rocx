@@ -269,6 +269,10 @@ async function witness(name, geometry, page, metrics, svg) {
     return name;
   } else if (name.startsWith("weight-cell-")) {
     const [row] = geometry.pageTableRows(page);
+    if (name === "weight-cell-spaced-kept" && page > 0) {
+      equal(row, undefined, "spacing moves only the following body onto this sheet");
+      return "plain-body";
+    }
     if (name === "weight-cell-stories") {
       for (const kind of ["header", "footer"]) {
         const story = geometry.pageStory(page, kind);

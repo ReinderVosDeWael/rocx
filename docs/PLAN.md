@@ -1727,9 +1727,18 @@ ink boxes to make the guard pass.
 The kept-row control in `/tmp/opencode/rocx-weighted-kept-spacing.ieVajURu`
 applies inherited spacing to the weighted body and cells only when an
 affected cell's row has explicit `w:cantSplit`. Native bridge, layout,
-default-split and schema checks passed. The renderer must keep the
-extra row reservation free of ink and body hits. The omitted-row
-control rejects rather than applying spacing to an unqualified split.
+default-split, schema, installed Python, 125 native/Wasm cases and
+351 Firefox SVG/raster pairs passed. The extra row reservation stays
+free of ink and body hits; the following body can move to a
+table-free sheet. The omitted-row control rejects.
+The [Writer spacing observations](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md#writer-split-row-spacing-observations)
+show a continuation line back at the top margin and a discontinuous
+change in whether a row splits as page height grows. This is not
+desktop Word evidence or a qualified fragmentation rule.
+Both original header archives retained their recorded SHA-256 and now
+reject `styles: unsupported inherited run property w:szCs` in the
+weighted opener. This first diagnostic does not qualify their omitted
+rows, inherited English, Cambria theme, or rich margin stories.
 The next #50 slice isolates the actual header variants' first
 centered body paragraph while retaining the existing weighted
 table and face guards. The independent fixture changes only that
