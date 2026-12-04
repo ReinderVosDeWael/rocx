@@ -94,7 +94,7 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx"
         ),
     );
-    let header_links = header_link_fixtures(font.clone(), font_size);
+    let story_links = story_link_fixtures(font.clone(), font_size);
     let aligned_stories = story_fixture(
         font.clone(),
         font_size,
@@ -568,7 +568,7 @@ fn main() {
             "equalColumns": equal_columns,
             "columnSeparator": column_separator,
             "stories": stories,
-            "headerLinks": header_links,
+            "storyLinks": story_links,
             "alignedStories": aligned_stories,
             "metadataStories": metadata_stories,
             "lockedStoryCache": locked_story_cache,
@@ -2068,26 +2068,29 @@ fn story_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {
     )
 }
 
-fn header_link_fixtures(font: Vec<u8>, font_size: i32) -> Value {
-    let cases = [
-        include_bytes!(
-            "../../../crates/rocx-layout/tests/fixtures/physical-header-links-local.docx"
-        )
-        .as_slice(),
-        include_bytes!(
-            "../../../crates/rocx-layout/tests/fixtures/physical-header-links-inherited.docx"
-        )
-        .as_slice(),
-    ]
-    .map(|input| story_fixture(font.clone(), font_size, input));
-    let mut session = LayoutSession::new(font, font_size).unwrap();
-    let rejected = session
-        .open_sized_section_pages(include_bytes!(
-            "../../../crates/rocx-layout/tests/fixtures/physical-header-links-non-http.docx"
-        ))
-        .err()
-        .unwrap();
-    json!({ "cases": cases, "rejected": rejected })
+fn story_link_fixtures(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! inputs {
+        ($kind:literal, $case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-",
+                $kind,
+                "-links-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let probe = |cases: [&[u8]; 2], bad: &[u8]| {
+        let cases = cases.map(|input| story_fixture(font.clone(), font_size, input));
+        let mut session = LayoutSession::new(font.clone(), font_size).unwrap();
+        let rejected = session.open_sized_section_pages(bad).err().unwrap();
+        json!({ "cases": cases, "rejected": rejected })
+    };
+    json!({
+        "header": probe([inputs!("header", "local"), inputs!("header", "inherited")], inputs!("header", "non-http")),
+        "footer": probe([inputs!("footer", "local"), inputs!("footer", "inherited")], inputs!("footer", "non-http"))
+    })
 }
 
 fn named_story_fixture(font: Vec<u8>, font_size: i32, input: &[u8], edit: usize) -> Value {

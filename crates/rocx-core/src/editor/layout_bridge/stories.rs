@@ -225,12 +225,10 @@ fn resolve_paragraphs(
         if matches!(profile, Profile::StoryPaint) {
             for inline in block.elements().filter(|node| node.name != "w:pPr") {
                 if inline.name == "w:hyperlink" {
-                    if story.kind != SectionStoryKind::Header
-                        || story.variant != HeaderFooterType::Default
-                    {
+                    if story.variant != HeaderFooterType::Default {
                         return Err(unsupported(
                             &location,
-                            "story hyperlinks require a default header",
+                            "story hyperlinks require a default header or footer",
                         )
                         .into());
                     }

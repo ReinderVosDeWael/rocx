@@ -38,6 +38,16 @@ A fresh native-only replay at `64b1539d` (the default-tab integration)
 again matched the same 15 first rejections. It did not regenerate the
 Python or JavaScript catalogs or qualify later guards.
 
+The full replay on [#202](http://forgejo.home/reinder/rocx/pulls/202)
+at `9b659851` regenerated all 15 archives in Rust, installed CPython
+3.15.2, and the installed npm tarball on Node 26.13.1. All 15 archives
+were byte-identical across authoring hosts. Native Rust, the installed
+Python layout wheel, and experimental Wasm in Node returned the same
+15 expected first rejections. All six audit tests passed. There were
+zero admissions, so downstream geometry, hits, selection, warm/cold
+and export qualification was not run for those catalogs. Browser
+paint parity on isolated fixtures is not catalog layout qualification.
+
 ## Earlier baseline (#117)
 
 On `f470652`, all 15 ZIPs matched across Rust, the installed CPython 3.15.2

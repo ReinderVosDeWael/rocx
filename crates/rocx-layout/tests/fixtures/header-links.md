@@ -1,4 +1,4 @@
-# Owner-local external links in default headers (#48, #51)
+# Owner-local external links in default headers and footers (#48, #51)
 
 Two section-local headers contain the same text `Alpha Delta`.
 Each part uses `rId1` for a different external HTTP(S) relationship.
@@ -16,9 +16,12 @@ story object, so the rectangle has page-local coordinates but no sheet
 number. Regions stay outside `page_links` and body hit testing. Unrelated
 body previews preserve headers and their relationships byte-for-byte.
 The `non-http` control rejects the second owner's non-HTTP(S) target.
-This slice does not activate destinations or admit footer or rich links.
+The same four variants with `--owner footer` exercise default footers.
+Their regions follow the bottom-anchored story rows, not the body text.
+This slice does not activate destinations or admit first/even or rich links.
 
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_header_links.py
-python3 -B tools/validate_ooxml.py crates/rocx-layout/tests/fixtures/physical-header-links-*.docx
+python3 -B crates/rocx-layout/tests/fixtures/generate_header_links.py --owner footer
+python3 -B tools/validate_ooxml.py crates/rocx-layout/tests/fixtures/physical-{header,footer}-links-*.docx
 ```

@@ -57,6 +57,11 @@ projects the picture-only destination as drawing metadata.
 [#202](http://forgejo.home/reinder/rocx/pulls/202) projects clean locked
 body REF caches without resolving bookmark names. [#203](http://forgejo.home/reinder/rocx/pulls/203)
 adds header-local relationship controls.
+[#204](http://forgejo.home/reinder/rocx/pulls/204) qualifies guarded
+default-header links. A complete #57 replay at `9b659851` compared all
+15 archives and the exact cold rejections across the three bindings.
+The [catalog record](CATALOG-LAYOUT-AUDIT.md) keeps package identity
+separate from layout qualification: none of the archives opened.
 Verification 1665 on #199 failed without its qualification aggregate;
 the available Core Python log ends during passing tests. The unchanged
 `a966a51b..0968c6a0` pair was reopened for fresh hosted qualification.
@@ -177,6 +182,11 @@ read-only regions, and keeps story positions outside body hits. Native,
 installed Python, 102 native/Wasm cases, strict TypeScript and 61 demo
 checks passed. Firefox matched 173 SVGs and rasters and 142 diagnostics
 across 71 fixtures. Keep footer, rich and activated story links separate.
+The default-footer extension follows the same owner-local rule using
+bottom-anchored story rows. Native, installed Python, 103 native/Wasm
+cases, strict TypeScript and 61 demo checks passed. Firefox matched 182
+SVGs and rasters and 148 diagnostics across 74 fixtures. First/even,
+rich, and activated story links remain separate.
 For the first cross-paragraph slice, preserve the existing start paragraph
 and scalar fields and expose a distinct end paragraph only when needed.
 Keep ranges within consecutive ordinary paragraphs in one section.

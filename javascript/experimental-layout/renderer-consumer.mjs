@@ -436,7 +436,7 @@ window.rendererQualification = (async () => {
   const plainLinkTabInk = [];
   const plainLinkPictureInk = [];
   const literalRefInk = [];
-  const plainHeaderInk = [];
+  const plainStoryLinkInk = { header: [], footer: [] };
   const unmarkedCommentInk = [];
   try {
     for (const ref of reports) {
@@ -509,15 +509,20 @@ window.rendererQualification = (async () => {
               }
             }
             if (name === "locked-ref-literal") literalRefInk[page] = svg;
-            if (name === "header-links-plain") plainHeaderInk[page] = svg;
-            if (name === "header-links-local" || name === "header-links-inherited") {
-              equal(svg, plainHeaderInk[page], "owner-local header link leaves page ink unchanged");
-              const header = geometry.pageStory(page, "header");
-              const owner = page === 2 && name === "header-links-local" ? "local" : "first";
-              check(header.links.length > 0, "header links are present");
-              for (const { target, left, top } of header.links) {
-                equal(target, `https://example.invalid/${owner}-header`, "relationship ID is story-local");
-                equal(geometry.hitTest(page, left, top), undefined, "story region is not a body hit");
+            const storyLinkCase = /^(header|footer)-links-(plain|local|inherited)$/.exec(name);
+            if (storyLinkCase) {
+              const [, role, mode] = storyLinkCase;
+              if (mode === "plain") {
+                plainStoryLinkInk[role][page] = svg;
+              } else {
+                equal(svg, plainStoryLinkInk[role][page], "owner-local story link leaves page ink unchanged");
+                const story = geometry.pageStory(page, role);
+                const owner = page === 2 && mode === "local" ? "local" : "first";
+                check(story.links.length > 0, `${role} links are present`);
+                for (const { target, left, top } of story.links) {
+                  equal(target, `https://example.invalid/${owner}-${role}`, "relationship ID is story-local");
+                  equal(geometry.hitTest(page, left, top), undefined, "story region is not a body hit");
+                }
               }
             }
             if (["locked-ref-simple", "locked-ref-complex", "locked-ref-unresolved"].includes(name)) {

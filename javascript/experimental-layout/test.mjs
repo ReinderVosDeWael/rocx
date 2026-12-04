@@ -1349,25 +1349,25 @@ test("inline picture paint preserves source media and does not invalidate placem
   }
 });
 
-test("default header links use physical part-local relationships", async () => {
+for (const role of ["header", "footer"]) test(`default ${role} links use physical part-local relationships`, async () => {
   const file = name => readFile(new URL(
-    `../../crates/rocx-layout/tests/fixtures/physical-header-links-${name}.docx`, import.meta.url));
+    `../../crates/rocx-layout/tests/fixtures/physical-${role}-links-${name}.docx`, import.meta.url));
   for (const [i, name] of ["local", "inherited"].entries()) {
     const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
     const doc = session.openSizedSectionPages(await file(name));
     const g = doc.geometry();
     try {
-      const ref = fixture.headerLinks.cases[i];
+      const ref = fixture.storyLinks[role].cases[i];
       checkPhysical(g, ref.snapshot, 1);
       for (const [page, recorded] of ref.pages.entries()) {
-        const header = g.pageStory(page, "header");
-        assert.equal(header.partName, recorded.header.part_name);
-        assert.equal(header.inherited, recorded.header.inherited);
-        assert.deepEqual(header.links, recorded.header.links);
-        assert.ok(header.links.length > 0);
-        for (const { target, left, top } of header.links) {
-          assert.equal(target, page === 2 && name === "local"
-            ? "https://example.invalid/local-header" : "https://example.invalid/first-header");
+        const story = g.pageStory(page, role);
+        assert.equal(story.partName, recorded[role].part_name);
+        assert.equal(story.inherited, recorded[role].inherited);
+        assert.deepEqual(story.links, recorded[role].links);
+        assert.ok(story.links.length > 0);
+        for (const { target, left, top } of story.links) {
+          const owner = page === 2 && name === "local" ? "local" : "first";
+          assert.equal(target, `https://example.invalid/${owner}-${role}`);
           assert.equal(g.hitTest(page, left, top), undefined);
         }
         assert.deepEqual(g.pageLinks(page), []);
@@ -1376,7 +1376,7 @@ test("default header links use physical part-local relationships", async () => {
       const caret = g.caretBox({ paragraph: 7, offset: 0 }, "downstream");
       assert.deepEqual([...doc.previewInsert(caret.page, caret.x, caret.top, "!")], ref.export);
       const invalid = await file("non-http");
-      assert.throws(() => session.openSizedSectionPages(invalid), { message: fixture.headerLinks.rejected });
+      assert.throws(() => session.openSizedSectionPages(invalid), { message: fixture.storyLinks[role].rejected });
     } finally {
       g.free();
       doc.free();
