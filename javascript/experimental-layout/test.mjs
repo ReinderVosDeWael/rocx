@@ -2818,6 +2818,47 @@ test("catalog bullet aliases use the first-row default tab without shifting cont
   }
 });
 
+test("multiple concrete level overrides keep separate counters and ignore slot order", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-multilevel-overrides-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, mode] of ["ordered", "reordered"].entries()) {
+      const opened = session.openSizedSectionPages(await input(mode));
+      const geometry = opened.geometry();
+      try {
+        const native = fixture.multilevelOverrides.cases[i];
+        checkPhysical(geometry, native.snapshot, i + 1);
+        const texts = new Map();
+        for (const [page, expected] of native.labels.entries()) {
+          const actual = geometry.pageListLabels(page);
+          assert.deepEqual(actual, expected.map(({ glyphs, ...label }) => ({
+            ...label,
+            glyphs: glyphs.map(({ font_size, font_slot, ...g }) => ({
+              ...g, fontSize: font_size, fontSlot: font_slot,
+            })),
+          })));
+          for (const label of actual) {
+            texts.set(label.paragraph, label.text);
+            const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+            assert.equal(geometry.hitTest(page, label.x, caret.top), undefined);
+          }
+        }
+        assert.deepEqual([0, 1, 8, 9, 15].map(p => texts.get(p)), ["7.", "iv.", "7.iv.1.1.1.1.1.1.0.", "2.", "2.2."]);
+        const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+      } finally {
+        geometry.free();
+        opened.free();
+      }
+    }
+    const bytes = await input("duplicate");
+    assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.multilevelOverrides.rejected });
+  } finally {
+    session.free();
+  }
+});
+
 test("explicit never-restart preserves nested counters without source offsets", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-numbering-restart-${mode}.docx`, import.meta.url));

@@ -1520,6 +1520,16 @@ or Clippy. The style-owned replacement now paints
 `(vi)` in the ASCII text projection; the original emoji is outside
 the qualification face. The exact nine-level combination still
 rejects, so #49 remains open.
+The next [override-slot controls](../crates/rocx-layout/tests/fixtures/multilevel-overrides.md)
+isolate the catalog's concrete override shape from its label geometry.
+Keep the authored numId 60 projection as the end-to-end target:
+qualify implicit multilevel metadata, bounded punctuation templates,
+tab/space/no suffix and alignment, and separate heading association
+from direct `numPr`. The effective root replacement uses italic
+and replaces the abstract's bold label. Use a caller-supplied
+compatible pinned oblique face for that label, not synthetic slant or
+silent fallback. Verify count, source hits, line geometry and exact
+neighbor previews before closing #49.
 
 ## Active interface milestone: local MCP server (#52)
 

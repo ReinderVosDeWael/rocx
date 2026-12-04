@@ -501,7 +501,7 @@ async function witness(name, geometry, page, metrics, svg) {
         "catalog label gutter");
     }
   } else if (["numbering-alias-override", "numbering-level-replacement-start",
-    "mixed-list-labels-legal", "numbering-restart-never"].includes(name)) {
+    "mixed-list-labels-legal", "numbering-restart-never", "multilevel-overrides-ordered"].includes(name)) {
     const expected = new Map({
       "numbering-alias-override": [[8, "2.1.1.1.1.1.1.1.7."], [12, "2.1.1.1.1.1.1.1.8."],
         [14, "2.1.1.1.1.1.1.2.7."], [15, "2.2."], [24, "3.1.1.1.1.1.1.1.7."]],
@@ -509,6 +509,8 @@ async function witness(name, geometry, page, metrics, svg) {
       "mixed-list-labels-legal": [[1, "iv."], [2, "2.4.1."], [8, "2.iv.1.1.1.1.1.1.3."], [15, "v."], [18, "3.4.1."]],
       "numbering-restart-never": [[8, "2.1.1.1.1.1.1.1.3."], [12, "2.1.1.1.1.1.1.1.4."],
         [14, "2.1.1.1.1.1.1.2.5."], [24, "3.1.1.1.1.1.1.1.6."]],
+      "multilevel-overrides-ordered": [[0, "7."], [1, "iv."], [8, "7.iv.1.1.1.1.1.1.0."],
+        [9, "2."], [12, "7.iv.1.1.1.1.1.1.1."], [24, "8.iv.1.1.1.1.1.1.0."]],
     }[name]);
     for (const label of geometry.pageListLabels(page)) {
       if (expected.has(label.paragraph)) equal(label.text, expected.get(label.paragraph), "concrete counter");
@@ -763,6 +765,7 @@ window.rendererQualification = (async () => {
     "numbering-restart-never",
     "catalog-numbering-bullets",
     "catalog-numbering-replacement-ascii",
+    "multilevel-overrides-ordered",
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",

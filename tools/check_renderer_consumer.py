@@ -28,6 +28,7 @@ SCENES = (
     "inline-png", "inline-jpeg", "inline-bmp", "inline-tiff", "inline-crop",
     "equal-columns-separator", "decimal-lists", "numbering-alias-override", "numbering-level-replacement-start",
     "mixed-list-labels-legal", "numbering-restart-never", "catalog-numbering-bullets", "catalog-numbering-replacement-ascii",
+    "multilevel-overrides-ordered",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "math-fraction-stacked", "math-fraction-spill", "math-fraction-literal",
     "column-chart-positive", "column-chart-negative", "column-chart-fractional", "column-chart-wider", "column-chart-zero",

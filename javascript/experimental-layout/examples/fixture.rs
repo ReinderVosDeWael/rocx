@@ -441,6 +441,7 @@ fn main() {
     let mixed_lists = mixed_list_fixture(font.clone(), font_size);
     let numbering_restart = numbering_restart_fixture(font.clone(), font_size);
     let catalog_bullets = catalog_bullet_fixture(font.clone(), font_size);
+    let multilevel_overrides = multilevel_override_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-widow-control.docx"
@@ -669,6 +670,7 @@ fn main() {
             "mixedLists": mixed_lists,
             "numberingRestart": numbering_restart,
             "catalogBullets": catalog_bullets,
+            "multilevelOverrides": multilevel_overrides,
         }),
         json!({
             "writerCorpus": writer_corpus,
@@ -1349,6 +1351,27 @@ fn catalog_bullet_fixture(font: Vec<u8>, font_size: i32) -> Value {
         .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
     let replacement = list_fixture_at(&mut session, specimen!("replacement-ascii"), 0);
     json!({"cases": cases, "rejected": rejected, "replacement": replacement})
+}
+
+fn multilevel_override_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! specimen {
+        ($case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-multilevel-overrides-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let cases = [specimen!("ordered"), specimen!("reordered")]
+        .map(|bytes| list_fixture(&mut session, bytes));
+    let rejected = session
+        .open_sized_section_pages(specimen!("duplicate"))
+        .err()
+        .unwrap();
+    json!({"cases": cases, "rejected": rejected})
 }
 
 fn numbering_restart_fixture(font: Vec<u8>, font_size: i32) -> Value {
