@@ -1556,8 +1556,9 @@ directory and the disposable build outputs in scratch where possible.
 The heading association is queued as
 [#228](http://forgejo.home/reinder/rocx/pulls/228). The next physical
 alignment controls passed the native alignment, heading and suffix
-regressions and independent OOXML validation. Cross-host qualification
-is running in `/tmp/opencode/rocx-numbering-alignment.0MpJTp8P`.
+regressions and independent OOXML validation. Installed Python byte
+parity, 119 native/Wasm checks, 62 demo tests, strict TypeScript and
+Clippy, and 275 Firefox SVG/raster pairs across 106 fixtures passed.
 
 ## Active interface milestone: local MCP server (#52)
 
