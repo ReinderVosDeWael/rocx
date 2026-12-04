@@ -1440,6 +1440,11 @@ anchor paragraph, keep the anchor paragraph's normal flow, and reject
 out-of-page bounds. Compare an otherwise identical empty anchor
 paragraph before and after repagination. Do not infer square wrapping,
 multi-object stacking, or general WPS.
+Inline qualification passed native and installed Python byte parity,
+110 native/Wasm cases, strict TypeScript and Clippy, and 62 demo tests.
+Firefox matched 219 SVGs and decoded rasters and 186 diagnostics
+across 93 fixtures. Narrow and short boxes reject without changing
+the source or falling back to other text-box layout.
 
 ## Active interface milestone: local MCP server (#52)
 
