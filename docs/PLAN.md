@@ -28,6 +28,8 @@ format revisions), followed by [#180](http://forgejo.home/reinder/rocx/pulls/180
 and [#181](http://forgejo.home/reinder/rocx/pulls/181).
 [#182](http://forgejo.home/reinder/rocx/pulls/182) follows with the
 settings-only default-tab interval.
+[#183](http://forgejo.home/reinder/rocx/pulls/183) adds locked simple
+page-number caches in margin stories.
 Hosted runs 1485, 1486, and 1488 for #179 ran out of disk space during
 runner checkout. Reopened the unchanged `b4431dbf..87531896` PR for fresh
 qualification in runs 1505–1508; do not advance the queue using those failed runs.
@@ -390,6 +392,12 @@ the [BMP controls](../crates/rocx-layout/tests/fixtures/inline-bmp.md) in
 exercise one uncompressed bottom-up 24-bit bitmap without widening the
 standalone picture's geometry or hit policy. Keep TIFF, mixed inlines,
 transforms and floating placement open.
+The [TIFF controls](../crates/rocx-layout/tests/fixtures/inline-tiff.md)
+isolate an uncompressed, single-strip RGB image. Writer's PDF export
+matches all original pixels; rocx still rejects it. Before admission,
+qualify bounded validation and browser-compatible paint without rewriting
+the package media. Keep transforms, multiple strips and extended TIFF
+variants outside that initial profile.
 
 ## Interactive working text (#98, landed)
 
