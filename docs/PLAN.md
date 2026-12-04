@@ -1651,8 +1651,9 @@ The next #54 slice in `/tmp/opencode/rocx-locked-final-text.pfSsFqeD`
 keeps ordinary direct text insertions and deletions read-only in
 paragraphs separate from the locked cache. An independent final-text
 control has the same geometry; the tracked form keeps both wrappers
-when editing its neighbor. Native and schema checks pass; installed
-Python, Wasm and raster checks are running. Paired moves and the
+when editing its neighbor. Native, schema and installed Python,
+125 native/Wasm cases, 62 demo tests, and 333 Firefox SVG/raster
+pairs passed. Paired moves and the
 template's authored font remain guarded. The template still hashes to
 `198d5a66e9c9917da390b6d22f7ddee6eb108b366b765ce69ed97986a4b9c514`
 and now rejects `body block 4: unsupported w:moveFromRangeStart in
