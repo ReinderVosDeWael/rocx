@@ -1658,17 +1658,24 @@ table look in weighted cell profile`. Next check the existing
 inert table-look validation against the weighted opener. Native
 checks passed for the authored look with an inert default style,
 and still reject contradictory look flags and an active default.
-The combined cross-host run is in
-`/tmp/opencode/rocx-weighted-table-look.XuybkdTF`. Both unchanged
+Installed Python and Wasm matched native, and Firefox matched
+319 SVG/raster pairs. Both unchanged
 header files then reject missing direct `w:tblCellMar`. The next
 slice at `/tmp/opencode/rocx-weighted-table-margins.0ZqZ5xcg`
 reuses explicit, inert `TableNormal` insets and compares them with
-equivalent direct values. The original packages then reject omitted
+equivalent direct values. Native and installed Python passed,
+as did 125 native/Wasm cases and 321 Firefox SVG/raster pairs.
+The original packages then reject omitted
 row properties. The next control in
 `/tmp/opencode/rocx-weighted-default-rows.grrYkQ3r` qualifies omitted
 weighted rows only when the existing uniform-band and inset checks
 pass. Native bridge, table and default-row tests pass; the combined
 cross-host check is running. Explicit `cantSplit=false` stays guarded.
+With omitted rows admitted, the unchanged header variants now reach
+`body block 2: expected w:jc, found w:sectPr`. The next guard needs
+weighted layout across actual section boundaries and story references,
+not just a relaxed paragraph-property allowlist. Neither catalog is
+admitted by these local slices.
 
 ## Active interface milestone: local MCP server (#52)
 
