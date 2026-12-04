@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<office:document
+    xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+    xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"
+    xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+    xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+    xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"
+    xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"
+    office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+  <office:styles>
+    <style:default-style style:family="paragraph">
+      <style:text-properties fo:font-family="DejaVu Sans" fo:font-size="12pt"/>
+    </style:default-style>
+    <style:style style:name="Standard" style:family="paragraph"/>
+  </office:styles>
+  <office:automatic-styles>
+    <style:page-layout style:name="Page">
+      <style:page-layout-properties fo:page-width="210mm" fo:page-height="297mm"
+          fo:margin="25mm" style:print-orientation="portrait"/>
+    </style:page-layout>
+    <style:style style:name="Blue" style:family="text">
+      <style:text-properties fo:font-size="10pt" fo:color="#2050B0"/>
+    </style:style>
+    <style:style style:name="Red" style:family="text">
+      <style:text-properties fo:font-size="11pt" fo:color="#C02030"/>
+    </style:style>
+    <style:style style:name="InlineBox" style:family="graphic">
+      <style:graphic-properties draw:fill="solid" draw:fill-color="#F0EFE0"
+          draw:stroke="none" fo:padding="3pt"
+          style:vertical-pos="bottom" style:vertical-rel="baseline"/>
+    </style:style>
+    <style:style style:name="FloatingBox" style:family="graphic">
+      <style:graphic-properties draw:fill="solid" draw:fill-color="#F0EFE0"
+          draw:stroke="none" fo:padding="3pt" style:wrap="run-through"
+          style:run-through="foreground" style:horizontal-pos="from-left"
+          style:horizontal-rel="page" style:vertical-pos="from-top" style:vertical-rel="page"/>
+    </style:style>
+  </office:automatic-styles>
+  <office:master-styles>
+    <style:master-page style:name="Standard" style:page-layout-name="Page"/>
+  </office:master-styles>
+  <office:body>
+    <office:text>
+      <text:p text:style-name="Standard">Before.</text:p>
+      <text:p text:style-name="Standard"><draw:frame draw:name="Inline text box"
+          draw:style-name="InlineBox" text:anchor-type="as-char" svg:width="84pt" svg:height="44pt">
+        <draw:text-box><text:p text:style-name="Standard"><text:span text:style-name="Blue">Inline one</text:span></text:p>
+          <text:p text:style-name="Standard"><text:span text:style-name="Red">Inline two</text:span></text:p></draw:text-box>
+      </draw:frame></text:p>
+      <text:p text:style-name="Standard"><draw:frame draw:name="Floating text box"
+          draw:style-name="FloatingBox" text:anchor-type="paragraph" svg:x="220pt" svg:y="88pt"
+          svg:width="84pt" svg:height="44pt">
+        <draw:text-box><text:p text:style-name="Standard"><text:span text:style-name="Blue">Float one</text:span></text:p>
+          <text:p text:style-name="Standard"><text:span text:style-name="Red">Float two</text:span></text:p></draw:text-box>
+      </draw:frame>After.</text:p>
+    </office:text>
+  </office:body>
+</office:document>

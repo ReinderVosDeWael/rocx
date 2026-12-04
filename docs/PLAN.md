@@ -1425,6 +1425,13 @@ The too-wide label and both text boxes still reject. Native, installed Python, 1
 native/Wasm cases, strict TypeScript and Clippy, and 62 demo checks
 passed. Firefox matched 218 SVGs and decoded rasters and 184 diagnostics
 across 92 fixtures.
+Writer's own WPS export renders both formatted inline and floating text
+boxes, unlike its import of top-level locked-canvas `a:txSp`. The two
+encodings are separate witnesses. Qualify the authored inline box
+first, with bounded paragraph count, explicit run size and RGB,
+clipped paint, and no source mappings into the box. Qualify any
+floating admission separately with page-relative placement and
+unchanged body flow; do not infer square wrapping or general WPS.
 
 ## Active interface milestone: local MCP server (#52)
 
