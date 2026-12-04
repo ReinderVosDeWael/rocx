@@ -9,10 +9,15 @@ No test opens or fetches either destination.
 
 The plain control verifies that sheets one and two select `header1.xml`,
 sheet three selects `header2.xml`, and none of the story ink has a body
-hit. Both linked packages are currently guarded. Before admitting them,
-resolve the external target relative to the selected story part and
-report story-local read-only regions without taking over body positions
-or following targets. Preserve part-local relationship bytes on previews.
+hit. Both linked packages are currently guarded. For a guarded first
+slice, flatten ordinary wrapped text into the normal story projection,
+but retain the link's range in its original story paragraph. Resolve
+relative to the selected part, never a document-wide ID cache. Store
+page-local rectangle coordinates without a sheet number in reusable
+story geometry, since multiple sheets may share the same header object.
+Use the existing cluster-boundary checks, keep links out of `page_links`
+and body hits, and preserve the headers and relationships byte-for-byte
+under ordinary body previews. The SVG need not embed a destination.
 
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_header_links.py
