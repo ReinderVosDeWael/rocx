@@ -438,6 +438,14 @@ JavaScript `withNumberingOblique`, followed by sized section import.
 An absent face, a combined bold-italic request, or other label-run
 formatting rejects instead of falling back.
 
+In the sized section profile, a read-only cell with one direct
+level-0 decimal paragraph can use an explicit tab at its hanging
+indent. Numbered cells require whole rows without repeated headers,
+vertical merges or exact height. Counters run in source cell order
+within a table, with concrete IDs distinct from the body and from
+other tables. Paint the label only on the first cell line and keep
+the label and cell text out of body source hits.
+
 An explicit-indent numeric label may end the current counter with
 `)` or enclose it in `(` and `)`. Only the current level's
 placeholder is allowed in these shapes. The stored numeric value and

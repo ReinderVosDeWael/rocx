@@ -45,13 +45,13 @@ struct Counter {
 const LEVELS: usize = 9;
 
 #[derive(Default)]
-struct ListCounters {
+pub(crate) struct ListCounters {
     counters: [Option<Counter>; LEVELS],
     // A retained counter does not keep a skipped ancestor active.
     active_depth: usize,
 }
 
-fn next_label(
+pub(crate) fn next_label(
     lists: &mut BTreeMap<u32, ListCounters>,
     spec: DirectListSpec,
 ) -> Result<String, String> {
@@ -348,7 +348,7 @@ pub(crate) fn roman_text(mut value: u32, lower: bool) -> Option<String> {
     Some(text)
 }
 
-fn label_fits(font: &[u8], glyphs: &[Glyph], min: Option<i32>, max: i32) -> bool {
+pub(crate) fn label_fits(font: &[u8], glyphs: &[Glyph], min: Option<i32>, max: i32) -> bool {
     let face = rustybuzz::Face::from_slice(font, 0).expect("validated session font");
     let em = i64::from(face.units_per_em());
     glyphs.iter().all(|glyph| {

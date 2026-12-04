@@ -118,6 +118,24 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
         return Ok(vec![None; references.len()]);
     }
 
+    let root = doc.package.word(&doc.main)?;
+    let body = root.child("w:body").ok_or_else(missing_body)?;
+    resolve_list_specs(
+        doc,
+        references
+            .into_iter()
+            .zip(body.elements().filter(|n| n.name != "w:sectPr"))
+            .enumerate()
+            .map(|(index, (reference, paragraph))| {
+                (paragraph, reference, format!("body block {index}"))
+            }),
+    )
+}
+
+pub(super) fn resolve_list_specs<'a>(
+    doc: &ImportedDocument,
+    requests: impl IntoIterator<Item = (&'a Node, Option<NumberingReference>, String)>,
+) -> Result<Vec<Option<DirectListSpec>>> {
     let (_, numbering) = Part::Numbers
         .load(&doc.package, &doc.main)?
         .ok_or_else(|| unsupported("numbering", "missing relationship-selected numbering part"))?;
@@ -319,18 +337,14 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
         Ok(specs)
     };
 
-    let root = doc.package.word(&doc.main)?;
-    let body = root.child("w:body").ok_or_else(missing_body)?;
     let mut specs = BTreeMap::new();
-    references
+    requests
         .into_iter()
-        .zip(body.elements().filter(|n| n.name != "w:sectPr"))
-        .enumerate()
-        .map(|(index, (reference, paragraph))| {
+        .map(|(paragraph, reference, location)| {
             let Some(reference) = reference else {
                 return Ok(None);
             };
-            let error = |message| body_error(index, message);
+            let error = |message| unsupported(&location, message);
             let levels = match specs.entry(reference.id) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {

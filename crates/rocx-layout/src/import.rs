@@ -986,10 +986,12 @@ fn project_table(
         geometry,
         rows,
         row_spans,
+        numbering,
     } = checked;
     let widths = grid_widths(&geometry.columns_twips)?;
     if table.children.len() != rows.len()
         || rows.len() != row_spans.len()
+        || rows.len() != numbering.len()
         || rows.len() != geometry.row_split.len()
     {
         return Err("raw and typed table row counts differ".into());
@@ -999,12 +1001,16 @@ fn project_table(
         .iter()
         .zip(rows)
         .zip(row_spans)
+        .zip(numbering)
         .enumerate()
-        .map(|(r, ((row, metrics), row_spans))| {
+        .map(|(r, (((row, metrics), row_spans), numbering))| {
             let ImportedTableChild::Row(row) = row else {
                 return Err(format!("table row {r}: expected a direct row"));
             };
-            if row.children.len() != metrics.len() || metrics.len() != row_spans.len() {
+            if row.children.len() != metrics.len()
+                || metrics.len() != row_spans.len()
+                || metrics.len() != numbering.len()
+            {
                 return Err(format!("table row {r}: raw and typed cell counts differ"));
             }
             let mut column = 0_usize;
@@ -1013,8 +1019,9 @@ fn project_table(
                 .iter()
                 .zip(metrics)
                 .zip(row_spans)
+                .zip(numbering)
                 .enumerate()
-                .map(|(c, ((cell, metrics), row_span))| {
+                .map(|(c, (((cell, metrics), row_span), numbering))| {
                     let context = |e| format!("table row {r} cell {c}: {e}");
                     let ImportedRowChild::Cell(cell) = cell else {
                         return Err(context("expected a direct cell".into()));
@@ -1045,6 +1052,7 @@ fn project_table(
                         project_runs(inlines, Some(&metrics), None).map_err(context)?;
                     Ok(CellInput {
                         text,
+                        numbering,
                         size: size.ok_or_else(|| context("missing resolved cell size".into()))?,
                         face_spans: Vec::new(),
                         has_other_run_sizes: metrics
@@ -1106,6 +1114,7 @@ pub(crate) fn project_weighted_table(
                     }
                     Ok(CellInput {
                         text: cell.text,
+                        numbering: None,
                         size: ParagraphSize::uniform(12 * 64),
                         face_spans,
                         has_other_run_sizes: false,

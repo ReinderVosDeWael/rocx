@@ -88,6 +88,7 @@ enum Profile {
     StoryPaint,
     StoryPrimaryFace,
     CellFontSizes,
+    NumberedCellFontSizes,
     LockedWeightControl,
     WeightedTable,
 }
@@ -110,6 +111,7 @@ impl Profile {
                 | Self::StoryPaint
                 | Self::StoryPrimaryFace
                 | Self::CellFontSizes
+                | Self::NumberedCellFontSizes
         )
     }
 
@@ -564,8 +566,18 @@ fn paragraph_properties(props: &Node, profile: Profile) -> Check {
     let values = layout::inspect(Some(props), false);
     let mut properties = props.elements().peekable();
     while let Some(prop) = properties.next() {
-        if profile.is_story() || matches!(profile, Profile::CellFontSizes) {
+        if profile.is_story()
+            || matches!(
+                profile,
+                Profile::CellFontSizes | Profile::NumberedCellFontSizes
+            )
+        {
             let kind = if profile.is_story() { "story" } else { "cell" };
+            if matches!(profile, Profile::NumberedCellFontSizes) && prop.name == "w:numPr" {
+                attrs(prop, &[])?;
+                content(prop, Children::Elements)?;
+                continue;
+            }
             attrs(prop, &["w:val"])?;
             content(prop, Children::Empty)?;
             match prop.name.as_str() {

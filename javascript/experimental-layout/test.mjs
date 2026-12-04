@@ -2917,6 +2917,44 @@ test("the unstyled catalog geometry paints all nine levels without making labels
   }
 });
 
+test("numbered table cells paint separate counters without body hits", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-numbered-table-cells-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    const opened = session.openSizedSectionPages(await input("separate"));
+    const geometry = opened.geometry();
+    try {
+      const native = fixture.numberedTableCells.case;
+      checkPhysical(geometry, native.snapshot, 1);
+      const texts = [];
+      for (const [page, expected] of native.pages.entries()) {
+        const tables = JSON.parse(geometry.pageTableRowsJson(page));
+        assert.deepEqual(tables, expected);
+        for (const row of tables) {
+          for (const cell of row.cells) {
+            const first = cell.rows[0];
+            texts.push(cell.label.text);
+            assert.equal(first.x - cell.label.x, 14 * 64);
+            assert.equal(geometry.hitTest(page, cell.label.x, first.top), undefined);
+            assert.equal(geometry.hitTest(page, first.x, first.top), undefined);
+          }
+        }
+      }
+      assert.deepEqual(texts, ["4.", "4.", "5.", "5."]);
+      const edit = geometry.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+      assert.deepEqual([...opened.previewInsert(edit.page, edit.x, edit.top, "!")], native.export);
+    } finally {
+      geometry.free();
+      opened.free();
+    }
+    const shared = await input("shared");
+    assert.throws(() => session.openSizedSectionPages(shared), { message: fixture.numberedTableCells.rejection });
+  } finally {
+    session.free();
+  }
+});
+
 test("a nested replacement can change the alignment and separator of its default gutter", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-nested-list-gutters-${mode}.docx`, import.meta.url));

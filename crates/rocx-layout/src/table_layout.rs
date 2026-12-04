@@ -5,9 +5,19 @@ pub(crate) use rocx::editor::layout_bridge::TableRowSplit;
 use serde::Serialize;
 
 use crate::{
-    FlowAlign, FlowStyle, LayoutSession, Line, PageSpec, ParagraphSize, PhysicalSnapshot, Row,
-    SectionPages,
+    FlowAlign, FlowStyle, Glyph, LayoutSession, Line, PageSpec, ParagraphSize, PhysicalSnapshot,
+    Row, SectionPages, Widths,
+    list_labels::{label_fits, next_label},
 };
+
+/// Generated read-only numbering on the first physical row of a cell.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TableCellLabel {
+    pub text: String,
+    pub x: i32,
+    pub baseline: i32,
+    pub glyphs: Vec<Glyph>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TableCell {
@@ -17,6 +27,8 @@ pub struct TableCell {
     pub row_span: usize,
     pub rows: Vec<Row>,
     pub lines: Arc<Vec<Line>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<TableCellLabel>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -50,6 +62,7 @@ pub(crate) struct TableInput {
 
 pub(crate) struct CellInput {
     pub(crate) text: String,
+    pub(crate) numbering: Option<rocx::editor::layout_bridge::DirectListSpec>,
     pub(crate) size: ParagraphSize,
     pub(crate) face_spans: Vec<crate::FaceSpan>,
     // The projection drops empty runs from size spans; keep their size
@@ -150,6 +163,7 @@ impl PreparedTable {
                 row_span: cell.row_span,
                 rows,
                 lines,
+                label: None,
             });
         }
         (placed, unit + end - begin)
@@ -277,6 +291,7 @@ impl LayoutSession {
                 ));
             }
             let mut rows = Vec::with_capacity(input.rows.len());
+            let mut counters = BTreeMap::new();
             let mut spans = Vec::new();
             if input.rows.len() != input.row_minimum.len()
                 || input.rows.len() != input.row_exact.len()
@@ -386,6 +401,7 @@ impl LayoutSession {
                             row_span,
                             rows: Vec::new(),
                             lines: Arc::new(Vec::new()),
+                            label: None,
                         });
                         x += width;
                         continue;
@@ -406,6 +422,40 @@ impl LayoutSession {
                         space_before: 0,
                         space_after: 0,
                     };
+                    let context =
+                        |e| format!("body block {block}, table row {row}, cell {index}: {e}");
+                    let mut style = FlowStyle::default();
+                    let label = if let Some(spec) = cell.numbering {
+                        let text = next_label(&mut counters, spec).map_err(context)?;
+                        let indent =
+                            crate::import::layout_measure(spec.left_twips, "numbered cell tab")
+                                .map_err(context)?;
+                        let (shaped, _) = self
+                            .paragraph_geometry_sized(
+                                std::slice::from_ref(&text),
+                                |_| {
+                                    Ok(Widths {
+                                        first: indent,
+                                        rest: indent,
+                                    })
+                                },
+                                &[ParagraphSize::uniform(size.default)],
+                            )
+                            .map_err(context)?;
+                        let [line] = shaped[0].as_slice() else {
+                            return Err(context("numbered cell label exceeds its gutter".into()));
+                        };
+                        if line.width >= indent
+                            || !label_fits(&self.font, &line.glyphs, Some(0), indent)
+                        {
+                            return Err(context("numbered cell label exceeds its gutter".into()));
+                        }
+                        style.left = indent;
+                        style.first_line_min_size = size.default;
+                        Some((text, line.glyphs.clone()))
+                    } else {
+                        None
+                    };
                     let (layout, lines) = if !cell.face_spans.is_empty() {
                         if splittable || exact.is_some() || row_span != 1 {
                             return Err(format!(
@@ -418,7 +468,7 @@ impl LayoutSession {
                     } else {
                         self.layout_story_band(
                             std::slice::from_ref(text),
-                            &[FlowStyle::default()],
+                            &[style],
                             std::slice::from_ref(size),
                             band,
                             false,
@@ -462,6 +512,12 @@ impl LayoutSession {
                             })
                             .collect(),
                         lines: Arc::clone(&layout.paragraphs[0]),
+                        label: label.map(|(text, glyphs)| TableCellLabel {
+                            text,
+                            x: x + left,
+                            baseline: lines[0].baseline,
+                            glyphs,
+                        }),
                     });
                     x += width;
                 }
@@ -674,6 +730,10 @@ impl TableRow {
         row.bottom += top;
         for cell in &mut row.cells {
             cell.x += x;
+            if let Some(label) = &mut cell.label {
+                label.x += x;
+                label.baseline += top;
+            }
             for line in &mut cell.rows {
                 line.x += x;
                 line.top += top;
@@ -757,6 +817,7 @@ mod tests {
                 .map(|s| {
                     vec![CellInput {
                         text: s.into(),
+                        numbering: None,
                         size: size.clone(),
                         face_spans: Vec::new(),
                         has_other_run_sizes: false,
@@ -851,6 +912,7 @@ mod tests {
             rows: vec![
                 vec![CellInput {
                     text: "Alpha Delta".into(),
+                    numbering: None,
                     size: size.clone(),
                     face_spans: Vec::new(),
                     has_other_run_sizes: false,
@@ -859,6 +921,7 @@ mod tests {
                 }],
                 vec![CellInput {
                     text: "Left".into(),
+                    numbering: None,
                     size,
                     face_spans: Vec::new(),
                     has_other_run_sizes: false,
@@ -963,6 +1026,7 @@ mod tests {
     fn split_input() -> TableInput {
         let cell = |text: &str| CellInput {
             text: text.into(),
+            numbering: None,
             size: ParagraphSize::uniform(768),
             face_spans: Vec::new(),
             has_other_run_sizes: false,
@@ -1119,6 +1183,7 @@ mod tests {
                 })
                 .collect(),
             lines: Arc::new(Vec::new()),
+            label: None,
         };
         let mut cells = [
             cell(&[(0, 6), (8, 28)]),

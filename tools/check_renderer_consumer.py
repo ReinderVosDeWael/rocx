@@ -35,6 +35,7 @@ SCENES = (
     "numbering-punctuation-current",
     "numbering-restart-custom",
     "nested-list-gutters-replacement",
+    "numbered-table-cells-separate",
     "catalog-numbering-deep-wide-unstyled",
     "catalog-numbering-deep-wide",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",

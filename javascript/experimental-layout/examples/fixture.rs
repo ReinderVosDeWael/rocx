@@ -447,6 +447,7 @@ fn main() {
     let numbering_alignment = numbering_alignment_fixture(font.clone(), font_size);
     let numbering_punctuation = numbering_punctuation_fixture(font.clone(), font_size);
     let nested_list_gutters = nested_list_gutter_fixture(font.clone(), font_size);
+    let numbered_table_cells = numbered_table_fixture(font.clone(), font_size);
     let catalog_indent_only = catalog_indent_only_fixture(font.clone(), font_size);
     let catalog_oblique = catalog_oblique_fixture(font.clone());
     let widow_control = {
@@ -683,6 +684,7 @@ fn main() {
             "numberingAlignment": numbering_alignment,
             "numberingPunctuation": numbering_punctuation,
             "nestedListGutters": nested_list_gutters,
+            "numberedTableCells": numbered_table_cells,
             "catalogIndentOnly": catalog_indent_only,
             "catalogOblique": catalog_oblique,
         }),
@@ -2108,6 +2110,23 @@ fn color_fixture(font: Vec<u8>, font_size: i32) -> Value {
         .preview_insert(caret.page, caret.x, caret.top, "!")
         .unwrap();
     json!({"first": describe(first.geometry()), "second": describe(second.geometry()), "export": export})
+}
+
+fn numbered_table_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let case = table_revision(
+        &mut session,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-numbered-table-cells-separate.docx"
+        ),
+    );
+    let rejection = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-numbered-table-cells-shared.docx"
+        ))
+        .err()
+        .unwrap();
+    json!({"case": case, "rejection": rejection})
 }
 
 fn table_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {

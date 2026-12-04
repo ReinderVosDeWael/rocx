@@ -156,6 +156,7 @@ def check(args, target):
         check_decimal_lists(session, target)
         check_decimal_lists(session, target, override=True)
         check_fixed_grid_tables(session, target)
+        check_numbered_table_cells(session, target)
         check_horizontal_table_span(session, target)
         check_repeated_table_headers(session, target)
         check_inert_table_look(session, target)
@@ -940,6 +941,35 @@ def check_widow_control(session, target):
             assert json.loads(snapshot.page_json(index)) == page["rows"]
         row, line = native[1]["rows"][0]
         assert snapshot.hit_test(1, row["x"], row["top"]) == (0, line["start"])
+
+
+def check_numbered_table_cells(session, target):
+    folder = TESTS / "fixtures"
+    path = folder / "physical-numbered-table-cells-separate.docx"
+    data = path.read_bytes()
+    opened = session.open_sized_section_pages(data)
+    g = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    labels = []
+    for page, expected in enumerate(native):
+        tables = json.loads(g.page_table_rows_json(page))
+        assert tables == expected["tables"]
+        for row in tables:
+            for cell in row["cells"]:
+                label, first = cell["label"], cell["rows"][0]
+                labels.append(label["text"])
+                assert (first["x"] - label["x"], first["baseline"]) == (14 * 64, label["baseline"])
+                assert g.hit_test(page, label["x"], first["top"]) is None
+    assert labels == ["4.", "4.", "5.", "5."]
+    edit = g.caret_box(2, 2, downstream=True)
+    result = opened.preview_insert(edit.page, edit.x, edit.top, "!")
+    assert result == native_output(target, "next_page_sections", path, "--table-edit")
+    with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(result)) as after:
+        assert before.namelist() == after.namelist()
+        assert [n for n in before.namelist() if before.read(n) != after.read(n)] == ["word/document.xml"]
+        tag = lambda package: package.read("word/document.xml").split(b"<w:tbl>", 1)[1].split(b"</w:tbl>", 1)[0]
+        assert tag(before) == tag(after)
+    check_sectioned_rejection(session, target, folder / "physical-numbered-table-cells-shared.docx")
 
 
 def check_fixed_grid_tables(session, target):

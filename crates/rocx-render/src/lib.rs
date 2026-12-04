@@ -332,9 +332,9 @@ impl PagePainter {
         let table_rows = snapshot
             .page_table_rows(page)
             .ok_or_else(|| invalid.clone())?;
-        let table_ink = write_tables(table_rows, page, |ink, row, line| {
+        let table_ink = write_tables(table_rows, page, |ink, origin, glyphs| {
             // Cell glyphs retain their own face slots. No run color is projected here.
-            write_glyphs(ink, (row.x, row.baseline), &line.glyphs, &[])
+            write_glyphs(ink, origin, glyphs, &[])
         })?;
         let mut fraction_ink = String::new();
         for fraction in snapshot
@@ -696,7 +696,7 @@ fn story_lines(story: &StoryGeometry) -> impl Iterator<Item = Option<(&Row, &Lin
 fn write_tables(
     rows: &[TableRow],
     page: usize,
-    mut write_line: impl FnMut(&mut String, &Row, &Line) -> Result<(), RenderError>,
+    mut write_glyphs: impl FnMut(&mut String, (i32, i32), &[Glyph]) -> Result<(), RenderError>,
 ) -> Result<String, RenderError> {
     let mut ink = String::new();
     if rows.is_empty() {
@@ -730,6 +730,15 @@ fn write_tables(
                 write!(ink, r#" data-table-row-span="{}""#, cell.row_span).unwrap();
             }
             ink.push_str(">\n");
+            if let Some(label) = &cell.label {
+                let first = cell.rows.first().ok_or_else(|| invalid.clone())?;
+                if first.baseline != label.baseline || label.x < cell.x || label.x >= first.x {
+                    return Err(invalid);
+                }
+                ink.push_str("<g data-cell-list-label=\"true\">\n");
+                write_glyphs(&mut ink, (label.x, label.baseline), &label.glyphs)?;
+                ink.push_str("</g>\n");
+            }
             // Split cells index their fragment-local lines from zero.
             // A merged restart can extend below this row; only its continuation
             // is empty. Don't reapply offsets or clip it to the source row.
@@ -737,7 +746,7 @@ fn write_tables(
                 if row.line != index {
                     return Err(invalid);
                 }
-                write_line(&mut ink, row, line)?;
+                write_glyphs(&mut ink, (row.x, row.baseline), &line.glyphs)?;
             }
             ink.push_str("</g>\n");
         }

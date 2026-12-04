@@ -49,7 +49,7 @@ pub use rocx::editor::layout_bridge::ShapeOutlinePaint;
 pub use selection::{Affinity, CaretBox, SelectionRect, TextPoint};
 pub(crate) use stories::PageStories;
 pub use stories::{StoryGeometry, StoryKind, StoryLinkRegion};
-pub use table_layout::{TableCell, TableRow};
+pub use table_layout::{TableCell, TableCellLabel, TableRow};
 pub use text_boxes::{TextBoxLabel, TextBoxPlacement};
 pub use underlines::UnderlineSegment;
 

@@ -2757,6 +2757,7 @@ mod tests {
             margins: [0; 4],
             rows: vec![vec![CellInput {
                 text: "A\nB\nC".into(),
+                numbering: None,
                 size: uniform_size(SIZE),
                 face_spans: Vec::new(),
                 has_other_run_sizes: false,

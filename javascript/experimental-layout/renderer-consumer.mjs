@@ -492,6 +492,16 @@ async function witness(name, geometry, page, metrics, svg) {
       }
     }
     check(continuations > 0, "fixture never wrapped a list item");
+  } else if (name === "numbered-table-cells-separate") {
+    for (const row of JSON.parse(geometry.pageTableRowsJson(page))) {
+      for (const { rows, label } of row.cells) {
+        const first = rows[0];
+        equal(label.text, `${4 + row.row}.`, "cell-local counter across pages");
+        equal(pt(first.x - label.x), 14, "cell label gutter");
+        inertInk(geometry, page, image, [pt(label.x), pt(first.top), pt(first.x), pt(first.bottom)],
+          dark, "cell numbering");
+      }
+    }
   } else if (name === "numbering-alignment-right") {
     for (const label of geometry.pageListLabels(page)) {
       const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
@@ -806,6 +816,7 @@ window.rendererQualification = (async () => {
     "numbering-punctuation-current",
     "numbering-restart-custom",
     "nested-list-gutters-replacement",
+    "numbered-table-cells-separate",
     "catalog-numbering-deep-wide-unstyled",
     "catalog-numbering-deep-wide",
     "page-cache-stories-plain", "page-cache-stories-locked",

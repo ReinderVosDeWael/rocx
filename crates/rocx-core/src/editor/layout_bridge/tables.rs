@@ -1,7 +1,11 @@
 //! Narrow fixed-grid table discovery for the workspace layout engine.
+use std::collections::BTreeSet;
+
 use super::{
     Children, ImportedDocument, Node, Profile, ResolvedParagraphSizes, attrs, bookmarks, content,
-    font_sizes::SizeResolver, hyperlinks, inline_images, inline_page_breaks, missing_body,
+    font_sizes::SizeResolver,
+    hyperlinks, inline_images, inline_page_breaks, missing_body,
+    numbering::{self, DirectListSpec, ListLabelFormat, ListLabelTemplate},
     paragraph, sectioned, size_resolver, stories, unique_properties, verify_document_markup,
 };
 use crate::{
@@ -61,6 +65,8 @@ pub struct ResolvedFixedGridTable {
     /// In physical cell order: zero for a continuation, one for an ordinary
     /// cell, or the full number of rows covered by a restart.
     pub row_spans: Vec<Vec<usize>>,
+    /// Direct cell list specs in source row and cell order.
+    pub numbering: Vec<Vec<Option<DirectListSpec>>>,
 }
 
 /// Body paragraph sizes (including image paragraphs), plus non-text items keyed by body slot.
@@ -221,9 +227,22 @@ pub fn resolve_sectioned_table_flow(
         labeled_shapes,
         text_boxes,
     } = inline_images::resolve(doc, images)?;
+    let mut used_num_ids = BTreeSet::new();
+    for (index, block) in body.elements().enumerate().filter(|(_, block)| {
+        block.name == "w:p"
+            && block
+                .child("w:pPr")
+                .and_then(|p| p.child("w:numPr"))
+                .is_some()
+    }) {
+        let reference = numbering::direct_reference(block).map_err(|message| {
+            Diagnostic::new(Rule::UnsupportedProfile, message).at(format!("body block {index}"))
+        })?;
+        used_num_ids.insert(reference.id);
+    }
     let tables = tables
         .into_iter()
-        .map(|table| table.resolve(&mut resolver))
+        .map(|table| table.resolve(&mut resolver, doc, &mut used_num_ids))
         .collect::<Result<_>>()?;
     Ok(ResolvedSectionedFlow {
         paragraphs,
@@ -312,8 +331,14 @@ struct CheckedTable<'a> {
 }
 
 impl<'a> CheckedTable<'a> {
-    fn resolve(self, resolver: &mut SizeResolver<'a>) -> Result<ResolvedFixedGridTable> {
+    fn resolve(
+        self,
+        resolver: &mut SizeResolver<'a>,
+        doc: &ImportedDocument,
+        used_num_ids: &mut BTreeSet<u32>,
+    ) -> Result<ResolvedFixedGridTable> {
         let index = self.geometry.body_index;
+        let numbering = self.numbered_cells(doc, used_num_ids)?;
         let rows = self
             .paragraphs
             .into_iter()
@@ -335,7 +360,80 @@ impl<'a> CheckedTable<'a> {
             geometry: self.geometry,
             rows,
             row_spans: self.row_spans,
+            numbering,
         })
+    }
+
+    fn numbered_cells(
+        &self,
+        doc: &ImportedDocument,
+        used_num_ids: &mut BTreeSet<u32>,
+    ) -> Result<Vec<Vec<Option<DirectListSpec>>>> {
+        let index = self.geometry.body_index;
+        let has_direct_ref = |paragraph: &Node| {
+            paragraph
+                .child("w:pPr")
+                .and_then(|p| p.child("w:numPr"))
+                .is_some()
+        };
+        if !self.paragraphs.iter().flatten().any(|p| has_direct_ref(p)) {
+            return Ok(self
+                .paragraphs
+                .iter()
+                .map(|cells| vec![None; cells.len()])
+                .collect());
+        }
+        let table_error = |message| {
+            Diagnostic::new(Rule::UnsupportedProfile, message).at(format!("body block {index}"))
+        };
+        if self.geometry.header_rows != 0
+            || self
+                .geometry
+                .row_split
+                .iter()
+                .any(|policy| *policy != TableRowSplit::Keep)
+            || self.geometry.row_exact_twips.iter().any(Option::is_some)
+            || self.row_spans.iter().flatten().any(|&span| span != 1)
+        {
+            return Err(table_error("numbered cells require ordinary unsplittable rows").into());
+        }
+        let mut cell_ids = BTreeSet::new();
+        let mut requests = Vec::new();
+        for (row, cells) in self.paragraphs.iter().enumerate() {
+            for (cell, &paragraph) in cells.iter().enumerate() {
+                let location = format!("body block {index} table row {row} cell {cell}");
+                let reference = if has_direct_ref(paragraph) {
+                    let reference = numbering::direct_reference(paragraph).map_err(|message| {
+                        Diagnostic::new(Rule::UnsupportedProfile, message).at(&location)
+                    })?;
+                    if used_num_ids.contains(&reference.id) {
+                        return Err(table_error("numbered cells cannot share numId with body paragraphs or another table").into());
+                    }
+                    cell_ids.insert(reference.id);
+                    Some(reference)
+                } else {
+                    None
+                };
+                requests.push((paragraph, reference, location));
+            }
+        }
+        let mut specs = numbering::resolve_list_specs(doc, requests)?.into_iter();
+        let result = self.paragraphs.iter().map(|row| {
+            row.iter().map(|_| {
+                let spec = specs.next().expect("one numbering slot per cell");
+                if spec.is_some_and(|spec| spec.level != 0
+                    || spec.format != ListLabelFormat::Decimal
+                    || spec.template != ListLabelTemplate::CurrentDot
+                    || spec.first_row_gutter
+                    || spec.left_twips != spec.hanging_twips)
+                {
+                    return Err(table_error("expected level-0 decimal cell numbers with one explicit hanging tab").into());
+                }
+                Ok(spec)
+            }).collect::<Result<Vec<_>>>()
+        }).collect::<Result<Vec<_>>>()?;
+        used_num_ids.extend(cell_ids);
+        Ok(result)
     }
 }
 
@@ -512,7 +610,7 @@ fn discover_table_with_cells(
             minimum,
             exact,
             split,
-        } = table_row(row, &columns_twips, !direct_only, weighted)
+        } = table_row(row, &columns_twips, !direct_only, weighted, !direct_only)
             .map_err(|error| format!("table row {index}: {error}"))?;
         if weighted
             && (alignment.is_some()
@@ -813,6 +911,7 @@ fn table_row<'a>(
     widths: &[u32],
     allow_omitted_properties: bool,
     weighted: bool,
+    numbered: bool,
 ) -> Check<GuardedRow<'a>> {
     if node.name != "w:tr" {
         return Err("expected only direct table rows".into());
@@ -833,7 +932,7 @@ fn table_row<'a>(
     let mut cells = Vec::with_capacity(widths.len());
     let mut column = 0;
     for (index, cell) in elements.enumerate() {
-        let cell = table_cell(cell, widths, column, weighted)
+        let cell = table_cell(cell, widths, column, weighted, numbered)
             .map_err(|error| format!("cell {index}: {error}"))?;
         column = cell.columns.end;
         cells.push(cell);
@@ -907,6 +1006,7 @@ fn table_cell<'a>(
     widths: &[u32],
     column: usize,
     weighted: bool,
+    numbered: bool,
 ) -> Check<GuardedCell<'a>> {
     if node.name != "w:tc" {
         return Err("expected a direct table cell".into());
@@ -967,7 +1067,14 @@ fn table_cell<'a>(
         content(text, Children::Elements)?;
         super::weighted_table::verify_text_runs(text, true)?;
     } else {
-        paragraph(text, Profile::CellFontSizes)?;
+        paragraph(
+            text,
+            if numbered {
+                Profile::NumberedCellFontSizes
+            } else {
+                Profile::CellFontSizes
+            },
+        )?;
     }
     if matches!(merge, VerticalMerge::Continue) && content(text, Children::Empty).is_err() {
         return Err("w:vMerge continuation requires a physically empty plain paragraph".into());
