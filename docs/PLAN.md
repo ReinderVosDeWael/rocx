@@ -1748,7 +1748,11 @@ still separate layout gates.
 Native bridge, both weighted layout suites and schema validation passed.
 The same header archives now stop at `styles: theme requests Cambria;
 weighted table requires the pinned DejaVu Sans pair`. No request fell
-back to another font. Cross-host checks for the controls are running.
+back to another font. Native/Wasm (125 cases), installed Python
+and 355 Firefox SVG/raster pairs passed. After correcting the
+table-free second-page witness, retries were needed because root
+disk exhaustion prevented Firefox profile creation. The successful
+retry used the rebased tree.
 `align_bands` can carry leading inside a fragment, but the current
 omitted-row guard deliberately disallows gaps that might cross a
 sheet. Before widening it, qualify a two-page weighted control with
