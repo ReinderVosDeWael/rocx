@@ -191,6 +191,8 @@ exercise its bullet owner, shared instance and alias at two default
 tab intervals, and the style-owned Roman replacement. The numbering
 XML is preserved. These projections do not establish layout of the
 full catalog.
+The [multilevel override controls](../crates/rocx-layout/tests/fixtures/multilevel-overrides.md)
+exercise independent concrete slots and a zero-start decimal level.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

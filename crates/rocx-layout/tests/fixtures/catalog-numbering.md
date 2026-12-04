@@ -15,15 +15,28 @@ full-document gates in #57.
   10.1 pt. The rocx profile uses the default tab on the first row only.
   `bullets-tab-480` changes only the tab setting to 480 twips.
 - `deep` retains numId 60's nine actual levels and three concrete
-  overrides. Multiple overrides, implicit multilevel type, heading
-  associations, suffixes, label formatting and zero starts are not
-  covered by the guarded decimal/mixed controls.
+  overrides. [Separate controls](multilevel-overrides.md) qualify
+  the slots and zero start in isolation. Implicit multilevel type,
+  heading associations, non-tab suffixes, alignment and styled
+  labels remain outside that profile.
 - `replacement` retains numId 9049 and its exact style-owned
   parenthesized lower-Roman replacement with a concrete start of 6.
   Writer 25.8.7.3 paints `(vi)` at 10.1 pt and starts body text at
   46.1 pt. `replacement-ascii` replaces one uncovered emoji with
   `[note]`, leaving numbering, styles and `numPr` unchanged. Rocx
   admits this variant and preserves the original missing-glyph guard.
+
+## Writer observations for the deep projection
+
+Writer 25.8.7.3 printed `7)` at x=21.60–31.38 pt and the first body
+word at x=34.10 pt; its continuation began at x=46.10 pt. The next
+label and body word touched as `(4)Numbered` at x=10.10 pt. Levels
+2 and 4 put right-aligned label ink left of the margin
+(x=1.00–10.07 pt) and the body at x=46.10 pt; levels 3 and 5–8
+put labels at the margin and the body at x=46.10 pt. Writer printed
+`1.` at level 8 despite the authored zero start. These observations
+describe this projection and do not establish Word equivalence or
+override the engine's tested counter policy.
 
 For a disposable output directory `scratch`, generate and compare
 the projections with:

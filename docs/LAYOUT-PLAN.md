@@ -360,16 +360,15 @@ The sectioned list resolver can follow one reciprocal numbering-style
 alias from an explicit body `numId`. The alias supplies no levels;
 one plain numbering style selects a single owner with explicit levels
 in an inversely linked abstract. Body instances still own their own
-counters and a single concrete start override may select one valid
-decimal level. Missing styles, cycles and chained aliases stay
-guarded.
+counters. Missing styles, cycles and chained aliases stay guarded.
 
-For an unlinked, single-level list, a concrete instance can replace
-level 0 with another supported explicit label definition at the same
-indent and tab stop. The replacement level's start applies unless
-that instance supplies `startOverride`. The replacement applies only
-to that concrete instance. Multiple, nested or style-linked
-replacements remain guarded.
+Resolve concrete overrides by their declared level, independent of
+element order. Reject duplicate slots and preserve the counters of
+other concrete instances. Geometry-preserving replacements may use
+guarded numeric formats. Use the replacement start unless that slot
+also supplies `startOverride`. Zero starts require an unlinked
+multilevel decimal counter. Match start overrides and replacement
+levels against the typed numbering projection.
 
 For a contiguous multilevel definition, each numeric level may use
 decimal, Roman or Latin letters. Accept the current-level token or

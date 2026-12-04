@@ -1530,6 +1530,12 @@ and replaces the abstract's bold label. Use a caller-supplied
 compatible pinned oblique face for that label, not synthetic slant or
 silent fallback. Verify count, source hits, line geometry and exact
 neighbor previews before closing #49.
+The distinct override slots passed native and installed Python,
+116 native/Wasm cases, 62 demo tests, strict TypeScript and Clippy,
+and 263 Firefox SVG/raster pairs and 204 diagnostics over 102
+fixtures. The first browser run was interrupted by disk pressure;
+the successful retry kept Firefox Snap's profile under the home
+directory and the disposable build outputs in scratch where possible.
 
 ## Active interface milestone: local MCP server (#52)
 
