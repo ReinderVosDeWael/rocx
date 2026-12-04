@@ -1,6 +1,6 @@
-//! Direct, nonoverlapping bookmark pairs in ordinary body text.
+//! Direct, paragraph-local bookmark pairs in ordinary body text.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Check, Children, Node, attrs, content};
 use crate::{BookmarkName, Diagnostic, Result, Rule, editor::resource_fields::unsigned_decimal};
@@ -48,7 +48,8 @@ pub(super) fn collect(body: &Node) -> Result<Vec<ResolvedBodyBookmark>> {
         if !inlines().any(is_marker) {
             continue;
         }
-        let mut open = None;
+        let mut open = BTreeMap::new();
+        let first_range = ranges.len();
         for (index, node) in inlines().enumerate() {
             let error = |message| {
                 Diagnostic::new(Rule::UnsupportedProfile, message)
@@ -70,23 +71,22 @@ pub(super) fn collect(body: &Node) -> Result<Vec<ResolvedBodyBookmark>> {
                 .expect("guarded bookmark ID");
             if node.name == "w:bookmarkStart" {
                 let name = node.get("w:name").expect("guarded bookmark name");
-                if open.is_some() {
-                    return Err(error("overlapping or nested bookmarks are unsupported").into());
-                }
                 if ids.len() == 4096 {
                     return Err(error("too many bookmarks for this layout profile").into());
                 }
                 if !ids.insert(id) || !names.insert(name.to_ascii_lowercase()) {
                     return Err(error("duplicate bookmark ID or name in the main body").into());
                 }
-                open = Some((id, index, name));
+                open.insert(id, (index, name));
             } else {
-                let Some((start_id, start_inline, name)) = open.take() else {
-                    return Err(error("bookmark end requires a start in the same paragraph").into());
+                let Some((start_inline, name)) = open.remove(&id) else {
+                    return Err(error(if open.is_empty() {
+                        "bookmark end requires a start in the same paragraph"
+                    } else {
+                        "bookmark start and end IDs differ"
+                    })
+                    .into());
                 };
-                if id != start_id {
-                    return Err(error("bookmark start and end IDs differ").into());
-                }
                 ranges.push(ResolvedBodyBookmark {
                     body_index,
                     start_inline,
@@ -95,7 +95,7 @@ pub(super) fn collect(body: &Node) -> Result<Vec<ResolvedBodyBookmark>> {
                 });
             }
         }
-        if open.is_some() {
+        if !open.is_empty() {
             return Err(Diagnostic::new(
                 Rule::UnsupportedProfile,
                 "bookmark start requires an end in the same paragraph",
@@ -103,6 +103,7 @@ pub(super) fn collect(body: &Node) -> Result<Vec<ResolvedBodyBookmark>> {
             .at(format!("body block {body_index}"))
             .into());
         }
+        ranges[first_range..].sort_unstable_by_key(|range| range.start_inline);
     }
     Ok(ranges)
 }
@@ -194,13 +195,6 @@ mod tests {
                       <w:bookmarkEnd w:id='8'/></w:p>"
                 ),
                 "duplicate",
-            ),
-            (
-                format!(
-                    "<w:p>{START}<w:bookmarkStart w:id='8' w:name='Other'/>{TEXT}\
-                      <w:bookmarkEnd w:id='8'/>{END}</w:p>"
-                ),
-                "nested",
             ),
             (
                 format!("<w:p><w:bookmarkStart w:id='7' w:name='bad name'/>{TEXT}{END}</w:p>"),

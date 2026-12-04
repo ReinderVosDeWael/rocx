@@ -455,7 +455,7 @@ does not follow or fetch links. Each wrapped region retains the link's
 source scalar range. A linked paragraph is selectable but read-only in
 this profile; ordinary paragraphs use the existing edit previews.
 
-The sectioned profile exposes nonoverlapping bookmarks whose paired
+The sectioned profile exposes bookmarks whose paired
 markers are direct children of one ordinary body text paragraph. Read them with
 `geometry.bookmarks()` in Rust, `geometry.bookmarks_json()` in Python, or
 `geometry.bookmarks()` in JavaScript. Each record gives `name`, `paragraph`

@@ -34,6 +34,7 @@ and TIFF decode controls. The TIFF controls did not change admission.
 painting as a separate BMP derivative, followed by the direct crop
 controls in [#186](http://forgejo.home/reinder/rocx/pulls/186).
 [#187](http://forgejo.home/reinder/rocx/pulls/187) adds the crop painter.
+[#188](http://forgejo.home/reinder/rocx/pulls/188) adds axis-only mirrors.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. Requalify the new
@@ -102,8 +103,12 @@ For [bookmark ranges (#51)](http://forgejo.home/reinder/rocx/issues/51),
 the [point controls](../crates/rocx-layout/tests/fixtures/bookmark-links.md) in
 [#172](http://forgejo.home/reinder/rocx/pulls/172)
 qualify same-paragraph collapsed destinations without changing body geometry
-or navigation state. Keep overlapping and cross-paragraph bookmarks and
-comment stories guarded.
+or navigation state. The overlap slice pairs starts and ends by ID inside
+one paragraph and reports ranges in start-marker order. Native, installed
+Python, and 95 native/Wasm cases passed, including exact neighboring
+preview bytes. Firefox 161 matched 116 SVGs and decoded rasters and 96
+diagnostics across 48 fixtures. The marked and plain controls paint
+identically. Keep cross-paragraph bookmarks and comment stories guarded.
 
 For [stored field results (#52)](http://forgejo.home/reinder/rocx/issues/52),
 [#173](http://forgejo.home/reinder/rocx/pulls/173) makes simple `PAGE` and

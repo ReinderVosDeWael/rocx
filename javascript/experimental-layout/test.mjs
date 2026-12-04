@@ -1455,6 +1455,37 @@ for (const point of [false, true]) test(`${point ? "point" : "range"} bookmark l
   }
 });
 
+test("overlapping and nested bookmarks preserve source ordering and link targets", async () => {
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    for (const [i, name] of ["overlap", "nested"].entries()) {
+      const bytes = await readFile(new URL(
+        `../../crates/rocx-layout/tests/fixtures/physical-bookmarks-${name}.docx`, import.meta.url));
+      const doc = session.openSizedSectionPages(bytes);
+      const g = doc.geometry();
+      try {
+        const ref = fixture.overlapBookmarkLinks[i];
+        checkPhysical(g, ref.snapshot, i + 1);
+        assert.deepEqual(g.bookmarks(), ref.bookmarks);
+        assert.deepEqual(g.bookmarkLinks(), ref.links);
+        assert.deepEqual(g.bookmarkLinks().map(({ target }) => target), g.bookmarks());
+        for (const { paragraph, start, end } of g.bookmarks()) {
+          const a = { paragraph, offset: start }, b = { paragraph, offset: end };
+          assert.ok(g.selectionRects(a, b).length > 0);
+          assert.throws(() => doc.previewReplace(a, b, "!"), /read-only/);
+        }
+        const point = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...doc.previewInsert(point.page, point.x, point.top, "!")], ref.export);
+      } finally {
+        g.free();
+        doc.free();
+      }
+    }
+  } finally {
+    session.free();
+  }
+});
+
 test("a color-only revision changes paint without changing layout and byte parity", async () => {
   const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
   const opened = [];

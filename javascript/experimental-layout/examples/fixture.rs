@@ -261,6 +261,7 @@ fn main() {
     let bookmarks = bookmark_fixture(font.clone(), font_size);
     let bookmark_links = bookmark_links_fixture(font.clone(), font_size, false);
     let point_bookmark_links = bookmark_links_fixture(font.clone(), font_size, true);
+    let overlap_bookmark_links = overlap_bookmarks_fixture(font.clone(), font_size);
     let images = image_fixture(font.clone(), font_size);
     let line_spacing = line_spacing_fixture(font.clone(), font_size);
     let auto_line_spacing = auto_line_spacing_fixture(font.clone(), font_size);
@@ -594,6 +595,7 @@ fn main() {
             "bookmarks": bookmarks,
             "bookmarkLinks": bookmark_links,
             "pointBookmarkLinks": point_bookmark_links,
+            "overlapBookmarkLinks": overlap_bookmark_links,
             "images": images,
             "lineSpacing": line_spacing,
             "autoLineSpacing": auto_line_spacing,
@@ -1305,6 +1307,36 @@ fn bookmark_links_fixture(font: Vec<u8>, font_size: i32, point: bool) -> Value {
         "rejected": rejected,
         "export": export
     })
+}
+
+fn overlap_bookmarks_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let samples = [
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-bookmarks-overlap.docx"
+        )
+        .as_slice(),
+        include_bytes!("../../../crates/rocx-layout/tests/fixtures/physical-bookmarks-nested.docx")
+            .as_slice(),
+    ]
+    .map(|bytes| {
+        let source = session.open_sized_section_pages(bytes).unwrap();
+        let g = source.geometry();
+        let caret = g
+            .caret_box(
+                TextPoint {
+                    paragraph: 2,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap();
+        json!({
+            "snapshot": physical_result(g), "links": g.bookmark_links(), "bookmarks": g.bookmarks(),
+            "export": source.preview_insert(caret.page, caret.x, caret.top, "!").unwrap(),
+        })
+    });
+    json!(samples)
 }
 
 fn color_fixture(font: Vec<u8>, font_size: i32) -> Value {

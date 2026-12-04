@@ -170,6 +170,7 @@ def check(args, target):
         check_direct_bookmarks(session, target)
         check_bookmark_links(session, target)
         check_bookmark_links(session, target, point=True)
+        check_overlapping_bookmarks(target)
         check_inline_images(session, target)
         check_inline_ellipses(target)
         check_minimum_line_spacing(session, target)
@@ -307,6 +308,37 @@ def check_bookmark_links(session, target, *, point=False):
     assert exported == native_output(target, "next_page_sections", source, "--bookmark-link-edit")
     verify_preview(data, exported)
     assert session.open_sized_section_pages(exported).geometry.bookmark_links_json() == geometry.bookmark_links_json()
+
+
+def check_overlapping_bookmarks(target):
+    from docx import Document
+
+    session = LayoutSession(FONT.read_bytes(), 768)
+    for case, endpoints in (("overlap", [(1, 3), (2, 4)]), ("nested", [(1, 4), (2, 3)])):
+        path = TESTS / "fixtures" / f"physical-bookmarks-{case}.docx"
+        source = path.read_bytes()
+        opened = session.open_sized_section_pages(source)
+        g = opened.geometry
+        bookmarks = json.loads(g.bookmarks_json())
+        links = json.loads(g.bookmark_links_json())
+        assert bookmarks == json.loads(native_output(target, "next_page_sections", path, "--bookmarks"))
+        assert links == json.loads(native_output(target, "next_page_sections", path, "--bookmark-links"))
+        assert [link["target"] for link in links] == bookmarks
+        assert [(r["start"], r["end"]) for r in bookmarks] == endpoints
+        for r in bookmarks:
+            start, end = (r["paragraph"], r["start"]), (r["paragraph"], r["end"])
+            assert g.selection_rects(start, end)
+            assert "read-only" in expect_value_error(opened.preview_replace, start, end, "!")
+        caret = g.caret_box(2, 2, downstream=True)
+        preview = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert preview == native_output(target, "next_page_sections", path, "--bookmark-link-edit")
+        assert Document(BytesIO(preview)).paragraphs[2].text == "Af!ter"
+        with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(preview)) as b:
+            assert a.namelist() == b.namelist()
+            main = "word/document.xml"
+            assert [part for part in a.namelist() if a.read(part) != b.read(part)] == [main]
+            markup = rb"<w:(?:hyperlink\b.*?</w:hyperlink>|bookmark(?:Start|End)\b[^>]*/>)"
+            assert re.findall(markup, a.read(main)) == re.findall(markup, b.read(main))
 
 
 def check_page_numbering(target):

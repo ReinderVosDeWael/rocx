@@ -6,8 +6,8 @@ Bold table cells remain authoring examples; the pinned layout profile has
 separate fixed-grid fixtures in crates/rocx-layout/tests.
 The direct nine-level decimal layout controls are separate from the authored
 mixed-format and style-linked lists.
-The point bookmark layout fixtures are separate from the overlapping ranges
-authored here.
+Point and overlapping paragraph-local bookmarks have dedicated controls;
+the cross-paragraph bookmark layouts remain guarded.
 Standalone uncompressed BMP layout coverage does not include the transformed
 pictures authored here.
 The baseline TIFF layout fixture preserves media bytes separately from its paint.

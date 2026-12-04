@@ -122,7 +122,8 @@ impl PhysicalSnapshot {
 pub(crate) struct BookmarkProjection<'a> {
     checked: &'a [ResolvedBodyBookmark],
     projected: &'a mut Vec<BookmarkRange>,
-    start: Option<u32>,
+    pending: BTreeMap<usize, (usize, bool)>,
+    offsets: Vec<[Option<u32>; 2]>,
 }
 
 pub(crate) const BOOKMARK_MISMATCH: &str = "raw and typed bookmark projections differ";
@@ -135,43 +136,52 @@ impl<'a> BookmarkProjection<'a> {
         Self {
             checked,
             projected,
-            start: None,
+            pending: checked
+                .iter()
+                .enumerate()
+                .flat_map(|(index, range)| {
+                    [
+                        (range.start_inline, (index, true)),
+                        (range.end_inline, (index, false)),
+                    ]
+                })
+                .collect(),
+            offsets: vec![[None; 2]; checked.len()],
         }
     }
 
     pub(crate) fn expects_marker(&self, index: usize) -> bool {
-        self.checked
-            .first()
-            .is_some_and(|range| index == range.start_inline || index == range.end_inline)
+        self.pending.contains_key(&index)
     }
 
     pub(crate) fn marker(&mut self, index: usize, name: &str, offset: u32) -> Result<(), String> {
-        let (range, rest) = self.checked.split_first().ok_or(BOOKMARK_MISMATCH)?;
-        match (name, self.start) {
-            ("w:bookmarkStart", None) if index == range.start_inline => {
-                self.start = Some(offset);
-            }
-            ("w:bookmarkEnd", Some(start)) if index == range.end_inline => {
-                self.projected.push(BookmarkRange {
-                    name: range.name.clone(),
-                    paragraph: range.body_index,
-                    start,
-                    end: offset,
-                });
-                self.checked = rest;
-                self.start = None;
-            }
-            _ => return Err(BOOKMARK_MISMATCH.into()),
+        let &(range, start) = self.pending.get(&index).ok_or(BOOKMARK_MISMATCH)?;
+        let expected = if start {
+            "w:bookmarkStart"
+        } else {
+            "w:bookmarkEnd"
+        };
+        if name != expected || (!start && self.offsets[range][0].is_none()) {
+            return Err(BOOKMARK_MISMATCH.into());
         }
+        self.offsets[range][usize::from(!start)] = Some(offset);
+        self.pending.remove(&index);
         Ok(())
     }
 
     pub(crate) fn finish(self) -> Result<(), String> {
-        if self.checked.is_empty() {
-            Ok(())
-        } else {
-            Err(BOOKMARK_MISMATCH.into())
+        if !self.pending.is_empty() {
+            return Err(BOOKMARK_MISMATCH.into());
         }
+        for (range, [start, end]) in self.checked.iter().zip(self.offsets) {
+            self.projected.push(BookmarkRange {
+                name: range.name.clone(),
+                paragraph: range.body_index,
+                start: start.ok_or(BOOKMARK_MISMATCH)?,
+                end: end.ok_or(BOOKMARK_MISMATCH)?,
+            });
+        }
+        Ok(())
     }
 }
 

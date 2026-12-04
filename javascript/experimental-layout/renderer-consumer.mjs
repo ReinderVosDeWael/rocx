@@ -411,6 +411,7 @@ window.rendererQualification = (async () => {
   const originalLinkInk = [];
   const plainMarginInk = [];
   const literalPageInk = [];
+  const unmarkedBookmarkInk = [];
   try {
     for (const ref of reports) {
       const locked = ref.file.startsWith("physical-locked-weight-");
@@ -467,6 +468,11 @@ window.rendererQualification = (async () => {
             if (name === "metadata-page-stories") equal(svg, plainMarginInk[page], "stored story ink matches plain text");
             if (name === "page-cache-stories-plain") literalPageInk[page] = svg;
             if (name === "page-cache-stories-locked") equal(svg, literalPageInk[page], "locked page cache is not evaluated");
+            if (name === "bookmarks-plain") unmarkedBookmarkInk[page] = svg;
+            if (name === "bookmarks-overlap" || name === "bookmarks-nested") {
+              equal(svg, unmarkedBookmarkInk[page], "bookmark markup does not affect page ink");
+              equal(geometry.bookmarkLinks().map(({ target }) => target), geometry.bookmarks(), "distinct bookmark targets");
+            }
             painted++;
             const feature = await witness(name, geometry, page, metrics, svg);
             if (feature) {

@@ -29,6 +29,7 @@ SCENES = (
     "equal-columns-separator", "decimal-lists",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "inline-flip-horizontal", "inline-flip-vertical", "inline-flip-off",
+    "bookmarks-plain", "bookmarks-overlap", "bookmarks-nested",
     "multiple-footnotes", "multiple-footnotes-spill", "direct-hyperlink", "direct-hyperlink-alternate",
     "fixed-grid-table", "horizontal-table-span", "vertical-table-merge",
     "repeated-table-headers", "table-row-fragments", "renderer-table-layers",
