@@ -48,6 +48,10 @@ pub(super) fn default_tab_interval(doc: &ImportedDocument, body: &Node) -> Resul
     if !has_unset_tabs {
         return Ok(None);
     }
+    declared_default_tab_interval(doc)
+}
+
+pub(super) fn declared_default_tab_interval(doc: &ImportedDocument) -> Result<Option<i32>> {
     let Some((part, root)) = Part::Settings.load(&doc.package, &doc.main)? else {
         return Ok(None);
     };

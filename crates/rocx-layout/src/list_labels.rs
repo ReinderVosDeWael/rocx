@@ -139,12 +139,21 @@ impl LayoutSession {
                 let text = next_label(&mut lists, spec).map_err(context)?;
                 let left = crate::import::layout_measure(spec.left_twips, "list indent")
                     .map_err(context)?;
-                let origin = crate::import::layout_measure(
-                    spec.left_twips - spec.hanging_twips,
-                    "list label indent",
-                )
-                .map_err(context)?;
-                let hanging = left - origin;
+                let origin = if spec.first_row_gutter {
+                    0
+                } else {
+                    crate::import::layout_measure(
+                        spec.left_twips - spec.hanging_twips,
+                        "list label indent",
+                    )
+                    .map_err(context)?
+                };
+                let hanging = if spec.first_row_gutter {
+                    crate::import::layout_measure(spec.hanging_twips, "default bullet tab")
+                        .map_err(context)?
+                } else {
+                    left - origin
+                };
                 let (shaped, _) = self
                     .paragraph_geometry_sized(
                         std::slice::from_ref(&text),
@@ -166,6 +175,9 @@ impl LayoutSession {
                     ));
                 }
                 style.left = left;
+                if spec.first_row_gutter {
+                    style.first_line = hanging;
+                }
                 style.first_line_min_size = size.default;
                 Ok(Some(PreparedLabel {
                     text,
@@ -303,6 +315,7 @@ mod tests {
             cumulative: level > 0,
             legal: false,
             never_restart: false,
+            first_row_gutter: false,
             left_twips: 720,
             hanging_twips: 360,
         }

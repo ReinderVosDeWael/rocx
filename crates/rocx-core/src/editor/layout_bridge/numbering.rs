@@ -43,6 +43,8 @@ pub struct DirectListSpec {
     pub legal: bool,
     /// Keep the counter value when an ancestor advances.
     pub never_restart: bool,
+    /// Default bullet spacing affects only the first body row.
+    pub first_row_gutter: bool,
     pub left_twips: i32,
     pub hanging_twips: i32,
 }
@@ -99,15 +101,17 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
         .map(|a| (a.abstract_id, a))
         .collect();
     let styles = OnceCell::new();
+    let default_tab = OnceCell::new();
     let resolve = |num_id| {
         let instance = instances.get(&num_id).ok_or("missing numbering instance")?;
-        if !instance.style_ids.is_empty() {
-            return Err("direct lists cannot use a style-owned numbering instance".into());
-        }
         let selected = abstracts
             .get(&instance.abstract_id)
             .ok_or("missing abstract numbering definition")?;
+        if !instance.style_ids.is_empty() && selected.style_link.is_none() {
+            return Err("direct lists cannot use a style-owned numbering instance".into());
+        }
         let style = selected.num_style_link.as_deref();
+        let terminal_style = selected.style_link.as_deref();
         let concrete_override = raw.verify_instance(num_id, style.is_some())?;
         let start_override = concrete_override.and_then(|o| o.start.map(|start| (o.level, start)));
         match (start_override, instance.start_overrides.as_slice()) {
@@ -116,22 +120,30 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                 if usize::from(typed.level) == level && typed.start == start => {}
             _ => return Err("raw and typed numbering start overrides disagree".into()),
         }
-        let abstract_num = if let Some(style) = style {
-            if selected.style_link.is_some() || !selected.levels.is_empty() {
-                return Err("numbering style links require a separate alias without levels".into());
+        let linked = style.or(terminal_style);
+        let abstract_num = if let Some(linked_style) = linked {
+            if style.is_some() {
+                if terminal_style.is_some() || !selected.levels.is_empty() {
+                    return Err(
+                        "numbering style links require a separate alias without levels".into(),
+                    );
+                }
+                raw.verify_alias(instance.abstract_id, linked_style)?;
             }
-            raw.verify_alias(instance.abstract_id, style)?;
             let (_, styles) = styles
                 .get_or_init(|| doc.style_part())
                 .as_ref()
                 .map_err(|e| e.to_string())?
                 .as_ref()
                 .ok_or("missing relationship-selected styles part for numbering style links")?;
-            let owner_id = resolve_numbering_style(styles, style)?;
+            let owner_id = resolve_numbering_style(styles, linked_style)?;
+            if !instance.style_ids.is_empty() && owner_id != num_id {
+                return Err("a second numbering style cannot bind this concrete instance".into());
+            }
             let owner = instances
                 .get(&owner_id)
                 .ok_or("missing style-owned numbering instance")?;
-            if owner.style_ids.as_slice() != [style]
+            if owner.style_ids.as_slice() != [linked_style]
                 || !owner.level_overrides.is_empty()
                 || !owner.start_overrides.is_empty()
                 || raw.verify_instance(owner_id, false)?.is_some()
@@ -143,19 +155,20 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
             let concrete = abstracts
                 .get(&owner.abstract_id)
                 .ok_or("missing style-owned numbering definition")?;
-            if concrete.style_link.as_deref() != Some(style) || concrete.num_style_link.is_some() {
+            if concrete.style_link.as_deref() != Some(linked_style)
+                || concrete.num_style_link.is_some()
+                || (terminal_style.is_some() && concrete.abstract_id != selected.abstract_id)
+            {
                 return Err(
                     "numbering style links require a reciprocal terminal definition".into(),
                 );
             }
             concrete
-        } else if selected.style_link.is_some() {
-            return Err("numbering style links are unsupported".into());
         } else {
             selected
         };
         // A paragraph selects one validated level, not a partially checked list.
-        let raw_levels = raw.levels(abstract_num.abstract_id, style)?;
+        let raw_levels = raw.levels(abstract_num.abstract_id, linked)?;
         let multilevel = raw_levels.len() > 1;
         if abstract_num.levels.len() != raw_levels.len() {
             return Err("raw and typed numbering levels disagree".into());
@@ -167,7 +180,21 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                 .get(index)
                 .copied()
                 .ok_or("raw and typed numbering levels disagree")?;
-            specs[index] = Some(read_spec(num_id, level, raw_level, multilevel)?);
+            let mut spec = read_spec(num_id, level, raw_level, multilevel)?;
+            if terminal_style.is_some() && !spec.first_row_gutter {
+                return Err(
+                    "direct style-owned numbering requires the default literal bullet profile"
+                        .into(),
+                );
+            }
+            if spec.first_row_gutter {
+                spec.hanging_twips = default_tab
+                    .get_or_init(|| super::sectioned::declared_default_tab_interval(doc))
+                    .as_ref()
+                    .map_err(|e| e.to_string())?
+                    .unwrap_or(720);
+            }
+            specs[index] = Some(spec);
         }
         let replacement = concrete_override.and_then(|o| o.replacement.map(|node| (o.level, node)));
         match (replacement, instance.level_overrides.as_slice()) {
@@ -176,7 +203,7 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
                 if index != usize::from(typed.level) {
                     return Err("numbering replacement level differs from its override slot".into());
                 }
-                if index != 0 || multilevel || style.is_some() {
+                if index != 0 || multilevel || linked.is_some() {
                     return Err(
                         "numbering replacement requires an unlinked single-level list".into(),
                     );
@@ -206,10 +233,14 @@ pub fn direct_list_specs(doc: &ImportedDocument) -> Result<Vec<Option<DirectList
             let target = specs[level]
                 .as_mut()
                 .ok_or("start override selects a missing numbering level")?;
-            if target.format != ListLabelFormat::Decimal || (multilevel && style.is_none()) {
+            if !target.first_row_gutter
+                && (target.format != ListLabelFormat::Decimal || (multilevel && style.is_none()))
+            {
                 return Err("start override requires a single-level decimal list".into());
             }
-            target.start = start;
+            if !target.first_row_gutter {
+                target.start = start;
+            }
         }
         Ok(specs)
     };
@@ -260,8 +291,11 @@ fn resolve_numbering_style(styles: &Node, style: &str) -> Check<u32> {
     if candidates.next().is_some() || node.get("w:type") != Some("numbering") {
         return Err("numbering alias requires one numbering style".into());
     }
-    attrs(node, &["w:type", "w:styleId"])?;
+    attrs(node, &["w:type", "w:styleId", "w:customStyle"])?;
     content(node, Children::Elements)?;
+    if !matches!(node.get("w:customStyle"), None | Some("1" | "true")) {
+        return Err("unsupported w:customStyle on numbering alias style".into());
+    }
     let [name, props] = exact(node)?;
     leaf(name, "w:name", &["w:val"])?;
     shape(props, "w:pPr", &[], Children::Elements)?;
@@ -456,6 +490,33 @@ fn read_spec(
         .start
         .filter(|&v| v > 0)
         .ok_or("expected positive w:start")?;
+    if !multilevel
+        && level.level == 0
+        && level.format.as_deref() == Some("bullet")
+        && level.text.as_deref() == Some("•")
+        && level.suffix.is_none()
+        && level.alignment.is_none()
+        && level.paragraph_format.is_none()
+    {
+        attrs(raw, &["w:ilvl"])?;
+        content(raw, Children::Elements)?;
+        let [start_node, format, label] = exact(raw)?;
+        leaf(start_node, "w:start", &["w:val"])?;
+        leaf(format, "w:numFmt", &["w:val"])?;
+        leaf(label, "w:lvlText", &["w:val"])?;
+        return Ok(DirectListSpec {
+            format: ListLabelFormat::Bullet,
+            num_id,
+            level: 0,
+            start,
+            cumulative: false,
+            legal: false,
+            first_row_gutter: true,
+            never_restart: false,
+            left_twips: 0,
+            hanging_twips: 0,
+        });
+    }
     let format = match level.format.as_deref() {
         Some("decimal") => ListLabelFormat::Decimal,
         Some("upperRoman") => ListLabelFormat::UpperRoman,
@@ -592,6 +653,7 @@ fn read_spec(
         cumulative: level.level > 0 && format != ListLabelFormat::Bullet && !permitted_current,
         legal: level.is_legal.unwrap_or(false),
         never_restart: level.restart == Some(0),
+        first_row_gutter: false,
         left_twips,
         hanging_twips,
     })
@@ -620,7 +682,13 @@ fn verify_body_properties(
     {
         return Err("paragraph alignment conflicts with left-aligned numbering".into());
     }
+    if spec.first_row_gutter && props.child("w:tabs").is_some() {
+        return Err("paragraph tabs conflict with default bullet placement".into());
+    }
     if let Some(ind) = props.child("w:ind") {
+        if spec.first_row_gutter {
+            return Err("paragraph indents conflict with default bullet placement".into());
+        }
         let disagrees = |key, value| {
             ind.get(key)
                 .is_some_and(|raw| raw.parse::<i32>().ok() != Some(value))
@@ -659,6 +727,7 @@ mod tests {
         cumulative: false,
         legal: false,
         never_restart: false,
+        first_row_gutter: false,
         left_twips: 600,
         hanging_twips: 300,
     };
