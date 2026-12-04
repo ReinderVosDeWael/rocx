@@ -3,6 +3,8 @@
 mod bmp;
 mod ellipse;
 mod gif;
+#[cfg(test)]
+mod tiff;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
