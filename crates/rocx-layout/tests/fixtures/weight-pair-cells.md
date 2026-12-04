@@ -26,6 +26,11 @@ row properties and splits that row after its first visual band.
 The pinned faces have equal vertical metrics, and every cell
 must satisfy the existing uniform-band check. This does not admit
 explicit `cantSplit=false`, mixed sizes, or conditional row styles.
+The `next-page` fixture ends the table's section with a direct
+boundary and sets a different width for the following section.
+The table remains in its first section, and the neighboring edit
+uses the second section's source positions and width. The weighted
+opener still rejects margin stories and non-NextPage breaks.
 
 Writer 25.8.7.3, with the system DejaVu Sans Book/Bold pair, exported each input
 as a single 150 × 130 pt sheet. The first cell's usable width is 84.5 pt.

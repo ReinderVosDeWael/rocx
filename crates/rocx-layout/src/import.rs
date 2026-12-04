@@ -126,6 +126,33 @@ pub(crate) fn weight_pair_page(doc: &ImportedDocument, profile: &str) -> Result<
     page_spec(section, 0, false)
 }
 
+pub(crate) fn weighted_table_sections(doc: &ImportedDocument) -> Result<Vec<SectionPages>, String> {
+    let sections = doc.sections().map_err(|error| error.to_string())?;
+    if !doc.stories().map_err(|error| error.to_string())?.is_empty() {
+        return Err("unsupported margin stories in weighted table profile".into());
+    }
+    let mut end = 0;
+    let pages = sections
+        .iter()
+        .enumerate()
+        .map(|(index, section)| {
+            if section.body_start != end
+                || section.body_end <= end
+                || section.body_end > doc.body().len()
+            {
+                return Err(format!("section {index}: inconsistent weighted body range"));
+            }
+            section_start(section, index, false)?;
+            end = section.body_end;
+            Ok(SectionPages::next(end, page_spec(section, index, false)?))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    if pages.is_empty() || end != doc.body().len() {
+        return Err("weighted section ranges do not cover the body".into());
+    }
+    Ok(pages)
+}
+
 /// The bound DOCX profile adds direct `left`, `center`, and `right` alignment
 /// and direct `before`/`after` spacing in nonnegative twips. It also accepts
 /// nonnegative `left`/`right` indents and either `firstLine` or `hanging`.

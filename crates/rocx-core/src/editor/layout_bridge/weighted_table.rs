@@ -66,6 +66,10 @@ fn centered_body(paragraph: &Node) -> std::result::Result<bool, String> {
     attrs(props, &[])?;
     content(props, Children::Elements)?;
     let [alignment] = exact(props)?;
+    if alignment.name == "w:sectPr" {
+        super::section(alignment, Profile::WeightedTable)?;
+        return Ok(false);
+    }
     leaf(alignment, "w:jc", &["w:val"])?;
     if alignment.get("w:val") != Some("center") {
         return Err("weighted body paragraphs support only direct center alignment".into());

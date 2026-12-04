@@ -5,8 +5,8 @@ use rocx::editor::{BodyBlock, EditBatch, ImportedDocument, TextInsertion, TextRa
 use std::sync::Arc;
 
 use crate::{
-    Affinity, FlowStyle, LayoutSession, PageSpec, ParagraphSize, PhysicalSnapshot, SectionPages,
-    SizeSpan, TextPoint, VisualPosition, import::Projection,
+    Affinity, FlowStyle, LayoutSession, PageSpec, ParagraphSize, PhysicalSnapshot, SizeSpan,
+    TextPoint, VisualPosition, import::Projection,
 };
 
 mod working_text;
@@ -270,7 +270,7 @@ impl LayoutSession {
         let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
         let flow =
             layout_bridge::resolve_weighted_table_flow(&source).map_err(|e| e.to_string())?;
-        let page = crate::import::weight_pair_page(&source, "weighted table")?;
+        let sections = crate::import::weighted_table_sections(&source)?;
         let table = crate::import::project_weighted_table(flow.table, flow.cells)?;
         let count = flow.text.len();
         let styles: Vec<_> = flow
@@ -287,7 +287,7 @@ impl LayoutSession {
             .collect();
         let geometry = Arc::new(self.layout_sectioned_table_pages(
             &flow.text,
-            &[SectionPages::next(count, page)],
+            &sections,
             &styles,
             &vec![ParagraphSize::uniform(12 * 64); count],
             &[table],

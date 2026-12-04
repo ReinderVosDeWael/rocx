@@ -2403,16 +2403,17 @@ def check_weighted_table(target):
     session = LayoutSession.with_weight_pair(book, bold)
     plain = LayoutSession(book, 768)
     modes = ("regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins",
-             "kept-rows", "omitted-rows")
+             "kept-rows", "omitted-rows", "next-page")
     for name, ref in zip(modes, expected["cases"], strict=True):
         source = (TESTS / "fixtures" / f"physical-weight-cell-{name}.docx").read_bytes()
         opened = session.open_weight_pair_table_pages(source)
         g = opened.geometry
         assert [json.loads(g.page_table_rows_json(i)) for i in range(g.page_count)] == ref["tables"]
+        assert [g.page_metrics(i).spec.width for i in range(g.page_count)] == ref["pages"]
         reuse = ref["reuse"]
         assert g.reuse == (reuse["shaped_hits"], reuse["line_hits"], reuse["page_hits"])
         assert g.hit_test(*ref["cellProbe"]) is None
-        caret = g.caret_box(2, 2, downstream=True)
+        caret = g.caret_box(ref["neighborParagraph"], 2, downstream=True)
         assert {k: getattr(caret, k) for k in ref["neighbor"]} == ref["neighbor"]
         first = g.caret_box(0, 2, downstream=True)
         assert {k: getattr(first, k) for k in ref["first"]} == ref["first"]
@@ -2420,7 +2421,7 @@ def check_weighted_table(target):
         preview = opened.preview_insert(caret.page, caret.x, caret.top, "!")
         assert preview == bytes(ref["preview"])
         doc = Document(BytesIO(preview))
-        assert doc.paragraphs[1].text == "Af!ter"
+        assert doc.paragraphs[-1].text == "Af!ter"
         assert doc.tables[0].cell(0, 0).paragraphs[0].runs[1].bold == {
             "regular": None, "off": False,
         }.get(name, True)

@@ -1671,13 +1671,25 @@ row properties. The next control in
 weighted rows only when the existing uniform-band and inset checks
 pass. Native bridge, table and default-row tests, installed Python,
 125 native/Wasm cases, 62 demo tests, strict TypeScript and Clippy,
-and 327 Firefox SVG/raster pairs across 120 fixtures passed.
+and 327 Firefox SVG/raster pairs across 120 fixtures passed on
+[#238](http://forgejo.home/reinder/rocx/pulls/238).
 Explicit `cantSplit=false` stays guarded.
 With omitted rows admitted, the unchanged header variants now reach
 `body block 2: expected w:jc, found w:sectPr`. The next guard needs
 weighted layout across actual section boundaries and story references,
 not just a relaxed paragraph-property allowlist. Neither catalog is
 admitted by these local slices.
+In `/tmp/opencode/rocx-weighted-sections.w05LHiGC`, the independent
+NextPage fixture puts the weighted table in its first section and
+a neighboring edit in a second section of a different width.
+Native tests and schema validation passed; cross-host tests are
+running. The weighted opener still refuses margin stories and other
+section starts. Both unmodified catalog packages now reach
+`body block 2: duplicate w:footerReference in w:sectPr`: their
+default, first and even slots are distinct, but the weighted
+profile does not yet recognize variant relationships. Compose the
+existing story selector and Book face authority before relaxing this
+guard. Neither catalog is admitted.
 
 ## Active interface milestone: local MCP server (#52)
 

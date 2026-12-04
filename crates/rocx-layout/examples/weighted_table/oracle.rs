@@ -16,6 +16,7 @@ pub fn report() -> Value {
             .as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-kept-rows.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-omitted-rows.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-next-page.docx").as_slice(),
     ];
     let cases: Vec<_> = sources
         .into_iter()
@@ -25,7 +26,8 @@ pub fn report() -> Value {
             let tables: Vec<_> = (0..g.rows.len())
                 .map(|page| g.page_table_rows(page).unwrap())
                 .collect();
-            let neighbor = g.caret_box(TextPoint { paragraph: 2, offset: 2 }, Affinity::Downstream).unwrap();
+            let neighbor_paragraph = g.layout.paragraphs.len() - 1;
+            let neighbor = g.caret_box(TextPoint { paragraph: neighbor_paragraph, offset: 2 }, Affinity::Downstream).unwrap();
             let page = tables.iter().position(|rows| !rows.is_empty()).unwrap();
             let line = &tables[page][0].cells[0].rows[0];
             let cell_probe = (page, line.x, line.top);
@@ -34,6 +36,8 @@ pub fn report() -> Value {
                 "tables": tables,
                 "reuse": g.layout.reuse,
                 "neighbor": neighbor,
+                "neighborParagraph": neighbor_paragraph,
+                "pages": (0..g.rows.len()).map(|page| g.page_metrics(page).unwrap().spec.width).collect::<Vec<_>>(),
                 "first": g.caret_box(TextPoint { paragraph: 0, offset: 2 }, Affinity::Downstream).unwrap(),
                 "cellProbe": cell_probe,
                 "preview": opened.preview_insert(neighbor.page, neighbor.x, neighbor.top, "!").unwrap(),

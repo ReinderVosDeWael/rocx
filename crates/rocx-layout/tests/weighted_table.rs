@@ -11,6 +11,40 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn weighted_table_uses_its_own_next_page_section_width() {
+    let opened = session()
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-next-page.docx"
+        ))
+        .unwrap();
+    let g = opened.geometry();
+    assert_eq!(g.rows.len(), 2);
+    assert_eq!(g.page_metrics(0).unwrap().spec.width, 150 * 64);
+    assert_eq!(g.page_metrics(1).unwrap().spec.width, 165 * 64);
+    let rows = g.page_table_rows(0).unwrap();
+    assert!(!rows.is_empty());
+    assert!(
+        rows[0].cells[0]
+            .lines
+            .iter()
+            .flat_map(|line| &line.glyphs)
+            .any(|glyph| glyph.font_slot == 1)
+    );
+    assert!(g.page_table_rows(1).unwrap().is_empty());
+    let caret = g
+        .caret_box(
+            TextPoint {
+                paragraph: 3,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    assert_eq!(caret.page, 1);
+    assert_eq!(g.hit_test(caret.page, caret.x, caret.top), Some((3, 2)));
+}
+
+#[test]
 fn omitted_weighted_row_properties_split_at_validated_line_bands() {
     let mut engine = session();
     let omitted = engine
