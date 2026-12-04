@@ -71,7 +71,7 @@ SCENES = (
     "weight-cell-kept-rows", "weight-cell-omitted-rows",
     "weight-cell-next-page",
     "weight-cell-stories",
-    "weight-cell-spaced-kept",
+    "weight-cell-spaced-kept", "weight-cell-english", "weight-cell-theme",
     "format-revision-regular-tracked", "format-revision-bold-tracked",
     "default-tabs-300", "default-tabs-480",
 )

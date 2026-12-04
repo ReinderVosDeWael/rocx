@@ -11,6 +11,39 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn weighted_body_and_cells_use_inherited_english_and_the_verified_theme_family() {
+    let mut engine = session();
+    let literal = include_bytes!("fixtures/physical-weight-cell-english.docx");
+    let theme = include_bytes!("fixtures/physical-weight-cell-theme.docx");
+    engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-spaced-kept.docx"
+        ))
+        .unwrap();
+    let cold = engine.open_weight_pair_table_pages(literal).unwrap();
+    assert_eq!(cold.geometry().layout.reuse.shaped_hits, 0);
+    let themed = engine.open_weight_pair_table_pages(theme).unwrap();
+    assert!(themed.geometry().layout.reuse.shaped_hits > 0);
+    assert_eq!(cold.geometry().rows, themed.geometry().rows);
+    assert_eq!(
+        cold.geometry().page_table_rows(0),
+        themed.geometry().page_table_rows(0)
+    );
+    let wrong = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-theme-wrong-face.docx"
+        ))
+        .err()
+        .unwrap();
+    assert!(
+        wrong.contains(
+            "theme requests Cambria; weighted table requires the pinned DejaVu Sans pair"
+        ),
+        "{wrong}"
+    );
+}
+
+#[test]
 fn kept_weighted_cells_reserve_inherited_spacing_without_stretching_ink() {
     let mut engine = session();
     let a = engine

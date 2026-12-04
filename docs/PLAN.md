@@ -1739,6 +1739,23 @@ Both original header archives retained their recorded SHA-256 and now
 reject `styles: unsupported inherited run property w:szCs` in the
 weighted opener. This first diagnostic does not qualify their omitted
 rows, inherited English, Cambria theme, or rich margin stories.
+The next control in `/tmp/opencode/rocx-weighted-style-authority.ZqiFPW1W`
+reuses the pinned theme and inherited English checks for weighted body
+text and cell text. It keeps script forcing guarded, distinguishes
+English shaping-cache keys, and refuses any theme family other than
+the pinned pair. Split-row spacing and inherited story spacing are
+still separate layout gates.
+Native bridge, both weighted layout suites and schema validation passed.
+The same header archives now stop at `styles: theme requests Cambria;
+weighted table requires the pinned DejaVu Sans pair`. No request fell
+back to another font. Cross-host checks for the controls are running.
+`align_bands` can carry leading inside a fragment, but the current
+omitted-row guard deliberately disallows gaps that might cross a
+sheet. Before widening it, qualify a two-page weighted control with
+different cell line counts and measure first-fragment trailing space,
+continuation origin, and last-fragment after space independently.
+Do not infer that carrying `align_bands`' preceding gap to a new page
+matches the authored row.
 The next #50 slice isolates the actual header variants' first
 centered body paragraph while retaining the existing weighted
 table and face guards. The independent fixture changes only that

@@ -147,7 +147,7 @@ pub fn resolve_locked_weight_control_flow(
     let mut sizes = size_resolver(doc, styles, SIZE, profile)?;
     sizes.verify_default_character_style(styles)?;
     let theme = super::theme::MinorLatin::new(doc, &doc.main);
-    sizes.require_locked_document_face(LOCKED_CONTROL_FAMILY, &theme)?;
+    sizes.require_pinned_document_face(LOCKED_CONTROL_FAMILY, &theme, "locked control")?;
 
     let paragraphs = body.elements().filter(|node| node.name == "w:p");
     let mut text = Vec::new();
@@ -162,7 +162,7 @@ pub fn resolve_locked_weight_control_flow(
         let (effective, face, inherited_spacing) =
             sizes.guarded_inherited_paragraph(raw, &location)?;
         if face.minor_theme_latin {
-            face.require_locked_theme_face(LOCKED_CONTROL_FAMILY, &theme)
+            face.require_pinned_theme_face(LOCKED_CONTROL_FAMILY, &theme, "locked control")
                 .map_err(error)?;
         }
         if effective.default_size != SIZE

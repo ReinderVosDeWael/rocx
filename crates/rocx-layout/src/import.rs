@@ -1153,7 +1153,10 @@ pub(crate) fn project_weighted_table(
                     Ok(CellInput {
                         text: cell.text,
                         numbering: None,
-                        size: ParagraphSize::uniform(12 * 64),
+                        size: ParagraphSize {
+                            language: cell.language,
+                            ..ParagraphSize::uniform(12 * 64)
+                        },
                         face_spans,
                         style,
                         has_other_run_sizes: false,

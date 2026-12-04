@@ -19,6 +19,8 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-weight-cell-next-page.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-stories.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-spaced-kept.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-english.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-theme.docx").as_slice(),
     ];
     let cases: Vec<_> = sources
         .into_iter()
@@ -71,6 +73,13 @@ pub fn report() -> Value {
         ))
         .err()
         .unwrap();
+    let theme_error = session
+        .open_weight_pair_table_pages(include_bytes!(
+            "../../tests/fixtures/physical-weight-cell-theme-wrong-face.docx"
+        ))
+        .err()
+        .unwrap();
     json!({"cases": cases, "plainError": plain_error, "legacyError": legacy_error,
-        "storyFaceError": story_face_error, "splitSpacingError": split_spacing_error})
+        "storyFaceError": story_face_error, "splitSpacingError": split_spacing_error,
+        "themeError": theme_error})
 }

@@ -61,15 +61,16 @@ impl<'a> SizeResolver<'a> {
         Ok(())
     }
 
-    pub(super) fn require_locked_document_face(
+    pub(super) fn require_pinned_document_face(
         &self,
         family: &str,
         theme: &super::theme::MinorLatin<'_>,
+        profile: &str,
     ) -> Result<()> {
         let defaults = self.document_defaults.font;
         if defaults.minor_theme_latin {
             defaults
-                .require_locked_theme_face(family, theme)
+                .require_pinned_theme_face(family, theme, profile)
                 .map_err(|message| unsupported("styles", message))?;
             Ok(())
         } else {
@@ -324,10 +325,11 @@ pub(super) struct InheritedFont<'a> {
 }
 
 impl InheritedFont<'_> {
-    pub(super) fn require_locked_theme_face(
+    pub(super) fn require_pinned_theme_face(
         self,
         family: &str,
         theme: &super::theme::MinorLatin<'_>,
+        profile: &str,
     ) -> Check<()> {
         if self.latin.is_some() {
             return Err("unsupported mixed inherited theme and literal font declarations".into());
@@ -335,7 +337,7 @@ impl InheritedFont<'_> {
         let selected = theme.face()?;
         if selected != family {
             return Err(format!(
-                "theme requests {selected}; locked control requires the pinned {family} pair"
+                "theme requests {selected}; {profile} requires the pinned {family} pair"
             ));
         }
         Ok(())
@@ -392,10 +394,8 @@ impl<'a> Catalog<'a> {
         profile: Profile,
     ) -> Check<(Self, StyleDefaults<'a>, bool)> {
         let inherited_faces = match profile {
-            Profile::DirectFontFaces | Profile::FormatWeight | Profile::WeightedTable => {
-                InheritedFaces::LatinOnly
-            }
-            Profile::LockedWeightControl => InheritedFaces::LiteralAscii,
+            Profile::DirectFontFaces | Profile::FormatWeight => InheritedFaces::LatinOnly,
+            Profile::LockedWeightControl | Profile::WeightedTable => InheritedFaces::LiteralAscii,
             Profile::SectionedDirectFontFaces => InheritedFaces::WithInactiveSlots,
             _ => InheritedFaces::Disallowed,
         };

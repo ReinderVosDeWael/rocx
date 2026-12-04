@@ -276,7 +276,14 @@ impl LayoutSession {
         let stories =
             self.prepare_page_stories(&source, &sections, &margins, flow.even_page_stories, true)?;
         let table = crate::import::project_weighted_table(flow.table, flow.cells)?;
-        let count = flow.text.len();
+        let sizes: Vec<_> = flow
+            .languages
+            .into_iter()
+            .map(|language| ParagraphSize {
+                language,
+                ..ParagraphSize::uniform(12 * 64)
+            })
+            .collect();
         let styles = flow
             .centered
             .into_iter()
@@ -294,13 +301,8 @@ impl LayoutSession {
                 Ok(style)
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let mut geometry = self.layout_sectioned_table_pages(
-            &flow.text,
-            &sections,
-            &styles,
-            &vec![ParagraphSize::uniform(12 * 64); count],
-            &[table],
-        )?;
+        let mut geometry =
+            self.layout_sectioned_table_pages(&flow.text, &sections, &styles, &sizes, &[table])?;
         geometry.stories = stories;
         Ok(SectionedPages(BoundPages {
             source,

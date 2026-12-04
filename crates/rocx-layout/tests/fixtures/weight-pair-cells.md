@@ -33,6 +33,10 @@ uses the second section's source positions and width. Non-NextPage breaks
 are still rejected. The `stories` fixture adds first/even selection and
 inheritance with no margin-story body hit; `stories-wrong-face` requests
 an unpinned family and is rejected.
+`generate_weighted_style_authority.py` adds inactive complex size and
+inherited English to the kept-row spacing control, comparing a literal
+DejaVu face with the same face selected through a related theme. The
+otherwise identical Cambria-theme control rejects before geometry.
 `generate_weighted_spacing.py` adds 200 twips of inherited after space
 and a 276/240 automatic line advance. `spaced-kept` keeps the same glyphs
 and ink boxes but reserves more space in the explicitly kept rows.

@@ -15,8 +15,10 @@ STYLES = "word/styles.xml"
 THEME = "word/theme/theme1.xml"
 
 
-def generate(family):
-    with ZipFile(BytesIO(locked("move", spacing=True, complex_size=40, english=True))) as source:
+def generate(family, source_bytes=None):
+    if source_bytes is None:
+        source_bytes = locked("move", spacing=True, complex_size=40, english=True)
+    with ZipFile(BytesIO(source_bytes)) as source:
         parts = {name: source.read(name) for name in source.namelist()}
     styles = ET.fromstring(parts[STYLES])
     fonts = styles.find(f"{W}docDefaults/{W}rPrDefault/{W}rPr/{W}rFonts")

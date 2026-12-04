@@ -269,7 +269,8 @@ async function witness(name, geometry, page, metrics, svg) {
     return name;
   } else if (name.startsWith("weight-cell-")) {
     const [row] = geometry.pageTableRows(page);
-    if (name === "weight-cell-spaced-kept" && page > 0) {
+    const spaced = ["weight-cell-spaced-kept", "weight-cell-english", "weight-cell-theme"].includes(name);
+    if (spaced && page > 0) {
       equal(row, undefined, "spacing moves only the following body onto this sheet");
       return "plain-body";
     }
@@ -304,7 +305,7 @@ async function witness(name, geometry, page, metrics, svg) {
       check(count(dark, [pt(line.x), pt(line.top), pt(cell.x + cell.width), pt(line.bottom)]) > 0,
         "missing decoded cell row");
     }
-    if (name === "weight-cell-spaced-kept") {
+    if (spaced) {
       const last = cell.rows.at(-1);
       check(row.bottom - last.bottom >= 640, "missing weighted cell paragraph after space");
       equal(count(dark, [pt(last.x), pt(last.bottom) + 2, pt(cell.x + cell.width), pt(row.bottom)]),
@@ -903,7 +904,7 @@ window.rendererQualification = (async () => {
     "weight-cell-kept-rows", "weight-cell-omitted-rows",
     "weight-cell-next-page",
     "weight-cell-stories",
-    "weight-cell-spaced-kept",
+    "weight-cell-spaced-kept", "weight-cell-english", "weight-cell-theme",
     "default-tabs-300", "default-tabs-480",
     ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);
