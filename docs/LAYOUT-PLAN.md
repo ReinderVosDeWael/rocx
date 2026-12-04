@@ -370,6 +370,12 @@ also supplies `startOverride`. Zero starts require an unlinked
 multilevel decimal counter. Match start overrides and replacement
 levels against the typed numbering projection.
 
+When `w:multiLevelType` is absent, infer the depth from the contiguous
+levels starting at zero. If a level names a paragraph style through
+`w:pStyle`, require that the styles part contain one matching
+paragraph style. This association does not apply the style to the
+paragraph or replace its direct `numPr`.
+
 For a contiguous multilevel definition, each numeric level may use
 decimal, Roman or Latin letters. Accept the current-level token or
 a cumulative prefix of all ancestor and current tokens, each

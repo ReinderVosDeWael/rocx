@@ -1525,15 +1525,24 @@ bullet projection, and [#225](http://forgejo.home/reinder/rocx/pulls/225)
 carries the style-owned replacement. #225 passed native, installed
 Python byte parity, 115 native/Wasm checks, 62 demo checks, strict
 TypeScript and Clippy, and 254 Firefox SVG/raster pairs across 101
-fixtures. The [separator controls](../crates/rocx-layout/tests/fixtures/list-suffixes.md)
-isolate first-row tab, space and no separator next, without treating
-the separator as source text.
-The next [override-slot controls](../crates/rocx-layout/tests/fixtures/multilevel-overrides.md)
-isolate the catalog's concrete override shape from its label geometry.
+fixtures. [#226](http://forgejo.home/reinder/rocx/pulls/226) isolates
+the catalog's concrete override slots from its label geometry.
+[#227](http://forgejo.home/reinder/rocx/pulls/227) qualifies
+[first-row tab, space and no separator](../crates/rocx-layout/tests/fixtures/list-suffixes.md)
+without making the separator source text. It passed native and installed
+Python byte parity, 117 native/Wasm checks, 62 demo checks, strict
+TypeScript and Clippy, and 265 Firefox SVG/raster pairs across 104 fixtures.
+The [heading association controls](../crates/rocx-layout/tests/fixtures/numbering-heading.md)
+qualify implicit depth and existing paragraph-style associations without
+restyling direct paragraphs. They passed native and installed Python,
+118 native/Wasm checks, 62 demo checks, strict TypeScript and Clippy,
+and 274 Firefox SVG/raster pairs across 105 fixtures.
+The queue still starts at #222: Packed JavaScript run 1875 failed
+without an aggregate job log, and the unchanged pair was requeued
+([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1553)).
 Keep the authored numId 60 projection as the end-to-end target:
-qualify implicit multilevel metadata, bounded punctuation templates,
-tab/space/no suffix and alignment, and separate heading association
-from direct `numPr`. The effective root replacement uses italic
+qualify bounded punctuation templates and aligned tab, space and no
+separator at nested levels. The effective root replacement uses italic
 and replaces the abstract's bold label. Use a caller-supplied
 compatible pinned oblique face for that label, not synthetic slant or
 silent fallback. Verify count, source hits, line geometry and exact
