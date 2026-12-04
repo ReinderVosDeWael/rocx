@@ -3309,7 +3309,19 @@ def check_numbering_restart(session, target):
     with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
         assert before.namelist() == after.namelist()
         assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
-    for mode in ("custom", "missing-parent"):
+    path = folder / "physical-numbering-restart-custom.docx"
+    custom = session.open_sized_section_pages(path.read_bytes())
+    g = custom.geometry
+    expected = json.loads(native_output(target, "next_page_sections", path))
+    pages = [json.loads(g.page_list_labels_json(i)) for i in range(g.page_count)]
+    assert pages == [page["labels"] for page in expected]
+    custom_texts = {label["paragraph"]: label["text"] for page in pages for label in page}
+    assert {n for n in texts if texts[n] != custom_texts[n]} == {24}
+    assert custom_texts[24] == "3.1.1.1.1.1.1.1.3."
+    caret = g.caret_box(3, 5, downstream=True)
+    assert custom.preview_insert(caret.page, caret.x, caret.top, "!") == native_output(
+        target, "next_page_sections", path, "--list-edit")
+    for mode in ("invalid", "missing-parent"):
         check_sectioned_rejection(session, target, folder / f"physical-numbering-restart-{mode}.docx")
 
 

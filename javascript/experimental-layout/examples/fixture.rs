@@ -1469,9 +1469,10 @@ fn numbering_restart_fixture(font: Vec<u8>, font_size: i32) -> Value {
     }
     let mut session = LayoutSession::new(font, font_size).unwrap();
     let list = list_fixture(&mut session, specimen!("never"));
-    let rejected = [specimen!("custom"), specimen!("missing-parent")]
+    let custom = list_fixture(&mut session, specimen!("custom"));
+    let rejected = [specimen!("invalid"), specimen!("missing-parent")]
         .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
-    json!({"list": list, "rejected": rejected})
+    json!({"list": list, "custom": custom, "rejected": rejected})
 }
 
 fn mixed_list_fixture(font: Vec<u8>, font_size: i32) -> Value {

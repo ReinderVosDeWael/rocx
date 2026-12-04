@@ -38,6 +38,14 @@ pub enum ListLabelTemplate {
     CurrentParenthesized,
 }
 
+/// Counter reset policy, separate from the active ancestor path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListRestart {
+    Default,
+    Never,
+    AfterAncestor(u8),
+}
+
 /// The concrete sequence and geometry of a supported direct list item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DirectListSpec {
@@ -50,8 +58,7 @@ pub struct DirectListSpec {
     pub template: ListLabelTemplate,
     /// Render every numeric placeholder in decimal, regardless of its level format.
     pub legal: bool,
-    /// Keep the counter value when an ancestor advances.
-    pub never_restart: bool,
+    pub restart: ListRestart,
     /// Default label spacing affects only the first body row.
     pub first_row_gutter: bool,
     /// Non-source separator before the first body glyph.
@@ -618,7 +625,7 @@ fn read_spec(
             first_row_gutter: true,
             suffix: level.suffix.unwrap_or(NumberingSuffix::Tab),
             alignment,
-            never_restart: false,
+            restart: ListRestart::Default,
             left_twips: 0,
             hanging_twips: 0,
         });
@@ -694,6 +701,7 @@ fn read_spec(
     attrs(raw, &["w:ilvl"])?;
     content(raw, Children::Elements)?;
     unique_properties(raw)?;
+    let mut restart = ListRestart::Default;
     for child in raw.elements() {
         match child.name.as_str() {
             // The typed reader already checks these required scalar leaves.
@@ -717,9 +725,18 @@ fn read_spec(
             }
             "w:lvlRestart" => {
                 leaf(child, "w:lvlRestart", &["w:val"])?;
-                if level.level == 0 || level.restart != Some(0) {
-                    return Err("unsupported w:lvlRestart: expected zero at a nested level".into());
-                }
+                let raw = child.get("w:val").and_then(unsigned_decimal);
+                restart =
+                    match (raw, level.restart) {
+                        (Some(0), Some(0)) => ListRestart::Never,
+                        (Some(n), Some(typed)) if n == typed && n <= u32::from(level.level) => {
+                            ListRestart::AfterAncestor((n - 1) as u8)
+                        }
+                        _ => return Err(
+                            "unsupported w:lvlRestart: expected zero or a one-based ancestor level"
+                                .into(),
+                        ),
+                    };
             }
             "w:rPr" => {
                 attrs(child, &[])?;
@@ -786,7 +803,7 @@ fn read_spec(
         start,
         template: pattern,
         legal: level.is_legal.unwrap_or(false),
-        never_restart: level.restart == Some(0),
+        restart,
         first_row_gutter: false,
         suffix: NumberingSuffix::Tab,
         alignment: NumberingAlignment::Left,
@@ -862,7 +879,7 @@ mod tests {
         start: 3,
         template: ListLabelTemplate::CurrentDot,
         legal: false,
-        never_restart: false,
+        restart: ListRestart::Default,
         first_row_gutter: false,
         suffix: NumberingSuffix::Tab,
         alignment: NumberingAlignment::Left,
@@ -1122,7 +1139,7 @@ mod tests {
             ("w:pos='960'", "w:pos='961'", "at w:left"),
             (
                 "</w:lvl>",
-                "<w:lvlRestart w:val='1'/></w:lvl>",
+                "<w:lvlRestart w:val='2'/></w:lvl>",
                 "w:lvlRestart",
             ),
         ] {
@@ -1200,7 +1217,7 @@ mod tests {
             ),
             (
                 "</w:lvl>",
-                "<w:lvlRestart w:val='0'/></w:lvl>",
+                "<w:lvlRestart w:val='1'/></w:lvl>",
                 "w:lvlRestart",
             ),
         ] {

@@ -55,7 +55,9 @@ pub use locked_weight_control::{
     resolve_format_weight_flow, resolve_locked_weight_control_flow,
 };
 pub use math_fractions::ResolvedBodyFraction;
-pub use numbering::{DirectListSpec, ListLabelFormat, ListLabelTemplate, direct_list_specs};
+pub use numbering::{
+    DirectListSpec, ListLabelFormat, ListLabelTemplate, ListRestart, direct_list_specs,
+};
 pub use spacing::{ResolvedLineSpacing, ResolvedParagraphSpacing};
 pub use stored_fields::{ResolvedStoredInline, StoredColor, StoredInlineKind, StoredRunKind};
 pub use stories::{

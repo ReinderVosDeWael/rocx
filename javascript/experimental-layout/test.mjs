@@ -3019,7 +3019,28 @@ test("explicit never-restart preserves nested counters without source offsets", 
     assert.equal(texts.get(24), "3.1.1.1.1.1.1.1.6.");
     const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
     assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
-    for (const [i, mode] of ["custom", "missing-parent"].entries()) {
+    const custom = session.openSizedSectionPages(await input("custom"));
+    const customGeo = custom.geometry();
+    try {
+      const expected = fixture.numberingRestart.custom;
+      checkPhysical(customGeo, expected.snapshot, 2);
+      const changed = [];
+      for (const [page, wanted] of expected.labels.entries()) {
+        const actual = customGeo.pageListLabels(page);
+        assert.deepEqual(actual.map(({ paragraph, text }) => [paragraph, text]),
+          wanted.map(({ paragraph, text }) => [paragraph, text]));
+        for (const { paragraph, text } of actual) {
+          if (texts.get(paragraph) !== text) changed.push([paragraph, text]);
+        }
+      }
+      assert.deepEqual(changed, [[24, "3.1.1.1.1.1.1.1.3."]]);
+      const edit = customGeo.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+      assert.deepEqual([...custom.previewInsert(edit.page, edit.x, edit.top, "!")], expected.export);
+    } finally {
+      customGeo.free();
+      custom.free();
+    }
+    for (const [i, mode] of ["invalid", "missing-parent"].entries()) {
       const bytes = await input(mode);
       assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.numberingRestart.rejected[i] });
     }

@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 
 use rocx::editor::{
     ImportedDocument,
-    layout_bridge::{DirectListSpec, ListLabelFormat, ListLabelTemplate, direct_list_specs},
+    layout_bridge::{
+        DirectListSpec, ListLabelFormat, ListLabelTemplate, ListRestart, direct_list_specs,
+    },
 };
 use rocx::{NumberingAlignment, NumberingSuffix};
 use serde::Serialize;
@@ -32,7 +34,7 @@ pub(crate) struct PreparedLabel {
 struct Counter {
     value: u32,
     format: ListLabelFormat,
-    never_restart: bool,
+    restart: ListRestart,
 }
 
 const LEVELS: usize = 9;
@@ -87,7 +89,7 @@ fn next_label(
     let counter = Counter {
         value,
         format: spec.format,
-        never_restart: spec.never_restart,
+        restart: spec.restart,
     };
     let current = render(counter)?;
     match spec.template {
@@ -107,7 +109,11 @@ fn next_label(
     list.counters[level] = Some(counter);
     list.active_depth = level + 1;
     for descendant in &mut list.counters[level + 1..] {
-        if descendant.is_some_and(|counter| !counter.never_restart) {
+        if descendant.is_some_and(|counter| match counter.restart {
+            ListRestart::Default => true,
+            ListRestart::Never => false,
+            ListRestart::AfterAncestor(trigger) => usize::from(trigger) == level,
+        }) {
             *descendant = None;
         }
     }
@@ -393,7 +399,7 @@ mod tests {
                 ListLabelTemplate::CurrentDot
             },
             legal: false,
-            never_restart: false,
+            restart: ListRestart::Default,
             first_row_gutter: false,
             suffix: NumberingSuffix::Tab,
             alignment: NumberingAlignment::Left,

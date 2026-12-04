@@ -1537,9 +1537,11 @@ qualify implicit depth and existing paragraph-style associations without
 restyling direct paragraphs. They passed native and installed Python,
 118 native/Wasm checks, 62 demo checks, strict TypeScript and Clippy,
 and 274 Firefox SVG/raster pairs across 105 fixtures.
-The queue still starts at #222: Packed JavaScript run 1875 failed
-without an aggregate job log, and the unchanged pair was requeued
-([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1553)).
+#222–#225 reached `main` at `396c86e9` after all four hosted gates
+on each exact pair. Their worktrees and topic branches are retired.
+#226 is next: Packed JavaScript run 1899 failed in Debian repository
+signature verification. The unchanged pair was requeued with all
+gates intact ([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1589)).
 Keep the authored numId 60 projection as the end-to-end target:
 qualify bounded punctuation templates and aligned tab, space and no
 separator at nested levels. The effective root replacement uses italic
@@ -1561,12 +1563,27 @@ regressions and independent OOXML validation. Installed Python byte
 parity, 119 native/Wasm checks, 62 demo tests, strict TypeScript and
 Clippy, and 275 Firefox SVG/raster pairs across 106 fixtures passed.
 The [punctuation controls](../crates/rocx-layout/tests/fixtures/numbering-punctuation.md)
+in [#230](http://forgejo.home/reinder/rocx/pulls/230)
 isolate the exact deep list's `n)` and `(n)` forms and preserve the
 stored numeric formats for descendant templates. Native, schema and
 installed Python checks, 120 native/Wasm checks, 62 demo tests, strict
 TypeScript and Clippy, and 284 Firefox SVG/raster pairs across 107
 fixtures passed. Also qualify numbering outside ordinary body
 paragraphs before closing #49.
+The [restart trigger controls](../crates/rocx-layout/tests/fixtures/numbering-restart.md)
+use the existing nine-level variants to distinguish explicit ancestor
+triggers from never restarting and from default branch resets.
+Native, installed Python, 120 native/Wasm checks, 62 demo tests,
+strict TypeScript and Clippy, and 293 Firefox SVG/raster pairs
+across 108 fixtures passed.
+The proposed oblique witness is the genuine DejaVu Sans Oblique face,
+subset with the regular/bold HarfBuzz ranges. The transient sample at
+`/tmp/opencode/rocx-oblique-witness.cRNJv2IK` hashes to
+`ff1046f09ad200d2713f8b8e9309efaff8c3f08e4b5cba31fff012dc9a16945e`.
+The sample and Book face have the same UPEM, `hhea` and `OS/2`
+vertical metrics. No layout session admits it yet. Qualify the
+outline selection and remove the transient directory after fixture
+integration.
 
 ## Active interface milestone: local MCP server (#52)
 

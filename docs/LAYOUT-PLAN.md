@@ -385,10 +385,11 @@ decimal without changing counters or formats at other levels.
 Unqualified templates, other suffixes and multilevel bullets stay
 guarded.
 
-An explicit nested `lvlRestart=0` preserves that level's concrete
-counter when a parent advances without retaining its old branch's
-ancestor context. A skipped ancestor still rejects. Positive
-custom restart levels are not part of this profile.
+An explicit `lvlRestart=0` preserves that level's concrete counter
+when an ancestor advances. A positive `lvlRestart` resets it only
+when the named one-based ancestor occurs in the same instance.
+Neither retains its old branch's ancestor context: a skipped
+ancestor still rejects. Guard same-level and forward triggers.
 
 An unformatted single literal bullet with no level indent can use
 the relationship-selected default tab on its first body row; its
