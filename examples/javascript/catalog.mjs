@@ -23,6 +23,7 @@ import { hyperlink } from "./catalog/stories.mjs";
 // Formatted inline and page-relative DrawingML text boxes have separate controls.
 // The catalog's linked heading styles go beyond the guarded numbering layout controls.
 // Single-level concrete numbering replacements also have a standalone layout control.
+// The catalog bullet owner, shared instance and alias have a derived layout projection.
 // Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 // Square right-angle rotation controls do not qualify the combined catalog image.
 // The guarded inline BMP fixture does not qualify the catalog's picture transformations.

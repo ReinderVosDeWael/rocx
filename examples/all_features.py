@@ -19,6 +19,7 @@ Guarded labeled rectangle and ellipse layout is tested separately.
 Formatted inline and page-relative DrawingML text boxes have separate controls.
 The catalog's linked heading styles go beyond the guarded numbering layout controls.
 Single-level concrete numbering replacements also have a standalone layout control.
+The catalog bullet owner, shared instance and alias have a derived layout projection.
 Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 Square right-angle rotations have separate layout controls; the combined catalog image is not qualified for layout.
 Standalone uncompressed BMP layout coverage does not include the transformed

@@ -186,6 +186,9 @@ geometry, not the catalog's broader heading and label combinations.
 The [explicit restart controls](../crates/rocx-layout/tests/fixtures/numbering-restart.md)
 verify that a nested level can keep its own counter across branches
 without keeping skipped ancestors active.
+The [catalog bullet projection](../crates/rocx-layout/tests/fixtures/catalog-numbering.md)
+retains the catalog numbering record and tests the actual owner,
+shared instance and style alias with both default-tab settings.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

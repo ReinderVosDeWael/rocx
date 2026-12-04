@@ -1512,6 +1512,12 @@ retain the exact numbering part and selected direct references.
 The bullet owner, shared instance and style alias can use the
 first-row-only default tab. The exact nine-level combination and
 style-owned replacement still reject, so #49 remains open.
+The catalog bullet projection passed native and installed Python
+byte parity, 115 native/Wasm cases, strict TypeScript and Clippy,
+62 demo tests, and 253 Firefox SVG/raster pairs and 200 diagnostics
+across 100 fixtures. After a disk-full interruption, the Wasm and
+installed-consumer steps were resumed without rerunning native tests
+or Clippy.
 
 ## Active interface milestone: local MCP server (#52)
 
