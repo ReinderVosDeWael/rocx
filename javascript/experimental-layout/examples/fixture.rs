@@ -7,6 +7,8 @@ use rocx_layout::{
 };
 use serde_json::{Value, json};
 
+#[path = "../../../crates/rocx-layout/examples/format_revision/oracle.rs"]
+mod format_revision;
 #[path = "../../../crates/rocx-layout/examples/locked_weight_control/oracle.rs"]
 mod locked_weight_control;
 #[path = "../../../crates/rocx-layout/examples/weighted_table/oracle.rs"]
@@ -563,6 +565,7 @@ fn main() {
             "finalText": final_text,
             "controls": controls,
             "lockedWeight": locked_weight_control::report(),
+            "formatRevision": format_revision::report(),
             "weightedTable": weighted_table::report(),
             "dropdowns": dropdowns,
             "multilineControls": multiline_controls,

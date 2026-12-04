@@ -607,11 +607,25 @@ impl LayoutSession {
         flow: &rocx::editor::layout_bridge::ResolvedLockedWeightFlow,
         spec: PageSpec,
     ) -> Result<PhysicalSnapshot, String> {
+        self.layout_weighted_body(
+            &flow.text,
+            flow.control_paragraph,
+            flow.bold_range.as_ref(),
+            spec,
+        )
+    }
+
+    pub(super) fn layout_weighted_body(
+        &mut self,
+        text: &[String],
+        paragraph: usize,
+        bold_range: Option<&std::ops::Range<u32>>,
+        spec: PageSpec,
+    ) -> Result<PhysicalSnapshot, String> {
         let mut spans = Vec::new();
-        let mut plans = vec![crate::FacePlan::default(); flow.text.len()];
-        if let Some(range) = &flow.bold_range {
-            let end = u32::try_from(flow.text[flow.control_paragraph].len())
-                .map_err(|_| "too many scalars")?;
+        let mut plans = vec![crate::FacePlan::default(); text.len()];
+        if let Some(range) = bold_range {
+            let end = u32::try_from(text[paragraph].len()).map_err(|_| "too many scalars")?;
             spans.extend([
                 crate::FaceSpan {
                     end: range.start,
@@ -623,11 +637,11 @@ impl LayoutSession {
                 },
                 crate::FaceSpan { end, slot: 0 },
             ]);
-            plans[flow.control_paragraph].spans = &spans;
+            plans[paragraph].spans = &spans;
         }
         self.layout_page_plan(
-            &flow.text,
-            &[crate::SectionPages::next(flow.text.len(), spec)],
+            text,
+            &[crate::SectionPages::next(text.len(), spec)],
             Styles::Uniform(FlowStyle::default()),
             None,
             false,

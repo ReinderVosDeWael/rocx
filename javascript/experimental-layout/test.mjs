@@ -123,6 +123,49 @@ test("pinned locked control matches native geometry, switches and preview bytes"
   }
 });
 
+test("direct format revisions match native current weight, hits and edit protection", async () => {
+  const read = path => readFile(new URL(`../../crates/rocx-layout/tests/${path}`, import.meta.url));
+  const book = await read("fonts/DejaVuSans-subset.ttf");
+  const bold = await read("fonts/DejaVuSans-Bold-subset.ttf");
+  const session = wasm.ExperimentalLayoutSession.withWeightPair(book, bold);
+  const plain = new wasm.ExperimentalLayoutSession(book, 768);
+  const p = offset => ({ paragraph: 1, offset });
+  try {
+    for (const [i, weight] of ["regular", "bold"].entries()) {
+      const docx = await read(`fixtures/physical-format-revision-${weight}-tracked.docx`);
+      const ref = fixture.formatRevision.cases[i];
+      assert.throws(() => plain.openWeightPairFormatRevisionPages(docx),
+        { message: fixture.formatRevision.plainError });
+      const opened = session.openWeightPairFormatRevisionPages(docx);
+      const g = opened.geometry();
+      try {
+        assert.equal(g.pageCount, ref.rows.length);
+        for (const [page, rows] of ref.rows.entries()) {
+          const packed = g.page(page);
+          assert.deepEqual([...packed.rows], rows.flatMap(([r]) =>
+            [r.paragraph, r.line, r.x, r.top, r.baseline, r.bottom]));
+          assert.deepEqual(unpack(packed), rows.map(([r, geometry]) =>
+            ({ paragraph: r.paragraph, line: r.line, geometry })));
+        }
+        const caret = g.caretBox(p(6), "downstream");
+        assert.deepEqual(caret, ref.caret);
+        const hit = g.hitTest(caret.page, caret.x, caret.top);
+        assert.deepEqual([hit.paragraph, hit.offset], ref.hit);
+        assert.deepEqual(g.selectionRects(p(4), p(15)), ref.selection);
+        assert.throws(() => opened.previewReplace(p(4), p(15), "!"), { message: ref.readOnly });
+        const neighbor = g.caretBox({ paragraph: 2, offset: 2 }, "downstream");
+        assert.deepEqual([...opened.previewInsert(neighbor.page, neighbor.x, neighbor.top, "!")], ref.preview);
+      } finally {
+        g.free();
+        opened.free();
+      }
+    }
+  } finally {
+    session.free();
+    plain.free();
+  }
+});
+
 test("pinned weighted table matches native cell geometry, body hits and preview bytes", async () => {
   const read = path => readFile(new URL(`../../crates/rocx-layout/tests/${path}`, import.meta.url));
   const book = await read("fonts/DejaVuSans-subset.ttf");

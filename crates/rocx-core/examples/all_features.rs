@@ -5,6 +5,7 @@
 //! Point bookmark layout coverage uses separate bookmark-link fixtures, not the overlapping catalog ranges.
 //! The standalone uncompressed BMP layout fixture does not qualify the catalog's picture transforms.
 //! The solid textless ellipse layout fixture does not qualify the outlined shape gallery.
+//! Direct bold format-revision layout uses separate tracked/current-weight controls.
 //! Includes labeled DrawingML shape text styling and its omission boundaries.
 //! The shape gallery also requests italic text and a Latin typeface explicitly.
 //! Standalone inline and floating text boxes use a direct DrawingML text shape.

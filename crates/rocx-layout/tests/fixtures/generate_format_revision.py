@@ -17,6 +17,15 @@ MAIN = "word/document.xml"
 
 def generate(current, previous=None):
     doc = base_document("Guarded direct bold format revision (#54)")
+    defaults, run_default, props, fonts = (
+        OxmlElement(f"w:{tag}") for tag in ("docDefaults", "rPrDefault", "rPr", "rFonts")
+    )
+    fonts.set(qn("w:ascii"), "DejaVu Sans")
+    fonts.set(qn("w:hAnsi"), "DejaVu Sans")
+    props.append(fonts)
+    run_default.append(props)
+    defaults.append(run_default)
+    doc.styles.element.insert(0, defaults)
     doc.add_paragraph("Before")
     paragraph = doc.add_paragraph("See ")
     run = paragraph.add_run("Alpha Delta")

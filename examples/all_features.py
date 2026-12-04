@@ -11,6 +11,7 @@ authored here.
 Standalone uncompressed BMP layout coverage does not include the transformed
 pictures authored here.
 The solid textless ellipse layout fixture likewise excludes outlined shapes.
+Direct bold format-revision layout uses separate tracked/current-weight controls.
 The catalog includes the native counterpart of the named JavaScript report,
 also used for legacy API parity.
 """

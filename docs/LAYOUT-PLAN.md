@@ -585,6 +585,14 @@ plain direct insertions and omit direct deletions in the final-text
 view. Scalar coordinates count only displayed text. Mark paragraphs
 with revisions read-only and leave all revision markup in the package.
 
+For [#54](http://forgejo.home/reinder/rocx/issues/54), the separate pinned
+weight-pair profile checks one direct `w:b` run with an optional trailing
+`w:rPrChange` recording the opposite direct weight. It shapes with the
+current weight only. Keep the one-section, 12 pt, printable ASCII and
+regular flank restrictions. Final-view source text supports hit and selection
+queries, but preview edits in the tracked paragraph fail. Keep other run
+and paragraph revisions guarded.
+
 For [#145](https://github.com/ReinderVosDeWael/rocx/issues/145), start
 with unbound direct inline plain-text controls. Render stored text and
 refuse preview edits in their paragraphs. Do not resolve custom XML

@@ -272,6 +272,11 @@ and Python use `open_sized_section_pages`.
 A single-level decimal instance can start at its positive level-0
 override without changing labels from other instances or body placement.
 
+With a pinned Book/Bold session, `openWeightPairFormatRevisionPages(bytes)`
+uses the current direct weight of one run, ignoring its stored prior
+weight. The tracked paragraph is selectable but read-only. Rust and
+Python use `open_weight_pair_format_revision_pages`.
+
 `geometry.pageEllipses(index)` returns the page-local bounds and RGB fill
 of guarded standalone inline ellipses, or `[]` when the sheet has none.
 These are separate from embedded media and body text positions. Rust

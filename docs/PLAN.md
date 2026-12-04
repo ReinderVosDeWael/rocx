@@ -17,10 +17,11 @@ ending at `d14830f`. This adds guarded weighted cells, natural-wrap grid
 controls, nine-level decimal lists, and point bookmarks.
 [#173](http://forgejo.home/reinder/rocx/pulls/173) and
 [#174](http://forgejo.home/reinder/rocx/pulls/174) then landed at `e0b80c26`
-and `ff6adeac` after all four exact-pair gates passed. The remaining stack
-starts with [#175](http://forgejo.home/reinder/rocx/pulls/175), followed by
-[#176](http://forgejo.home/reinder/rocx/pulls/176) and
-[#177](http://forgejo.home/reinder/rocx/pulls/177).
+and `ff6adeac`, followed by [#175](http://forgejo.home/reinder/rocx/pulls/175)
+at `2c449274` and [#176](http://forgejo.home/reinder/rocx/pulls/176) at
+`b1940146`, after all four exact-pair gates passed. The remaining stack
+starts with [#177](http://forgejo.home/reinder/rocx/pulls/177), followed by
+[#178](http://forgejo.home/reinder/rocx/pulls/178).
 Require fresh hosted checks for each exact base/head
 pair before merging. Desktop Word and physical-display IME qualification
 are separate from these gates.
@@ -652,8 +653,13 @@ and multiline-control witnesses.
 Rich/block and row/cell controls and further revision types remain open.
 The [direct-bold revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 pair each tracked run with its untracked current-weight counterpart.
-Keep format revisions guarded until pinned regular/bold final-view paint,
-source selection, and neighboring preview preservation are qualified.
+The pinned regular/bold opener handles one explicitly weighted run,
+optionally carrying one prior weight. Rust, installed Python, and Wasm
+verify current-weight shaping, source selection and exact neighboring
+preview bytes. Firefox 161 matched 81 SVGs and decoded rasters and 70
+diagnostics across 35 fixtures, including the two tracked-weight controls.
+Require exact-pair hosted checks before merging. Keep other properties
+and revision forms guarded.
 The [formatted-cache witness](FORMATTED-CONTROL-CACHE-RECORD.md) on
 `3d412d9` keeps the actual template's direct bold stored run rejected.
 The locked regular/bold pair isolates the guard, and a neighboring core

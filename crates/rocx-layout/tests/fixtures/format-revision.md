@@ -10,13 +10,14 @@ weight. The current regular weight is explicit `w:b w:val="0"`.
 | `regular-tracked` / `regular-control` | Regular | Bold |
 | `bold-tracked` / `bold-control` | Bold | Regular |
 
-The single-face sized sectioned opener rejects all four at `w:b`,
-including explicit `w:b w:val="0"`. It does not reach `w:rPrChange`.
-When a pinned regular/bold final-view profile admits these fixtures, compare each
-tracked file against its matching current-weight control for row geometry
-and paint. Keep the tracked paragraph selectable but not editable, and
-verify that an edit to `After` preserves the revision. These fixtures do
-not establish Word placement or an original/review display policy.
+Use `open_weight_pair_format_revision_pages` (Rust/Python) or
+`openWeightPairFormatRevisionPages` (JavaScript) with the pinned DejaVu
+Sans Book/Bold pair. Each tracked file matches its current-weight control
+for row geometry and glyph face selection. The tracked paragraph is
+selectable but read-only; a neighboring preview changes `After` to
+`Af!ter` and preserves the revision markup. The single-face sized
+sectioned opener still rejects the direct weight. These fixtures do not
+establish Word placement or an original/review display policy.
 
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_format_revision.py

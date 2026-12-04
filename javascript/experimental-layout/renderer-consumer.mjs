@@ -219,6 +219,15 @@ async function witness(name, geometry, page, metrics, svg) {
         "missing decoded regular A");
     }
     return name;
+  } else if (name.startsWith("format-revision-")) {
+    const point = offset => ({ paragraph: 1, offset });
+    const a = geometry.caretBox(point(4), "downstream");
+    if (a.page !== page) return "plain-body";
+    const b = geometry.caretBox(point(5), "downstream");
+    equal(svg.includes('href="#f1g34"'), name.includes("-bold-"), "current A weight");
+    equal(geometry.hitPosition(page, a.x, a.top).point, point(4), "tracked A source hit");
+    check(count(dark, [pt(a.x), pt(a.top), pt(b.x), pt(a.bottom)]) > 0, "missing decoded tracked A");
+    return name;
   } else if (name.startsWith("weight-cell-")) {
     const [row] = geometry.pageTableRows(page);
     const [cell] = row.cells;
@@ -364,9 +373,11 @@ window.rendererQualification = (async () => {
     for (const ref of reports) {
       const locked = ref.file.startsWith("physical-locked-weight-");
       const weightedTable = ref.file.startsWith("physical-weight-cell-");
-      const engine = locked || weightedTable ? weightPair : session;
+      const formatRevision = ref.file.startsWith("physical-format-revision-");
+      const engine = locked || weightedTable || formatRevision ? weightPair : session;
       const bytes = new Uint8Array(await (await fetchFile(ref.file)).arrayBuffer());
       const source = weightedTable ? engine.openWeightPairTablePages(bytes) :
+        formatRevision ? engine.openWeightPairFormatRevisionPages(bytes) :
         locked ? engine.openWeightPairSectionPages(bytes) : engine.openSizedSectionPages(bytes);
       const geometry = source.geometry();
       const name = ref.file.replace(/^physical-/, "").replace(/\.docx$/, "");
@@ -438,7 +449,8 @@ window.rendererQualification = (async () => {
     "default-page-stories", "colored-page-stories", "decimal-lists",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",
-    "weight-cell-bold", ...Object.keys(tableScenes)]) {
+    "weight-cell-bold", "format-revision-regular-tracked", "format-revision-bold-tracked",
+    ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);
   }
   return { fixtures: reports.length, painted, rasters, diagnostics: errors };

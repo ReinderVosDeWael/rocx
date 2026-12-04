@@ -181,6 +181,7 @@ def check(args, target):
         check_final_text_revisions(session, target)
         check_inline_controls(session, target)
         check_locked_weight_control(target)
+        check_format_revision(target)
         check_weighted_table(target)
         check_direct_footnotes(session, target)
         check_multiple_footnotes(session, target)
@@ -1705,6 +1706,44 @@ def check_locked_weight_control(target, keep_preview=None):
             keep_preview.write_bytes(preview)
     missing = (TESTS / "fixtures/physical-inline-locked-text-control-bold.docx").read_bytes()
     assert expect_value_error(session.open_weight_pair_section_pages, missing) == expected["missingFamily"]
+
+
+def check_format_revision(target):
+    from docx import Document
+    from lxml import etree
+
+    expected = json.loads(native_output(target, "format_revision"))
+    book = FONT.read_bytes()
+    bold = (TESTS / "fonts/DejaVuSans-Bold-subset.ttf").read_bytes()
+    session = LayoutSession.with_weight_pair(book, bold)
+    plain = LayoutSession(book, 768)
+    for weight, ref in zip(("regular", "bold"), expected["cases"], strict=True):
+        data = (TESTS / "fixtures" / f"physical-format-revision-{weight}-tracked.docx").read_bytes()
+        assert expect_value_error(plain.open_weight_pair_format_revision_pages, data) == expected["plainError"]
+        opened = session.open_weight_pair_format_revision_pages(data)
+        g = opened.geometry
+        assert [json.loads(g.page_json(page)) for page in range(g.page_count)] == ref["rows"]
+        caret = g.caret_box(1, 6, downstream=True)
+        assert {k: getattr(caret, k) for k in ref["caret"]} == ref["caret"]
+        assert g.hit_test(caret.page, caret.x, caret.top) == tuple(ref["hit"])
+        regions = g.selection_rects((1, 4), (1, 15))
+        assert [{k: getattr(rect, k) for k in ("page", "row", "left", "right", "top", "bottom")}
+                for rect in regions] == ref["selection"]
+        assert expect_value_error(opened.preview_replace, (1, 4), (1, 15), "!") == ref["readOnly"]
+        caret = g.caret_box(2, 2, downstream=True)
+        preview = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+        assert preview == bytes(ref["preview"])
+        after = Document(BytesIO(preview))
+        assert after.paragraphs[2].text == "Af!ter"
+        before = Document(BytesIO(data))
+        original, = before.paragraphs[1]._p.xpath("./w:r/w:rPr/w:rPrChange")
+        edited, = after.paragraphs[1]._p.xpath("./w:r/w:rPr/w:rPrChange")
+        assert etree.tostring(original, method="c14n", exclusive=True) == etree.tostring(
+            edited, method="c14n", exclusive=True
+        )
+        with ZipFile(BytesIO(data)) as a, ZipFile(BytesIO(preview)) as b:
+            assert a.namelist() == b.namelist()
+            assert [p for p in a.namelist() if a.read(p) != b.read(p)] == ["word/document.xml"]
 
 
 def check_weighted_table(target):

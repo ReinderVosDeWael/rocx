@@ -39,29 +39,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("expected a UTF-8 DOCX file name")?;
         let bytes = std::fs::read(&file)?;
         let weighted_table = name.starts_with("physical-weight-cell-");
-        let (session, opened) = if weighted_table || name.starts_with("physical-locked-weight-") {
-            let bold = include_bytes!(
-                "../../../crates/rocx-layout/tests/fonts/DejaVuSans-Bold-subset.ttf"
-            );
-            let book =
-                include_bytes!("../../../crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf");
-            if weighted.is_none() {
-                weighted = Some(LayoutSession::with_weight_pair(
-                    book.to_vec(),
-                    bold.to_vec(),
-                )?);
-            }
-            let session = weighted.as_mut().unwrap();
-            let opened = if weighted_table {
-                session.open_weight_pair_table_pages(&bytes)?
+        let format_revision = name.starts_with("physical-format-revision-");
+        let (session, opened) =
+            if weighted_table || format_revision || name.starts_with("physical-locked-weight-") {
+                let bold = include_bytes!(
+                    "../../../crates/rocx-layout/tests/fonts/DejaVuSans-Bold-subset.ttf"
+                );
+                let book =
+                    include_bytes!("../../../crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf");
+                if weighted.is_none() {
+                    weighted = Some(LayoutSession::with_weight_pair(
+                        book.to_vec(),
+                        bold.to_vec(),
+                    )?);
+                }
+                let session = weighted.as_mut().unwrap();
+                let opened = if weighted_table {
+                    session.open_weight_pair_table_pages(&bytes)?
+                } else if format_revision {
+                    session.open_weight_pair_format_revision_pages(&bytes)?
+                } else {
+                    session.open_weight_pair_section_pages(&bytes)?
+                };
+                (session, opened)
             } else {
-                session.open_weight_pair_section_pages(&bytes)?
+                let opened = session.open_sized_section_pages(&bytes)?;
+                (&mut session, opened)
             };
-            (session, opened)
-        } else {
-            let opened = session.open_sized_section_pages(&bytes)?;
-            (&mut session, opened)
-        };
         let snapshot = opened.geometry();
         let pages: Vec<_> = snapshot
             .rows

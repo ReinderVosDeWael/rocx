@@ -109,6 +109,10 @@ The [standalone inline ellipse](../crates/rocx-layout/tests/fixtures/inline-elli
 exposes bounds and fill through `page_ellipses` (Rust), `page_ellipses_json`
 (Python), and `pageEllipses` (JavaScript). The outlined catalog shapes
 remain outside this profile.
+The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
+exercise one selectable, read-only revision in final view through
+`open_weight_pair_format_revision_pages` (Rust and Python) and
+`openWeightPairFormatRevisionPages` (JavaScript).
 The minimum-line-spacing fixture reserves more physical row space
 without changing glyph wraps or caret bounds.
 The [direct automatic line-spacing fixtures](../crates/rocx-layout/tests/fixtures/auto-line-spacing.md)

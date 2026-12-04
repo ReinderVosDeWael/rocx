@@ -124,6 +124,7 @@ reading-order or accessibility API.
 | Set up the pinned 12 pt Book/Bold pair | `LayoutSession::with_weight_pair` | `LayoutSession.with_weight_pair` | `ExperimentalLayoutSession.withWeightPair` |
 | Open one locked single-line text control with a regular or bold cache | `open_weight_pair_section_pages` | `open_weight_pair_section_pages` | `openWeightPairSectionPages` |
 | Open a fixed-grid table with regular and bold cell text | `open_weight_pair_table_pages` | `open_weight_pair_table_pages` | `openWeightPairTablePages` |
+| Display a direct bold format revision in final view | `open_weight_pair_format_revision_pages` | `open_weight_pair_format_revision_pages` | `openWeightPairFormatRevisionPages` |
 | Query the paragraph's face slot | `paragraph_font_slot` | `paragraph_font_slot` | `paragraphFontSlot` |
 | Open NextPage sections | `open_sized_section_pages` | same spelling | `openSizedSectionPages` |
 | Inspect the physical sheet | `page_metrics` | same spelling | `pageMetrics` |

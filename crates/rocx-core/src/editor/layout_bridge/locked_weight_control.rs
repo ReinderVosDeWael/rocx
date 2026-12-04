@@ -23,6 +23,102 @@ pub struct ResolvedLockedWeightFlow {
     pub bold_range: Option<Range<u32>>,
 }
 
+pub struct ResolvedFormatWeightFlow {
+    pub text: Vec<String>,
+    pub weight_paragraph: usize,
+    pub bold_range: Option<Range<u32>>,
+    pub tracked: bool,
+}
+
+pub fn resolve_format_weight_flow(doc: &ImportedDocument) -> Result<ResolvedFormatWeightFlow> {
+    let fail = |location: &str, message: String| {
+        Diagnostic::new(Rule::UnsupportedProfile, message).at(location)
+    };
+    // Inheritance and document feature limits are the same as for the
+    // locked-control opener. Only ordinary runs are accepted below.
+    let profile = Profile::LockedWeightControl;
+    let root = doc.package.word(&doc.main)?;
+    let body = verify_document_profile(&root, profile)?;
+    if body.child("w:sectPr").is_none() {
+        return Err(fail(
+            "section 0",
+            "expected explicit terminal section properties".into(),
+        )
+        .into());
+    }
+    sectioned::verify_settings(doc, profile, false, false, false)?;
+    let styles = doc.style_part()?;
+    let styles = styles.as_ref().map(|(_, root)| root);
+    let mut sizes = size_resolver(doc, styles, SIZE, profile)?;
+    sizes.verify_default_character_style(styles)?;
+    sizes.require_document_face(LOCKED_CONTROL_FAMILY)?;
+
+    let mut text = Vec::new();
+    let mut selected = None;
+    for (index, raw) in body
+        .elements()
+        .filter(|node| node.name == "w:p")
+        .enumerate()
+    {
+        let location = format!("body block {index}");
+        let error = |message| fail(&location, message);
+        let (effective, face) = sizes.paragraph_with_inherited_face(raw, &location)?;
+        if effective.default_size != SIZE || face.latin != Some(LOCKED_CONTROL_FAMILY) {
+            return Err(error("expected effective 12 pt DejaVu Sans".into()).into());
+        }
+        let Some(BodyBlock::Paragraph(typed)) = doc.body().get(index) else {
+            return Err(error("raw and typed paragraphs differ".into()).into());
+        };
+        if raw.elements().count() != typed.inline_structure.len() || typed.mark_revision.is_some() {
+            return Err(error("raw and typed paragraph contents differ".into()).into());
+        }
+        let mut paragraph = String::new();
+        for (i, (node, typed)) in raw.elements().zip(&typed.inline_structure).enumerate() {
+            let at = |message| error(format!("inline {i}: {message}"));
+            let ImportedInlineNode::Run(run) = typed else {
+                return Err(
+                    at("expected an ordinary run in a direct-weight paragraph".into()).into(),
+                );
+            };
+            if node.name != "w:r" {
+                return Err(at("expected a direct w:r".into()).into());
+            }
+            let (stored, bold, tracked) =
+                super::final_revisions::direct_weight(node, run).map_err(at)?;
+            let start =
+                u32::try_from(paragraph.len()).map_err(|_| at("too many scalars".into()))?;
+            paragraph.push_str(&stored);
+            if let Some(bold) = bold {
+                if i == 0 || i + 1 == raw.elements().count() {
+                    return Err(
+                        at("direct weight requires regular text on both sides".into()).into(),
+                    );
+                }
+                let end =
+                    u32::try_from(paragraph.len()).map_err(|_| at("too many scalars".into()))?;
+                if selected
+                    .replace((index, bold.then_some(start..end), tracked))
+                    .is_some()
+                {
+                    return Err(at("expected only one explicitly weighted run".into()).into());
+                }
+            }
+        }
+        text.push(paragraph);
+    }
+    if doc.body().len() != text.len() {
+        return Err(fail("body", "raw and typed paragraphs differ".into()).into());
+    }
+    let (weight_paragraph, bold_range, tracked) =
+        selected.ok_or_else(|| fail("body", "expected one explicitly weighted run".into()))?;
+    Ok(ResolvedFormatWeightFlow {
+        text,
+        weight_paragraph,
+        bold_range,
+        tracked,
+    })
+}
+
 pub fn resolve_locked_weight_control_flow(
     doc: &ImportedDocument,
 ) -> Result<ResolvedLockedWeightFlow> {
@@ -211,6 +307,28 @@ mod tests {
     fn check(control: &str, flank: &str, styles: &str) -> Result<ResolvedLockedWeightFlow> {
         let body = format!("<w:body><w:p>{flank}{control}{FLANK}</w:p><w:sectPr/></w:body>");
         resolve_locked_weight_control_flow(&hyphenation_document(&body, styles, ""))
+    }
+
+    #[test]
+    fn format_weight_never_interprets_nested_or_extra_prior_properties() {
+        let check = |weight: &str| {
+            let xml = format!("<w:body><w:p>{FLANK}{weight}{FLANK}</w:p><w:sectPr/></w:body>");
+            resolve_format_weight_flow(&hyphenation_document(&xml, STYLES, ""))
+        };
+        let valid = "<w:r><w:rPr><w:b/><w:rPrChange w:id='1' w:author='A'>\
+            <w:rPr><w:b w:val='0'/></w:rPr></w:rPrChange></w:rPr><w:t>Afi</w:t></w:r>";
+        let tracked = check(valid).unwrap();
+        assert_eq!(tracked.bold_range, Some(1..4));
+        assert!(tracked.tracked);
+        for bad in [
+            valid.replace("w:author='A'", ""),
+            valid.replace("w:val='0'", "w:val='1'"),
+            valid.replace("<w:b w:val='0'/>", "<w:b w:val='0'/><w:i/>"),
+            valid.replace("<w:b w:val='0'/>", "<w:rPrChange/>"),
+            valid.replace("<w:t>Afi</w:t>", "<w:br/><w:t>Afi</w:t>"),
+        ] {
+            assert!(check(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

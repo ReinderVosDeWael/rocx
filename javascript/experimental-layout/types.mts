@@ -30,6 +30,8 @@ const bounded = ExperimentalLayoutSession.withCacheBudget(new Uint8Array(), 768,
 const weighted = ExperimentalLayoutSession.withWeightPair(new Uint8Array(), new Uint8Array());
 const locked: ExperimentalSectionedPages = weighted.openWeightPairSectionPages(new Uint8Array());
 const weightedTable: ExperimentalSectionedPages = weighted.openWeightPairTablePages(new Uint8Array());
+const formatRevision: ExperimentalSectionedPages = weighted.openWeightPairFormatRevisionPages(new Uint8Array());
+void formatRevision;
 weightedTable.free();
 locked.free();
 weighted.free();

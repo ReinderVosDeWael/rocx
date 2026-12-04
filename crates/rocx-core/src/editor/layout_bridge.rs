@@ -44,7 +44,8 @@ pub use footnotes::ResolvedFootnote;
 pub use hyperlinks::{ResolvedBodyHyperlink, ResolvedHyperlinkTarget};
 pub use inline_images::{ImageFormat, ResolvedBodyImage};
 pub use locked_weight_control::{
-    LOCKED_CONTROL_FAMILY, ResolvedLockedWeightFlow, resolve_locked_weight_control_flow,
+    LOCKED_CONTROL_FAMILY, ResolvedFormatWeightFlow, ResolvedLockedWeightFlow,
+    resolve_format_weight_flow, resolve_locked_weight_control_flow,
 };
 pub use numbering::{DirectListSpec, ListLabelFormat, direct_list_specs};
 pub use spacing::{ResolvedLineSpacing, ResolvedParagraphSpacing};

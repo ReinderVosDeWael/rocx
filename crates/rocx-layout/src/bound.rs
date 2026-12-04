@@ -227,6 +227,39 @@ impl LayoutSession {
         }))
     }
 
+    /// Open one explicitly weighted run, with or without a direct bold
+    /// format revision. Uses current weight only; the tracked paragraph
+    /// is selectable but read-only. Requires `with_weight_pair`.
+    pub fn open_weight_pair_format_revision_pages(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<SectionedPages, String> {
+        if self.weight_pair_bold.is_none() {
+            return Err("format revision opening requires the pinned weight-pair session".into());
+        }
+        let source = ImportedDocument::open(bytes).map_err(|e| e.to_string())?;
+        let flow = layout_bridge::resolve_format_weight_flow(&source).map_err(|e| e.to_string())?;
+        let spec = crate::import::weight_pair_page(&source, "format revision")?;
+        let geometry = Arc::new(self.layout_weighted_body(
+            &flow.text,
+            flow.weight_paragraph,
+            flow.bold_range.as_ref(),
+            spec,
+        )?);
+        Ok(SectionedPages(BoundPages {
+            source,
+            geometry,
+            field_paragraphs: Vec::new(),
+            control_paragraphs: Vec::new(),
+            revision_paragraphs: if flow.tracked {
+                vec![flow.weight_paragraph]
+            } else {
+                Vec::new()
+            },
+            page_break_paragraphs: Vec::new(),
+        }))
+    }
+
     /// Open one fixed-grid, read-only table with optional direct bold text in
     /// its cells. Cell text is not addressable as a body caret or edit range.
     /// Requires `with_weight_pair`; ordinary body paragraphs remain regular.

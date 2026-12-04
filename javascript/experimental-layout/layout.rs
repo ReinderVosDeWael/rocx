@@ -263,6 +263,15 @@ impl ExperimentalLayoutSession {
         self.open_section_pages_with(bytes, LayoutSession::open_weight_pair_section_pages)
     }
 
+    /// Display a direct bold format revision using the current weight.
+    #[wasm_bindgen(js_name = openWeightPairFormatRevisionPages)]
+    pub fn open_weight_pair_format_revision_pages(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] bytes: JsValue,
+    ) -> Result<ExperimentalSectionedPages, JsError> {
+        self.open_section_pages_with(bytes, LayoutSession::open_weight_pair_format_revision_pages)
+    }
+
     /// Display regular and bold text in one guarded read-only fixed-grid table.
     #[wasm_bindgen(js_name = openWeightPairTablePages)]
     pub fn open_weight_pair_table_pages(
