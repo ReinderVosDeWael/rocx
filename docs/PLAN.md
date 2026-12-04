@@ -1663,8 +1663,9 @@ The next control in `/tmp/opencode/rocx-locked-move.NoHf1sdM`
 reuses the shared move-range validator for one plain-text pair
 in a separate paragraph. Native bridge checks cover destination-only
 display and reject a wrong marker, reused ID, mismatched name/text,
-or missing leg. Cross-host checks are running. No review view or
-cross-paragraph move is admitted. The unchanged template now stops
+or missing leg. Native and installed Python, 125 native/Wasm cases,
+62 demo tests and 335 Firefox SVG/raster pairs passed. No review view
+or cross-paragraph move is admitted. The unchanged template now stops
 at `styles: unsupported w:spacing in w:pPr`, the same first guard
 as the two header catalogs. This is not font or template admission.
 The next #50 slice isolates the actual header variants' first
