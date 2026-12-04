@@ -225,13 +225,6 @@ fn resolve_paragraphs(
         if matches!(profile, Profile::StoryPaint) {
             for inline in block.elements().filter(|node| node.name != "w:pPr") {
                 if inline.name == "w:hyperlink" {
-                    if story.variant != HeaderFooterType::Default {
-                        return Err(unsupported(
-                            &location,
-                            "story hyperlinks require a default header or footer",
-                        )
-                        .into());
-                    }
                     has_links = true;
                 }
                 run_count += if matches!(inline.name.as_str(), "w:fldSimple" | "w:hyperlink") {

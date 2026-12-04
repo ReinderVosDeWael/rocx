@@ -168,6 +168,7 @@ def check(args, target):
         check_direct_run_colors(session, target)
         check_direct_hyperlinks(session, target)
         check_margin_links(session, target)
+        check_variant_story_links(session, target)
         check_direct_bookmarks(session, target)
         check_bookmark_links(session, target)
         check_bookmark_links(session, target, point=True)
@@ -1412,6 +1413,38 @@ def check_inline_images(session, target):
 def check_margin_links(session, target):
     for role in ("header", "footer"):
         check_story_link_owner(session, target, role)
+
+
+def check_variant_story_links(session, target):
+    from docx import Document
+
+    folder = TESTS / "fixtures"
+    path = folder / "physical-variant-story-links-linked.docx"
+    source = path.read_bytes()
+    opening = session.open_sized_section_pages(source)
+    caret = opening.geometry.caret_box(5, 5, downstream=True)
+    edited = opening.preview_insert(caret.page, caret.x, caret.top, " Alpha" * 24)
+    assert edited == native_output(target, "next_page_sections", path, "--variant-link-reflow")
+    assert Document(BytesIO(edited)).paragraphs[5].text == "Row 6" + " Alpha" * 24
+    with ZipFile(BytesIO(source)) as a, ZipFile(BytesIO(edited)) as b:
+        assert a.namelist() == b.namelist()
+        assert [name for name in a.namelist() if a.read(name) != b.read(name)] == ["word/document.xml"]
+    with tempfile.TemporaryDirectory(prefix="rocx-variant-links-", dir=Path(target).parent) as scratch:
+        after = Path(scratch) / "edited.docx"
+        after.write_bytes(edited)
+        for probe, g in ((path, opening.geometry), (after, session.open_sized_section_pages(edited).geometry)):
+            native = json.loads(native_output(target, "next_page_sections", probe))
+            assert len(native) == g.page_count
+            for i, page in enumerate(native):
+                for role in ("header", "footer"):
+                    story = json.loads(g.page_story_json(i, role))
+                    # The native oracle opens cold while Python can reuse its
+                    # layouts from the previous opening.
+                    del story["layout"]["reuse"]
+                    del page[role]["layout"]["reuse"]
+                    assert story == page[role], (probe.name, i, role)
+                    assert all(g.hit_test(i, r["left"], r["top"]) is None for r in story["links"])
+    check_sectioned_rejection(session, target, folder / "physical-variant-story-links-non-http.docx")
 
 
 def check_story_link_owner(session, target, role):

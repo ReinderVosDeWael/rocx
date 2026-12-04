@@ -2407,6 +2407,64 @@ test("atomic ellipses match native bounds, paint slots and preview bytes", async
   }
 });
 
+test("first/even story links retain owner URLs after a body edit moves the next section", async () => {
+  const input = kind => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-variant-story-links-${kind}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const native = fixture.variantLinks;
+  function pages(source, expected, inspect = () => {}) {
+    const g = source.geometry();
+    try {
+      assert.equal(g.pageCount, expected.length);
+      for (const [page, record] of expected.entries()) {
+        assert.equal(g.pageMetrics(page).section, record.section);
+        assert.equal(session.paintPageSvg(g, page), record.svg);
+        for (const role of ["header", "footer"]) {
+          const story = g.pageStory(page, role);
+          assert.equal(story.partName, record[role].part_name);
+          assert.equal(story.inherited, record[role].inherited);
+          assert.deepEqual(story.links, record[role].links);
+          for (const { left, top } of story.links) assert.equal(g.hitTest(page, left, top), undefined);
+        }
+      }
+      return inspect(g);
+    } finally {
+      g.free();
+    }
+  }
+  try {
+    const opened = session.openSizedSectionPages(await input("linked"));
+    let preview;
+    try {
+      preview = pages(opened, native.initial, g => {
+        const caret = g.caretBox({ paragraph: 5, offset: 5 }, "downstream");
+        return opened.previewInsert(caret.page, caret.x, caret.top, " Alpha".repeat(24));
+      });
+    } finally {
+      opened.free();
+    }
+    assert.deepEqual([...preview], native.export);
+    const edited = session.openSizedSectionPages(preview);
+    try {
+      pages(edited, native.reflow, g => {
+        const later = native.reflow.findIndex(({ section }) => section === 1);
+        assert.ok(later > 3);
+        for (const [role, owner] of [["header", 1], ["footer", 0]]) {
+          const links = g.pageStory(later, role).links;
+          assert.ok(links.length > 0);
+          assert.ok(links.every(r => r.target === `https://example.invalid/${owner}-first-${role}`));
+        }
+      });
+    } finally {
+      edited.free();
+    }
+    const bad = await input("non-http");
+    assert.throws(() => session.openSizedSectionPages(bad), { message: native.rejected });
+  } finally {
+    session.free();
+  }
+});
+
 test("stacked fraction geometry, non-body hits and neighboring preview match native", async () => {
   const input = kind => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-math-fraction-${kind}.docx`, import.meta.url));

@@ -9,13 +9,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let usage = concat!(
         "usage: next_page_sections FONT INPUT [--diagnostic|--bookmarks|--bookmark-links|--comment-ranges",
         "|--edit|--column-edit|--story-edit|--list-edit|--border-edit|--table-edit|--image-edit",
-        "|--spacing-edit|--auto-spacing|--auto-spacing-edit|--inherited-spacing-edit",
+        "|--spacing-edit|--auto-spacing|--auto-spacing-edit|--inherited-spacing-edit|--variant-link-reflow",
         "|--footnote-edit|--color-edit|--link-edit|--bookmark-edit",
         "|--bookmark-link-edit|--cross-bookmark-edit|--comment-range-edit|--underline-edit|--tab-edit|--default-tab-edit|--field-edit|--revision-edit",
         "|--control-edit|--inline-break-edit|--justify-edit|--locked-ref-edit|--fraction-edit|--keep-oversized]"
     );
     let font = std::fs::read(args.next().ok_or(usage)?)?;
     let input = std::fs::read(args.next().ok_or(usage)?)?;
+    let reflow = " Alpha".repeat(24);
     let mut insert = "!";
     let mode = args.next();
     let single_section = mode
@@ -76,6 +77,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             paragraph: 7,
             offset: 0,
         }),
+        Some(mode) if mode == "--variant-link-reflow" && args.next().is_none() => {
+            insert = &reflow;
+            Some(TextPoint {
+                paragraph: 5,
+                offset: 5,
+            })
+        }
         Some(mode) if mode == "--list-edit" && args.next().is_none() => Some(TextPoint {
             paragraph: 3,
             offset: 5,

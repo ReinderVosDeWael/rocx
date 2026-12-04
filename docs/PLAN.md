@@ -73,8 +73,8 @@ the available Core Python log ends during passing tests. The unchanged
 [#207](http://forgejo.home/reinder/rocx/pulls/207) checks native media and
 outline ownership. #205–#207 merged at `08d570ec`, `57eb0435`, and
 `8544fcf3` after all four exact-pair gates passed. The fraction
-implementation follows #207; broad math coverage and desktop Word
-qualification remain open.
+implementation [#208](http://forgejo.home/reinder/rocx/pulls/208) follows
+#207; broad math coverage and desktop Word qualification remain open.
 Hosted Verification 1545 and 1549 failed on the new stable Clippy
 constant-chunk lint in the TIFF loop. The fixed-size slice conversion
 passed the Rust 1.88 TIFF test and local strict Clippy. The corrected exact
@@ -197,6 +197,12 @@ bottom-anchored story rows. Native, installed Python, 103 native/Wasm
 cases, strict TypeScript and 61 demo checks passed. Firefox matched 182
 SVGs and rasters and 148 diagnostics across 74 fixtures. First/even,
 rich, and activated story links remain separate.
+The first/even extension checks local and inherited owners through a
+body edit that repaginates the first section. Native, installed Python,
+105 native/Wasm cases, TypeScript and 61 demo checks passed. Firefox
+matched 195 SVGs and decoded rasters and 158 diagnostics across 79
+fixtures. The regions stay read-only; internal targets and rich story
+children remain separate.
 For the first cross-paragraph slice, preserve the existing start paragraph
 and scalar fields and expose a distinct end paragraph only when needed.
 Keep ranges within consecutive ordinary paragraphs in one section.

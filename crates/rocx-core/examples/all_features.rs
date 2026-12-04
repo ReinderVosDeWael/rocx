@@ -6,7 +6,7 @@
 //! Crossing paragraph-local comment anchors have separate read-only story controls.
 //! Direct external links have separate layout controls for a standalone line break or explicit left tab.
 //! Picture-only links use a separate drawing control, not the mixed catalog link.
-//! Default-header and footer link controls independently exercise owner-local relationship identity.
+//! Default and variant header/footer link controls exercise owner-local relationship identity.
 //! Standalone stacked-fraction controls are separate from the catalog's mixed inline math.
 //! Locked bare REF caches have their own layout controls; they do not evaluate field instructions.
 //! The standalone uncompressed BMP layout fixture does not qualify the catalog's picture transforms.

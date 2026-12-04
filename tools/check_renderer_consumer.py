@@ -39,6 +39,7 @@ SCENES = (
     "locked-ref-literal", "locked-ref-simple", "locked-ref-complex", "locked-ref-unresolved",
     "header-links-plain", "header-links-local", "header-links-inherited",
     "footer-links-plain", "footer-links-local", "footer-links-inherited",
+    "variant-story-links-plain", "variant-story-links-linked",
     "comment-ranges-plain", "comment-ranges-simple", "comment-ranges-rich", "comment-ranges-metadata",
     "multiple-footnotes", "multiple-footnotes-spill", "direct-hyperlink", "direct-hyperlink-alternate",
     "fixed-grid-table", "horizontal-table-span", "vertical-table-merge",

@@ -95,6 +95,7 @@ fn main() {
         ),
     );
     let story_links = story_link_fixtures(font.clone(), font_size);
+    let variant_links = variant_link_fixture(font.clone(), font_size);
     let aligned_stories = story_fixture(
         font.clone(),
         font_size,
@@ -570,6 +571,7 @@ fn main() {
             "columnSeparator": column_separator,
             "stories": stories,
             "storyLinks": story_links,
+            "variantLinks": variant_links,
             "alignedStories": aligned_stories,
             "metadataStories": metadata_stories,
             "lockedStoryCache": locked_story_cache,
@@ -2134,6 +2136,41 @@ fn story_link_fixtures(font: Vec<u8>, font_size: i32) -> Value {
     })
 }
 
+fn variant_link_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let source = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-variant-story-links-linked.docx"
+        ))
+        .unwrap();
+    let caret = source
+        .geometry()
+        .caret_box(
+            TextPoint {
+                paragraph: 5,
+                offset: 5,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    let export = source
+        .preview_insert(caret.page, caret.x, caret.top, &" Alpha".repeat(24))
+        .unwrap();
+    let edited = session.open_sized_section_pages(&export).unwrap();
+    let bad = session
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-variant-story-links-non-http.docx"
+        ))
+        .err()
+        .unwrap();
+    json!({
+        "initial": story_pages(&session, source.geometry()),
+        "reflow": story_pages(&session, edited.geometry()),
+        "export": export,
+        "rejected": bad,
+    })
+}
+
 fn named_story_fixture(font: Vec<u8>, font_size: i32, input: &[u8], edit: usize) -> Value {
     let mut session = LayoutSession::with_direct_fonts(
         "Layout Primary".into(),
@@ -2241,21 +2278,26 @@ fn named_theme_fixture(font_size: i32) -> Value {
 
 fn story_result(session: &LayoutSession, source: &SectionedPages, edit: TextPoint) -> Value {
     let geometry = source.geometry();
-    let mut painter = rocx_render::PagePainter::default();
-    let pages: Vec<_> = (0..geometry.rows.len())
-        .map(|page| {
-            json!({
-                "header": geometry.page_story(page, StoryKind::Header),
-                "footer": geometry.page_story(page, StoryKind::Footer),
-                "svg": painter.paint_page_svg(session, geometry, page).unwrap(),
-            })
-        })
-        .collect();
+    let pages = story_pages(session, geometry);
     let caret = geometry.caret_box(edit, Affinity::Downstream).unwrap();
     let export = source
         .preview_insert(caret.page, caret.x, caret.top, "!")
         .unwrap();
     json!({"snapshot": physical_result(geometry), "pages": pages, "export": export})
+}
+
+fn story_pages(session: &LayoutSession, geometry: &PhysicalSnapshot) -> Vec<Value> {
+    let mut painter = rocx_render::PagePainter::default();
+    (0..geometry.rows.len())
+        .map(|page| {
+            json!({
+                "section": geometry.page_metrics(page).unwrap().section,
+                "header": geometry.page_story(page, StoryKind::Header),
+                "footer": geometry.page_story(page, StoryKind::Footer),
+                "svg": painter.paint_page_svg(session, geometry, page).unwrap(),
+            })
+        })
+        .collect()
 }
 
 fn next_page_fixture(font: Vec<u8>, font_size: i32, input: &[u8]) -> Value {

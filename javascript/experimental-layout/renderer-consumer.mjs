@@ -456,6 +456,7 @@ window.rendererQualification = (async () => {
   const plainLinkPictureInk = [];
   const literalRefInk = [];
   const plainStoryLinkInk = { header: [], footer: [] };
+  const plainVariantLinkInk = [];
   const unmarkedCommentInk = [];
   try {
     for (const ref of reports) {
@@ -530,6 +531,25 @@ window.rendererQualification = (async () => {
             }
             if (name === "locked-ref-literal") literalRefInk[page] = svg;
             const storyLinkCase = /^(header|footer)-links-(plain|local|inherited)$/.exec(name);
+            if (name === "variant-story-links-plain") plainVariantLinkInk[page] = svg;
+            if (name === "variant-story-links-linked") {
+              equal(svg, plainVariantLinkInk[page], "first/even story link preserves the selected part's ink");
+              const slot = ["first", "even", "default", "first"][page];
+              equal(geometry.pageLinks(page), [], "variant story links are never body links");
+              for (const role of ["header", "footer"]) {
+                const story = geometry.pageStory(page, role);
+                if (slot === "default") {
+                  equal(story.links, [], "default slot has no variant link regions");
+                  continue;
+                }
+                const owner = page === 3 && role === "header" ? 1 : 0;
+                check(story.links.length > 0, `${slot} ${role} links are present`);
+                for (const { target, left, top } of story.links) {
+                  equal(target, `https://example.invalid/${owner}-${slot}-${role}`, "variant owner-local link");
+                  equal(geometry.hitTest(page, left, top), undefined, "variant link is not a body hit");
+                }
+              }
+            }
             if (storyLinkCase) {
               const [, role, mode] = storyLinkCase;
               if (mode === "plain") {

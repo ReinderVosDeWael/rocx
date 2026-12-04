@@ -18,10 +18,18 @@ body previews preserve headers and their relationships byte-for-byte.
 The `non-http` control rejects the second owner's non-HTTP(S) target.
 The same four variants with `--owner footer` exercise default footers.
 Their regions follow the bottom-anchored story rows, not the body text.
-This slice does not activate destinations or admit first/even or rich links.
+The `physical-variant-story-links-*` controls use the same grammar in
+first/even header and footer slots. The initial sheets select first,
+even, default, then first again. The second section's first header is
+local and its first footer inherited. A neighboring text edit pushes
+the second section later without changing those owners. The invalid
+even-footer control rejects `mailto:`. These links are read-only and
+are not activated; richer children and internal destinations stay guarded.
 
 ```sh
 python3 -B crates/rocx-layout/tests/fixtures/generate_header_links.py
 python3 -B crates/rocx-layout/tests/fixtures/generate_header_links.py --owner footer
+python3 -B crates/rocx-layout/tests/fixtures/generate_variant_story_links.py
 python3 -B tools/validate_ooxml.py crates/rocx-layout/tests/fixtures/physical-{header,footer}-links-*.docx
+python3 -B tools/validate_ooxml.py crates/rocx-layout/tests/fixtures/physical-variant-story-links-*.docx
 ```
