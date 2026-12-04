@@ -426,7 +426,10 @@ before merging.
 The [axis-only controls](../crates/rocx-layout/tests/fixtures/inline-flip.md)
 isolate standalone horizontal and vertical switches without changing
 embedded media or drawing extent. Keep combined crop/flip and rotation
-guarded until their paint order is qualified.
+guarded until their paint order is qualified. Native, installed Python,
+94 native/Wasm cases, strict TypeScript, and 61 demo tests passed. Firefox
+161 matched 107 SVGs and decoded rasters and 90 diagnostics across 45
+fixtures, including both flip axes and explicit false switches.
 
 ## Interactive working text (#98, landed)
 
