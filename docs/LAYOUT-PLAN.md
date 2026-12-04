@@ -484,6 +484,13 @@ body slots, even where a table occupies a slot. Store cell paint geometry
 separately from body navigation, and support table-only sheets without
 fake text rows or carets. Cache cell wraps by width and effective text
 format, and include table row height and placement in page matching.
+
+The pinned Book/Bold table opener composes one fixed grid across guarded
+`NextPage` sections. Reuse the uniform-line split policy for absent row
+properties, and compose enabled header/footer variants with the Book face
+in separate bands. Keep both layers out of body edits. Unpinned faces,
+active table styles, explicit split requests, and unqualified section
+geometry still reject.
 Qualify placement and cache dependencies in the shared kernel while the
 guarded import and independent `python-docx` fixture are prepared separately;
 then wire the same table paint query through Python and Wasm.

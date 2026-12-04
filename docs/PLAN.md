@@ -1693,7 +1693,8 @@ guard. Neither catalog is admitted.
 The next slice in `/tmp/opencode/rocx-weighted-margin-stories.1LXpfHb4`
 uses the existing selector for weighted first/even and inherited
 stories. The independent Book-face control and unpinned-face rejection
-passed native and schema checks; cross-host qualification is pending.
+passed native and schema checks, installed Python, 125 native/Wasm
+cases, 62 demo tests, and 331 Firefox SVG/raster pairs.
 Both unchanged catalogs now stop at `styles: unsupported w:spacing
 in w:pPr`. Their defaults are 200 twips after and 276 automatic
 line units, with 11 pt theme text and explicit language. Their default
