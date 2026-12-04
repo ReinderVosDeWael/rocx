@@ -146,7 +146,7 @@ function storyWitness(name, geometry, page, { section, spec }, image) {
   const red = color(192, 32, 48), blue = color(32, 80, 176), violet = color(99, 48, 153);
   const headerPart = colored ? [2, 3, 1, 2][page] : 1;
   const headerRows = colored ? [[red], [blue], [red, blue], [red]][page]
-    : section === 0 ? [dark, dark] : [dark];
+    : section === 0 && !name.startsWith("page-cache-stories-") ? [dark, dark] : [dark];
   const footerRows = !colored || page === 2 ? [colored ? violet : dark] : [];
   const bodyBottom = image.h - pt(spec.bottom);
   for (const [kind, rows, band] of [
@@ -256,7 +256,8 @@ async function witness(name, geometry, page, metrics, svg) {
     return name;
   } else if (Object.hasOwn(tableScenes, name)) {
     return tableWitness(name, geometry, page, image);
-  } else if (["default-page-stories", "metadata-page-stories", "colored-page-stories"].includes(name)) {
+  } else if (name.startsWith("page-cache-stories-") ||
+      ["default-page-stories", "metadata-page-stories", "colored-page-stories"].includes(name)) {
     return storyWitness(name, geometry, page, metrics, image);
   } else if (name.startsWith("direct-hyperlink")) {
     const links = geometry.pageLinks(page);
@@ -382,6 +383,7 @@ window.rendererQualification = (async () => {
   const witnesses = new Set();
   const originalLinkInk = [];
   const plainMarginInk = [];
+  const literalPageInk = [];
   try {
     for (const ref of reports) {
       const locked = ref.file.startsWith("physical-locked-weight-");
@@ -436,6 +438,8 @@ window.rendererQualification = (async () => {
             if (name === "direct-hyperlink-alternate") equal(svg, originalLinkInk[page], "target-only ink parity");
             if (name === "default-page-stories") plainMarginInk[page] = svg;
             if (name === "metadata-page-stories") equal(svg, plainMarginInk[page], "stored story ink matches plain text");
+            if (name === "page-cache-stories-plain") literalPageInk[page] = svg;
+            if (name === "page-cache-stories-locked") equal(svg, literalPageInk[page], "locked page cache is not evaluated");
             painted++;
             const feature = await witness(name, geometry, page, metrics, svg);
             if (feature) {
@@ -462,6 +466,7 @@ window.rendererQualification = (async () => {
   for (const feature of ["blank", "direct-underlines", "inline-png", "inline-jpeg", "inline-bmp",
     "inline-ellipse-fit", "inline-ellipse-recolor", "inline-ellipse-spill",
     "default-page-stories", "metadata-page-stories", "colored-page-stories", "decimal-lists",
+    "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "weight-cell-regular", "weight-cell-off",
     "weight-cell-bold", "format-revision-regular-tracked", "format-revision-bold-tracked",

@@ -587,8 +587,10 @@ editing a neighboring paragraph updates that cache.
 For [#48](http://forgejo.home/reinder/rocx/issues/48), the sized sectioned
 profile also admits simple bare `AUTHOR`, `TITLE`, and `SUBJECT` caches
 in the selected physical header or footer. The original story width,
-read-only band and no-body-hit rules still apply. Do not resolve metadata
-or admit complex fields, page-number fields, or named-face story fields.
+read-only band and no-body-hit rules still apply. Simple `PAGE` and
+`NUMPAGES` require explicit locking and display the untouched saved result
+on every sheet that selects the part. Do not evaluate any fields or admit
+complex or named-face story fields.
 
 For [#143](https://github.com/ReinderVosDeWael/rocx/issues/143), show
 plain direct insertions and omit direct deletions in the final-text

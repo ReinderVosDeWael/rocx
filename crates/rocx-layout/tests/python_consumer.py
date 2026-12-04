@@ -143,6 +143,8 @@ def check(args, target):
         check_page_stories(session, target, "default")
         check_page_stories(session, target, "aligned")
         check_page_stories(session, target, "metadata")
+        check_page_stories(session, target, "locked")
+        check_sectioned_rejection(session, target, TESTS / "fixtures/physical-page-cache-stories-unlocked.docx")
         check_sectioned_rejection(session, target, TESTS / "fixtures/physical-metadata-page-stories-dirty.docx")
         check_rejected_story_alignment(session, target)
         for variant in ("variant", "colored"):
@@ -613,7 +615,8 @@ def check_page_stories(session, target, variant):
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml.ns import qn
 
-    path = TESTS / "fixtures" / f"physical-{variant}-page-stories.docx"
+    name = "page-cache-stories-locked" if variant == "locked" else f"{variant}-page-stories"
+    path = TESTS / "fixtures" / f"physical-{name}.docx"
     source = path.read_bytes()
     opened = session.open_sized_section_pages(source)
     snapshot = opened.geometry
@@ -639,12 +642,19 @@ def check_page_stories(session, target, variant):
     document = Document(BytesIO(edited))
     assert document.paragraphs[7].text == "!Row 8"
     margin = document.sections[1]
-    if variant == "metadata":
-        for kind, code, cached in (("header", "AUTHOR", "Alpha Delta"), ("footer", "SUBJECT", "Footer")):
+    if variant in ("metadata", "locked"):
+        stories = (
+            (("header", "PAGE", "73"), ("footer", "NUMPAGES", "99"))
+            if variant == "locked" else
+            (("header", "AUTHOR", "Alpha Delta"), ("footer", "SUBJECT", "Footer"))
+        )
+        for kind, code, cached in stories:
             paragraph = getattr(margin, kind).paragraphs[0]
             field, = paragraph._p.xpath("./w:fldSimple")
             assert field.get(qn("w:instr")).strip() == code
             assert field.find(f"{qn('w:r')}/{qn('w:t')}").text == cached
+            if variant == "locked":
+                assert field.get(qn("w:fldLock")) == "1"
     else:
         assert margin.header.paragraphs[0].text == "Alpha Delta"
         assert margin.footer.paragraphs[0].text == "Footer"

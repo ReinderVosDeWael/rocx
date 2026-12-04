@@ -2525,14 +2525,15 @@ test("a margin-story color boundary cannot cut a shaped cluster", async () => {
   }
 });
 
-for (const [variant, native] of [
+for (const [variant, native, name] of [
   ["default", fixture.stories],
   ["aligned", fixture.alignedStories],
   ["metadata", fixture.metadataStories],
+  ["locked page cache", fixture.lockedStoryCache, "page-cache-stories-locked"],
 ]) {
   test(`${variant} page stories match native buffers without becoming body hits`, async () => {
     const docx = await readFile(new URL(
-      `../../crates/rocx-layout/tests/fixtures/physical-${variant}-page-stories.docx`, import.meta.url));
+      `../../crates/rocx-layout/tests/fixtures/physical-${name ?? `${variant}-page-stories`}.docx`, import.meta.url));
     const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
     const source = session.openSizedSectionPages(docx);
     const geometry = source.geometry();
@@ -2568,6 +2569,18 @@ for (const [variant, native] of [
     }
   });
 }
+
+test("unlocked margin page cache reports the native physical part diagnostic", async () => {
+  const input = await readFile(new URL(
+    "../../crates/rocx-layout/tests/fixtures/physical-page-cache-stories-unlocked.docx", import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  try {
+    assert.match(fixture.unlockedStoryCache, /section 0 header word\/header1\.xml.*explicitly locked cache/);
+    assert.throws(() => session.openSizedSectionPages(input), { message: fixture.unlockedStoryCache });
+  } finally {
+    session.free();
+  }
+});
 
 test("dirty margin field cache reports the native physical part diagnostic", async () => {
   const input = await readFile(new URL(

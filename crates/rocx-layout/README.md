@@ -331,7 +331,9 @@ Active first-page and even-page variants are
 selected by title-page precedence and physical sheet number; a missing
 effective variant stays blank. The sized sectioned opener reads clean
 simple `AUTHOR`, `TITLE`, and `SUBJECT` results as saved text, without
-evaluating or updating the fields. Other fields, objects and unsupported
+evaluating or updating the fields. Simple `PAGE` and `NUMPAGES` require
+an explicitly locked cache and display its saved text, not physical page
+numbers. Other fields, objects and unsupported
 story formatting are rejected. The profile limits story work
 to 256 effective slots and 32 physical parts, with at most 64 blocks,
 512 runs and 16 KiB of text per part.

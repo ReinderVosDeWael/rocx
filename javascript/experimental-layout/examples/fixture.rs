@@ -108,6 +108,20 @@ fn main() {
             "../../../crates/rocx-layout/tests/fixtures/physical-metadata-page-stories.docx"
         ),
     );
+    let locked_story_cache = story_fixture(
+        font.clone(),
+        font_size,
+        include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-page-cache-stories-locked.docx"
+        ),
+    );
+    let unlocked_story_cache = LayoutSession::new(font.clone(), font_size)
+        .unwrap()
+        .open_sized_section_pages(include_bytes!(
+            "../../../crates/rocx-layout/tests/fixtures/physical-page-cache-stories-unlocked.docx"
+        ))
+        .err()
+        .expect("unlocked page cache must be rejected");
     let rejected_story_metadata = LayoutSession::new(font.clone(), font_size)
         .unwrap()
         .open_sized_section_pages(include_bytes!(
@@ -551,6 +565,8 @@ fn main() {
             "stories": stories,
             "alignedStories": aligned_stories,
             "metadataStories": metadata_stories,
+            "lockedStoryCache": locked_story_cache,
+            "unlockedStoryCache": unlocked_story_cache,
             "rejectedStoryMetadata": rejected_story_metadata,
             "rejectedStoryAlignment": rejected_story_alignment,
             "coloredStories": colored_stories,

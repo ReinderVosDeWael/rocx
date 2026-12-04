@@ -26,6 +26,8 @@ and `b4431dbf`. The remaining stack starts with
 [#179](http://forgejo.home/reinder/rocx/pulls/179) (weighted final-view
 format revisions), followed by [#180](http://forgejo.home/reinder/rocx/pulls/180)
 and [#181](http://forgejo.home/reinder/rocx/pulls/181).
+[#182](http://forgejo.home/reinder/rocx/pulls/182) follows with the
+settings-only default-tab interval.
 Hosted runs 1485, 1486, and 1488 for #179 ran out of disk space during
 runner checkout. Reopened the unchanged `b4431dbf..87531896` PR for fresh
 qualification in runs 1505–1508; do not advance the queue using those failed runs.
@@ -544,8 +546,13 @@ changing body geometry. Both fixture packages pass schema/OPC. After
 recovering from a full build disk, native, installed Python, and 91
 native/Wasm cases passed including exact preview bytes. Firefox 161
 matched 84 SVGs and decoded rasters and 72 diagnostics across 36 fixtures,
-including the inherited metadata and plain-text control. Keep complex,
-page-number, and named-face margin fields guarded.
+including the inherited metadata and plain-text control. Locked simple
+`PAGE`/`NUMPAGES` story caches match literal-text controls on all three
+sheets, and unlocking `PAGE` rejects. Three packages passed schema/OPC;
+native, installed Python and 94 native/Wasm cases passed, including exact
+preview bytes. Firefox 161 matched 92 SVGs and decoded rasters and 80
+diagnostics across 40 fixtures. Keep complex and named-face margin fields
+guarded.
 The next #48 increment adds explicit RGB on ordinary story runs, with
 story-local glyph paint in Rust, Python and Wasm. Reuse body placement on a
 color-only change; repaint the selected first/even/default or inherited

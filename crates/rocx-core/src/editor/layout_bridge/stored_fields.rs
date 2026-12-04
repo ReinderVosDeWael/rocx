@@ -36,12 +36,15 @@ pub(super) fn verify_shape(field: &Node) -> Check {
     verify_plain_text(field)
 }
 
-pub(super) fn verify_story_metadata(field: &Node) -> Check {
+pub(super) fn verify_story_field(field: &Node) -> Check {
     if !matches!(
         field.get("w:instr").map(str::trim),
-        Some("AUTHOR" | "TITLE" | "SUBJECT")
+        Some("AUTHOR" | "TITLE" | "SUBJECT" | "PAGE" | "NUMPAGES")
     ) {
-        return Err("story field requires a bare AUTHOR, TITLE or SUBJECT instruction".into());
+        return Err(
+            "story field requires a bare AUTHOR, TITLE, SUBJECT, PAGE or NUMPAGES instruction"
+                .into(),
+        );
     }
     verify_shape(field)
 }
@@ -237,19 +240,19 @@ mod tests {
         for instruction in ["AUTHOR", "TITLE", "SUBJECT"] {
             assert!(verify_shape(&field(&format!("w:instr=' {instruction} '"), text)).is_ok());
             assert!(
-                verify_story_metadata(&field(&format!("w:instr=' {instruction} '"), text)).is_ok()
+                verify_story_field(&field(&format!("w:instr=' {instruction} '"), text)).is_ok()
             );
         }
+        assert!(verify_story_field(&field("w:instr='PAGE' w:fldLock='1'", text)).is_ok());
+        assert!(verify_story_field(&field("w:instr='NUMPAGES' w:fldLock='on'", text)).is_ok());
         for attrs in [
-            "w:instr='PAGE' w:fldLock='1'",
+            "w:instr='PAGE'",
+            "w:instr='NUMPAGES' w:fldLock='0'",
             "w:instr='DATE'",
             "w:instr='AUTHOR' w:dirty='1'",
             "w:instr='TITLE \\* MERGEFORMAT'",
         ] {
-            assert!(
-                verify_story_metadata(&field(attrs, text)).is_err(),
-                "{attrs}"
-            );
+            assert!(verify_story_field(&field(attrs, text)).is_err(), "{attrs}");
         }
         for attrs in [
             "",

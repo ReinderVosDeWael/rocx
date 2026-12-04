@@ -12,6 +12,35 @@ const CLUSTER_CUT: &[u8] = include_bytes!("fixtures/physical-story-color-cluster
 const FONT: &[u8] = include_bytes!("fonts/DejaVuSans-subset.ttf");
 const METADATA: &[u8] = include_bytes!("fixtures/physical-metadata-page-stories.docx");
 const DIRTY_METADATA: &[u8] = include_bytes!("fixtures/physical-metadata-page-stories-dirty.docx");
+const LOCKED_PAGE: &[u8] = include_bytes!("fixtures/physical-page-cache-stories-locked.docx");
+const UNLOCKED_PAGE: &[u8] = include_bytes!("fixtures/physical-page-cache-stories-unlocked.docx");
+const PLAIN_PAGE: &[u8] = include_bytes!("fixtures/physical-page-cache-stories-plain.docx");
+
+#[test]
+fn locked_margin_page_caches_match_literal_text_on_each_inherited_sheet() {
+    let mut layout = LayoutSession::new(FONT.to_vec(), 768).unwrap();
+    let plain = layout.open_sized_section_pages(PLAIN_PAGE).unwrap();
+    let locked = layout.open_sized_section_pages(LOCKED_PAGE).unwrap();
+    let g = locked.geometry();
+    assert_eq!(g.rows, plain.geometry().rows);
+    assert_eq!(g.rows.len(), 3);
+    for page in 0..g.rows.len() {
+        for kind in [StoryKind::Header, StoryKind::Footer] {
+            let cached = g.page_story(page, kind).unwrap();
+            let expected = plain.geometry().page_story(page, kind).unwrap();
+            assert_eq!(cached.layout.paragraphs, expected.layout.paragraphs);
+            assert_eq!(cached.rows, expected.rows);
+            assert_eq!(cached.inherited, page == 2);
+            assert_eq!(g.hit_test(page, cached.rows[0].x, cached.rows[0].top), None);
+        }
+    }
+    let error = layout
+        .open_sized_section_pages(UNLOCKED_PAGE)
+        .err()
+        .unwrap();
+    assert!(error.contains("section 0 header word/header1.xml"));
+    assert!(error.contains("PAGE and NUMPAGES require an explicitly locked cache"));
+}
 
 #[test]
 fn margin_metadata_paints_saved_results_without_creating_body_positions() {
