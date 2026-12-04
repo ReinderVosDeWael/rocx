@@ -620,6 +620,12 @@ The [two-locale Writer witness](../crates/rocx-layout/tests/fixtures/decimal-tab
 shows Writer following the process locale rather than the stored decimal
 symbol. Keep non-period settings guarded pending a desktop Word
 comparison and an explicit separator policy.
+The [default-tab controls](../crates/rocx-layout/tests/fixtures/default-tabs.md)
+isolate 300 and 480 twip pitches in the settings part. Writer locates
+successive stops and skips an earlier stop exactly as in the explicit-stop
+companions. Keep settings-only admission guarded until the periodic layout
+policy and cross-host source offsets are qualified; this is not a Word
+measurement or evidence for leaders, clear, inherited or mixed stops.
 [Stored simple field results (#141)](https://github.com/ReinderVosDeWael/rocx/issues/141)
 display stored text without evaluation or preview edits in the field paragraph
 ([PR #144](https://github.com/ReinderVosDeWael/rocx/pull/144)).
