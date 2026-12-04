@@ -1701,8 +1701,9 @@ path, not discard the declaration.
 The local English-only control in
 `/tmp/opencode/rocx-locked-inherited-language.fbVfA2id` routes the
 exact inherited language triple through normal shaping-cache keys.
-Native bridge, layout and schema checks passed; cross-host checks are
-running. The unchanged template reaches `styles: unsupported w:rFonts
+Native bridge, layout and schema checks, installed Python, 125
+native/Wasm cases, 62 demo tests and 346 Firefox SVG/raster pairs
+passed. The unchanged template reaches `styles: unsupported w:rFonts
 attribute w:asciiTheme`. The next theme control must match the exact
 resolved family to the pinned pair, never render Cambria as DejaVu Sans.
 For weighted cells, `uniform_bands` currently requires contiguous
