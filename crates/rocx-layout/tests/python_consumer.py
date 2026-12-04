@@ -211,6 +211,7 @@ def check(args, target):
         check_deep_decimal_lists(target)
         check_numbering_replacement(session, target)
         check_mixed_list_labels(session, target)
+        check_numbering_restart(session, target)
         check_application_corpus(session, target)
         check_writer_inherited_fonts(target)
         check_direct_fonts(target)
@@ -3117,6 +3118,32 @@ def check_deep_decimal_lists(target):
 
 def check_numbering_alias(_session, target):
     check_deep_decimal_lists(target)
+
+
+def check_numbering_restart(session, target):
+    folder = TESTS / "fixtures"
+    path = folder / "physical-numbering-restart-never.docx"
+    data = path.read_bytes()
+    opened = session.open_sized_section_pages(data)
+    geometry = opened.geometry
+    native = json.loads(native_output(target, "next_page_sections", path))
+    pages = [json.loads(geometry.page_list_labels_json(i)) for i in range(geometry.page_count)]
+    assert pages == [page["labels"] for page in native]
+    texts = {label["paragraph"]: label["text"] for page in pages for label in page}
+    assert texts[14] == "2.1.1.1.1.1.1.2.5."
+    assert texts[24] == "3.1.1.1.1.1.1.1.6."
+    for page, labels in enumerate(pages):
+        for label in labels:
+            caret = geometry.caret_box(label["paragraph"], 0, downstream=True)
+            assert geometry.hit_test(page, label["x"], caret.top) is None
+    caret = geometry.caret_box(3, 5, downstream=True)
+    edited = opened.preview_insert(caret.page, caret.x, caret.top, "!")
+    assert edited == native_output(target, "next_page_sections", path, "--list-edit")
+    with ZipFile(BytesIO(data)) as before, ZipFile(BytesIO(edited)) as after:
+        assert before.namelist() == after.namelist()
+        assert [part for part in before.namelist() if before.read(part) != after.read(part)] == ["word/document.xml"]
+    for mode in ("custom", "missing-parent"):
+        check_sectioned_rejection(session, target, folder / f"physical-numbering-restart-{mode}.docx")
 
 
 def check_mixed_list_labels(session, target):

@@ -2753,6 +2753,45 @@ test("nine-level decimal lists and a numbering style alias preserve body pages",
   }
 });
 
+test("explicit never-restart preserves nested counters without source offsets", async () => {
+  const input = mode => readFile(new URL(
+    `../../crates/rocx-layout/tests/fixtures/physical-numbering-restart-${mode}.docx`, import.meta.url));
+  const session = new wasm.ExperimentalLayoutSession(font, fixture.fontSize);
+  const opened = session.openSizedSectionPages(await input("never"));
+  const geometry = opened.geometry();
+  try {
+    const native = fixture.numberingRestart.list;
+    checkPhysical(geometry, native.snapshot, 1);
+    const texts = new Map();
+    for (const [page, expected] of native.labels.entries()) {
+      const actual = geometry.pageListLabels(page);
+      assert.deepEqual(actual, expected.map(({ glyphs, ...label }) => ({
+        ...label,
+        glyphs: glyphs.map(({ font_size, font_slot, ...g }) => ({
+          ...g, fontSize: font_size, fontSlot: font_slot,
+        })),
+      })));
+      for (const label of actual) {
+        texts.set(label.paragraph, label.text);
+        const caret = geometry.caretBox({ paragraph: label.paragraph, offset: 0 }, "downstream");
+        assert.equal(geometry.hitTest(page, label.x, caret.top), undefined);
+      }
+    }
+    assert.equal(texts.get(14), "2.1.1.1.1.1.1.2.5.");
+    assert.equal(texts.get(24), "3.1.1.1.1.1.1.1.6.");
+    const caret = geometry.caretBox({ paragraph: 3, offset: 5 }, "downstream");
+    assert.deepEqual([...opened.previewInsert(caret.page, caret.x, caret.top, "!")], native.export);
+    for (const [i, mode] of ["custom", "missing-parent"].entries()) {
+      const bytes = await input(mode);
+      assert.throws(() => session.openSizedSectionPages(bytes), { message: fixture.numberingRestart.rejected[i] });
+    }
+  } finally {
+    geometry.free();
+    opened.free();
+    session.free();
+  }
+});
+
 test("mixed list formats preserve counters through an explicit legal-numbering change", async () => {
   const input = mode => readFile(new URL(
     `../../crates/rocx-layout/tests/fixtures/physical-mixed-list-labels-${mode}.docx`, import.meta.url));

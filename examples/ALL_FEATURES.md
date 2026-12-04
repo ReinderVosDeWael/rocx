@@ -183,6 +183,9 @@ labels without changing the other instance or reserving extra body space.
 The [mixed legal-numbering controls](../crates/rocx-layout/tests/fixtures/mixed-list-labels.md)
 exercise guarded Roman/decimal templates with fixed hanging and tab
 geometry, not the catalog's broader heading and label combinations.
+The [explicit restart controls](../crates/rocx-layout/tests/fixtures/numbering-restart.md)
+verify that a nested level can keep its own counter across branches
+without keeping skipped ancestors active.
 The [direct bold format-revision controls](../crates/rocx-layout/tests/fixtures/format-revision.md)
 exercise one selectable, read-only revision in final view through
 `open_weight_pair_format_revision_pages` (Rust and Python) and

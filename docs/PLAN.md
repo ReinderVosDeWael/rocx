@@ -10,8 +10,10 @@ acceptance commit on `main`. For #56, [#215](http://forgejo.home/reinder/rocx/pu
 (column chart) and #216 (independent shape controls) reached `main`
 at `0c1a7103` and `ab553f42`. #217 (labeled geometry) and #218
 (formatted inline box) also landed at `94d11d9c` and `1fb9caba`.
-Those four topics were cleaned up. #219 (foreground floating box)
-is the remaining locally qualified branch awaiting its hosted gates.
+[#219](http://forgejo.home/reinder/rocx/pulls/219) (foreground floating
+box) landed at `7f2ce24f` after the four exact-pair gates.
+Those five topics were cleaned up, and
+[#56 is closed](http://forgejo.home/reinder/rocx/issues/56#issuecomment-1525).
 
 The cross-paragraph comment slice passed native, installed Python,
 106 native/Wasm cases, TypeScript and 61 demo tests. Firefox matched
@@ -1459,8 +1461,8 @@ the source or falling back to other text-box layout.
 | Column chart and stacked fraction | #215 covers extent, signed literal bars and clipped labels. #209 covers a standalone stacked numeric fraction using a pinned TrueType MATH face. |
 | Source policy | Drawing labels, chart text and fraction operands have no body hits. The floating anchor paragraph retains normal body flow and a read-only source caret. Neighboring previews preserve the existing drawing or equation. |
 
-Close #56 only after the exact hosted gates and integration of the
-remaining drawing topics. The sample acceptance does not establish
+All #56 samples passed the exact hosted gates and reached `main`.
+The sample acceptance does not establish
 desktop Word fidelity, WPS layout, mixed math, or broader wrapping,
 behind-text and stacking support (#55).
 Floating-box qualification passed native assertions for exact
@@ -1488,9 +1490,23 @@ separate from this tested profile.
 The replacement passed native and installed Python, 112 native/Wasm
 checks, 62 demo tests, strict TypeScript and Clippy, and 234 Firefox
 SVG/raster pairs and 194 diagnostics across 97 fixtures. The next
-mixed-level controls keep numeric formats separate from legal
-decimal display. Explicit never-restart work is in
-`/tmp/opencode/rocx-numbering-restart.5G1jKpCf`.
+mixed-level controls in [#222](http://forgejo.home/reinder/rocx/pulls/222)
+keep numeric formats separate from legal decimal display. Native,
+installed Python, 113 native/Wasm cases, TypeScript, Clippy and 62 demo
+tests passed. Firefox matched 243 SVG/raster pairs and 196 diagnostics
+across 98 fixtures. The [never-restart controls](../crates/rocx-layout/tests/fixtures/numbering-restart.md)
+keep a nested level's counter when a parent advances without allowing
+skipped ancestors. The next task is to isolate the actual catalog's
+deep list, reciprocal bullet alias, and resource-edited replacement
+without changing the numbering XML. Worktree:
+`/tmp/opencode/rocx-catalog-numbering.4GWcvaZe`.
+The initial restart wheel build reused a stale shared-target artifact.
+Use a run-owned target for both the installed wheel and its native
+oracle, and remove both when the qualification run ends.
+The fresh installed Python replay passed. The restart slice also
+passed native, 114 native/Wasm cases, strict TypeScript and Clippy,
+62 demo tests, and 252 Firefox SVG/raster comparisons and 198
+diagnostics across 99 fixtures.
 
 ## Active interface milestone: local MCP server (#52)
 

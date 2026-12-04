@@ -439,6 +439,7 @@ fn main() {
     let keep_next = keep_next_fixture(font.clone(), font_size);
     let numbering_replacements = numbering_replacement_fixture(font.clone(), font_size);
     let mixed_lists = mixed_list_fixture(font.clone(), font_size);
+    let numbering_restart = numbering_restart_fixture(font.clone(), font_size);
     let widow_control = {
         let input = include_bytes!(
             "../../../crates/rocx-layout/tests/fixtures/physical-widow-control.docx"
@@ -665,6 +666,7 @@ fn main() {
             "deepListRejections": deep_list_rejections,
             "numberingReplacements": numbering_replacements,
             "mixedLists": mixed_lists,
+            "numberingRestart": numbering_restart,
         }),
         json!({
             "writerCorpus": writer_corpus,
@@ -1325,6 +1327,24 @@ fn image_fixture(font: Vec<u8>, font_size: i32) -> Value {
             "export": edit(doc)
         })).collect::<Vec<_>>(), "linkedPictureErrors": linked_picture_errors,
     })
+}
+
+fn numbering_restart_fixture(font: Vec<u8>, font_size: i32) -> Value {
+    macro_rules! specimen {
+        ($case:literal) => {
+            include_bytes!(concat!(
+                "../../../crates/rocx-layout/tests/fixtures/physical-numbering-restart-",
+                $case,
+                ".docx"
+            ))
+            .as_slice()
+        };
+    }
+    let mut session = LayoutSession::new(font, font_size).unwrap();
+    let list = list_fixture(&mut session, specimen!("never"));
+    let rejected = [specimen!("custom"), specimen!("missing-parent")]
+        .map(|bytes| session.open_sized_section_pages(bytes).err().unwrap());
+    json!({"list": list, "rejected": rejected})
 }
 
 fn mixed_list_fixture(font: Vec<u8>, font_size: i32) -> Value {
