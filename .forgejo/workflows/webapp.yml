@@ -1,70 +1,73 @@
 name: Web editor
 on:
   pull_request:
-    paths:
-      - 'javascript/editor-demo/**'
-      - 'tools/*editor*.py'
-      - 'tools/*rewrite*.py'
-      - 'tools/tests/test_editor*.py'
-      - 'tools/*core*.py'
-      - 'tools/tests/test_webapp_core*.py'
-      - 'tools/*format*.py'
-      - 'tools/smoke_*.py'
-      - 'tools/languagetool_runtime.py'
-      - 'tools/language_client.py'
-      - 'tools/run_editor_stack.py'
-      - 'services/languagetool/**'
-      - 'compose.yaml'
-      - 'services/postgres/**'
-      - 'tools/pg_test_library.py'
-      - 'tools/migrations/**'
-      - 'tools/tests/test_import_legacy_library.py'
-      - 'tools/tests/test_language*.py'
-      - 'tools/tests/test_webapp_format*.py'
-      - 'tools/webapp_*.py'
-      - 'tools/tests/test_webapp_*.py'
-      - 'crates/rocx-core/src/editor/**'
-      - 'crates/rocx-core/src/editor.rs'
-      - 'justfile'
-      - '.forgejo/workflows/webapp.yml'
   push:
     branches: [main]
-    paths:
-      - 'javascript/editor-demo/**'
-      - 'tools/*editor*.py'
-      - 'tools/*rewrite*.py'
-      - 'tools/tests/test_editor*.py'
-      - 'tools/*core*.py'
-      - 'tools/tests/test_webapp_core*.py'
-      - 'tools/*format*.py'
-      - 'tools/smoke_*.py'
-      - 'tools/languagetool_runtime.py'
-      - 'tools/language_client.py'
-      - 'tools/run_editor_stack.py'
-      - 'services/languagetool/**'
-      - 'compose.yaml'
-      - 'services/postgres/**'
-      - 'tools/pg_test_library.py'
-      - 'tools/migrations/**'
-      - 'tools/tests/test_import_legacy_library.py'
-      - 'tools/tests/test_language*.py'
-      - 'tools/tests/test_webapp_format*.py'
-      - 'tools/webapp_*.py'
-      - 'tools/tests/test_webapp_*.py'
-      - 'crates/rocx-core/src/editor/**'
-      - 'crates/rocx-core/src/editor.rs'
-      - 'justfile'
-      - '.forgejo/workflows/webapp.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  impact:
+    name: webapp-impact
+    if: github.event_name == 'pull_request'
+    runs-on: docker
+    outputs:
+      full: ${{ steps.select.outputs.full }}
+      needed: ${{ steps.select.outputs.needed }}
+      postgres: ${{ steps.select.outputs.postgres }}
+      node: ${{ steps.select.outputs.node }}
+      build: ${{ steps.select.outputs.build }}
+      python: ${{ steps.select.outputs.python }}
+      native: ${{ steps.select.outputs.native }}
+      java: ${{ steps.select.outputs.java }}
+      browser: ${{ steps.select.outputs.browser }}
+      units: ${{ steps.select.outputs.units }}
+      smokes: ${{ steps.select.outputs.smokes }}
+    steps:
+      - id: history
+        continue-on-error: true
+        uses: https://github.com/actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        shell: bash
+        env:
+          HISTORY: ${{ steps.history.outcome }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ $HISTORY != success || ! $PR_BASE =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Full qualification: checkout history or event base unavailable."
+          elif ! scratch=$(mktemp -d); then
+            echo "Full qualification: cannot stage base selector."
+          else
+            trap 'rm -rf "$scratch"' EXIT
+            if git show "$PR_BASE:tools/ci/webapp_impact.py" > "$scratch/webapp_impact.py" &&
+               GITHUB_OUTPUT="$scratch/output" python3 -B "$scratch/webapp_impact.py" &&
+               [[ -s "$scratch/output" ]]; then
+              cat "$scratch/output" >> "$GITHUB_OUTPUT"
+            else
+              echo "Full qualification: base selector unavailable or failed."
+            fi
+          fi
+
+  # Optional product job, not one of the four required aggregate checks.
+  # One execution job at most; no matrix or parallel setup on the single runner.
   writing-journey:
+    needs: impact
+    if: >-
+      ${{ always() && !cancelled() &&
+          (needs.impact.result != 'success' ||
+           needs.impact.outputs.full != 'false' || needs.impact.outputs.needed != 'false') }}
     runs-on: docker
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:19-alpine
+        # Forgejo runner skips services whose evaluated image is empty.
+        image: >-
+          ${{ (needs.impact.result != 'success' || needs.impact.outputs.full != 'false' ||
+               needs.impact.outputs.postgres != 'false') && 'postgres:19-alpine' || '' }}
         env:
           POSTGRES_USER: rocx_ci
           POSTGRES_PASSWORD: rocx_ci
@@ -73,18 +76,52 @@ jobs:
           --health-cmd "pg_isready -U rocx_ci -d rocx_test"
           --health-interval 5s --health-timeout 3s --health-retries 15
     env:
-      ROCX_TEST_DATABASE_URL: postgresql://rocx_ci:rocx_ci@postgres:5432/rocx_test
+      FULL: ${{ (needs.impact.result != 'success' || needs.impact.outputs.full != 'false') && 'true' || 'false' }}
+      NATIVE: >-
+        ${{ (needs.impact.result != 'success' || needs.impact.outputs.full != 'false' ||
+             needs.impact.outputs.native != 'false') && 'true' || 'false' }}
+      ROCX_TEST_DATABASE_URL: >-
+        ${{ (needs.impact.result != 'success' || needs.impact.outputs.full != 'false' ||
+             needs.impact.outputs.postgres != 'false') && 'postgresql://rocx_ci:rocx_ci@postgres:5432/rocx_test' || '' }}
     steps:
       - uses: https://github.com/actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test web editor CI selection
+        if: env.FULL == 'true'
+        run: python3 -B -m unittest discover -s tools/ci -p 'test_webapp_impact.py'
       - uses: https://github.com/actions/setup-node@v4
+        if: env.FULL == 'true' || needs.impact.outputs.node != 'false' || needs.impact.outputs.build != 'false'
         with:
           node-version: '24'
-      - run: npm --prefix javascript/editor-demo ci && npm --prefix javascript/editor-demo run build
-      - run: node --test javascript/editor-demo/*.test.mjs
+      - name: Build the editor
+        if: env.FULL == 'true' || needs.impact.outputs.build != 'false'
+        run: npm --prefix javascript/editor-demo ci && npm --prefix javascript/editor-demo run build
+      - name: Check JavaScript units
+        if: env.FULL == 'true' || needs.impact.outputs.node != 'false'
+        run: node --test javascript/editor-demo/*.test.mjs
       - uses: https://github.com/dtolnay/rust-toolchain@stable
-      - run: bash tools/ci/install_uv.sh
-      - run: uv sync --locked --extra interop --extra library
+        if: env.NATIVE == 'true'
+      - if: env.FULL == 'true' || needs.impact.outputs.python != 'false'
+        run: bash tools/ci/install_uv.sh
+      - name: Sync editor test dependencies
+        if: env.FULL == 'true' || needs.impact.outputs.python != 'false'
+        shell: bash
+        run: |
+          args=(--locked --extra interop)
+          if [[ -n $ROCX_TEST_DATABASE_URL ]]; then args+=(--extra library); fi
+          if [[ $NATIVE != true ]]; then args+=(--no-install-project); fi
+          uv sync "${args[@]}"
+      - name: Confirm native editor is installed
+        if: env.NATIVE == 'true'
+        run: |
+          .venv/bin/python - <<'PY'
+          from tools.serve_editor_demo import load_core_edits
+          if load_core_edits()[0] is None:
+              raise SystemExit("The web editor qualification requires installed native DOCX editing")
+          PY
       - name: Confirm PostgreSQL 19 test service
+        if: env.ROCX_TEST_DATABASE_URL != ''
         run: |
           .venv/bin/python - <<'PY'
           import os, psycopg
@@ -92,26 +129,55 @@ jobs:
               if db.info.server_version // 10_000 != 19:
                   raise SystemExit("The web editor qualification requires PostgreSQL 19")
           PY
+      - name: Check Python units
+        if: env.FULL == 'true' || needs.impact.outputs.units != ''
+        shell: bash
+        env:
+          UNITS: ${{ needs.impact.outputs.units }}
+        run: |
+          if [[ $FULL == true ]]; then
+            .venv/bin/python -m tools.ci.webapp_impact units
+          else
+            read -r -a units <<< "$UNITS"
+            (( ${#units[@]} > 0 ))
+            printf 'Selected unit modules: %s\n' "$UNITS"
+            .venv/bin/python -m tools.ci.webapp_impact units "${units[@]}"
+          fi
       - uses: https://github.com/actions/setup-java@v4
+        if: env.FULL == 'true' || needs.impact.outputs.java != 'false'
         with:
           distribution: temurin
           java-version: '21'
-      - run: .venv/bin/python tools/languagetool_runtime.py prepare
+      - if: env.FULL == 'true' || needs.impact.outputs.java != 'false'
+        run: .venv/bin/python tools/languagetool_runtime.py prepare
       - name: Install browser
+        if: env.FULL == 'true' || needs.impact.outputs.browser != 'false'
+        shell: bash
         run: |
           apt-get update -q
           apt-get install -y --no-install-recommends firefox-esr
           curl -fsSL --retry 3 https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-linux64.tar.gz \
             | tar -xz -C "$RUNNER_TEMP" geckodriver
-      - name: Check document I/O and review proposals in Firefox
+      - name: Check document I/O and editing in Firefox
+        if: env.FULL == 'true' || needs.impact.outputs.browser != 'false'
+        shell: bash
+        env:
+          SMOKES: ${{ needs.impact.outputs.smokes }}
         run: |
-          .venv/bin/python -m unittest discover -s tools/tests -p 'test_editor*.py'
-          .venv/bin/python -m unittest discover -s tools/tests -p 'test_webapp_*.py'
-          .venv/bin/python -m unittest tools.tests.test_import_legacy_library
-          .venv/bin/python -m unittest discover -s tools/tests -p 'test_language*.py'
+          args=()
+          if [[ $NATIVE == true ]]; then args+=(--core); fi
+          if [[ $FULL == true ]]; then
+            echo 'Firefox scope: all scripts (--core)'
+          else
+            read -r -a smokes <<< "$SMOKES"
+            (( ${#smokes[@]} > 0 ))
+            echo "Firefox scope (${#smokes[@]} scripts): $SMOKES"
+            for smoke in "${smokes[@]}"; do args+=(--only "$smoke"); done
+          fi
           PATH="$RUNNER_TEMP:$PATH" FIREFOX_BIN=/usr/bin/firefox-esr \
-            .venv/bin/python tools/check_editor_browser.py --core
+            .venv/bin/python tools/check_editor_browser.py "${args[@]}"
       - name: Verify the editor package independently of the proofreading runtime
+        if: env.FULL == 'true'
         run: |
           .venv/bin/python tools/bundle_editor.py target/rocx-editor.tar
           .venv/bin/python tools/check_editor_bundle.py target/rocx-editor.tar

@@ -20,27 +20,29 @@ ALL = {
 LAYOUT = {"layout_rust", "layout_python", "renderer_rust", "layout_wasm"}
 WASM_UI = {"layout_wasm", "layout_ui"}
 RENDERER = {"renderer_rust"} | WASM_UI
+PACKAGING_AND_DOCS = {"core_python", "packed_js", "docs"}
 
 
 def revision_bytes(*ids):
     return (" ".join(ids) + "\n").encode()
 
 
-def history(diff, *, checkout=None, integration=b"", merge_bases=None, shallow=b"false\n"):
+def history(diff, *, base=BASE, checkout=None, integration=b"", merge_bases=None, shallow=b"false\n"):
     """Mock Git's machine-readable responses for a diverged base and PR."""
     def call(*args):
-        if args == ("cat-file", "-t", BASE) or args == ("cat-file", "-t", HEAD):
+        if args == ("cat-file", "-t", base) or args == ("cat-file", "-t", HEAD):
             return b"commit\n"
         if args == ("rev-parse", "--is-shallow-repository"):
             return shallow
-        if args == ("merge-base", "--all", BASE, HEAD):
+        if args == ("merge-base", "--all", base, HEAD):
             return revision_bytes(FORK) if merge_bases is None else merge_bases
         if args == ("rev-list", "--parents", "-n", "1", "HEAD"):
             return revision_bytes(HEAD, FORK) if checkout is None else checkout
         options = ("diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z")
-        if args == (*options, FORK, HEAD, "--"):
+        fork = FORK if merge_bases is None else merge_bases.decode().strip()
+        if args == (*options, fork, HEAD, "--"):
             return diff
-        if args == (*options, BASE, MERGE, "--"):
+        if args == (*options, base, MERGE, "--"):
             return integration
         raise AssertionError(f"Unexpected Git query: {args}")
     return patch.object(impact, "git", side_effect=call)
@@ -49,7 +51,8 @@ def history(diff, *, checkout=None, integration=b"", merge_bases=None, shallow=b
 class ImpactTests(TestCase):
     def test_renderer_only_qualifies_renderer_rust_and_experimental_wasm_ui(self):
         for path in ("crates/rocx-render/src/lib.rs", "crates/rocx-render/tests/page_svg.rs",
-                     "crates/rocx-render/Cargo.toml", "crates/rocx-render/examples/paint_page.rs"):
+                     "crates/rocx-render/Cargo.toml", "crates/rocx-render/examples/paint_page.rs",
+                     "tools/check_renderer_consumer.py"):
             with self.subTest(path=path):
                 self.assertEqual(impact.classify(path)[1], RENDERER)
 
@@ -65,10 +68,19 @@ class ImpactTests(TestCase):
             with self.subTest(path=path):
                 self.assertEqual(impact.classify(path)[1], ALL - {"layout_ui"})
 
+    def test_hidden_core_layout_bridge_keeps_all_features_builds_and_layout_hosts(self):
+        for root in ("", "crates/rocx-core/"):
+            for path in ("src/editor/layout_bridge.rs", "src/editor/layout_bridge/stories.rs"):
+                with self.subTest(path=root + path):
+                    self.assertEqual(impact.classify(root + path)[1], LAYOUT | {"core_rust", "docs"})
+
     def test_core_move_preserves_catalog_docs_and_fixture_consumers(self):
         cases = {
             "Cargo.toml": ALL,
-            "examples/plain.rs": ALL,
+            "examples/plain.rs": PACKAGING_AND_DOCS | {"core_rust"},
+            "examples/feature_parity.rs": PACKAGING_AND_DOCS | {"core_rust"},
+            "examples/javascript_editor_oracle.rs": PACKAGING_AND_DOCS | {"core_rust"},
+            "examples/reviewed_replacement.rs": PACKAGING_AND_DOCS | {"core_rust"},
             "examples/all_features.rs": ALL,
             "examples/showcase/coverage.json": ALL,
             "tests/fixtures/images/sample.png": ALL,
@@ -86,6 +98,8 @@ class ImpactTests(TestCase):
     def test_owned_hosts_and_docs(self):
         cases = {
             "docs/FORMATTING.md": {"docs"},
+            "README.md": PACKAGING_AND_DOCS,
+            "justfile": WASM_UI,
             "mkdocs.yml": {"docs"},
             "tools/build_docs.py": {"docs", "core_python"},
             "docs/EDITOR-RESOURCES.md": {"docs", "core_python", "packed_js"},
@@ -94,6 +108,9 @@ class ImpactTests(TestCase):
             "crates/rocx-layout/python/src/lib.rs": {"layout_rust", "layout_python"},
             "crates/rocx-layout/pyproject.toml": {"layout_rust", "layout_python"},
             "crates/rocx-layout/tests/python_consumer.py": {"layout_rust", "layout_python"},
+            "crates/rocx-layout/examples/next_page_sections.rs": LAYOUT,
+            "crates/rocx-layout/examples/font_atlas.rs": LAYOUT | WASM_UI,
+            "examples/plain.py": PACKAGING_AND_DOCS,
             "javascript/types/editor.d.ts": {"packed_js", "docs"},
             "javascript/tests/parity/editor.py": {"packed_js", "core_python"},
             "javascript/Cargo.toml": {"packed_js"},
@@ -115,12 +132,65 @@ class ImpactTests(TestCase):
 
     def test_shared_generated_and_unowned_inputs_require_full_qualification(self):
         for path in ("Cargo.toml", "Cargo.lock", "pyproject.toml", "uv.lock", ".python-version",
-                     ".forgejo/workflows/release.yml", "tools/ci/impact.py",
+                     "build.rs", ".cargo/config.toml", ".forgejo/workflows/release.yml",
+                     ".forgejo/workflows/webapp.yml", "tools/ci/impact.py",
                      "tools/validate_ooxml.py", "tests/fixtures/images/sample.png",
+                     "crates/rocx-core/tests/fixtures/images/sample.png",
                      "tests/mcp_parity/surface.json", "javascript/tests/parity/authoring-inventory.json",
-                     "future_renderer/render.rs", "UNOWNED.md"):
+                     "tools/smoke_release_artifacts.py", "tools/tests/test_reviewed_replacement.py",
+                     "tools/webapp_new_engine.py", "tools/tests/test_webapp_new_engine.py",
+                     "javascript/editor-demo/NewWorkspace.svelte",
+                     "tools/migrations/new_importer.py",
+                     "examples/new_generator.rs", "crates/rocx-core/examples/new_generator.rs",
+                     "crates/rocx-core/examples/plain.py", "future_renderer/render.rs", "UNOWNED.md"):
             with self.subTest(path=path):
                 self.assertEqual(impact.classify(path)[1], ALL)
+
+    def test_known_web_editor_paths_are_qualified_by_separate_workflow(self):
+        for path in ("tools/serve_editor_demo.py", "tools/webapp_library.py", "tools/bundle_editor.py",
+                     "tools/tests/test_webapp_library_http.py", "tools/tests/test_editor_rewrite.py",
+                     "tools/tests/test_import_legacy_library.py", "tools/migrations/import_legacy_library.py",
+                     "javascript/editor-demo/SavedDocuments.svelte", "javascript/editor-demo/package.json",
+                     "javascript/editor-demo/package-lock.json", "javascript/editor-demo/vite.config.js",
+                     "docs/EDITOR-BUNDLE.md", "docs/POSTGRES-LIBRARY.md",
+                     "docs/LIBRARY-MIGRATION.md", "docs/POSTGRES19-QUALIFICATION.md"):
+            with self.subTest(path=path):
+                self.assertEqual(impact.classify(path), ("separate Web editor workflow", set()))
+
+    def test_mixed_editor_tools_justfile_and_readme_preserve_both_routes(self):
+        with history(b"tools/webapp_library.py\0tools/tests/test_webapp_library_http.py\0"
+                     b"README.md\0justfile\0"):
+            suites, audit = impact.select(BASE, HEAD)
+        self.assertEqual(suites, PACKAGING_AND_DOCS | WASM_UI)
+        self.assertIn('"tools/webapp_library.py": separate Web editor workflow -> none', audit)
+
+    def test_mixed_layout_bridge_example_and_checkers_keep_native_and_browser_gates(self):
+        with history(b"crates/rocx-core/src/editor/layout_bridge/font_sizes.rs\0"
+                     b"crates/rocx-layout/examples/locked_weight_control/oracle.rs\0"
+                     b"tools/check_renderer_consumer.py\0"
+                     b"javascript/experimental-layout/renderer-consumer.mjs\0"):
+            suites, _ = impact.select(BASE, HEAD)
+        self.assertEqual(suites, LAYOUT | {"core_rust", "docs", "layout_ui"})
+
+    def test_new_or_deleted_unknown_file_among_owned_paths_selects_every_suite(self):
+        # A name-only diff includes an unknown source whether added or removed.
+        with history(b"tools/webapp_new_engine.py\0tools/webapp_history.py\0"):
+            suites, audit = impact.select(BASE, HEAD)
+        self.assertEqual(suites, ALL)
+        self.assertIn("unknown path", audit[-1])
+
+    def test_new_unknown_editor_frontend_does_not_inherit_web_only_route(self):
+        with history(b"javascript/editor-demo/NewWorkspace.svelte\0"
+                     b"javascript/editor-demo/SavedDocuments.svelte\0"):
+            suites, audit = impact.select(BASE, HEAD)
+        self.assertEqual(suites, ALL)
+        self.assertIn("unknown Web editor path", audit[1])
+
+    def test_editor_changes_do_not_narrow_core_editor_contracts(self):
+        with history(b"crates/rocx-core/src/editor.rs\0javascript/editor-demo/SavedDocuments.svelte\0"
+                     b"tools/tests/test_webapp_library_http.py\0"):
+            suites, _ = impact.select(BASE, HEAD)
+        self.assertEqual(suites, ALL - {"layout_ui"})
 
     def test_pr_diff_uses_fork_and_counts_both_paths_of_a_move(self):
         # A layout-to-MCP move is a layout deletion plus an MCP addition.
@@ -129,6 +199,36 @@ class ImpactTests(TestCase):
         self.assertEqual(suites, LAYOUT | {"mcp"})
         self.assertIn(f"{FORK}..{HEAD}", audit[0])
         self.assertIn(r"new\nname.rs", audit[-1])
+
+    def test_rename_out_of_core_examples_preserves_deleted_path_owners(self):
+        with history(b"crates/rocx-core/examples/plain.rs\0tools/webapp_history.py\0"):
+            suites, audit = impact.select(BASE, HEAD)
+        self.assertEqual(suites, PACKAGING_AND_DOCS | {"core_rust"})
+        self.assertIn("core Rust examples", audit[1])
+
+    def test_deleting_shared_fixture_alone_still_requires_full_qualification(self):
+        with history(b"crates/rocx-core/tests/fixtures/images/sample.png\0"):
+            suites, audit = impact.select(BASE, HEAD)
+        self.assertEqual(suites, ALL)
+        self.assertIn("shared input", audit[1])
+
+    def test_same_head_does_not_reuse_selection_across_base_changes(self):
+        checkout = revision_bytes(HEAD, BASE)
+        with history(b"docs/FORMATTING.md\0", merge_bases=revision_bytes(BASE), checkout=checkout):
+            scoped, scoped_audit = impact.select(BASE, HEAD)
+        with history(b"docs/FORMATTING.md\0.pre-commit-config.yaml\0", base=MERGE,
+                     checkout=checkout):
+            full, full_audit = impact.select(MERGE, HEAD)
+        self.assertEqual(scoped, {"docs"})
+        self.assertEqual(full, ALL)
+        self.assertIn(f"{BASE}..{HEAD}", scoped_audit[0])
+        self.assertIn(f"{FORK}..{HEAD}", full_audit[0])
+
+    def test_selector_and_its_tests_cannot_skip_the_job_that_runs_them(self):
+        for path in (b"tools/ci/impact.py", b"tools/ci/test_impact.py"):
+            with self.subTest(path=path), history(path + b"\0"):
+                suites, _ = impact.select(BASE, HEAD)
+            self.assertEqual(suites, ALL)
 
     def test_merge_checkout_includes_integration_delta(self):
         with history(b"docs/FORMATTING.md\0", checkout=revision_bytes(MERGE, BASE, HEAD),
@@ -171,3 +271,16 @@ class ImpactTests(TestCase):
                 impact.main()
             actual = dict(line.split("=") for line in output.read_text().splitlines())
         self.assertEqual(actual, {suite: str(suite in RENDERER).lower() for suite in ALL})
+
+    def test_editor_only_diff_emits_all_false_not_missing_outputs(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            with history(b"tools/tests/test_webapp_library_http.py\0tools/webapp_library.py\0"
+                         b"docs/POSTGRES-LIBRARY.md\0javascript/editor-demo/SavedDocuments.svelte\0"), patch.dict(
+                impact.os.environ, {"PR_BASE": BASE, "PR_HEAD": HEAD, "GITHUB_OUTPUT": str(output)}
+            ), patch("builtins.print") as summary:
+                impact.main()
+            summary.assert_called_once()
+            self.assertIn("Selected suites: none", summary.call_args.args[0])
+            actual = dict(line.split("=") for line in output.read_text().splitlines())
+        self.assertEqual(actual, dict.fromkeys(ALL, "false"))
