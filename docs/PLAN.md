@@ -168,6 +168,14 @@ are finished.
 
 ## Browser writing demo (#173)
 
+**Python-free demo delivery ([#265](http://forgejo.home/reinder/rocx/issues/265)).**
+The Node layout stager passes the protocol and staging tests and produces the
+same 56 files as the Python stager, including the native font atlases and
+the locked Wasm build. Keep independent Python DOCX readback in the Firefox
+gate; it is not a launch dependency. The editor launcher and archive remain
+on the working host until the replacement HTTP routes, PostgreSQL library,
+and optional service adapters are qualified together.
+
 `just demo` starts the Svelte 5 editor with a directly editable proposal and
 plain DOCX import/export through python-docx. Firefox verified native typing,
 undo/redo, paragraph insertion and the downloaded document's text. The Wasm
