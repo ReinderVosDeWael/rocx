@@ -42,7 +42,11 @@ target and no-clobber behavior, plus the 67-test imported-editor suite. Run
 `python -m unittest tools.tests.test_reviewed_replacement` with python-docx
 installed to reproduce the fixture checks. Web integration still needs
 an authoritative mapping from a displayed selection to its original block;
-the current flat paragraph list is not such a mapping.
+the current flat paragraph list is not such a mapping. The
+[web-to-core contract](WEBAPP-CORE-EDIT-CONTRACT.md) specifies an immutable
+opening, row-scoped selections and an accepted preview download. The local
+implementation uses a separate direct-body review view; flattened text-copy
+paragraphs cannot be submitted to it as native targets.
 
 Active implementation worktree: `/tmp/opencode/rocx-webapp-ai-review`.
 Remove after integration and verification, once its development sessions
