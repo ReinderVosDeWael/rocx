@@ -32,7 +32,7 @@ def main():
                 package.add(path, f"rocx-editor/tools/{path.name}")
             package.add(ROOT / "LICENSE", "rocx-editor/LICENSE")
             package.add(ROOT / "docs/EDITOR-BUNDLE.md", "rocx-editor/README.md")
-            for name in ("POSTGRES-LIBRARY.md", "LIBRARY-MIGRATION.md"):
+            for name in ("POSTGRES-LIBRARY.md", "POSTGRES19-QUALIFICATION.md", "LIBRARY-MIGRATION.md"):
                 package.add(ROOT / "docs" / name, f"rocx-editor/{name}")
         os.replace(payload, output)
     print(output)

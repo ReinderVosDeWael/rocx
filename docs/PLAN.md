@@ -27,6 +27,9 @@ Compose run removed and recreated the database container while keeping its
 volume; the non-superuser application role reopened both byte streams.
 PostgreSQL 19.0 also passed all 24 storage, HTTP and migration tests on a
 dedicated database, and both Firefox restart and conflicting-save journeys.
+The [16.15 → 19.0 upgrade replay](POSTGRES19-QUALIFICATION.md) retained
+documents and save receipts; the next save remained readable after recreating
+the 19.0 container with its volume.
 The earlier version-history draft in `/tmp/opencode/rocx-saved-version-history`
 is retained for its UI work; port its storage operations to PostgreSQL before
 integration, then remove the worktree after verification.
