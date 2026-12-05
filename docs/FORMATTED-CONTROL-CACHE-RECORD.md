@@ -19,8 +19,29 @@ read-only; a neighboring edit leaves the locked payload intact.
 Generate the unchanged catalog with `all_features` as below and run
 `cargo run --locked -p rocx-layout --example catalog_weight_probe -- control <catalog.template.docx>`.
 The same oracle's `table` mode reports first outcomes for the original
-`header-shared` and `header-local` variants: both stop earlier at
+`header-shared` and `header-local` variants: at this checkpoint both stopped at
 `body block 0: unsupported w:pPr in weighted table text` (#50).
+
+## Follow-on Book/Bold probes
+
+Every row below used the unchanged Rust catalog template with the SHA-256
+in the next section. Both the core editor and all-features catalog continue
+to preserve the authored cache and revision markup.
+
+| Change tested with the pinned opener | First remaining rejection |
+| --- | --- |
+| [#237](http://forgejo.home/reinder/rocx/pulls/237): terminal control | `body block 3: unsupported w:ins in locked control profile` |
+| [#241](http://forgejo.home/reinder/rocx/pulls/241): separate direct text revisions | `body block 4: unsupported w:moveFromRangeStart in locked control profile` |
+| [#242](http://forgejo.home/reinder/rocx/pulls/242): one same-paragraph move pair | `styles: unsupported w:spacing in w:pPr` |
+| Inherited spacing control with 200 twips after and auto 276 | `styles: unsupported inherited run property w:szCs` |
+| Inactive inherited complex size under the ASCII guard | `styles: unsupported inherited run property w:lang` |
+| Inherited English in the shaping cache | `styles: unsupported w:rFonts attribute w:asciiTheme` |
+| Exact minor-theme relationship and pinned-family match | `styles: theme requests Cambria; locked control requires the pinned DejaVu Sans pair` |
+
+The independent controls qualify the guarded features with the Book/Bold
+pair only. The template's actual 11 pt minor Latin theme is Cambria. The
+spacing probe neither supplies those fonts nor changes the default-sized
+opener used for the full #57 audit.
 
 ## Exact catalog blocker on `3d412d9`
 
@@ -47,7 +68,7 @@ face at index zero; there is no weight role or guaranteed matching bold face,
 and the named sectioned profile itself rejects `w:sdt`. No OS lookup or
 synthetic emboldening is qualified.
 
-## Current boundaries and missing design
+## Boundaries at the original checkpoint
 
 - The raw bridge admits `w:sdt` only in `SectionedTableFlow`.
   `inline_controls::verify_shape` calls `stored_fields::verify_plain_text`

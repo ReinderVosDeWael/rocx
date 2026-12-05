@@ -151,6 +151,32 @@ def review_and_download(browser, downloads, row, old, new, *, instruction=None):
     return output
 
 
+def check_session_history(browser, downloads, current_digest, earlier_digest, original_digest):
+    panel = "main.core-review > details.rewrite-panel"
+    summary = f"{panel} > summary"
+    assert browser.evaluate(f"return document.querySelector({summary!r})?.textContent;") == "Session history"
+    browser.click(summary)
+    rows = f"{panel}[open] > ul > li"
+    entries = wait_for(lambda: browser.evaluate(f"""
+        return Array.from(document.querySelectorAll({rows!r}),
+            entry => [entry.querySelector("strong")?.textContent ?? "",
+                      entry.querySelector(".core-digest code")?.textContent]);
+    """), "session history entries")
+    assert len(entries) == 3, f"Unexpected session history: {entries!r}"
+    current, earlier, original = entries
+    assert current == ["Current revision", current_digest], current
+    assert earlier[0].startswith("Earlier revision ") and earlier[1] == earlier_digest, earlier
+    assert original == ["Original upload", original_digest], original
+
+    download = f'{panel} [role="group"][aria-label^="Earlier revision "] > button:first-of-type'
+    wait_for_control(browser, download)
+    assert browser.evaluate(f"return document.querySelector({download!r}).textContent.trim();") == "Download DOCX"
+    browser.click(download)
+    output = wait_for(lambda: downloaded_docx(downloads), "earlier DOCX downloaded from session history")
+    assert sha256(output.read_bytes()).hexdigest() == earlier_digest, "History download differs from manual revision"
+    print("PASS: session history lists current, earlier and original digests; earlier download matches")
+
+
 def smoke(browser, base, source, downloads, document):
     assert request_json(f"{base}/api/rewrite/status")["mode"] == "example", "Start the demo in offline mode"
     write_fixture(source, document)
@@ -169,6 +195,7 @@ def smoke(browser, base, source, downloads, document):
     manual = review_and_download(browser, downloads, DUPLICATE, "old", "new")
     assert source.read_bytes() == original, "Source file changed during manual review"
     assert_preserved(source, manual, document, generated=False)
+    manual_digest = sha256(manual.read_bytes()).hexdigest()
     manual.unlink()
 
     # Switching back to the typing surface and returning must not reopen
@@ -183,6 +210,7 @@ def smoke(browser, base, source, downloads, document):
     )
     assert source.read_bytes() == original, "Source file changed during review"
     assert_preserved(source, generated, document, generated=True)
+    generated_digest = sha256(generated.read_bytes()).hexdigest()
     generated.unlink()
 
     wait_for_control(browser, "#download-original")
@@ -193,6 +221,8 @@ def smoke(browser, base, source, downloads, document):
         TITLE, DUPLICATE, DUPLICATE, CONCISE_TARGET, BOLD,
     ]
     print("PASS: manual and offline-generated DOCX revisions match preview digests; package and original verified")
+    original_download.unlink()
+    check_session_history(browser, downloads, generated_digest, manual_digest, sha256(original).hexdigest())
 
 
 def main():

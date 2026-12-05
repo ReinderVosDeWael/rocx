@@ -84,7 +84,10 @@ test("pinned locked control matches native geometry, switches and preview bytes"
   assert.throws(() => wasm.ExperimentalLayoutSession.withWeightPair(bold, book), { message: expected.badPair });
   const session = wasm.ExperimentalLayoutSession.withWeightPair(book, bold);
   try {
-    for (const [i, name] of ["regular", "off", "bold", "narrow", "terminal", "final-text", "tracked-text"].entries()) {
+    for (const [i, name] of [
+      "regular", "off", "bold", "narrow", "terminal", "final-text", "tracked-text", "moved-text",
+      "spaced-text", "metadata-text", "english-text", "theme-text",
+    ].entries()) {
       const ref = expected.cases[i];
       const source = session.openWeightPairSectionPages(await read(`locked-weight-${name}`));
       const g = source.geometry();
@@ -126,6 +129,8 @@ test("pinned locked control matches native geometry, switches and preview bytes"
     }
     const missing = await read("inline-locked-text-control-bold");
     assert.throws(() => session.openWeightPairSectionPages(missing), { message: expected.missingFamily });
+    const wrong = await read("locked-weight-theme-wrong-face");
+    assert.throws(() => session.openWeightPairSectionPages(wrong), { message: expected.wrongTheme });
   } finally {
     session.free();
   }
@@ -184,7 +189,8 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
   const plain = new wasm.ExperimentalLayoutSession(book, 768);
   try {
     for (const [i, name] of ["regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins",
-      "kept-rows", "omitted-rows", "next-page", "stories"].entries()) {
+      "kept-rows", "omitted-rows", "next-page", "stories", "spaced-kept", "english", "theme",
+      "header-spacing-plain", "header-spacing-spaced"].entries()) {
       const bytes = await open(name);
       const ref = expected.cases[i];
       const source = session.openWeightPairTablePages(bytes);
@@ -205,6 +211,8 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
             else {
               assert.equal(story.partName, wanted.partName);
               assert.equal(story.inherited, wanted.inherited);
+              assert.deepEqual([...story.geometry.rows], wanted.rows.flatMap(r =>
+                [r.paragraph, r.line, r.x, r.top, r.baseline, r.bottom]));
               assert.equal(g.hitTest(page, ...wanted.probe), undefined);
             }
           }
@@ -225,6 +233,14 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
     assert.throws(() => session.openSizedSectionPages(bytes), { message: expected.legacyError });
     const wrongFace = await open("stories-wrong-face");
     assert.throws(() => session.openWeightPairTablePages(wrongFace), { message: expected.storyFaceError });
+    const splitSpacing = await open("spaced-omitted");
+    assert.throws(() => session.openWeightPairTablePages(splitSpacing), { message: expected.splitSpacingError });
+    const wrongTheme = await open("theme-wrong-face");
+    assert.throws(() => session.openWeightPairTablePages(wrongTheme), { message: expected.themeError });
+    for (const [index, mode] of ["narrow", "footer"].entries()) {
+      const invalid = await open(`header-spacing-${mode}`);
+      assert.throws(() => session.openWeightPairTablePages(invalid), { message: expected.headerSpacingErrors[index] });
+    }
   } finally {
     session.free();
     plain.free();

@@ -18,6 +18,10 @@ that service; its runtime and dictionaries are not served as web assets.
 /api/core optionally exposes immutable openings, reviewed replacement,
 formatting, undo, history, restore, and revision-exact downloads through the
 native editor.
+
+POST /api/library/{list,history,save,restore,open} uses the configured PostgreSQL document library.
+Library metadata never includes package bytes; those are available via the
+native download route with a fresh opening and revision handle.
 """
 
 import argparse
@@ -26,6 +30,7 @@ import mimetypes
 import os
 import posixpath
 import re
+import sys
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,11 +77,14 @@ CORE_JSON_ACTIONS = {
     "/api/core/selection": "selection",
     "/api/core/preview": "preview",
     "/api/core/accept": "accept",
+    "/api/core/write": "write",
     "/api/core/format": "format",
     "/api/core/undo": "undo",
     "/api/core/history": "history",
     "/api/core/restore": "restore",
 }
+LIBRARY_PATHS = {f"/api/library/{action}" for action in ("list", "history", "save", "restore", "open")}
+LIBRARY_UNAVAILABLE = "The document library is unavailable. Download your DOCX to keep your changes."
 SAMPLE = {
     "title": "A Seed Library for Maple Branch",
     "paragraphs": [
@@ -257,9 +265,11 @@ def core_download_query(query):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def __init__(self, *args, assets, sample, rewrite_service, core_edits, core_error):
+    def __init__(self, *args, assets, sample, rewrite_service, core_edits, core_error,
+                 library, library_error):
         self.assets, self.sample, self.rewrite_service = assets, sample, rewrite_service
         self.core_edits, self.core_error = core_edits, core_error
+        self.library, self.library_error = library, library_error
         super().__init__(*args)
 
     def setup(self):
@@ -292,8 +302,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
+    def send_error(self, code, message=None, explain=None):
+        # The base class otherwise sends HTML for methods it cannot dispatch.
+        if code == HTTPStatus.NOT_IMPLEMENTED and self.path.partition("?")[0].startswith("/api/library/"):
+            self.handle_library()
+        else:
+            super().send_error(code, message, explain)
+
     def do_GET(self):
         path = self.path.partition("?")[0]
+        if path.startswith("/api/library/"):
+            self.handle_library()
+            return
         if path.startswith("/api/core/"):
             self.handle_core()
             return
@@ -393,6 +413,54 @@ class Handler(BaseHTTPRequestHandler):
         except (RequestError, self.core_error) as exc:
             self.json_reply(exc.status, {"error": str(exc)})
 
+    def handle_library(self):
+        path, separator, _ = self.path.partition("?")
+        try:
+            self.require_local_origin()
+            if path not in LIBRARY_PATHS:
+                raise RequestError(HTTPStatus.NOT_FOUND, "Not found.")
+            if self.command != "POST":
+                self.json_reply(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Method not allowed."}, allow="POST")
+                return
+            if separator:
+                raise RequestError(HTTPStatus.BAD_REQUEST, "POST endpoints do not accept a query string.")
+            self.require_content_type("application/json")
+            if self.headers.get_content_charset("utf-8") != "utf-8":
+                raise RequestError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Expected UTF-8 JSON.")
+            payload = core_json(self.read_body(MAX_JSON))
+            if self.library is None:
+                raise RequestError(HTTPStatus.SERVICE_UNAVAILABLE, LIBRARY_UNAVAILABLE)
+            if path == "/api/library/list":
+                if payload:
+                    raise RequestError(HTTPStatus.BAD_REQUEST, "Expected an empty JSON object.")
+                result = self.library.recent()
+            elif path == "/api/library/history":
+                if payload.keys() != {"document"}:
+                    raise RequestError(HTTPStatus.BAD_REQUEST, "Expected document.")
+                result = self.library.history(payload["document"])
+            elif path == "/api/library/restore":
+                if payload.keys() != {"document", "base", "revision", "requestId"}:
+                    raise RequestError(HTTPStatus.BAD_REQUEST, "Expected document, base, revision and requestId.")
+                result = self.library.restore(
+                    document=payload["document"], base=payload["base"],
+                    revision=payload["revision"], request_id=payload["requestId"],
+                )
+            elif self.core_edits is None:
+                raise RequestError(HTTPStatus.SERVICE_UNAVAILABLE, "Native DOCX editing is unavailable.")
+            elif path == "/api/library/save":
+                result = self.core_edits.save_to_library(self.library, payload)
+            else:
+                result = self.core_edits.open_from_library(self.library, payload)
+        except (RequestError, self.core_error) as exc:
+            self.json_reply(exc.status, {"error": str(exc)})
+        except self.library_error as exc:
+            message = LIBRARY_UNAVAILABLE if exc.status >= 500 else str(exc)
+            self.json_reply(exc.status, {"error": message})
+        except OSError:
+            self.json_reply(HTTPStatus.SERVICE_UNAVAILABLE, {"error": LIBRARY_UNAVAILABLE})
+        else:
+            self.json_reply(HTTPStatus.OK, result)
+
     def post_rewrite(self):
         self.require_local_origin()
         self.require_content_type("application/json")
@@ -407,6 +475,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.partition("?")[0]
+        if path.startswith("/api/library/"):
+            self.handle_library()
+            return
         if path.startswith("/api/core/"):
             self.handle_core()
             return
@@ -450,24 +521,50 @@ class Handler(BaseHTTPRequestHandler):
             self.json_reply(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
 
 
-def make_server(port):
+def load_library(dsn):
+    if not dsn or not dsn.strip():
+        return None, RequestError
+    try:
+        name = ".webapp_library" if __package__ else "webapp_library"
+        storage = import_module(name, __package__)
+    except ImportError:
+        print("Document library unavailable: install the PostgreSQL driver with "
+              "'uv sync --locked --extra interop --extra library', or run "
+              "\"python -m pip install 'psycopg[binary]'\" in the Python environment running the editor "
+              "(install 'psycopg' with system libpq if no wheel is available).",
+              file=sys.stderr)
+    else:
+        try:
+            return storage.Library(dsn), storage.LibraryError
+        except (storage.LibraryError, OSError, ValueError):
+            print("Document library unavailable: check the PostgreSQL service and "
+                  "ROCX_DATABASE_URL. Editing and downloads remain available.", file=sys.stderr)
+    return None, RequestError
+
+
+def make_server(port, *, library_dsn=None):
     rewrite_service = editor_rewrite.RewriteService.from_env(os.environ)
     core_edits, core_error = load_core_edits()
     sample = open_docx(export_docx(SAMPLE))
-    handler = partial(Handler, assets=ASSETS.resolve(), sample=sample, rewrite_service=rewrite_service,
-                      core_edits=core_edits, core_error=core_error)
+    assets = ASSETS.resolve()
+    library, library_error = load_library(library_dsn)
+    handler = partial(Handler, assets=assets, sample=sample, rewrite_service=rewrite_service,
+                      core_edits=core_edits, core_error=core_error, library=library, library_error=library_error)
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Serve the local DOCX editor demo.")
+    parser = argparse.ArgumentParser(
+        description="Serve the local DOCX editor demo.",
+        epilog="Set ROCX_DATABASE_URL to enable PostgreSQL saves. Without it, edit and download only.",
+    )
     parser.add_argument("--port", type=int, default=8000, help="HTTP port (default: 8000)")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
     try:
-        server = make_server(args.port)
-    except editor_rewrite.ConfigurationError as exc:
+        server = make_server(args.port, library_dsn=os.environ.get("ROCX_DATABASE_URL") or None)
+    except (editor_rewrite.ConfigurationError, RequestError) as exc:
         parser.error(str(exc))
     with server:
         print(f"Open http://127.0.0.1:{server.server_port}/ (Ctrl-C to stop)", flush=True)

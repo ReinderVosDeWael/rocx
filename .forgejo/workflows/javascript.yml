@@ -77,6 +77,8 @@ jobs:
       - if: needs.impact.outputs.packed_js != 'false'
         run: uv run --no-sync python javascript/tests/test_packed_scratch.py
       - if: needs.impact.outputs.packed_js != 'false'
+        run: uv run --no-sync python -B -m unittest discover -s tools/tests -p test_schema_download.py
+      - if: needs.impact.outputs.packed_js != 'false'
         run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
       - if: needs.impact.outputs.packed_js != 'false'
         run: uv run --no-sync python -B -m unittest discover -s tools/tests -p test_catalog_validation.py

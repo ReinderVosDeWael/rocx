@@ -245,6 +245,8 @@ impl LayoutSession {
             flow.weight_paragraph,
             flow.bold_range.as_ref(),
             spec,
+            None,
+            None,
         )?);
         Ok(SectionedPages(BoundPages {
             source,
@@ -274,26 +276,33 @@ impl LayoutSession {
         let stories =
             self.prepare_page_stories(&source, &sections, &margins, flow.even_page_stories, true)?;
         let table = crate::import::project_weighted_table(flow.table, flow.cells)?;
-        let count = flow.text.len();
-        let styles: Vec<_> = flow
-            .centered
+        let sizes: Vec<_> = flow
+            .languages
             .into_iter()
-            .map(|center| FlowStyle {
-                align: if center {
-                    crate::FlowAlign::Center
-                } else {
-                    crate::FlowAlign::Left
-                },
-                ..FlowStyle::default()
+            .map(|language| ParagraphSize {
+                language,
+                ..ParagraphSize::uniform(12 * 64)
             })
             .collect();
-        let mut geometry = self.layout_sectioned_table_pages(
-            &flow.text,
-            &sections,
-            &styles,
-            &vec![ParagraphSize::uniform(12 * 64); count],
-            &[table],
-        )?;
+        let styles = flow
+            .centered
+            .into_iter()
+            .zip(flow.spacing)
+            .map(|(center, spacing)| {
+                let mut style = FlowStyle {
+                    align: if center {
+                        crate::FlowAlign::Center
+                    } else {
+                        crate::FlowAlign::Left
+                    },
+                    ..FlowStyle::default()
+                };
+                crate::import::apply_resolved_spacing(&mut style, spacing)?;
+                Ok(style)
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let mut geometry =
+            self.layout_sectioned_table_pages(&flow.text, &sections, &styles, &sizes, &[table])?;
         geometry.stories = stories;
         Ok(SectionedPages(BoundPages {
             source,

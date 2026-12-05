@@ -33,6 +33,41 @@ uses the second section's source positions and width. Non-NextPage breaks
 are still rejected. The `stories` fixture adds first/even selection and
 inheritance with no margin-story body hit; `stories-wrong-face` requests
 an unpinned family and is rejected.
+`generate_weighted_style_authority.py` adds inactive complex size and
+inherited English to the kept-row spacing control, comparing a literal
+DejaVu face with the same face selected through a related theme. The
+otherwise identical Cambria-theme control rejects before geometry.
+`generate_pinned_header_spacing.py` compares an unspaced header and an
+otherwise identical header with inherited 200-twip after spacing and
+auto 276/240 line spacing. The two header paragraphs stay inside the
+margin and outside body hits. The narrower band rejects the trailing
+reservation; the footer control rejects inherited spacing.
+`generate_weighted_spacing.py` adds 200 twips of inherited after space
+and a 276/240 automatic line advance. `spaced-kept` keeps the same glyphs
+and ink boxes but reserves more space in the explicitly kept rows.
+`spaced-omitted` removes only the first `w:cantSplit` and rejects;
+the split-row layout does not yet model the additional advance.
+
+## Writer split-row spacing observations
+
+Starting with both `generate_weighted_spacing.py` outputs, an independent
+probe changed only the page height using `python-docx`. Writer 25.8.7.3
+exported PDF with system DejaVu Sans. `pdftotext -bbox-layout` measured:
+
+| Height | First row with `cantSplit` omitted | Second row / `After` |
+| --- | --- | --- |
+| 58 pt | Both lines on sheet 2, at 10.01 and 26.11 pt | Sheets 3 and 4 |
+| 63 and 68 pt | First line on sheet 1 at 36.11 pt; continuation on sheet 2 at 10.01 pt | Both on sheet 3 |
+| 73 pt | Same first-row split | Second row on sheet 2 at 36.06 pt; `After` on sheet 3 |
+| 78 and 83 pt | Both lines on sheet 2, at 10.01 and 26.11 pt | Both on sheet 3 |
+
+With explicit `cantSplit`, both first-row lines remained on sheet 2
+at each height. The split witness restarts at the top margin rather
+than carrying the in-row leading ahead of the continuation. Do not
+infer a general placement threshold from these observations. This
+is neither desktop Word evidence nor an acceptance oracle for Rocx.
+
+## Original weight-only controls
 
 Writer 25.8.7.3, with the system DejaVu Sans Book/Bold pair, exported each input
 as a single 150 × 130 pt sheet. The first cell's usable width is 84.5 pt.

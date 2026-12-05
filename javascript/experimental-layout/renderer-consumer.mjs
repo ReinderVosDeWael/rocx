@@ -269,6 +269,21 @@ async function witness(name, geometry, page, metrics, svg) {
     return name;
   } else if (name.startsWith("weight-cell-")) {
     const [row] = geometry.pageTableRows(page);
+    if (name.startsWith("weight-cell-header-spacing-")) {
+      const header = geometry.pageStory(page, "header").geometry.rows;
+      equal(header.length, 12, "two pinned header rows");
+      for (const offset of [0, 6]) {
+        const [, , x, top, , bottom] = header.slice(offset, offset + 6);
+        inertInk(geometry, page, image, [pt(x), pt(top), image.w, pt(bottom)],
+          dark, "inherited header ink");
+      }
+      return name;
+    }
+    const spaced = ["weight-cell-spaced-kept", "weight-cell-english", "weight-cell-theme"].includes(name);
+    if (spaced && page > 0) {
+      equal(row, undefined, "spacing moves only the following body onto this sheet");
+      return "plain-body";
+    }
     if (name === "weight-cell-stories") {
       for (const kind of ["header", "footer"]) {
         const story = geometry.pageStory(page, kind);
@@ -299,6 +314,12 @@ async function witness(name, geometry, page, metrics, svg) {
       equal(geometry.hitTest(page, line.x, line.top), undefined, "cell has no body hit");
       check(count(dark, [pt(line.x), pt(line.top), pt(cell.x + cell.width), pt(line.bottom)]) > 0,
         "missing decoded cell row");
+    }
+    if (spaced) {
+      const last = cell.rows.at(-1);
+      check(row.bottom - last.bottom >= 640, "missing weighted cell paragraph after space");
+      equal(count(dark, [pt(last.x), pt(last.bottom) + 2, pt(cell.x + cell.width), pt(row.bottom)]),
+        0, "weighted cell spacing is not ink");
     }
     return name;
   } else if (Object.hasOwn(tableScenes, name)) {
@@ -886,12 +907,15 @@ window.rendererQualification = (async () => {
     "page-cache-stories-plain", "page-cache-stories-locked",
     "direct-hyperlink", "direct-hyperlink-alternate", "locked-weight-regular", "locked-weight-off",
     "locked-weight-bold", "locked-weight-narrow", "locked-weight-terminal", "weight-cell-regular", "weight-cell-off",
-    "locked-weight-final-text", "locked-weight-tracked-text",
+    "locked-weight-final-text", "locked-weight-tracked-text", "locked-weight-moved-text", "locked-weight-spaced-text",
+    "locked-weight-metadata-text", "locked-weight-english-text", "locked-weight-theme-text",
     "weight-cell-bold", "weight-cell-centered", "weight-cell-look", "format-revision-regular-tracked", "format-revision-bold-tracked",
     "weight-cell-direct-margins", "weight-cell-inherited-margins",
     "weight-cell-kept-rows", "weight-cell-omitted-rows",
     "weight-cell-next-page",
     "weight-cell-stories",
+    "weight-cell-spaced-kept", "weight-cell-english", "weight-cell-theme",
+    "weight-cell-header-spacing-plain", "weight-cell-header-spacing-spaced",
     "default-tabs-300", "default-tabs-480",
     ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);

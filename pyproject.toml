@@ -13,6 +13,7 @@ dependencies = []
 
 [project.optional-dependencies]
 interop = ["python-docx==1.2.0"]
+library = ["psycopg[binary]==3.3.9"]
 
 [project.urls]
 Repository = "https://github.com/ReinderVosDeWael/rocx"

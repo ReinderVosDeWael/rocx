@@ -614,11 +614,31 @@ impl LayoutSession {
         flow: &rocx::editor::layout_bridge::ResolvedLockedWeightFlow,
         spec: PageSpec,
     ) -> Result<PhysicalSnapshot, String> {
+        let styles = flow
+            .spacing
+            .iter()
+            .copied()
+            .map(|spacing| {
+                let mut style = FlowStyle::default();
+                crate::import::apply_resolved_spacing(&mut style, spacing)?;
+                Ok(style)
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let sizes = flow
+            .languages
+            .iter()
+            .map(|&language| ParagraphSize {
+                language,
+                ..ParagraphSize::uniform(self.size)
+            })
+            .collect::<Vec<_>>();
         self.layout_weighted_body(
             &flow.text,
             flow.control_paragraph,
             flow.bold_range.as_ref(),
             spec,
+            Some(&styles),
+            Some(&sizes),
         )
     }
 
@@ -628,6 +648,8 @@ impl LayoutSession {
         paragraph: usize,
         bold_range: Option<&std::ops::Range<u32>>,
         spec: PageSpec,
+        styles: Option<&[FlowStyle]>,
+        sizes: Option<&[ParagraphSize]>,
     ) -> Result<PhysicalSnapshot, String> {
         let mut spans = Vec::new();
         let mut plans = vec![crate::FacePlan::default(); text.len()];
@@ -651,8 +673,8 @@ impl LayoutSession {
         self.layout_page_plan(
             text,
             &[crate::SectionPages::next(text.len(), spec)],
-            Styles::Uniform(FlowStyle::default()),
-            None,
+            styles.map_or_else(|| Styles::Uniform(FlowStyle::default()), Styles::Explicit),
+            sizes,
             false,
             Layers {
                 face_plans: &plans,
@@ -921,6 +943,7 @@ impl LayoutSession {
             StoryBand::Top
         };
         self.layout_bounded_story(text, styles, sizes, spec, anchor)
+            .map(|(layout, rows, _)| (layout, rows))
     }
 
     /// Use the story's cached wrapping and physical line geometry, but
@@ -938,6 +961,7 @@ impl LayoutSession {
             spec,
             StoryBand::IndependentLines,
         )
+        .map(|(layout, rows, _)| (layout, rows))
     }
 
     pub(crate) fn layout_weighted_cell(
@@ -947,13 +971,14 @@ impl LayoutSession {
         spec: PageSpec,
         spans: &[crate::FaceSpan],
         independent_lines: bool,
-    ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
+        style: FlowStyle,
+    ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>, i32), String> {
         if self.weight_pair_bold.is_none() {
             return Err("weighted cells require the pinned weight-pair session".into());
         }
         self.layout_bounded_story(
             std::slice::from_ref(text),
-            &[FlowStyle::default()],
+            &[style],
             std::slice::from_ref(size),
             spec,
             StoryBand::WeightedCell {
@@ -970,7 +995,7 @@ impl LayoutSession {
         sizes: &[ParagraphSize],
         spec: PageSpec,
         mode: StoryBand<'_>,
-    ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>), String> {
+    ) -> Result<(LayoutSnapshot, Arc<Vec<Row>>, i32), String> {
         if styles.len() != text.len() {
             return Err("expected one flow style per paragraph".into());
         }
@@ -1009,6 +1034,21 @@ impl LayoutSession {
         let mut page = compose_page(flow, styles, band, &mut metrics, start, 0)?;
         if page.next.is_some() {
             return Err("story rows do not fit on one page within the band".into());
+        }
+        if matches!(mode, StoryBand::Top)
+            && i64::from(page.tail.bottom) + i64::from(styles.get(page.tail.cursor.0).after)
+                > i64::from(band.limit)
+        {
+            return Err("header paragraph spacing does not fit its margin band".into());
+        }
+        let mut occupied = page.rows.last().unwrap().bottom;
+        if matches!(mode, StoryBand::WeightedCell { .. }) && styles.get(0) != FlowStyle::default() {
+            occupied = page
+                .tail
+                .bottom
+                .checked_add(styles.get(0).after)
+                .filter(|&end| end <= band.limit)
+                .ok_or("weighted cell paragraph spacing does not fit its row band")?;
         }
         if matches!(mode, StoryBand::Bottom) {
             let offset = band.limit - page.rows.last().unwrap().bottom;
@@ -1052,6 +1092,7 @@ impl LayoutSession {
                 reuse,
             },
             page.rows,
+            occupied,
         ))
     }
 
@@ -2776,6 +2817,7 @@ mod tests {
                 numbering: None,
                 size: uniform_size(SIZE),
                 face_spans: Vec::new(),
+                style: FlowStyle::default(),
                 has_other_run_sizes: false,
                 width: 3000,
                 row_span: 1,

@@ -1090,6 +1090,7 @@ fn project_table(
                         numbering,
                         size: size.ok_or_else(|| context("missing resolved cell size".into()))?,
                         face_spans: Vec::new(),
+                        style: FlowStyle::default(),
                         has_other_run_sizes: metrics
                             .run_sizes
                             .iter()
@@ -1147,11 +1148,17 @@ pub(crate) fn project_weighted_table(
                             face_spans.push(crate::FaceSpan { end, slot: 0 });
                         }
                     }
+                    let mut style = FlowStyle::default();
+                    apply_resolved_spacing(&mut style, cell.spacing)?;
                     Ok(CellInput {
                         text: cell.text,
                         numbering: None,
-                        size: ParagraphSize::uniform(12 * 64),
+                        size: ParagraphSize {
+                            language: cell.language,
+                            ..ParagraphSize::uniform(12 * 64)
+                        },
                         face_spans,
+                        style,
                         has_other_run_sizes: false,
                         width,
                         row_span: 1,
@@ -1462,17 +1469,7 @@ fn paragraph_style(
         ..FlowStyle::default()
     };
     if let Some(spacing) = spacing {
-        style.before = layout_measure(spacing.before_twips.unwrap_or(0), "paragraph spaceBefore")?;
-        style.after = layout_measure(spacing.after_twips.unwrap_or(0), "paragraph spaceAfter")?;
-        match spacing.line {
-            Some(ResolvedLineSpacing::Auto(height)) if height != 240 => {
-                style.line_multiplier = Some(height);
-            }
-            Some(ResolvedLineSpacing::Minimum(twips)) => {
-                style.line_minimum = layout_measure(twips, "paragraph minimum line height")?;
-            }
-            _ => {}
-        }
+        apply_resolved_spacing(&mut style, spacing)?;
     }
     for (&field, value) in &paragraph.layout {
         match (field, value) {
@@ -1540,6 +1537,24 @@ fn paragraph_style(
         }
     }
     Ok(style)
+}
+
+pub(crate) fn apply_resolved_spacing(
+    style: &mut FlowStyle,
+    spacing: ResolvedParagraphSpacing,
+) -> Result<(), String> {
+    style.before = layout_measure(spacing.before_twips.unwrap_or(0), "paragraph spaceBefore")?;
+    style.after = layout_measure(spacing.after_twips.unwrap_or(0), "paragraph spaceAfter")?;
+    match spacing.line {
+        Some(ResolvedLineSpacing::Auto(height)) if height != 240 => {
+            style.line_multiplier = Some(height);
+        }
+        Some(ResolvedLineSpacing::Minimum(twips)) => {
+            style.line_minimum = layout_measure(twips, "paragraph minimum line height")?;
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn paragraph_text(

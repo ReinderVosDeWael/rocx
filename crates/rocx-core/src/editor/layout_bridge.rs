@@ -62,8 +62,8 @@ pub use numbering::{
 pub use spacing::{ResolvedLineSpacing, ResolvedParagraphSpacing};
 pub use stored_fields::{ResolvedStoredInline, StoredColor, StoredInlineKind, StoredRunKind};
 pub use stories::{
-    ResolvedStoryParagraph, StoryAlignment, resolve_primary_face_story_paragraphs,
-    resolve_story_font_sizes, resolve_story_paragraphs,
+    ResolvedStoryParagraph, StoryAlignment, resolve_pinned_header_paragraphs,
+    resolve_primary_face_story_paragraphs, resolve_story_font_sizes, resolve_story_paragraphs,
 };
 pub use tables::{
     FixedGridTable, ResolvedFixedGridTable, ResolvedSectionedFlow, TableMarginsTwips,
@@ -90,6 +90,7 @@ enum Profile {
     CellFontSizes,
     NumberedCellFontSizes,
     LockedWeightControl,
+    FormatWeight,
     WeightedTable,
 }
 
@@ -234,7 +235,11 @@ fn size_resolver<'a>(
     profile: Profile,
 ) -> Result<SizeResolver<'a>> {
     let resolver = SizeResolver::new(styles, baseline, profile)?;
-    if (profile.allows_sections() || matches!(profile, Profile::LockedWeightControl))
+    if (profile.allows_sections()
+        || matches!(
+            profile,
+            Profile::LockedWeightControl | Profile::FormatWeight
+        ))
         && let Some((path, settings)) = Part::Settings.load(&doc.package, &doc.main)?
     {
         let check = || -> Check {
@@ -465,7 +470,10 @@ const PARAGRAPH_IDS: &[&str] = &[
 fn paragraph(node: &Node, profile: Profile) -> Check {
     attrs(node, PARAGRAPH_IDS)?;
     content(node, Children::Elements)?;
-    if matches!(profile, Profile::LockedWeightControl) {
+    if matches!(
+        profile,
+        Profile::LockedWeightControl | Profile::FormatWeight
+    ) {
         return locked_weight_control::verify_paragraph(node);
     }
     if matches!(profile, Profile::WeightedTable) {

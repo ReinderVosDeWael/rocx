@@ -13,6 +13,181 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn locked_minor_theme_requires_the_exact_family_of_the_pinned_pair() {
+    let mut engine = session();
+    let literal = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-english-text.docx"
+        ))
+        .unwrap();
+    let themed = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-theme-text.docx"
+        ))
+        .unwrap();
+    assert_eq!(literal.geometry().rows, themed.geometry().rows);
+    assert_eq!(
+        literal.geometry().layout.paragraphs,
+        themed.geometry().layout.paragraphs
+    );
+    let wrong = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-theme-wrong-face.docx"
+        ))
+        .err()
+        .unwrap();
+    assert!(
+        wrong.contains(
+            "theme requests Cambria; locked control requires the pinned DejaVu Sans pair"
+        ),
+        "{wrong}"
+    );
+}
+
+#[test]
+fn inherited_english_participates_in_cached_shaping() {
+    let mut engine = session();
+    let base = include_bytes!("fixtures/physical-locked-weight-metadata-text.docx");
+    let english = include_bytes!("fixtures/physical-locked-weight-english-text.docx");
+    engine.open_weight_pair_section_pages(base).unwrap();
+    let first = engine.open_weight_pair_section_pages(english).unwrap();
+    assert_eq!(first.geometry().layout.reuse.shaped_hits, 0);
+    let warm = engine.open_weight_pair_section_pages(english).unwrap();
+    assert!(warm.geometry().layout.reuse.shaped_hits > 0);
+    let cold = session().open_weight_pair_section_pages(english).unwrap();
+    assert_eq!(warm.geometry().rows, cold.geometry().rows);
+    assert_eq!(
+        warm.geometry().layout.paragraphs,
+        cold.geometry().layout.paragraphs
+    );
+}
+
+#[test]
+fn inactive_complex_size_reuses_the_same_locked_geometry() {
+    let mut engine = session();
+    let plain = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-spaced-text.docx"
+        ))
+        .unwrap();
+    let unused = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-metadata-text.docx"
+        ))
+        .unwrap();
+    assert_eq!(plain.geometry().rows, unused.geometry().rows);
+    assert_eq!(
+        plain.geometry().layout.paragraphs,
+        unused.geometry().layout.paragraphs
+    );
+    assert_eq!(
+        unused.geometry().layout.reuse.page_hits,
+        unused.geometry().rows.len()
+    );
+}
+
+#[test]
+fn authored_automatic_spacing_changes_locked_flow_without_changing_glyphs() {
+    let mut engine = session();
+    let plain = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-moved-text.docx"
+        ))
+        .unwrap();
+    let spaced = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-spaced-text.docx"
+        ))
+        .unwrap();
+    let a = plain.geometry();
+    let b = spaced.geometry();
+    assert_eq!(a.layout.paragraphs, b.layout.paragraphs);
+    let first_height = |g: &rocx_layout::PhysicalSnapshot| g.rows[0][0].bottom - g.rows[0][0].top;
+    assert_eq!(first_height(b), first_height(a));
+    let point = |g: &rocx_layout::PhysicalSnapshot| {
+        g.caret_box(
+            TextPoint {
+                paragraph: 1,
+                offset: 0,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap()
+    };
+    let (earlier, later) = (point(a), point(b));
+    assert!((later.page, later.top) > (earlier.page, earlier.top));
+    let caret = b
+        .caret_box(
+            TextPoint {
+                paragraph: 2,
+                offset: 2,
+            },
+            Affinity::Downstream,
+        )
+        .unwrap();
+    assert_eq!(b.hit_test(caret.page, caret.x, caret.top), Some((2, 2)));
+}
+
+#[test]
+fn matched_move_paints_once_and_keeps_the_paragraph_read_only() {
+    let mut engine = session();
+    let plain = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-final-text.docx"
+        ))
+        .unwrap();
+    let moved = engine
+        .open_weight_pair_section_pages(include_bytes!(
+            "fixtures/physical-locked-weight-moved-text.docx"
+        ))
+        .unwrap();
+    assert_eq!(moved.geometry().rows, plain.geometry().rows);
+    assert_eq!(
+        moved.geometry().layout.paragraphs,
+        plain.geometry().layout.paragraphs
+    );
+    let edit = |paragraph| {
+        moved
+            .geometry()
+            .caret_box(
+                TextPoint {
+                    paragraph,
+                    offset: 2,
+                },
+                Affinity::Downstream,
+            )
+            .unwrap()
+    };
+    let point = edit(1);
+    assert!(
+        moved
+            .preview_insert(point.page, point.x, point.top, "!")
+            .unwrap_err()
+            .contains("revision")
+    );
+    let point = edit(2);
+    let preview = moved
+        .preview_insert(point.page, point.x, point.top, "!")
+        .unwrap();
+    let doc = ImportedDocument::open(&preview).unwrap();
+    let BodyBlock::Paragraph(p) = &doc.body()[1] else {
+        panic!("missing move paragraph")
+    };
+    let kinds: Vec<_> = p
+        .inline_structure
+        .iter()
+        .filter_map(|node| {
+            if let rocx::editor::ImportedInlineNode::Revision(revision) = node {
+                Some(revision.kind)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(kinds, ["moveSource", "moveDestination"]);
+}
+
+#[test]
 fn locked_control_composes_separate_read_only_final_text_revisions() {
     let mut engine = session();
     let direct = engine

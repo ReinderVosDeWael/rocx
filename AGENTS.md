@@ -3,14 +3,16 @@ or the engineer's direction changes it.
 
 ## Active “don’t stop” assignment
 
-Continue the DOCX layout and renderer work until all open layout issues meet
-their acceptance criteria and the completion gates in `docs/PLAN.md` and
-`docs/LAYOUT-PLAN.md` pass on `main`. Pending hosted checks and open PRs are
-not stopping points. Keep the Forgejo issues current and preserve ongoing work
-across sessions. The webapp-first direction authorizes local implementation
-of `docs/WEB-EDITOR-PLAN.md`; prioritize user-visible editing tasks and the
-`rocx-core` programmatic operations needed for them. See `docs/PLAN.md` for
-the active milestone and acceptance criteria.
+Continue developing rocx without waiting for routine direction. Deliver the
+webapp first and `rocx-core` as the programmatic editing product. Use
+PostgreSQL 19 for the document library. Advance implementation and the
+Forgejo merge queue in parallel; a completed local slice, open PR or pending
+hosted checks is not a stopping point. Next qualify save/reopen/restore and
+direct keyboard editing of existing DOCX paragraphs, including stale-edit
+handling, undo and preserved exported bytes. Then take the next ready
+product gate in `docs/PLAN.md` and `docs/WEB-EDITOR-PLAN.md`. Retain the
+layout qualification gates in `docs/LAYOUT-PLAN.md` for renderer claims.
+Record remaining work, evidence and blockers so it can resume across sessions.
 Honor later user direction and report genuine blockers rather than guessing
 or bypassing a gate.
 

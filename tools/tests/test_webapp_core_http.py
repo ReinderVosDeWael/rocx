@@ -88,8 +88,8 @@ def running_editor(*, core_import_error=None):
         yield port, instances
 
 
-def request(port, method, path, body=None, headers=None):
-    connection = HTTPConnection("127.0.0.1", port, timeout=3)
+def request(port, method, path, body=None, headers=None, *, timeout=3):
+    connection = HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         connection.request(method, path, body=body, headers=headers or {})
         response = connection.getresponse()
