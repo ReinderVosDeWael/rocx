@@ -11,8 +11,13 @@ table cells. Styles, other stories and objects are not exported.
 GET /api/rewrite/status describes the rewrite mode without contacting a model.
 POST /api/rewrite proposes a replacement for explicitly submitted text only.
 
-/api/core optionally exposes immutable openings, selection, preview, accept,
-and revision-exact downloads through the native editor.
+POST /api/language/check forwards the selected language and submitted text to
+the operator-configured LanguageTool service. Only the editor server contacts
+that service; its runtime and dictionaries are not served as web assets.
+
+/api/core optionally exposes immutable openings, reviewed replacement,
+formatting, undo, history, restore, and revision-exact downloads through the
+native editor.
 """
 
 import argparse
@@ -38,8 +43,10 @@ from lxml import etree  # installed by python-docx
 
 if __package__:
     from . import editor_rewrite
+    from . import language_client
 else:
     import editor_rewrite
+    import language_client
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "javascript/editor-demo/dist"
@@ -65,6 +72,10 @@ CORE_JSON_ACTIONS = {
     "/api/core/selection": "selection",
     "/api/core/preview": "preview",
     "/api/core/accept": "accept",
+    "/api/core/format": "format",
+    "/api/core/undo": "undo",
+    "/api/core/history": "history",
+    "/api/core/restore": "restore",
 }
 SAMPLE = {
     "title": "A Seed Library for Maple Branch",
@@ -400,7 +411,25 @@ class Handler(BaseHTTPRequestHandler):
             self.handle_core()
             return
         try:
-            if path == "/api/export":
+            if path == "/api/language/check":
+                self.require_local_origin()
+                self.require_content_type("application/json")
+                if "?" in self.path:
+                    raise RequestError(400, "POST endpoints do not accept a query string.")
+                payload = core_json(self.read_body(MAX_JSON))
+                if payload.keys() != {"text", "language"}:
+                    raise RequestError(400, "Expected text and language.")
+                text, language = payload["text"], payload["language"]
+                if isinstance(text, str) and editor_rewrite.INVALID_XML.search(text):
+                    raise RequestError(400, "Expected nonblank document text.")
+                try:
+                    result = language_client.check(text, language)
+                except language_client.TextTooLong:
+                    raise RequestError(413, f"Check a shorter passage ({language_client.MAX_TEXT:,} UTF-16 units per request).") from None
+                except language_client.LanguageToolUnavailable as exc:
+                    raise RequestError(503, str(exc)) from None
+                self.json_reply(200, result)
+            elif path == "/api/export":
                 if self.headers.get_content_type() != "application/json":
                     raise RequestError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Expected application/json.")
                 data = self.read_body(MAX_JSON)

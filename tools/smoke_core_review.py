@@ -171,6 +171,13 @@ def smoke(browser, base, source, downloads, document):
     assert_preserved(source, manual, document, generated=False)
     manual.unlink()
 
+    # Switching back to the typing surface and returning must not reopen
+    # the original and silently erase the accepted formatting/review history.
+    browser.click("#core-close")
+    wait_for_control(browser, "#core-open")
+    browser.click("#core-open")
+    wait_for(lambda: "🌱 new" in review_rows(browser), "resumed accepted DOCX revision")
+
     generated = review_and_download(
         browser, downloads, CONCISE_TARGET, "in order to", "to", instruction="Make concise",
     )

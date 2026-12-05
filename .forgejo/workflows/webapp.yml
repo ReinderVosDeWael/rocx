@@ -8,6 +8,17 @@ on:
       - 'tools/tests/test_editor*.py'
       - 'tools/*core*.py'
       - 'tools/tests/test_webapp_core*.py'
+      - 'tools/*format*.py'
+      - 'tools/smoke_*.py'
+      - 'tools/languagetool_runtime.py'
+      - 'tools/language_client.py'
+      - 'tools/run_editor_stack.py'
+      - 'services/languagetool/**'
+      - 'compose.yaml'
+      - 'tools/tests/test_language*.py'
+      - 'tools/tests/test_webapp_format*.py'
+      - 'tools/webapp_*.py'
+      - 'tools/tests/test_webapp_*.py'
       - 'crates/rocx-core/src/editor/**'
       - 'crates/rocx-core/src/editor.rs'
       - 'justfile'
@@ -21,6 +32,17 @@ on:
       - 'tools/tests/test_editor*.py'
       - 'tools/*core*.py'
       - 'tools/tests/test_webapp_core*.py'
+      - 'tools/*format*.py'
+      - 'tools/smoke_*.py'
+      - 'tools/languagetool_runtime.py'
+      - 'tools/language_client.py'
+      - 'tools/run_editor_stack.py'
+      - 'services/languagetool/**'
+      - 'compose.yaml'
+      - 'tools/tests/test_language*.py'
+      - 'tools/tests/test_webapp_format*.py'
+      - 'tools/webapp_*.py'
+      - 'tools/tests/test_webapp_*.py'
       - 'crates/rocx-core/src/editor/**'
       - 'crates/rocx-core/src/editor.rs'
       - 'justfile'
@@ -38,9 +60,15 @@ jobs:
         with:
           node-version: '24'
       - run: npm --prefix javascript/editor-demo ci && npm --prefix javascript/editor-demo run build
+      - run: node --test javascript/editor-demo/*.test.mjs
       - uses: https://github.com/dtolnay/rust-toolchain@stable
       - run: bash tools/ci/install_uv.sh
       - run: uv sync --locked --extra interop
+      - uses: https://github.com/actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: .venv/bin/python tools/languagetool_runtime.py prepare
       - name: Install browser
         run: |
           apt-get update -q
@@ -50,6 +78,17 @@ jobs:
       - name: Check document I/O and review proposals in Firefox
         run: |
           .venv/bin/python -m unittest discover -s tools/tests -p 'test_editor*.py'
-          .venv/bin/python -m unittest discover -s tools/tests -p 'test_webapp_core*.py'
+          .venv/bin/python -m unittest discover -s tools/tests -p 'test_webapp_*.py'
+          .venv/bin/python -m unittest discover -s tools/tests -p 'test_language*.py'
           PATH="$RUNNER_TEMP:$PATH" FIREFOX_BIN=/usr/bin/firefox-esr \
             .venv/bin/python tools/check_editor_browser.py --core
+      - name: Verify the editor package independently of the proofreading runtime
+        run: |
+          .venv/bin/python tools/bundle_editor.py target/rocx-editor.tar
+          .venv/bin/python tools/check_editor_bundle.py target/rocx-editor.tar
+      - if: github.event_name == 'workflow_dispatch'
+        uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: rocx-editor
+          path: target/rocx-editor.tar
+          retention-days: 7

@@ -1,9 +1,13 @@
 <script>
   import { onMount, tick } from 'svelte';
   import PreserveReview from './PreserveReview.svelte';
-  let page, picker;
+  import WorkspaceTools from './WorkspaceTools.svelte';
+  import TextEditingTools from './TextEditingTools.svelte';
+  import Proofread from './Proofread.svelte';
+  let page = $state(), picker;
   let instructionField = $state();
   let openedOriginal = $state.raw(null);
+  let formattingFile = $state.raw(null);
   let preserving = $state(false), preserveStart = $state();
   let title = $state(''), text = $state(''), ready = $state(false);
   let busy = $state(false), dirty = $state(false), status = $state('Opening sample…');
@@ -201,13 +205,14 @@
   async function openFile() {
     const file = picker.files[0]; picker.value = '';
     if (!file) return;
-    preserving = false;
     draftChanged();
     busy = true;
     try {
       const model = await (await checked(await fetch('/api/open', {method:'POST', body:file,
         headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}}))).json();
       if (dirty && !confirm('Replace the current unsaved edits?')) return;
+      preserving = false;
+      formattingFile = null;
       display({...model, title: model.title || file.name.replace(/\.docx$/i, '')});
       openedOriginal = file;
       status = 'Opened as text · original available separately';
@@ -225,11 +230,36 @@
   function downloadOriginal() {
     if (openedOriginal) downloadBlob(openedOriginal, openedOriginal.name);
   }
-  function startPreserveReview() {
-    if (!openedOriginal || busy) return;
+  async function newDocument() {
+    if (busy || (dirty && !confirm('Start a new document and discard the unsaved text-copy edits?'))) return;
+    preserving = false;
+    formattingFile = null;
+    openedOriginal = null;
+    display({title: 'Untitled document', paragraphs: ['']});
+    await tick();
+    page.focus();
+  }
+  async function startPreserveReview() {
+    if (!ready || busy) return;
     editorSelection = null;
     clearRewrite();
-    preserving = true;
+    busy = true;
+    try {
+      if (!formattingFile) {
+        if (openedOriginal) formattingFile = openedOriginal;
+        else {
+          // Materialize the starter document once. Returning to the formatting
+          // workspace resumes its native revision, not a new flattened copy.
+          const name = title.trim() || 'Untitled';
+          const response = await checked(await fetch('/api/export', {method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({title:name, paragraphs:page.innerText.split('\n')})}));
+          formattingFile = new File([await response.blob()], `${name}.docx`);
+        }
+      }
+      preserving = true;
+    } catch (e) { status = e.message; }
+    finally { busy = false; }
   }
   async function closePreserveReview() {
     preserving = false;
@@ -267,8 +297,11 @@
     <button class="primary" id="download" disabled={!ready || busy || preserving} onclick={download}>Download text copy</button>
   </div>
 </div></header>
-{#if preserving && openedOriginal}
-  <PreserveReview file={openedOriginal} onclose={closePreserveReview} {downloadBlob} />
+<WorkspaceTools {preserving} {title} />
+{#if formattingFile}
+  <div hidden={!preserving}>
+    <PreserveReview file={formattingFile} onclose={closePreserveReview} {downloadBlob} />
+  </div>
 {/if}
 <main class="workspace" hidden={preserving}>
   <div class="workspace-header">
@@ -278,12 +311,12 @@
       <button disabled={!ready} onmousedown={(e) => e.preventDefault()} onclick={() => history('redo')}>↷ Redo</button>
       <button id="rewrite-start" disabled={!ready || busy} onmousedown={(e) => e.preventDefault()}
         onclick={startRewrite}>Rewrite selection</button>
-      {#if openedOriginal}
-        <button id="core-open" bind:this={preserveStart} disabled={busy}
-          onclick={startPreserveReview}>Review original DOCX</button>
-      {/if}
+      <button id="core-open" bind:this={preserveStart} disabled={!ready || busy}
+        onclick={startPreserveReview}>{formattingFile ? 'Resume DOCX formatting' : 'Format & review DOCX'}</button>
     </div>
   </div>
+  <TextEditingTools {page} {ready} {busy} {title} onnew={newDocument} />
+  <Proofread {text} {page} />
   {#if target}
     <section class="rewrite-panel" aria-labelledby="rewrite-heading">
       <h2 id="rewrite-heading">Review a rewrite</h2>

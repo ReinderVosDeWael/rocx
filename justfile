@@ -3,6 +3,18 @@ _build-editor:
     npm --prefix javascript/editor-demo ci --no-audit --no-fund
     npm --prefix javascript/editor-demo run build
 
+# Prepare the standalone proofreading service (not required on an editor host).
+language-tools:
+    python3 tools/languagetool_runtime.py prepare
+
+# Run only the LanguageTool microservice.
+language-service port="8081":
+    python3 tools/languagetool_runtime.py serve --port "{{port}}"
+
+# Build the editor only. LanguageTool is a separately deployed service.
+bundle-editor output="target/rocx-editor.tar": _build-editor
+    python3 tools/bundle_editor.py "{{output}}"
+
 # Start the editor, building the preserving core when uv and Cargo are installed.
 demo port="8000": _build-editor
     #!/usr/bin/env bash
@@ -23,8 +35,12 @@ demo port="8000": _build-editor
 demo-core port="8000": _build-editor
     uv run --locked --extra interop python tools/serve_editor_demo.py --port "{{port}}"
 
+# Developer convenience: supervise both independent services on this machine.
+dev-stack port="8000": _build-editor
+    uv run --locked --extra interop python tools/run_editor_stack.py --port "{{port}}"
+
 # Verify the real editor journeys, including a preserving DOCX download (Firefox + geckodriver).
-check-editor: _build-editor
+check-editor: _build-editor language-tools
     uv run --locked --extra interop python tools/check_editor_browser.py --core
 
 # Run the separate Wasm renderer fixture viewer.

@@ -25,6 +25,12 @@ and Rust/Cargo installed, it also builds the checkout's native document
 engine. Otherwise it uses Python 3 with `venv` and `python-docx` for the text
 workspace. Press Ctrl-C to stop.
 
+**LanguageTool is a separate microservice.** The Svelte client requests a
+check from the editor, which calls the service over HTTP. Neither the
+browser nor the editor bundle includes Java, Wasm, or LanguageTool
+dictionaries. Set `ROCX_LANGUAGETOOL_URL` on the editor server to use an
+existing service. See [separate service and editor setup](docs/EDITOR-BUNDLE.md).
+
 For the separate Wasm renderer fixture viewer, run `just layout-demo`
 ([build prerequisites](javascript/experimental-layout/demo/README.md#build-and-serve)).
 

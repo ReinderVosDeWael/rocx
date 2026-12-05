@@ -55,8 +55,45 @@ second paragraph both downloaded with the reviewed SHA-256. Independent
 readback verified the two intended changes, original bytes, untouched table,
 bold run, header and non-main package payloads. The core API is local and
 in-memory: this does not qualify durable save, cross-user access, or general
-formatting support. Next: recover an accepted revision after a tab reload
-and explicitly handle conflicting edits from two tabs.
+formatting support.
+
+**Current priority: the DOCX formatting toolbar.** Before durable save,
+advance all non-AI groups in the [toolbar inventory](WEBAPP-TOOLBAR.md) in
+parallel, integrating independently verified commands rather than waiting
+for every group to finish. Keep outstanding features visible in the inventory.
+For the core formatting controls,
+support Bold and Italic on a selected passage, and Normal / Heading 1–3 on
+the active paragraph. Both the starter proposal and a supported uploaded
+DOCX should expose the formatting workspace. Show what is applied to the
+selection, support keyboard shortcuts and undo, and verify the downloaded
+Word style and exact formatted range with python-docx. Retain unrelated
+content and reject edits that cannot be made safely through the core.
+Include a document's custom paragraph styles and the ability to create and
+apply a named paragraph style. Expose before/after paragraph spacing (points)
+and line spacing (multiples), and distinguish explicit values from inherited
+style settings. For reviewed text replacements, offer attributed Word Track
+Changes: test the actual inserted/deleted markup and author in the exported
+package. This is separate from tracking formatting revisions or providing a
+global editing mode. Follow-on toolbar coverage includes alignment, indents
+and lists, with exported OOXML and preservation checks per feature.
+Resume reload recovery and two-tab conflict handling after this milestone.
+
+Run the pinned LanguageTool distribution as its own independently deployable
+HTTP microservice. Neither the browser nor the editor process/package includes
+the runtime or dictionaries. `just demo` starts the editor alone;
+`just dev-stack` is the local two-service convenience launcher. Support
+an external service URL with no JVM on the editor host. Verify
+the distribution before it runs,
+and check spelling/grammar without forwarding document text to a hosted
+service. Qualify suggestions and UTF-16 offsets against the bundled engine
+and verify stale-result rejection and native undo in the text-copy editor.
+
+Verified the independent LanguageTool 6.6 Docker image, `/v2/languages`
+readiness, and a real check from the unpacked editor with no Java on its
+PATH. The editor artifact contains no grammar distribution or service
+launcher; editing still works when the service is down. All 133 local Python
+tests passed, as did the integrated Firefox journeys, including grammar
+correction in the text copy and native correction preview/accept/undo.
 
 Active implementation worktree: `/tmp/opencode/rocx-webapp-ai-review`.
 Remove after integration and verification, once its development sessions

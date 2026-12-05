@@ -1,11 +1,13 @@
-"""Bounded local state for reviewed replacements, backed only by rocx edits.
+"""Bounded local state for preserving DOCX edits, backed only by rocx edits.
 
 The HTTP caller owns request-size and origin checks. Handles and revisions are
 process-local; nothing is written to disk or sent to a provider.
 """
 
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from hashlib import sha256
+from importlib import import_module
 from io import BytesIO
 import re
 from secrets import token_urlsafe
@@ -21,14 +23,32 @@ except ImportError:
     ImportedDocument = None
 
 
+def _optional_native_adapter(name):
+    if ImportedDocument is not None:
+        try:
+            return import_module(f".{name}" if __package__ else name, __package__)
+        except ImportError:
+            pass
+    return None
+
+
+webapp_formatting = _optional_native_adapter("webapp_formatting")
+webapp_paragraph_format = _optional_native_adapter("webapp_paragraph_format")
+webapp_tracked_edits = _optional_native_adapter("webapp_tracked_edits")
+webapp_toolbar = _optional_native_adapter("webapp_toolbar")
+webapp_history = _optional_native_adapter("webapp_history")
+
+
 MAX_DOCX = 2 * 1024 * 1024
 MAX_EXPANDED = 4 * 1024 * 1024
 MAX_PARTS = 2048
 MAX_ROWS = 2000
 MAX_ROW_TEXT = 128 * 1024  # Total projected scalars per opening.
 MAX_PASSAGE = 16 * 1024
+MAX_TRACKED_AUTHOR = 256
 MAX_OPENINGS = 4
 MAX_EDITED_REVISIONS = 2  # In addition to the original.
+MAX_UNDO = 2
 MAX_SELECTIONS = 16
 MAX_PREVIEWS = 4
 OPEN_TTL = 30 * 60
@@ -41,6 +61,7 @@ _NATIVE_ERRORS = (ValueError, OSError, KeyError)
 # Stricter than core's XML character check: this slice is single-line text.
 _INVALID_TEXT = re.compile(r"[\x00-\x1f\x85\u2028\u2029\ud800-\udfff\ufffe\uffff]")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+_STYLES = ("Normal", "Heading1", "Heading2", "Heading3")
 
 
 class CoreEditError(Exception):
@@ -123,8 +144,9 @@ def _new_handle():
     return token_urlsafe(24)
 
 
-def _fields(payload, *keys):
-    if type(payload) is not dict or payload.keys() != set(keys):
+def _fields(payload, *keys, optional=()):
+    required = set(keys)
+    if type(payload) is not dict or not required <= payload.keys() <= required.union(optional):
         raise CoreEditError(400, "Unexpected request fields.")
 
 
@@ -156,7 +178,32 @@ class _Revision:
 @dataclass(frozen=True)
 class _Row:
     text: str
+    body_index: int
+    scalar_length: int | None  # Placeholder labels are not document text.
     slot: int | None
+    formatting: dict
+
+    def model(self, row_id):
+        return {
+            **self.formatting,
+            "id": row_id,
+            "text": self.text,
+            "candidate": self.slot is not None and bool(self.text),
+        }
+
+
+@dataclass(frozen=True)
+class _Projection:
+    rows: dict[str, _Row]
+    catalog: dict
+
+
+def _describe(inspect, *args):
+    """Unsupported optional metadata must not prevent the base projection."""
+    try:
+        return inspect(*args)
+    except (ImportError, ValueError):
+        return {}
 
 
 def _project(data):
@@ -164,13 +211,14 @@ def _project(data):
     _, body = _native_open(data)
     if len(body) > MAX_ROWS:
         raise CoreEditError(413, "DOCX has too many body blocks.")
-    rows = {}
+    projected = []
     total = 0
     for slot, block in enumerate(body):
-        eligible = None
+        eligible, scalar_length = None, None
         if isinstance(block, BodyParagraph):
             text = block.text
-            if text and not block.has_opaque_content and not (slot == 0 and leading_title):
+            scalar_length = len(text)
+            if not block.has_opaque_content and not (slot == 0 and leading_title):
                 eligible = slot
         elif isinstance(block, BodyTable):
             text = "[Table — read-only]"
@@ -179,8 +227,33 @@ def _project(data):
         total += len(text)
         if total > MAX_ROW_TEXT:
             raise CoreEditError(413, "DOCX projection exceeds the text limit.")
-        rows[_new_handle()] = _Row(text, eligible)
-    return rows
+        projected.append((text, eligible, scalar_length))
+    slots = [slot for _, slot, _ in projected if slot is not None]
+    formats = _describe(webapp_formatting.describe_rows, data, slots) if webapp_formatting else {}
+    paragraphs, paragraph_catalog = {}, {}
+    if webapp_paragraph_format:
+        paragraphs = _describe(webapp_paragraph_format.describe_paragraphs, data, slots)
+        paragraph_catalog = _describe(webapp_paragraph_format.describe_document, data)
+    toolbar_rows, toolbar_catalog = {}, {}
+    if webapp_toolbar:
+        toolbar_rows = _describe(webapp_toolbar.describe_rows, data, list(range(len(projected))))
+        toolbar_catalog = _describe(webapp_toolbar.describe_document, data)
+    rows = {
+        _new_handle(): _Row(text, index, scalar_length, slot, {
+            **toolbar_rows.get(index, {}), **paragraphs.get(slot, {}), **formats.get(slot, {}),
+        })
+        for index, (text, slot, scalar_length) in enumerate(projected)
+    }
+    return _Projection(rows, {**toolbar_catalog, **paragraph_catalog})
+
+
+def _changed_snapshot(source, data):
+    if data == source.data:
+        return source, None
+    if len(data) > MAX_DOCX:
+        raise CoreEditError(413, "Edited DOCX exceeds the output limit.")
+    # Reviewable/committable snapshots must reopen under our limits.
+    return _Revision(data, sha256(data).hexdigest()), _project(data)
 
 
 @dataclass
@@ -189,7 +262,8 @@ class _Opening:
     head: str
     expires: float
     revisions: dict[str, _Revision]
-    rows: dict[str, _Row]
+    projection: _Projection
+    undo: deque[_Revision] = field(default_factory=lambda: deque(maxlen=MAX_UNDO))
 
 
 @dataclass(frozen=True)
@@ -209,7 +283,7 @@ class _Preview:
     revision: str
     expires: float
     output: _Revision
-    rows: dict[str, _Row] | None
+    projection: _Projection | None
 
 
 def _remember(records, key, record, limit):
@@ -219,7 +293,7 @@ def _remember(records, key, record, limit):
 
 
 class CoreEdits:
-    """Keep the original and a bounded FIFO of exact accepted revisions.
+    """Keep the original, a bounded download cache and a bounded undo stack.
 
     Opening/selection/preview lifetimes are fixed, not extended on access.
     Eviction is oldest-first. A single lock bounds concurrent native work and
@@ -254,16 +328,35 @@ class CoreEdits:
             raise _stale()
         return opening
 
+    def _publish(self, opening_id, opening, output, projection, *, undo=False, force=False):
+        if opening.expires <= monotonic():
+            raise _stale()
+        current = opening.revisions[opening.head]
+        changed = output.data != current.data
+        # Explicit restores rebind identical bytes without adding an undo step.
+        if not changed and not force:
+            return
+        if undo:
+            opening.undo.pop()
+        elif changed:
+            opening.undo.append(current)
+        if len(opening.revisions) == MAX_EDITED_REVISIONS + 1:
+            oldest = next(key for key in opening.revisions if key != opening.original)
+            del opening.revisions[oldest]
+        opening.head = _new_handle()
+        opening.revisions[opening.head] = output
+        opening.projection = projection
+        self._invalidate_reviews(opening_id)
+
     @staticmethod
     def _model(opening_id, opening):
         return {
             "opening": opening_id,
             "revision": opening.head,
             "sourceSha256": opening.revisions[opening.head].digest,
-            "rows": [
-                {"id": row_id, "text": row.text, "candidate": row.slot is not None}
-                for row_id, row in opening.rows.items()
-            ],
+            "rows": [row.model(row_id) for row_id, row in opening.projection.rows.items()],
+            "catalog": opening.projection.catalog,
+            "canUndo": bool(opening.undo),
         }
 
     def open(self, data: bytes) -> dict:
@@ -275,11 +368,11 @@ class CoreEdits:
             raise CoreEditError(503, "The native rocx editor is unavailable.")
         with self._lock:
             self._sweep()
-            rows = _project(data)
+            projection = _project(data)
             opening_id, revision = _new_handle(), _new_handle()
             opening = _Opening(
                 revision, revision, monotonic() + OPEN_TTL,
-                {revision: _Revision(data, sha256(data).hexdigest())}, rows,
+                {revision: _Revision(data, sha256(data).hexdigest())}, projection,
             )
             _remember(self._openings, opening_id, opening, MAX_OPENINGS)
             self._sweep()
@@ -299,7 +392,7 @@ class CoreEdits:
             self._sweep()
             opening = self._head(opening_id, revision)
             source = opening.revisions[revision]
-            row = opening.rows.get(row_id)
+            row = opening.projection.rows.get(row_id)
             if source.digest != payload["sourceSha256"] or row is None:
                 raise _stale()
             if row.slot is None or end > len(row.text) or row.text[start:end] != old:
@@ -315,10 +408,18 @@ class CoreEdits:
             return {"selection": key}
 
     def preview(self, payload) -> dict:
-        _fields(payload, "selection", "replacement")
+        _fields(payload, "selection", "replacement", optional=("trackedAuthor",))
         key, replacement = payload["selection"], payload["replacement"]
         _handle(key)
         _passage(replacement)
+        author = None
+        if "trackedAuthor" in payload:
+            author = payload["trackedAuthor"]
+            if (
+                not isinstance(author, str) or not 1 <= len(author) <= MAX_TRACKED_AUTHOR
+                or not author.strip() or _INVALID_TEXT.search(author)
+            ):
+                raise CoreEditError(422, "Tracked edits require a bounded, single-line author name.")
         with self._lock:
             self._sweep()
             selected = self._selections.get(key)
@@ -326,25 +427,30 @@ class CoreEdits:
                 raise _stale()
             opening = self._head(selected.opening, selected.revision)
             source = opening.revisions[selected.revision]
-            doc, body = _native_open(source.data)
-            staged = _stage(doc, body[selected.slot], selected.start, selected.end, replacement)
-            rows = None
-            output = source
-            if replacement != selected.old:
+            data = source.data
+            if author is not None:
+                if webapp_tracked_edits is None:
+                    raise CoreEditError(503, "Tracked edits are unavailable.")
                 try:
-                    data = staged.to_docx()
+                    data = webapp_tracked_edits.propose(
+                        source.data, selected.slot, selected.start, selected.end, selected.old, replacement, author,
+                    )
                 except _NATIVE_ERRORS:
-                    raise CoreEditError(422, "rocx could not encode the reviewed edit.") from None
-                if len(data) > MAX_DOCX:
-                    raise CoreEditError(413, "Edited DOCX exceeds the output limit.")
-                output = _Revision(data, sha256(data).hexdigest())
-                # A reviewable preview must also be reopenable under our limits.
-                rows = _project(data)
+                    raise CoreEditError(422, "rocx does not support tracking this replacement.") from None
+            else:
+                doc, body = _native_open(source.data)
+                staged = _stage(doc, body[selected.slot], selected.start, selected.end, replacement)
+                if replacement != selected.old:
+                    try:
+                        data = staged.to_docx()
+                    except _NATIVE_ERRORS:
+                        raise CoreEditError(422, "rocx could not encode the reviewed edit.") from None
+            output, projection = _changed_snapshot(source, data)
             now = monotonic()
             if min(opening.expires, selected.expires) <= now:
                 raise _stale()
             token = _new_handle()
-            preview = _Preview(selected.opening, selected.revision, now + PREVIEW_TTL, output, rows)
+            preview = _Preview(selected.opening, selected.revision, now + PREVIEW_TTL, output, projection)
             _remember(self._previews, token, preview, MAX_PREVIEWS)
             return {
                 "preview": token, "outputSha256": output.digest,
@@ -367,17 +473,93 @@ class CoreEdits:
                 or preview.output.digest != payload["outputSha256"]
             ):
                 raise _stale()
-            if preview.rows is not None:
-                if len(opening.revisions) == MAX_EDITED_REVISIONS + 1:
-                    oldest = next(key for key in opening.revisions if key != opening.original)
-                    del opening.revisions[oldest]
-                opening.head = _new_handle()
-                opening.revisions[opening.head] = preview.output
-                opening.rows = preview.rows
-                self._invalidate_reviews(opening_id)
+            if preview.projection is not None:
+                self._publish(opening_id, opening, preview.output, preview.projection)
             else:
                 del self._previews[key]
             return self._model(opening_id, opening)
+
+    def format(self, payload) -> dict:
+        _fields(payload, "opening", "revision", "sourceSha256", "row", "start", "end", "kind", "value")
+        opening_id, revision, row_id = (payload[key] for key in ("opening", "revision", "row"))
+        for handle in (opening_id, revision, row_id):
+            _handle(handle)
+        _digest(payload["sourceSha256"])
+        start, end, kind, value = (payload[key] for key in ("start", "end", "kind", "value"))
+        adapter = webapp_formatting
+        toolbar = False
+        if kind == "style":
+            if not isinstance(value, str) or value not in _STYLES:
+                raise CoreEditError(422, "Unsupported paragraph style.")
+        elif kind in ("bold", "italic"):
+            if type(value) is not bool:
+                raise CoreEditError(422, "Expected a boolean format value.")
+        elif kind in ("paragraphStyle", "createStyle", "spacing"):
+            adapter = webapp_paragraph_format
+        elif isinstance(kind, str) and webapp_toolbar is not None and kind in webapp_toolbar.KINDS:
+            adapter = webapp_toolbar
+            toolbar = True
+        else:
+            raise CoreEditError(422, "Unsupported format kind.")
+        if type(start) is not int or type(end) is not int or not 0 <= start <= end:
+            raise CoreEditError(422, "Expected an ordered scalar range.")
+        if kind in ("bold", "italic") and start == end:
+            raise CoreEditError(422, "Expected a nonempty scalar range.")
+        with self._lock:
+            self._sweep()
+            opening = self._head(opening_id, revision)
+            source = opening.revisions[revision]
+            row = opening.projection.rows.get(row_id)
+            if source.digest != payload["sourceSha256"] or row is None:
+                raise _stale()
+            if adapter is None:
+                raise CoreEditError(503, "Requested formatting is unavailable.")
+            slot = row.slot
+            if toolbar and (row.scalar_length is not None or kind == "objectTools"):
+                slot = row.body_index
+            if slot is None or end > (row.scalar_length or 0) or (
+                kind in ("bold", "italic", "style") and not row.formatting.get("formatCandidate")
+            ):
+                raise CoreEditError(422, "Formatting target is read-only or the range is invalid.")
+            try:
+                data = adapter.apply(source.data, slot, start, end, kind, value)
+            except ImportError:
+                raise CoreEditError(503, "Requested formatting is unavailable.") from None
+            except ValueError:
+                raise CoreEditError(422, "rocx does not support formatting this target.") from None
+            if opening.expires <= monotonic():
+                raise _stale()
+            output, projection = _changed_snapshot(source, data)
+            if projection is not None:
+                self._publish(opening_id, opening, output, projection)
+            return self._model(opening_id, opening)
+
+    def undo(self, payload) -> dict:
+        _fields(payload, "opening", "revision")
+        opening_id, revision = payload["opening"], payload["revision"]
+        for handle in (opening_id, revision):
+            _handle(handle)
+        with self._lock:
+            self._sweep()
+            opening = self._head(opening_id, revision)
+            if opening.undo:
+                output = opening.undo[-1]
+                self._publish(opening_id, opening, output, _project(output.data), undo=True)
+            return self._model(opening_id, opening)
+
+    def history(self, payload) -> dict:
+        if webapp_history is None:
+            raise CoreEditError(503, "Revision history is unavailable.")
+        with self._lock:
+            self._sweep()
+            return webapp_history.list_history(self, payload)
+
+    def restore(self, payload) -> dict:
+        if webapp_history is None:
+            raise CoreEditError(503, "Revision restore is unavailable.")
+        with self._lock:
+            self._sweep()
+            return webapp_history.restore(self, payload)
 
     def download(self, opening, revision) -> bytes:
         _handle(opening)
