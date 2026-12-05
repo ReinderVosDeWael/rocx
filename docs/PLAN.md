@@ -35,6 +35,14 @@ wrapped that panel to make it inert during a draft. Scope the selector to
 the preserving workspace and require a fresh Firefox gate. Paragraph
 boundaries and an OS-level IME are separate qualification gates.
 
+**Native editor host ([#262](http://forgejo.home/reinder/rocx/issues/262)).**
+`rocx-web` now serves the preserving opening, direct-write, review,
+undo, transient history/restore and exact download routes on loopback.
+Its HTTP tests use a python-docx-authored fixture and compare untouched
+package payloads and restored downloads byte for byte. This is an
+intermediate checkpoint: wire the core text-copy helpers, formatting and
+toolbar families, PostgreSQL library, rewrite and proofreading adapters,
+then run the unchanged Svelte journeys before switching any launcher.
 
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the
