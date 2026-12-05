@@ -546,6 +546,11 @@ row with an existing native selection could leave Edit paragraph disabled.
 The Firefox smoke now verifies that focus enables it before any
 `selectionchange` notification, preserves the selection after an astral
 character, and round-trips the paragraph back to DOCX.
+All five gates (2326–2330) passed the repaired head `91e28b95` against
+the then-current direct-writing base `7d8358bb`. After #254 landed at
+`348c6ea3`, #257 retargeted `main`; the final diff leaves the landed
+editor, direct-write smoke and library unchanged. Qualify that exact
+pair separately and keep timing claims tied to matched samples.
 
 Support CPython 3.15 only (CI pins 3.15.2) and Node 26.13.1 only. Keep the
 support declarations, ABI floor and runner pins in sync. Run one Python

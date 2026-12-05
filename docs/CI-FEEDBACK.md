@@ -89,12 +89,15 @@ With the new Web editor classifier, the projected PR graph has nine fixed
 jobs (four selectors, four aggregates, and `webapp-impact`), up to six
 scoped heavy jobs, and at most one `writing-journey` job. A confirmed
 web-only diff that selects no scoped heavy suites projects to 10 jobs;
-full selection projects to 16. These are graph projections, not observed
-dispatches or guaranteed reductions. The
-[#255 probe](http://forgejo.home/reinder/rocx/pulls/255) is pending. Confirm
-base-loaded selectors, actual job/step decisions, full and scoped Firefox,
-and timings on the integrated candidate and a follow-up PR before claiming
-hosted improvement.
+full selection projects to 16. These are graph projections, not guaranteed
+reductions. In the isolated [#255 probe](http://forgejo.home/reinder/rocx/actions/runs/2243),
+the base-loaded selector chose only Node (no Firefox scripts), and the
+proofreading regression passed. The [main-target run](http://forgejo.home/reinder/rocx/actions/runs/2280)
+then passed that same test and the existing full editor workflow before
+[#255](http://forgejo.home/reinder/rocx/pulls/255) landed on `main`. These
+runs verify routing and coverage on different bases, not a timing
+comparison. Measure actual dispatch and execution on comparable
+follow-up PRs before claiming a speedup.
 
 Short local reproductions (with each suite's dependencies already set up):
 
