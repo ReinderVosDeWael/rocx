@@ -188,6 +188,26 @@ This is packaging evidence, not qualification of the combined editor
 features. Run the same lifecycle smoke and #266's product journeys on
 the final combined archive before switching `just demo` or the default
 package.
+The #266 helper (`6a1dd0a0`) runs the actual committed `just demo 0` recipe
+from a disposable checkout. Build its Linux x86-64 tool-only image with
+`docker build --target demo-dev -f tools/ci/Dockerfile.no-python -t rocx-demo-dev .`.
+The audited image built Svelte and the Rust PostgreSQL client from clean
+checkouts without Python. `rocx-demo-dev:265` is retained locally for the
+cutover smoke; remove that tag once the combined launch is recorded.
+Require this check and the published-archive entrypoint check where
+applicable after the real library and proofreading routes are integrated.
+An intermediate #262 build at `5fef706f` passed #266's archive and Docker
+entrypoint checks: no Python files or linkage, original and edited DOCX
+bytes preserved through write, stale-write rejection, reopen, undo and
+export; real LanguageTool correction; and exact PostgreSQL 19 save,
+restart, restore and history. The archive SHA-256 was
+`fe494ffbe6dc097ea4b9b2a1b8c59bfa4f9fcab1167aa9b289b3a86482e32e6b`
+and the editor image ID was
+`sha256:0c8d35482fa80c06db8bb27a05397fdec290160d6ee5772d6f0d465ab51e802b`.
+The disposable images and storage were cleaned up. This build still
+lacks working legacy toolbar actions, so do not switch the default on
+this evidence. Replay the artifact checks and actual `just demo` on the
+feature-complete candidate.
 The standalone `just language-service` and `just language-tools` recipes
 use the #264 Node launcher. With a PATH lacking Python and uv, the existing
 verified cache started the real Java service, returned the expected spelling

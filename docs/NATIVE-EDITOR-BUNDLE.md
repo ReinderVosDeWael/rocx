@@ -1,7 +1,24 @@
 # Run the rocx editor bundle
 
+## Build the archive
+
+From a checkout with `rocx-web` and the native service adapters integrated:
+
+```sh
+just _build-editor
+python3 tools/bundle_editor.py --build-native target/rocx-editor.tar
+```
+
+The builder needs Node, Python, Rust/Cargo and the native toolchain used by
+the PostgreSQL client. For Linux that includes a C compiler, `pkg-config`
+and OpenSSL development headers. Python is used by the build helper only,
+not by the packaged entrypoint or the editor service.
+
+## Run the archive
+
 Extract the archive on a POSIX host matching the native binary's OS and
-architecture. Have the supported Node version (26.13.1) on `PATH`:
+architecture (and, on Linux, compatible glibc and OpenSSL 3 libraries).
+Have the supported Node version (26.13.1) on `PATH`:
 
 ```sh
 tar -xf rocx-editor.tar

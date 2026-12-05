@@ -1,7 +1,11 @@
 .git
+.env
+.env.*
 **/.venv
+**/.venv-*
 **/target
 **/node_modules
 **/dist
 **/__pycache__
+.pytest_cache
 .validation-schemas
