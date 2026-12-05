@@ -510,6 +510,48 @@ once the CI changes below are on `main`.
 
 ## Forgejo verification runtime and cost
 
+Use the [hosted PR feedback baseline](CI-FEEDBACK.md) before claiming a CI
+speedup. The December sample observed 9 started jobs for docs-only, 14 for
+the layout stack and 15 per completed web wave. Stacked #249 took 42:09,
+including 17:58 before the first runner; with prompt dispatch, Packed JS
+still took 12:25–16:44 on #250. Prioritize exact-diff ownership and runner
+dispatch separately from toolchain/browser provisioning, then profile Python
+and installed MCP execution. Keep installed, byte-parity and browser gates.
+The tool-only sample was still queued; collect its completed run and
+higher-attempt metadata before comparing that class or claiming a retry rate.
+
+Local CI changes retained 841 native tests: omitting debug symbols changed
+cold compile time from 46.57 to 36.41 s, full command time from 205.34 to
+195.67 s, and target size from 23 to 3.1 GiB. Packed catalog qualification
+now validates 15 distinct byte streams instead of 75 copies while keeping
+all 60 byte comparisons; combined semantic opens fell from 72 to 36.
+Ten local Firefox scenarios took 87.65 s serial versus 55.09 and 42.36 s
+paired. Keep hosted Firefox serial; local results do not establish safe
+hosted parallelism. Selector replay narrowed 2115/2116 from 10 to 8 suites,
+with 2137/2204 unchanged. The headless-only PR browser install removes an
+unused download, not the whole 59–195 s historical acquisition interval.
+The first [#255](http://forgejo.home/reinder/rocx/pulls/255) run exercised
+the isolated probe base. The single proofreading regression then passed
+the exact `main` pair (2276–2280) and landed at `352ed733`.
+[#256](http://forgejo.home/reinder/rocx/pulls/256) passed
+all four exact-pair gates (2259–2262) and reached `main` at `47e2223e`.
+On [#257](http://forgejo.home/reinder/rocx/pulls/257), packed run 2265
+stopped at schema acquisition with `Network is unreachable`; it never
+started the package build. The schema fetch now has bounded transport
+retries and still requires the pinned digests. The local retry and full
+catalog-validation tests passed; require the hosted packed and editor gates
+on the integration pair before claiming savings.
+Web run 2295 exposed a second-opening focus failure: focusing a writable
+row with an existing native selection could leave Edit paragraph disabled.
+The Firefox smoke now verifies that focus enables it before any
+`selectionchange` notification, preserves the selection after an astral
+character, and round-trips the paragraph back to DOCX.
+All five gates (2326–2330) passed the repaired head `91e28b95` against
+the then-current direct-writing base `7d8358bb`. After #254 landed at
+`348c6ea3`, #257 retargeted `main`; the final diff leaves the landed
+editor, direct-write smoke and library unchanged. Qualify that exact
+pair separately and keep timing claims tied to matched samples.
+
 Support CPython 3.15 only (CI pins 3.15.2) and Node 26.13.1 only. Keep the
 support declarations, ABI floor and runner pins in sync. Run one Python
 suite with required schemas instead of a matrix and a duplicate standards
