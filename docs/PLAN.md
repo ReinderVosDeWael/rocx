@@ -1765,9 +1765,12 @@ an ordinary pinned header, not bottom-anchored footers or rich
 header content. It keeps the final paragraph reservation inside the
 margin band and never maps header ink to body text. Native
 weighted-table and named-face regression suites (22 tests) and all
-four schema/OPC fixtures passed. Local cross-host qualification is
-running. The retry's hosted runs are 2101–2104; check them on the
-unchanged pair before merging.
+four schema/OPC fixtures passed, along with installed Python, 125
+native/Wasm cases, 62 demo tests, and 358 Firefox SVG/raster pairs.
+The maintainer's demo launch change advanced `main` to `90cb2bec`.
+All layout topics #242–#248 were restacked without executable layout
+or fixture changes. The prior retry (2101–2104) does not qualify the
+new exact pairs. Preserve the separate working-checkout changes.
 `align_bands` can carry leading inside a fragment, but the current
 omitted-row guard deliberately disallows gaps that might cross a
 sheet. Before widening it, qualify a two-page weighted control with
