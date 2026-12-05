@@ -2420,7 +2420,8 @@ def check_weighted_table(target):
     session = LayoutSession.with_weight_pair(book, bold)
     plain = LayoutSession(book, 768)
     modes = ("regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins",
-             "kept-rows", "omitted-rows", "next-page", "stories", "spaced-kept", "english", "theme")
+             "kept-rows", "omitted-rows", "next-page", "stories", "spaced-kept", "english", "theme",
+             "header-spacing-plain", "header-spacing-spaced")
     for name, ref in zip(modes, expected["cases"], strict=True):
         source = (TESTS / "fixtures" / f"physical-weight-cell-{name}.docx").read_bytes()
         opened = session.open_weight_pair_table_pages(source)
@@ -2436,6 +2437,7 @@ def check_weighted_table(target):
                     selected = json.loads(raw)
                     assert selected["part_name"] == story["partName"]
                     assert selected["inherited"] == story["inherited"]
+                    assert selected["rows"] == story["rows"]
                     assert g.hit_test(page, *story["probe"]) is None
         reuse = ref["reuse"]
         assert g.reuse == (reuse["shaped_hits"], reuse["line_hits"], reuse["page_hits"])
@@ -2467,6 +2469,9 @@ def check_weighted_table(target):
     assert expect_value_error(session.open_weight_pair_table_pages, split_spacing) == expected["splitSpacingError"]
     wrong_theme = (TESTS / "fixtures" / "physical-weight-cell-theme-wrong-face.docx").read_bytes()
     assert expect_value_error(session.open_weight_pair_table_pages, wrong_theme) == expected["themeError"]
+    for mode, error in zip(("narrow", "footer"), expected["headerSpacingErrors"], strict=True):
+        invalid = (TESTS / "fixtures" / f"physical-weight-cell-header-spacing-{mode}.docx").read_bytes()
+        assert expect_value_error(session.open_weight_pair_table_pages, invalid) == error
 
 
 def check_inline_controls(session, target):

@@ -72,6 +72,7 @@ SCENES = (
     "weight-cell-next-page",
     "weight-cell-stories",
     "weight-cell-spaced-kept", "weight-cell-english", "weight-cell-theme",
+    "weight-cell-header-spacing-plain", "weight-cell-header-spacing-spaced",
     "format-revision-regular-tracked", "format-revision-bold-tracked",
     "default-tabs-300", "default-tabs-480",
 )

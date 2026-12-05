@@ -788,6 +788,9 @@ explicit shaping language. Reject merges, explicit row heights, explicit
 split requests, header rows, active table styles, rich cell inlines and controls.
 Supported header and footer variants compose separately using the Book face;
 they remain read-only and do not create body hits.
+Ordinary headers may inherit guarded paragraph gaps and automatic line
+spacing when the final reservation fits the top margin band. Inherited
+footer spacing and rich story content remain guarded.
 
 Cell geometry exposes face slots per glyph, but cell scalars never become
 body caret, selection or edit positions. Adjacent body paragraphs still

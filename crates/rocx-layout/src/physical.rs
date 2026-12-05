@@ -1035,6 +1035,12 @@ impl LayoutSession {
         if page.next.is_some() {
             return Err("story rows do not fit on one page within the band".into());
         }
+        if matches!(mode, StoryBand::Top)
+            && i64::from(page.tail.bottom) + i64::from(styles.get(page.tail.cursor.0).after)
+                > i64::from(band.limit)
+        {
+            return Err("header paragraph spacing does not fit its margin band".into());
+        }
         let mut occupied = page.rows.last().unwrap().bottom;
         if matches!(mode, StoryBand::WeightedCell { .. }) && styles.get(0) != FlowStyle::default() {
             occupied = page

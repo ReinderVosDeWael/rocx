@@ -189,7 +189,8 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
   const plain = new wasm.ExperimentalLayoutSession(book, 768);
   try {
     for (const [i, name] of ["regular", "off", "bold", "centered", "look", "direct-margins", "inherited-margins",
-      "kept-rows", "omitted-rows", "next-page", "stories", "spaced-kept", "english", "theme"].entries()) {
+      "kept-rows", "omitted-rows", "next-page", "stories", "spaced-kept", "english", "theme",
+      "header-spacing-plain", "header-spacing-spaced"].entries()) {
       const bytes = await open(name);
       const ref = expected.cases[i];
       const source = session.openWeightPairTablePages(bytes);
@@ -210,6 +211,8 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
             else {
               assert.equal(story.partName, wanted.partName);
               assert.equal(story.inherited, wanted.inherited);
+              assert.deepEqual([...story.geometry.rows], wanted.rows.flatMap(r =>
+                [r.paragraph, r.line, r.x, r.top, r.baseline, r.bottom]));
               assert.equal(g.hitTest(page, ...wanted.probe), undefined);
             }
           }
@@ -234,6 +237,10 @@ test("pinned weighted table matches native cell geometry, body hits and preview 
     assert.throws(() => session.openWeightPairTablePages(splitSpacing), { message: expected.splitSpacingError });
     const wrongTheme = await open("theme-wrong-face");
     assert.throws(() => session.openWeightPairTablePages(wrongTheme), { message: expected.themeError });
+    for (const [index, mode] of ["narrow", "footer"].entries()) {
+      const invalid = await open(`header-spacing-${mode}`);
+      assert.throws(() => session.openWeightPairTablePages(invalid), { message: expected.headerSpacingErrors[index] });
+    }
   } finally {
     session.free();
     plain.free();

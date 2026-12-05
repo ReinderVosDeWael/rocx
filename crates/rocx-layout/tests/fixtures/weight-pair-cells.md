@@ -37,6 +37,11 @@ an unpinned family and is rejected.
 inherited English to the kept-row spacing control, comparing a literal
 DejaVu face with the same face selected through a related theme. The
 otherwise identical Cambria-theme control rejects before geometry.
+`generate_pinned_header_spacing.py` compares an unspaced header and an
+otherwise identical header with inherited 200-twip after spacing and
+auto 276/240 line spacing. The two header paragraphs stay inside the
+margin and outside body hits. The narrower band rejects the trailing
+reservation; the footer control rejects inherited spacing.
 `generate_weighted_spacing.py` adds 200 twips of inherited after space
 and a 276/240 automatic line advance. `spaced-kept` keeps the same glyphs
 and ink boxes but reserves more space in the explicitly kept rows.

@@ -269,6 +269,16 @@ async function witness(name, geometry, page, metrics, svg) {
     return name;
   } else if (name.startsWith("weight-cell-")) {
     const [row] = geometry.pageTableRows(page);
+    if (name.startsWith("weight-cell-header-spacing-")) {
+      const header = geometry.pageStory(page, "header").geometry.rows;
+      equal(header.length, 12, "two pinned header rows");
+      for (const offset of [0, 6]) {
+        const [, , x, top, , bottom] = header.slice(offset, offset + 6);
+        inertInk(geometry, page, image, [pt(x), pt(top), image.w, pt(bottom)],
+          dark, "inherited header ink");
+      }
+      return name;
+    }
     const spaced = ["weight-cell-spaced-kept", "weight-cell-english", "weight-cell-theme"].includes(name);
     if (spaced && page > 0) {
       equal(row, undefined, "spacing moves only the following body onto this sheet");
@@ -905,6 +915,7 @@ window.rendererQualification = (async () => {
     "weight-cell-next-page",
     "weight-cell-stories",
     "weight-cell-spaced-kept", "weight-cell-english", "weight-cell-theme",
+    "weight-cell-header-spacing-plain", "weight-cell-header-spacing-spaced",
     "default-tabs-300", "default-tabs-480",
     ...Object.keys(tableScenes)]) {
     check(witnesses.has(feature), `fixture never reached the ${feature} raster witness`);

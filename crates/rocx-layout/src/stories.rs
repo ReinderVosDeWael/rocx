@@ -6,8 +6,8 @@ use rocx::{
     editor::{
         ImportedDocument, ImportedStory, ImportedStoryBlock,
         layout_bridge::{
-            DirectListSpec, StoryAlignment, resolve_primary_face_story_paragraphs,
-            resolve_story_paragraphs,
+            DirectListSpec, StoryAlignment, resolve_pinned_header_paragraphs,
+            resolve_primary_face_story_paragraphs, resolve_story_paragraphs,
         },
     },
 };
@@ -193,9 +193,13 @@ impl LayoutSession {
                 } else {
                     None
                 };
+                let inherited_header_spacing = primary.is_some()
+                    && self.weight_pair_bold.is_some()
+                    && kind == StoryKind::Header;
                 contents.insert(
                     key,
-                    project_story(doc, story, self.size, primary).map_err(location)?,
+                    project_story(doc, story, self.size, primary, inherited_header_spacing)
+                        .map_err(location)?,
                 );
             }
             // Check named-face markup and face authority even for a stored
@@ -327,11 +331,15 @@ fn project_story(
     story: &ImportedStory,
     baseline: i32,
     primary: Option<(&str, bool)>,
+    inherited_header_spacing: bool,
 ) -> Result<StoryContent, String> {
     if story.blocks.len() > 64 {
         return Err("too many story blocks".into());
     }
     let resolved = match primary {
+        Some((name, _)) if inherited_header_spacing => {
+            resolve_pinned_header_paragraphs(doc, story, baseline, name)
+        }
         Some((name, _)) => resolve_primary_face_story_paragraphs(doc, story, baseline, name),
         None => resolve_story_paragraphs(doc, story, baseline),
     }
@@ -381,14 +389,19 @@ fn project_story(
             return Err("story text exceeds 16 KiB".into());
         }
         text.push(projected);
-        styles.push(FlowStyle {
+        let mut style = FlowStyle {
             align: match paragraph.alignment {
                 StoryAlignment::Left => FlowAlign::Left,
                 StoryAlignment::Center => FlowAlign::Center,
                 StoryAlignment::Right => FlowAlign::Right,
             },
             ..FlowStyle::default()
-        });
+        };
+        if let Some(spacing) = paragraph.spacing {
+            crate::import::apply_resolved_spacing(&mut style, spacing)
+                .map_err(|error| format!("story block {index}: {error}"))?;
+        }
+        styles.push(style);
         sizes.push(size.ok_or("missing resolved story size")?);
         colors.push(run_colors);
         links.push(external);

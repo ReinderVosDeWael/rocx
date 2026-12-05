@@ -11,6 +11,42 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn weighted_pinned_header_inherits_spacing_without_body_hits_or_footer_authority() {
+    let mut engine = session();
+    let plain = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-header-spacing-plain.docx"
+        ))
+        .unwrap();
+    let spaced = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-header-spacing-spaced.docx"
+        ))
+        .unwrap();
+    let a = plain.geometry().page_story(0, StoryKind::Header).unwrap();
+    let b = spaced.geometry().page_story(0, StoryKind::Header).unwrap();
+    assert_eq!(a.layout.paragraphs, b.layout.paragraphs);
+    assert_eq!(a.rows[0].top, b.rows[0].top);
+    assert!(b.rows[1].top > a.rows[1].top);
+    for row in b.rows.iter() {
+        assert_eq!(spaced.geometry().hit_test(0, row.x, row.top), None);
+    }
+    for (data, reason) in [
+        (
+            include_bytes!("fixtures/physical-weight-cell-header-spacing-narrow.docx").as_slice(),
+            "header paragraph spacing does not fit its margin band",
+        ),
+        (
+            include_bytes!("fixtures/physical-weight-cell-header-spacing-footer.docx").as_slice(),
+            "inherited spacing is only supported in body flow",
+        ),
+    ] {
+        let error = engine.open_weight_pair_table_pages(data).err().unwrap();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
 fn weighted_body_and_cells_use_inherited_english_and_the_verified_theme_family() {
     let mut engine = session();
     let literal = include_bytes!("fixtures/physical-weight-cell-english.docx");

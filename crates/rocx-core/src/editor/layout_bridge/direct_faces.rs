@@ -109,6 +109,7 @@ fn resolve_body_faces(
                 primary_name,
                 profile,
                 &theme,
+                false,
             )?;
             resolved.trailing_page_break = breaks
                 .binary_search_by_key(&index, |&(body, _)| body)
@@ -134,11 +135,16 @@ pub(super) fn resolve_paragraph<'a>(
     primary_name: &str,
     profile: Profile,
     theme: &theme::MinorLatin<'_>,
+    inherited_header_spacing: bool,
 ) -> Result<ResolvedDirectFontParagraph> {
     let unsupported =
         |message: String| Diagnostic::new(Rule::UnsupportedProfile, message).at(location);
     let (sizes, inherited, spacing) = if matches!(profile, Profile::SectionedDirectFontFaces) {
         resolver.sectioned_named_body_paragraph(paragraph, location)?
+    } else if inherited_header_spacing {
+        let (sizes, inherited, spacing) =
+            resolver.guarded_inherited_paragraph(paragraph, location)?;
+        (sizes, inherited, Some(spacing))
     } else {
         // Primary-face stories share the catalog, but not body spacing geometry.
         let (sizes, inherited) = resolver.paragraph_with_inherited_face(paragraph, location)?;

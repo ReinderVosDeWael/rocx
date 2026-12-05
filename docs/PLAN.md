@@ -1748,11 +1748,26 @@ still separate layout gates.
 Native bridge, both weighted layout suites and schema validation passed.
 The same header archives now stop at `styles: theme requests Cambria;
 weighted table requires the pinned DejaVu Sans pair`. No request fell
-back to another font. Native/Wasm (125 cases), installed Python
+back to another font. [#248](http://forgejo.home/reinder/rocx/pulls/248)
+passed Native/Wasm (125 cases), installed Python
 and 355 Firefox SVG/raster pairs passed. After correcting the
 table-free second-page witness, retries were needed because root
 disk exhaustion prevented Firefox profile creation. The successful
 retry used the rebased tree.
+The previous scratch worktrees, qualification logs, and Word handoff
+bundle no longer exist after the host restart. Published commits and
+tracker evidence remain available. The unchanged #242 pair was
+requeued after packed JavaScript run 2075 was interrupted;
+[all four gates are still required](http://forgejo.home/reinder/rocx/issues/54#issuecomment-1727).
+The next independent control in
+`/tmp/opencode/rocx-story-spacing.2Amrpns4` tests inherited spacing in
+an ordinary pinned header, not bottom-anchored footers or rich
+header content. It keeps the final paragraph reservation inside the
+margin band and never maps header ink to body text. Native
+weighted-table and named-face regression suites (22 tests) and all
+four schema/OPC fixtures passed. Local cross-host qualification is
+running. The retry's hosted runs are 2101–2104; check them on the
+unchanged pair before merging.
 `align_bands` can carry leading inside a fragment, but the current
 omitted-row guard deliberately disallows gaps that might cross a
 sheet. Before widening it, qualify a two-page weighted control with
