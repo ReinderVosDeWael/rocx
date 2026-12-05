@@ -91,3 +91,22 @@ test('ignores older replies and invalidates on edit even if transport ignores ab
   finishBody({language: 'en-US', matches: [match(0, 5)]});
   equal(await result, null);
 });
+
+test('invalidating one checker leaves another checker’s pending request intact', async () => {
+  const queue = [];
+  const send = (_url, request) => new Promise((resolve) => {
+    queue.push({resolve, signal: request.signal});
+  });
+  const firstChecker = createLanguageChecker(send);
+  const secondChecker = createLanguageChecker(send);
+  const first = firstChecker.check('first', 'en-US');
+  const second = secondChecker.check('second', 'en-US');
+
+  firstChecker.invalidate();
+  equal(queue[0].signal.aborted, true);
+  equal(queue[1].signal.aborted, false);
+  queue[0].resolve(response([match(0, 5)]));
+  queue[1].resolve(response([match(0, 6)]));
+  equal(await first, null);
+  equal((await second)[0].original, 'second');
+});
