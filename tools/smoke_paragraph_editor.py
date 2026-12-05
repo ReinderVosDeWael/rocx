@@ -173,6 +173,7 @@ def download(browser, downloads):
 
 
 def format_paragraph(browser, downloads, style_id):
+    browser.click("#docx-home-panel .writer-disclosures details:nth-child(2) > summary")
     # Use a DOM caret rather than guessing a pointer offset inside a read-only row.
     def place_caret():
         assert browser.command("/execute/sync", "POST", {"args": [FORMAT_TARGET], "script": """
@@ -196,6 +197,7 @@ def format_paragraph(browser, downloads, style_id):
 
 
 def track_replacement(browser, downloads):
+    browser.click("#docx-review-tab")
     before_rows = review_rows(browser)
     assert before_rows.count(OLD) == 1, "Expected one separate tracked target paragraph"
     assert select_target(browser, OLD, OLD) == OLD, "Could not select the entire plain text run"

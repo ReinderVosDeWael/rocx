@@ -5,12 +5,15 @@
   import WorkspaceTools from './WorkspaceTools.svelte';
   import TextEditingTools from './TextEditingTools.svelte';
   import Proofread from './Proofread.svelte';
+  import WriterTabs from './WriterTabs.svelte';
   let page = $state(), picker;
   let instructionField = $state();
   let openedOriginal = $state.raw(null);
   let nativeWorkspace = $state.raw(null);
   let preserveReview = $state(), library;
   let preserving = $state(false), preserveStart = $state();
+  let textTab = $state('home');
+  let viewQuery = $state(''), viewZoom = $state(100), viewFit = $state(false), viewMarks = $state(false);
   let title = $state(''), text = $state(''), ready = $state(false);
   let opening = $state(0);
   let busy = $state(false), dirty = $state(false), status = $state('Opening sample…');
@@ -186,6 +189,7 @@
     // Gecko can retain native undo even when an editable element is replaced.
     // End the editing session before mounting fresh controls for this opening.
     ready = false;
+    textTab = 'home';
     await tick();
     title = model.title;
     text = model.paragraphs.join('\n');
@@ -317,45 +321,92 @@
 
 <svelte:document onselectionchange={selectionChanged} />
 
+{#snippet viewTools()}
+  <WorkspaceTools {preserving} {title}
+    bind:query={viewQuery} bind:zoom={viewZoom} bind:fit={viewFit} bind:showMarks={viewMarks} />
+{/snippet}
+
 <header class="app-bar"><div class="app-bar-inner">
-  <div class="brand"><span class="brand-icon">▤</span> rocx <span class="brand-secondary">Writer</span></div>
-  <div class="document-name"><label for="title">{preserving ? 'Text copy name' : 'Document name'}</label>
-    {#key opening}
-      <input id="title" value={title} oninput={(e) => { draftChanged(); title = e.currentTarget.value; changed(); }} disabled={!ready || preserving} />
-    {/key}
+  <div class="brand"><span class="brand-icon" aria-hidden="true">▤</span> rocx <span class="brand-secondary">Writer</span></div>
+  <div class="document-name">
+    {#if preserving}
+      <span class="file-kind">Preserving DOCX</span>
+      <strong class="file-name">{nativeWorkspace.saved?.name ?? nativeWorkspace.file.name}</strong>
+    {:else}
+      <label for="title">Document name · text copy</label>
+      {#key opening}
+        <input id="title" value={title} oninput={(e) => { draftChanged(); title = e.currentTarget.value; changed(); }} disabled={!ready} />
+      {/key}
+      <span id="status" role="status" data-state={dirty ? 'dirty' : 'ready'}>{status}</span>
+    {/if}
   </div>
-  <div class="actions">
+  <div class="actions file-actions">
+    {#if !preserving}
+      <button id="text-new" type="button" disabled={!ready || busy} onclick={newDocument}>New document</button>
+    {/if}
     <button disabled={busy} onclick={() => picker.click()}>Open DOCX</button>
     <input hidden type="file" accept=".docx" bind:this={picker} onchange={openFile} />
-    <button id="download-original" disabled={busy || !(preserving ? preserveReview : openedOriginal)}
-      onclick={downloadOriginal}>Download original</button>
-    <button class="primary" id="download" disabled={!ready || busy || preserving} onclick={download}>Download text copy</button>
+    {#if preserving || openedOriginal}
+      <button id="download-original" disabled={busy || (preserving && !preserveReview)}
+        onclick={downloadOriginal}>Download original</button>
+    {/if}
+    {#if !preserving}
+      <button class="primary" id="download" disabled={!ready || busy} onclick={download}>Download text copy</button>
+    {/if}
   </div>
+  <SavedDocuments bind:this={library} disabled={busy} onopen={openSavedDocument} />
 </div></header>
-<SavedDocuments bind:this={library} disabled={busy} onopen={openSavedDocument} />
-<WorkspaceTools {preserving} {title} />
 {#if nativeWorkspace}
   <div hidden={!preserving}>
     {#key nativeWorkspace}
       <PreserveReview {...nativeWorkspace} bind:this={preserveReview} onclose={closePreserveReview}
-        onsaved={() => library.refresh()} {downloadBlob} />
+        onsaved={() => library.refresh()} {downloadBlob} view={preserving ? viewTools : undefined} />
     {/key}
   </div>
 {/if}
-<main class="workspace" hidden={preserving}>
-  <div class="workspace-header">
-    <div><p class="eyebrow">Document workspace</p><p class="mode"><span></span> Body text only · text copies omit formatting and objects</p></div>
-    <div class="actions">
+<div class="text-workspace" hidden={preserving}>
+  <div class="writer-quick">
+    <div class="actions" role="group" aria-label="Text copy actions">
       <button disabled={!ready} onmousedown={(e) => e.preventDefault()} onclick={() => history('undo')}>↶ Undo</button>
       <button disabled={!ready} onmousedown={(e) => e.preventDefault()} onclick={() => history('redo')}>↷ Redo</button>
-      <button id="rewrite-start" disabled={!ready || busy} onmousedown={(e) => e.preventDefault()}
-        onclick={startRewrite}>Rewrite selection</button>
       <button id="core-open" bind:this={preserveStart} disabled={!ready || busy}
         onclick={startPreserveReview}>{nativeWorkspace ? 'Resume DOCX formatting' : 'Format & review DOCX'}</button>
     </div>
   </div>
-  <TextEditingTools {page} {ready} {busy} {title} onnew={newDocument} />
-  <Proofread {text} {page} />
+  {#snippet home()}
+    <p class="writer-hint">Text copy · DOCX formatting and objects are not included.</p>
+    <TextEditingTools {page} {ready} {busy} {title} />
+  {/snippet}
+  {#snippet review()}
+    <div class="actions"><button id="rewrite-start" disabled={!ready || busy} onmousedown={(e) => e.preventDefault()}
+      onclick={startRewrite}>Rewrite selection</button></div>
+    <Proofread {text} {page} />
+    {@render rewritePanel()}
+  {/snippet}
+  {#snippet view()}
+    {#if !preserving}{@render viewTools()}{/if}
+  {/snippet}
+  <WriterTabs id="text" bind:active={textTab} tabs={[
+    {id: 'home', label: 'Home', content: home},
+    {id: 'review', label: 'Review', content: review},
+    {id: 'view', label: 'View', content: view},
+  ]} />
+  <main class="workspace">
+    <article class="sheet">
+      <h1>{title || 'Untitled document'}</h1>
+      {#key opening}
+        <div id="page" role="textbox" tabindex="0" aria-label="Document text" aria-multiline="true"
+          contenteditable={ready ? 'plaintext-only' : 'false'} bind:this={page}
+          oncompositionstart={draftChanged} oninput={input}></div>
+      {/key}
+    </article>
+  </main>
+  <footer class="status-bar"><div class="status-inner">
+    <span id="word-count">{words} {words === 1 ? 'word' : 'words'}</span>
+  </div></footer>
+</div>
+
+{#snippet rewritePanel()}
   {#if target}
     <section class="rewrite-panel" aria-labelledby="rewrite-heading">
       <h2 id="rewrite-heading">Review a rewrite</h2>
@@ -388,19 +439,7 @@
     </section>
   {/if}
   <p class="rewrite-status" role="status">{rewriteStatus}</p>
-  <article class="sheet">
-    <h1>{title || 'Untitled document'}</h1>
-    {#key opening}
-      <div id="page" role="textbox" tabindex="0" aria-label="Document text" aria-multiline="true"
-        contenteditable={ready ? 'plaintext-only' : 'false'} bind:this={page}
-        oncompositionstart={draftChanged} oninput={input}></div>
-    {/key}
-  </article>
-</main>
-<footer class="status-bar" hidden={preserving}><div class="status-inner">
-  <span id="status" role="status" data-state={dirty ? 'dirty' : 'ready'}>{status}</span>
-  <span id="word-count">{words} {words === 1 ? 'word' : 'words'}</span>
-</div></footer>
+{/snippet}
 
 <style>
   .sheet h1 { padding: clamp(1.6rem, 7vw, 4rem) clamp(1.3rem, 9vw, 5.75rem) 0; font-family:Georgia,serif; color:#244649 }

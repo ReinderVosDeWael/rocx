@@ -117,6 +117,7 @@ def select_target(browser, row_text, passage):
 
 def review_and_download(browser, downloads, row, old, new, *, instruction=None):
     before_rows = review_rows(browser)
+    browser.click("#docx-review-tab")
     assert select_target(browser, row, old) == old, f"Could not select {old!r} in {row!r}"
     wait_for_control(browser, "#core-stage")
     browser.click("#core-stage")
@@ -152,7 +153,7 @@ def review_and_download(browser, downloads, row, old, new, *, instruction=None):
 
 
 def check_session_history(browser, downloads, current_digest, earlier_digest, original_digest):
-    panel = "main.core-review > details.rewrite-panel"
+    panel = "#docx-review-panel > details.rewrite-panel"
     summary = f"{panel} > summary"
     assert browser.evaluate(f"return document.querySelector({summary!r})?.textContent;") == "Session history"
     browser.click(summary)

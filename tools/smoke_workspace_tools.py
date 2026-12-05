@@ -72,12 +72,14 @@ def print_surface(browser, *, preserving):
 def run(browser, base, source, downloads):
     browser.command("/window/rect", "POST", {"width": 1350, "height": 880})
     browser.command("/url", "POST", {"url": f"{base}/"})
+    browser.click("#text-view-tab")
     wait_for_control(browser, FIND)
     picker = browser.command("/element", "POST", {"using": "css selector", "value": "input[type=file]"})
     browser.command(f"/element/{picker[ELEMENT]}/value", "POST", {"text": str(source)})
     wait_for(lambda: browser.evaluate(
         "return document.querySelector('#page').innerText.includes('Closing North');"
     ), "opened text copy")
+    browser.click("#text-view-tab")
 
     before = browser.evaluate("return document.querySelector('#page').innerHTML;")
     browser.click(FIND)
@@ -140,7 +142,8 @@ def run(browser, base, source, downloads):
 
     wait_for_control(browser, "#core-open")
     browser.click("#core-open")
-    wait_for_control(browser, "#core-stage")
+    wait_for_control(browser, "#docx-view-tab")
+    browser.click("#docx-view-tab")
     status(browser, "1 of 2 matches")
     selection = "return [getSelection().toString(), getSelection().anchorOffset, getSelection().focusOffset];"
     before_selection = browser.evaluate(selection)

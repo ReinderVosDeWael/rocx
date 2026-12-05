@@ -2,11 +2,11 @@
   import { onMount, tick, untrack } from 'svelte';
   import './workspace-tools.css';
 
-  let { preserving, title } = $props();
+  let { preserving, title, query = $bindable(''), zoom = $bindable(100),
+    fit = $bindable(false), showMarks = $bindable(false) } = $props();
   let toolbar;
   let view = $state.raw(null), headings = $state.raw([]);
-  let query = $state(''), active = $state(0);
-  let zoom = $state(100), fit = $state(false), showMarks = $state(false);
+  let active = $state(0);
   let paint = $state.raw([]);
   let frame = 0;
   const surface = $derived(view?.node ?? null);

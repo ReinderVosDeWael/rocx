@@ -76,6 +76,7 @@ def smoke(browser, base, downloads, open_docx):
         """) == [expected_title, expected], label)
 
     def propose(selection, expected):
+        browser.click("#text-review-tab")
         select_passage(browser, selection)
         wait_for(lambda: control_available(browser, "#rewrite-start"), "capture control enabled")
         browser.click("#rewrite-start")

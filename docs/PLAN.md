@@ -2,6 +2,16 @@
 
 ## Webapp first, backed by rocx-core
 
+**Writer toolbar ([#270](http://forgejo.home/reinder/rocx/issues/270)).**
+`feat/writer-tabbed-toolbar` organizes the existing text-copy and preserving
+commands above the writing area without changing HTTP, storage, or page layout.
+Desktop and narrow Firefox comparisons accompany the PR. The toolbar smoke
+checks keyboard navigation, selection and draft retention, and exact DOCX
+bytes after undo; the existing suite still covers editing, review, proofreading,
+library restore and export. Independent of #260. Retain the
+`/tmp/opencode/rocx-writer-toolbar` worktree until hosted qualification and
+integration, then clean it up after the active session ends.
+
 **Product milestone: saved version history and restore.** The Recent saved
 documents panel lists durable PostgreSQL revisions newest first, with the
 current saved version marked. Restoring an older version appends a new head
