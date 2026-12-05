@@ -2,6 +2,15 @@
 
 ## Webapp first, backed by rocx-core
 
+Use PostgreSQL 19 in Compose and hosted verification. Qualify the official
+image's major-version-specific data directory under `/var/lib/postgresql`,
+new installations, and a logical upgrade from a 16 database without
+modifying its old volume. Keep advancing the merge queue and the next
+product slice concurrently. Direct native paragraph writing is in progress
+in `/tmp/opencode/rocx-direct-paragraph-writing`; qualify typing, cancel,
+apply, stale-base rejection, undo, and downloaded DOCX readback before
+landing it. Retire the worktree after integration and verification.
+
 **Next product milestone: save and reopen a native DOCX revision.** Keep the
 single-user web library in PostgreSQL, independent of the expiring edit
 session. Replace the earlier local-file backend rather than maintaining a
@@ -16,6 +25,8 @@ offline migration. Firefox recovered the exact original and edited DOCX
 after restarting the editor and exercised a two-tab conflict. A separate
 Compose run removed and recreated the database container while keeping its
 volume; the non-superuser application role reopened both byte streams.
+PostgreSQL 19.0 also passed all 24 storage, HTTP and migration tests on a
+dedicated database, and both Firefox restart and conflicting-save journeys.
 The earlier version-history draft in `/tmp/opencode/rocx-saved-version-history`
 is retained for its UI work; port its storage operations to PostgreSQL before
 integration, then remove the worktree after verification.
