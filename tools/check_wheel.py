@@ -31,12 +31,20 @@ async def verify_install() -> None:
     assert any(str(_native.__file__).endswith(suffix)
                for suffix in importlib.machinery.EXTENSION_SUFFIXES)
     assert _native.BACKEND == "rust"
-    assert rocx.__version__ == importlib.metadata.version("rocx")
-    assert importlib.util.find_spec("docx") is None
-    requirements = importlib.metadata.requires("rocx") or []
-    assert len(requirements) == 1, requirements
-    requirement = requirements[0].lower().replace(" ", "").replace("'", '"')
-    assert requirement == 'python-docx==1.2.0;extra=="interop"', requirements
+    distribution = importlib.metadata.distribution("rocx")
+    assert rocx.__version__ == distribution.version
+    for module in ("docx", "psycopg"):
+        assert importlib.util.find_spec(module) is None, module
+    extras = distribution.metadata.get_all("Provides-Extra") or []
+    assert sorted(extras) == ["interop", "library"], extras
+    requirements = distribution.requires or []
+    assert sorted(
+        requirement.lower().replace(" ", "").replace("'", '"')
+        for requirement in requirements
+    ) == [
+        'psycopg[binary]==3.3.9;extra=="library"',
+        'python-docx==1.2.0;extra=="interop"',
+    ], requirements
 
     calls = []
 

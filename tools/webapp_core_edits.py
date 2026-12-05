@@ -1,7 +1,7 @@
 """Bounded local state for preserving DOCX edits, backed only by rocx edits.
 
 The HTTP caller owns request-size and origin checks. Handles and revisions are
-process-local; nothing is written to disk or sent to a provider.
+process-local; only explicit library saves write package bytes to disk.
 """
 
 from collections import deque
@@ -353,30 +353,67 @@ class CoreEdits:
         return {
             "opening": opening_id,
             "revision": opening.head,
+            "originalRevision": opening.original,
             "sourceSha256": opening.revisions[opening.head].digest,
             "rows": [row.model(row_id) for row_id, row in opening.projection.rows.items()],
             "catalog": opening.projection.catalog,
             "canUndo": bool(opening.undo),
         }
 
-    def open(self, data: bytes) -> dict:
+    @staticmethod
+    def _validate_package_size(data):
         if not isinstance(data, bytes):
             raise CoreEditError(400, "Expected DOCX bytes.")
         if len(data) > MAX_DOCX:
             raise CoreEditError(413, "DOCX exceeds the upload limit.")
+
+    def _open_locked(self, original, current):
+        projection = _project(current)
+        opening_id, original_id = _new_handle(), _new_handle()
+        revisions = {original_id: _Revision(original, sha256(original).hexdigest())}
+        head = original_id
+        if current != original:
+            head = _new_handle()
+            revisions[head] = _Revision(current, sha256(current).hexdigest())
+        opening = _Opening(original_id, head, monotonic() + OPEN_TTL, revisions, projection)
+        _remember(self._openings, opening_id, opening, MAX_OPENINGS)
+        self._sweep()
+        return self._model(opening_id, opening)
+
+    def open(self, data: bytes) -> dict:
+        self._validate_package_size(data)
         if ImportedDocument is None:
             raise CoreEditError(503, "The native rocx editor is unavailable.")
         with self._lock:
             self._sweep()
-            projection = _project(data)
-            opening_id, revision = _new_handle(), _new_handle()
-            opening = _Opening(
-                revision, revision, monotonic() + OPEN_TTL,
-                {revision: _Revision(data, sha256(data).hexdigest())}, projection,
-            )
-            _remember(self._openings, opening_id, opening, MAX_OPENINGS)
+            return self._open_locked(data, data)
+
+    def save_to_library(self, library, payload) -> dict:
+        _fields(payload, "opening", "revision", "sourceSha256", "document", "base", "name", "requestId")
+        opening_id, revision = payload["opening"], payload["revision"]
+        _handle(opening_id)
+        _handle(revision)
+        _digest(payload["sourceSha256"])
+        with self._lock:
             self._sweep()
-            return self._model(opening_id, opening)
+            opening = self._head(opening_id, revision)
+            current = opening.revisions[opening.head]
+            if current.digest != payload["sourceSha256"]:
+                raise _stale()
+            return library.save(
+                document=payload["document"], base=payload["base"], name=payload["name"],
+                request_id=payload["requestId"], original=opening.revisions[opening.original].data,
+                data=current.data,
+            )
+
+    def open_from_library(self, library, payload) -> dict:
+        _fields(payload, "document")
+        with self._lock:
+            self._sweep()
+            meta, original, current = library.load(payload["document"])
+            self._validate_package_size(original)
+            self._validate_package_size(current)
+            return {"model": self._open_locked(original, current), "saved": meta}
 
     def selection(self, payload) -> dict:
         _fields(payload, "opening", "revision", "sourceSha256", "row", "start", "end", "expectedOld")

@@ -44,3 +44,9 @@ ROCX_LANGUAGETOOL_URL=http://127.0.0.1:8081 python3 tools/serve_editor_demo.py
 `just demo` starts only the editor. For a single-command developer setup,
 `just dev-stack` supervises the two independent processes on one machine.
 The editor server itself does not provision or spawn LanguageTool.
+
+For persistent native DOCX saves, install the editor's PostgreSQL driver
+and set `ROCX_DATABASE_URL` on the **editor** host, as described in
+[PostgreSQL setup](POSTGRES-LIBRARY.md). Use the same database after
+restarting or replacing the editor process. Original uploads and saved
+revisions are stored there. LanguageTool does not need a database connection.

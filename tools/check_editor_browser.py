@@ -9,12 +9,18 @@ import socket
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from serve_editor_demo import ASSETS, make_server
-from threading import Thread
+if __package__:
+    from .serve_editor_demo import ASSETS, make_server
+else:
+    from serve_editor_demo import ASSETS, make_server
+
+
+LIBRARY_SMOKES = ("smoke_library_editor.py", "smoke_library_conflict.py")
 
 
 @contextmanager
@@ -74,25 +80,32 @@ def webdriver(profile):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--core", action="store_true", help="also check a preserving native DOCX revision")
+    parser.add_argument("--core", action="store_true",
+                        help="also check native DOCX edits and PostgreSQL save/reopen")
     parser.add_argument("--only", action="append", metavar="SCRIPT", help="run only this enabled smoke script (repeatable)")
     args = parser.parse_args()
     scripts = ["smoke_editor_demo.py", "smoke_rewrite_demo.py", "smoke_workspace_tools.py",
                "smoke_text_editing_tools.py", "smoke_language_editor.py"]
     if args.core:
-        from rocx.editor import ImportedDocument  # noqa: F401 (fail before starting processes)
-        scripts.extend(["smoke_core_review.py", "smoke_format_editor.py", "smoke_paragraph_editor.py"])
+        scripts.extend(["smoke_core_review.py", "smoke_format_editor.py", "smoke_paragraph_editor.py",
+                        *LIBRARY_SMOKES])
     if args.only:
         for script in args.only:
             if script not in scripts:
                 parser.error(f"unknown or disabled smoke: {script}")
         scripts = list(dict.fromkeys(args.only))
+    library_requested = any(script in scripts for script in LIBRARY_SMOKES)
+    if library_requested and not os.environ.get("ROCX_TEST_DATABASE_URL", "").strip():
+        parser.error("Library smokes require ROCX_TEST_DATABASE_URL for an isolated PostgreSQL test library.")
+    if args.core:
+        from rocx.editor import ImportedDocument  # noqa: F401 (fail before starting processes)
     if not (ASSETS / "index.html").is_file():
         raise SystemExit("Build javascript/editor-demo with npm ci and npm run build first.")
     if not shutil.which("geckodriver"):
         raise SystemExit("geckodriver and Firefox are required.")
-    # Always exercise the deterministic example, even on a configured workstation.
-    for key in ("ROCX_AI_BASE_URL", "ROCX_AI_API_KEY", "ROCX_AI_MODEL"):
+    # Run the shared server without storage or a live provider. Only each
+    # library smoke's own subprocess receives its fixture's database URL.
+    for key in ("ROCX_AI_BASE_URL", "ROCX_AI_API_KEY", "ROCX_AI_MODEL", "ROCX_DATABASE_URL"):
         os.environ.pop(key, None)
     snap = Path("/snap/firefox/current/usr/lib/firefox/firefox")
     if snap.is_file():
