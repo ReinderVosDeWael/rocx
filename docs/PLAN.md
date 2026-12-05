@@ -11,6 +11,16 @@ compare the expected head before advancing it, and an exact restore retry
 replays the receipt without appending again. Restoring does not change an
 open editor: reopen separately to use the new head.
 
+[#263](http://forgejo.home/reinder/rocx/issues/263): `rocx-library` ports
+the product storage and offline importer to Rust without changing the
+deployed PostgreSQL schema or receipt fingerprints. Eight Rust tests passed
+on Rust 1.88 against PostgreSQL 19.0, including independent save/restore
+connections, receipt replay, exact DOCX bytes and migration rollback.
+The Rust CLI also migrated an independent python-docx fixture, preserving
+exact original and saved payloads, header and receipts. The integration
+branch still needs to wire this crate into the native web server and run
+the full product gates before retiring the Python product entry points.
+
 The single-user web library is independent of the expiring edit session.
 PostgreSQL replaces the earlier local-file backend; only the separate offline
 importer reads old SQLite libraries.

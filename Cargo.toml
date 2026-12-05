@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/rocx-core", "crates/rocx-mcp", "crates/rocx-layout", "crates/rocx-layout/python", "crates/rocx-render"]
+members = ["crates/rocx-core", "crates/rocx-mcp", "crates/rocx-layout", "crates/rocx-layout/python", "crates/rocx-render", "crates/rocx-library"]
 default-members = ["crates/rocx-core"]
 exclude = ["javascript"]
 resolver = "3"
