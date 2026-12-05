@@ -153,6 +153,26 @@ def smoke(browser, base, downloads, open_docx):
     if actual and actual[0] == title and actual[1:] == expected:
         actual = actual[1:]
     assert actual == expected, f"Downloaded DOCX paragraphs: {actual!r}; expected {expected!r}"
+    # Undo to the opening baseline, then open a different real file. A sticky
+    # dirty flag would trigger confirm and prevent the replacement.
+    browser.command("/url", "POST", {"url": f"{base}/"})
+    expect_text(paragraphs, "sample reloaded")
+    browser.click("#page")
+    browser.keys(END, CONTROL)
+    browser.keys("x")
+    browser.keys("z", CONTROL)
+    expect_text(paragraphs, "undo returns to original text")
+    other = open_docx()
+    other.core_properties.author = "Editor smoke"
+    other.add_heading("Imported heading", level=1)
+    other.add_paragraph().add_run("Imported body").bold = True
+    with tempfile.TemporaryDirectory(dir=downloads.parent) as folder:
+        other_path = Path(folder) / "Meeting.docx"
+        other.save(other_path)
+        picker = browser.command("/element", "POST", {"using":"css selector","value":"input[type=file]"})
+        browser.command(f"/element/{picker[ELEMENT]}/value", "POST", {"text": str(other_path)})
+        expect_text(["Imported heading", "Imported body"], "open formatted file without overwrite dialog")
+        assert browser.evaluate('return document.querySelector("#title").value') == "Meeting"
     print(f"PASS: loaded proposal, typed, undid/redid, inserted paragraph, reopened {path.name}")
 
 

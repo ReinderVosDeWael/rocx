@@ -3,13 +3,12 @@
   let page, picker;
   let title = $state(''), text = $state(''), ready = $state(false);
   let busy = $state(false), dirty = $state(false), status = $state('Opening sample…');
-  let version = 0;
+  let savedTitle = '', savedText = '';
   const words = $derived(text.trim() ? text.trim().split(/\s+/u).length : 0);
 
   function changed() {
-    version++;
-    dirty = true;
-    status = 'Edited · download to save';
+    dirty = title !== savedTitle || text !== savedText;
+    status = dirty ? 'Edited · download to save' : 'Ready to edit';
   }
   function input() { text = page.innerText; changed(); }
   function display(model) {
@@ -17,7 +16,8 @@
     text = model.paragraphs.join('\n');
     page.textContent = text;
     ready = true;
-    version++;
+    savedTitle = title;
+    savedText = text;
     dirty = false;
     status = 'Ready to edit';
   }
@@ -36,28 +36,31 @@
   });
   async function openFile() {
     const file = picker.files[0]; picker.value = '';
-    if (!file || (dirty && !confirm('Replace the current unsaved edits?'))) return;
-    const start = version;
+    if (!file) return;
     busy = true;
     try {
       const model = await (await checked(await fetch('/api/open', {method:'POST', body:file,
         headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}}))).json();
-      if (version === start || confirm('The document changed while opening. Replace those edits?')) display(model);
+      if (dirty && !confirm('Replace the current unsaved edits?')) return;
+      display({...model, title: model.title || file.name.replace(/\.docx$/i, '')});
+      status = 'Opened as text · downloads are new DOCX copies';
     } catch (e) { status = e.message; }
     finally { busy = false; }
   }
   async function download() {
-    const start = version, name = title.trim() || 'Untitled';
+    const currentTitle = title, currentText = page.innerText, name = title.trim() || 'Untitled';
     busy = true;
     try {
       const res = await checked(await fetch('/api/export', {method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({title:name, paragraphs:page.innerText.split('\n')})}));
+        body:JSON.stringify({title:name, paragraphs:currentText.split('\n')})}));
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a'); a.href = url;
       a.download = name.replace(/[\\/:*?"<>|]/g,'_') + '.docx'; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      if (version === start) { dirty = false; status = 'Downloaded DOCX'; }
+      savedTitle = currentTitle; savedText = currentText;
+      changed();
+      if (!dirty) status = 'Downloaded DOCX';
     } catch (e) { status = e.message; }
     finally { busy = false; }
   }
@@ -67,7 +70,7 @@
 <header class="app-bar"><div class="app-bar-inner">
   <div class="brand"><span class="brand-icon">▤</span> rocx <span class="brand-secondary">Writer</span></div>
   <div class="document-name"><label for="title">Document name</label>
-    <input id="title" bind:value={title} oninput={changed} disabled={!ready} />
+    <input id="title" value={title} oninput={(e) => { title = e.currentTarget.value; changed(); }} disabled={!ready} />
   </div>
   <div class="actions">
     <button disabled={busy} onclick={() => picker.click()}>Open DOCX</button>
@@ -77,7 +80,7 @@
 </div></header>
 <main class="workspace">
   <div class="workspace-header">
-    <div><p class="eyebrow">Document workspace</p><p class="mode"><span></span> Plain text editor</p></div>
+    <div><p class="eyebrow">Document workspace</p><p class="mode"><span></span> Body text only · formatting and objects are not exported</p></div>
     <div class="actions">
       <button disabled={!ready} onmousedown={(e) => e.preventDefault()} onclick={() => history('undo')}>↶ Undo</button>
       <button disabled={!ready} onmousedown={(e) => e.preventDefault()} onclick={() => history('redo')}>↷ Redo</button>

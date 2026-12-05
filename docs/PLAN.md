@@ -6,6 +6,8 @@
 plain DOCX import/export through python-docx. Firefox verified native typing,
 undo/redo, paragraph insertion and the downloaded document's text. The Wasm
 renderer fixture viewer remains available with `just layout-demo`.
+Opening imports formatted body text and table-cell paragraphs independently of
+template metadata. Firefox verified opening after undo without a discard prompt.
 
 ## Forgejo layout merge queue
 

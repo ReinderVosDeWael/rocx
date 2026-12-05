@@ -5,18 +5,15 @@ Run after the editor's Vite build; only javascript/editor-demo/dist is served.
 GET /api/sample returns a {title, paragraphs} JSON model. POST /api/export
 accepts that model as JSON and builds a new DOCX, not a preserved copy.
 
-POST /api/open accepts raw DOCX bytes. It recognizes this demo's exports and
-plain documents using the installed python-docx default template. A leading
-Title paragraph is optional; all other paragraphs must use Normal, with no
-direct formatting. Text, tabs, line breaks, and empty paragraphs survive.
-Other package parts (including metadata) must match a supported template.
-Files resaved by Word or Writer may no longer match even if visually plain.
+POST /api/open imports main-body text from DOCX, including paragraphs in
+table cells. Styles, other stories and objects are not exported.
 """
 
 import argparse
 import json
 import mimetypes
 import re
+import posixpath
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -129,71 +126,7 @@ def parse_xml(data):
     return root
 
 
-def structure(element):
-    """Compare known section properties without depending on namespace prefixes."""
-    return (
-        element.tag,
-        dict(element.attrib),
-        (element.text or "").strip(),
-        tuple((structure(child), (child.tail or "").strip()) for child in element),
-    )
-
-
-def template_profile(document):
-    with ZipFile(BytesIO(document_bytes(document))) as archive:
-        parts = {name: archive.read(name) for name in archive.namelist() if name != MAIN_PART}
-        root = parse_xml(archive.read(MAIN_PART))
-        section = root.find(f"{qn('w:body')}/{qn('w:sectPr')}")
-    return parts, dict(root.attrib), structure(section)
-
-
-def container(element, tag, attributes=None):
-    return (
-        element.tag == qn(tag)
-        and element.attrib == (attributes or {})
-        and not (element.text or "").strip()
-        and all(not (child.tail or "").strip() for child in element)
-    )
-
-
-def read_paragraph(paragraph):
-    if not container(paragraph, "w:p"):
-        raise ValueError("Only plain body paragraphs are supported.")
-    start = 0
-    title = False
-    if len(paragraph) and paragraph[0].tag == qn("w:pPr"):
-        props = paragraph[0]
-        if not container(props, "w:pPr") or len(props) != 1:
-            raise ValueError("Direct paragraph formatting is not supported.")
-        style = props[0].get(qn("w:val"))
-        if (
-            style not in {"Title", "Normal"}
-            or not container(props[0], "w:pStyle", {qn("w:val"): style})
-            or len(props[0])
-        ):
-            raise ValueError("Only Title and Normal paragraph styles are supported.")
-        title = style == "Title"
-        start = 1
-
-    text = []
-    for run in paragraph[start:]:
-        if not container(run, "w:r"):
-            raise ValueError("Only plain text runs are supported.")
-        for inline in run:
-            if inline.tag == qn("w:t") and not len(inline) and inline.attrib in (
-                {}, {qn("xml:space"): "preserve"}, {qn("xml:space"): "default"}
-            ):
-                text.append(inline.text or "")
-            elif not len(inline) and container(inline, "w:tab"):
-                text.append("\t")
-            elif not len(inline) and container(inline, "w:br"):
-                text.append("\n")
-            else:
-                raise ValueError("Only text, tabs and line breaks are supported in runs.")
-    return title, "".join(text)
-
-
-def open_docx(data, profiles):
+def open_docx(data):
     try:
         with ZipFile(BytesIO(data)) as archive:
             members = archive.infolist()
@@ -209,33 +142,28 @@ def open_docx(data, profiles):
                 )
             ):
                 raise ValueError("DOCX ZIP exceeds limits or uses unsupported ZIP features.")
-            candidates = [profile for profile in profiles if names == profile[0].keys() | {MAIN_PART}]
-            if not candidates:
-                raise ValueError("DOCX contains unsupported package parts.")
-            parts = {name: archive.read(name) for name in names if name != MAIN_PART}
-            layouts = [(attrs, section) for expected, attrs, section in candidates if parts == expected]
-            if not layouts:
-                raise ValueError("DOCX package differs from the supported templates.")
-            root = parse_xml(archive.read(MAIN_PART))
-    except (BadZipFile, EOFError, OSError, RuntimeError, ZlibError, etree.XMLSyntaxError) as exc:
+            rels = parse_xml(archive.read("_rels/.rels"))
+            targets = [r.get("Target", "") for r in rels if
+                       r.get("Type") == "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
+                       and r.get("TargetMode", "Internal") == "Internal"]
+            if len(targets) != 1:
+                raise ValueError("No supported Word document body was found.")
+            root = parse_xml(archive.read(posixpath.normpath(targets[0].lstrip("/"))))
+    except (KeyError, BadZipFile, EOFError, OSError, RuntimeError, ZlibError, etree.XMLSyntaxError) as exc:
         raise ValueError("Invalid DOCX package.") from exc
 
-    sections = [section for attrs, section in layouts if container(root, "w:document", attrs)]
-    if not sections or len(root) != 1 or not container(root[0], "w:body"):
-        raise ValueError("Only the main document body is supported.")
-    body = root[0]
-    if not len(body) or body[-1].tag != qn("w:sectPr") or structure(body[-1]) not in sections:
-        raise ValueError("DOCX uses unsupported section properties.")
-    if len(body) > MAX_PARAGRAPHS + 2:
-        raise ValueError(f"At most {MAX_PARAGRAPHS} paragraphs are supported.")
-
+    body = root.find(qn("w:body"))
+    if root.tag != qn("w:document") or body is None:
+        raise ValueError("No supported Word document body was found.")
+    ns = {"w": qn("w:body")[1:].split("}")[0]}
     title = ""
     paragraphs = []
-    for index, paragraph in enumerate(list(body)[:-1]):
-        is_title, text = read_paragraph(paragraph)
-        if is_title:
-            if index != 0:
-                raise ValueError("Title must be the first paragraph.")
+    for index, paragraph in enumerate(body.xpath(".//w:p[not(ancestor::w:p or ancestor::w:del)]", namespaces=ns)):
+        parts = paragraph.xpath(".//*[self::w:t or self::w:br or self::w:cr or self::w:tab]"
+                                "[not(ancestor::w:del or ancestor::w:drawing or ancestor::w:pict)]", namespaces=ns)
+        text = "".join((node.text or "") if node.tag == qn("w:t") else
+                       "\t" if node.tag == qn("w:tab") else "\n" for node in parts)
+        if index == 0 and paragraph.find("w:pPr/w:pStyle[@w:val='Title']", ns) is not None:
             title = text
         else:
             paragraphs.append(text)
@@ -252,8 +180,8 @@ class RequestError(Exception):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def __init__(self, *args, assets, sample, profiles):
-        self.assets, self.sample, self.profiles = assets, sample, profiles
+    def __init__(self, *args, assets, sample):
+        self.assets, self.sample = assets, sample
         super().__init__(*args)
 
     def setup(self):
@@ -330,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Expected valid UTF-8 JSON.") from exc
                 self.reply(HTTPStatus.OK, DOCX_TYPE, export_docx(validate_model(model)), download=True)
             elif path == "/api/open":
-                self.json_reply(HTTPStatus.OK, open_docx(self.read_body(MAX_DOCX), self.profiles))
+                self.json_reply(HTTPStatus.OK, open_docx(self.read_body(MAX_DOCX)))
             else:
                 raise RequestError(HTTPStatus.NOT_FOUND, "Not found.")
         except RequestError as exc:
@@ -340,9 +268,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(port):
-    profiles = (template_profile(demo_document()), template_profile(Document()))
-    sample = open_docx(export_docx(SAMPLE), profiles)
-    handler = partial(Handler, assets=ASSETS.resolve(), sample=sample, profiles=profiles)
+    sample = open_docx(export_docx(SAMPLE))
+    handler = partial(Handler, assets=ASSETS.resolve(), sample=sample)
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
