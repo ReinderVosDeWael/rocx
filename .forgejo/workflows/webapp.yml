@@ -191,6 +191,7 @@ jobs:
       - name: Verify the editor package independently of the proofreading runtime
         if: env.FULL == 'true' || needs.impact.outputs.bundle != 'false'
         run: |
+          .venv/bin/python -m unittest tools.tests.test_bundle_editor
           .venv/bin/python tools/bundle_editor.py target/rocx-editor.tar
           .venv/bin/python tools/check_editor_bundle.py target/rocx-editor.tar
       - if: github.event_name == 'workflow_dispatch'

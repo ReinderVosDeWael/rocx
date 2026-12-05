@@ -179,6 +179,15 @@ without leaking staging. Firefox against the new launcher passed the existing
 worker, pointer, typing and independent DOCX readback checks. The editor
 launcher and archive remain on the working host until the replacement HTTP
 routes, PostgreSQL library, and optional service adapters qualify together.
+The opt-in native bundle path combines the built host, compiled UI and only
+the Node adapter/supervisor files. With the additive #262 host
+(`259c5ed0`) and #264 adapters (`ddbdbb0d`), the unpacked entrypoint passed
+its process-lifecycle smoke without Python, uv, Java or Cargo, and the
+opt-in Linux Compose service reached health before and after restart.
+This is packaging evidence, not qualification of the combined editor
+features. Run the same lifecycle smoke and #266's product journeys on
+the final combined archive before switching `just demo` or the default
+package.
 
 `just demo` starts the Svelte 5 editor with a directly editable proposal and
 plain DOCX import/export through python-docx. Firefox verified native typing,

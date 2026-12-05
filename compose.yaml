@@ -1,4 +1,28 @@
 services:
+  editor:
+    # Explicit opt-in: consume a built native bundle, not the source checkout.
+    profiles: [editor]
+    build:
+      context: .
+      dockerfile: services/editor/Dockerfile
+    network_mode: host
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["--port", "${ROCX_EDITOR_PORT:-8000}"]
+    environment:
+      ROCX_EDITOR_PORT: ${ROCX_EDITOR_PORT:-8000}
+      ROCX_DATABASE_URL: ${ROCX_DATABASE_URL:-}
+      ROCX_LANGUAGETOOL_URL: ${ROCX_LANGUAGETOOL_URL:-}
+      ROCX_AI_BASE_URL: ${ROCX_AI_BASE_URL:-}
+      ROCX_AI_MODEL: ${ROCX_AI_MODEL:-}
+      ROCX_AI_API_KEY: ${ROCX_AI_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "node", "--input-type=module", "--eval", "const response = await fetch('http://127.0.0.1:' + process.env.ROCX_EDITOR_PORT, { signal: AbortSignal.timeout(2000) }); if (!response.ok) process.exit(1); await response.body?.cancel();"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
   postgres:
     image: postgres:19-alpine
     entrypoint:
