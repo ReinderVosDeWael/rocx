@@ -23,14 +23,28 @@ FONT_SHA = "ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4"
 ALTERNATE_FONT_SHA = "0afd785d3eb73a66dcd69e9c9fa64426705d07b4812d6945aa60731812c5c208"
 
 
-def stage(dest):
+def stage_verified_package(dest, verified):
+    """Copy the parity step's Wasm and JS; verify both files as served."""
+    package = dest / "pkg"
+    shutil.copytree(verified / "pkg", package)
+    sums = "".join(
+        f"{sha256((package / name).read_bytes()).hexdigest()}  {name}\n"
+        for name in ("rocx.js", "rocx_bg.wasm")
+    )
+    if sums != (verified / "SHA256SUMS").read_text(encoding="ascii"):
+        raise SystemExit("Staged layout package differs from the parity build")
+    print("Staged layout JS and Wasm match the parity build SHA-256 digests.")
+
+
+def stage(dest, verified_package=None):
     target = (ROOT / os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
-    cli = shutil.which("wasm-bindgen")
-    if not cli:
-        local_cli = target / "release/wasm-bindgen"
-        cli = str(local_cli) if local_cli.is_file() else None
-    if not cli or subprocess.check_output([cli, "--version"], text=True).strip() != "wasm-bindgen 0.2.130":
-        raise SystemExit("Install the matching CLI: cargo install wasm-bindgen-cli --version 0.2.130 --locked")
+    if verified_package is None:
+        cli = shutil.which("wasm-bindgen")
+        if not cli:
+            local_cli = target / "release/wasm-bindgen"
+            cli = str(local_cli) if local_cli.is_file() else None
+        if not cli or subprocess.check_output([cli, "--version"], text=True).strip() != "wasm-bindgen 0.2.130":
+            raise SystemExit("Install the matching CLI: cargo install wasm-bindgen-cli --version 0.2.130 --locked")
     for name in (
         "index.html", "style.css", "main.mjs", "layout-worker.mjs",
         "page-presentation.mjs", "editor-keys.mjs", "source-selection.mjs",
@@ -90,6 +104,9 @@ def stage(dest):
         "physical-page-borders.docx",
     ):
         shutil.copyfile(FIXTURES / "fixtures" / name, dest / name)
+    if verified_package is not None:
+        stage_verified_package(dest, verified_package)
+        return
     subprocess.run(
         ["cargo", "build", "--locked", "--release", "--manifest-path", EXPERIMENT / "Cargo.toml",
          "--target", "wasm32-unknown-unknown", "--target-dir", target],
@@ -176,13 +193,14 @@ def main():
     modes.add_argument("--smoke", action="store_true", help="Verify real Firefox layout, edits and downloads (requires python-docx, Node and geckodriver)")
     modes.add_argument("--viewport-witness", action="store_true", help="Run the long-DOCX Firefox viewport diagnostic (requires python-docx, Node and geckodriver)")
     parser.add_argument("--collect-detached", action="store_true", help="With --viewport-witness, request forced Firefox collection in the disposable test profile")
+    parser.add_argument("--verified-package", type=Path, help="Stage a parity-tested pkg/ directory with its SHA256SUMS instead of rebuilding Wasm")
     args = parser.parse_args()
     if args.collect_detached and not args.viewport_witness:
         parser.error("--collect-detached requires --viewport-witness")
     preferred = Path("/tmp/opencode")
     with tempfile.TemporaryDirectory(prefix="rocx-layout-demo.", dir=preferred if preferred.is_dir() else None) as tmp:
         dest = Path(tmp)
-        stage(dest)
+        stage(dest, args.verified_package)
         if args.check:
             print("Layout demo staged successfully.")
             return
