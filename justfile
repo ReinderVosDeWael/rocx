@@ -5,11 +5,11 @@ _build-editor:
 
 # Prepare the standalone proofreading service (not required on an editor host).
 language-tools:
-    python3 tools/languagetool_runtime.py prepare
+    node tools/languagetool-runtime.mjs prepare
 
 # Run only the LanguageTool microservice.
 language-service port="8081":
-    python3 tools/languagetool_runtime.py serve --port "{{port}}"
+    exec node tools/languagetool-runtime.mjs serve --port "{{port}}"
 
 # Build the editor only. LanguageTool is a separately deployed service.
 bundle-editor output="target/rocx-editor.tar": _build-editor

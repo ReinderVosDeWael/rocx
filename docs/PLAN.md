@@ -188,6 +188,11 @@ This is packaging evidence, not qualification of the combined editor
 features. Run the same lifecycle smoke and #266's product journeys on
 the final combined archive before switching `just demo` or the default
 package.
+The standalone `just language-service` and `just language-tools` recipes
+use the #264 Node launcher. With a PATH lacking Python and uv, the existing
+verified cache started the real Java service, returned the expected spelling
+replacement and responded to SIGTERM. PostgreSQL 19 and the independent
+LanguageTool container also report no Python or uv runtime on PATH.
 
 `just demo` starts the Svelte 5 editor with a directly editable proposal and
 plain DOCX import/export through python-docx. Firefox verified native typing,

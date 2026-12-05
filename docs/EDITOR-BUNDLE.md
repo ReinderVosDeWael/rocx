@@ -22,7 +22,8 @@ ROCX_LANGUAGETOOL_URL=http://127.0.0.1:8081 just demo
 ```
 
 For a non-container setup, `just language-service 8081` starts the same
-Java engine on loopback. The service machine needs Java 17+ in this case.
+Java engine on loopback. Its local launcher needs Node and Java 17+, not
+Python. The separate container does not need a host installation of either.
 The Compose example publishes only to loopback; use a private service
 network for a split-host installation. There is no fallback to a public
 grammar API.
