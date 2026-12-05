@@ -71,7 +71,7 @@
   }
 </script>
 
-<section class="workspace library" aria-label="Local document library">
+<section class="workspace library" aria-label="Document library">
   <button id="library-list" type="button" bind:this={listButton} aria-expanded={expanded} aria-controls="library-recent"
     disabled={disabled || opening || loading} onclick={() => { expanded = true; refresh(); }}>
     Recent saved documents

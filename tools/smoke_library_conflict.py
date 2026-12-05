@@ -1,7 +1,8 @@
 """Exercise a stale library save in two real Firefox tabs and recover both edits.
 
 Start geckodriver and pass its port or URL as --driver. This test starts
-its own editor process with a disposable library, regardless of base_url.
+its own editor process with an isolated PostgreSQL library from
+ROCX_TEST_DATABASE_URL, regardless of base_url.
 """
 
 import argparse
@@ -16,6 +17,11 @@ from smoke_core_review import (
 from smoke_editor_demo import ELEMENT, Firefox, downloaded_docx, request_json, wait_for
 from smoke_library_editor import server
 
+if __package__:
+    from .pg_test_library import temporary_library
+else:
+    from pg_test_library import temporary_library
+
 
 def library_status(browser):
     return browser.evaluate("""
@@ -27,7 +33,7 @@ def library_status(browser):
 def save(browser):
     wait_for_control(browser, "#library-save")
     browser.click("#library-save")
-    wait_for(lambda: "Saved to the local library." in library_status(browser), "visible save confirmation")
+    wait_for(lambda: "Saved to the document library." in library_status(browser), "visible save confirmation")
 
 
 def reopen(browser, base, document, row):
@@ -114,6 +120,7 @@ def smoke(browser, base, source, downloads):
 
     switch(first)
     assert reopen(browser, base, document, "🌱 first") == winner_rows, "Reopening did not return the winning edit"
+    assert download(browser, downloads) == winner, "Reopening changed the winning DOCX bytes"
     print("PASS: Firefox stale save showed a conflict, kept the local edit, and preserved the first saved DOCX")
 
 
@@ -125,17 +132,20 @@ def main():
     driver = f"http://127.0.0.1:{args.driver}" if args.driver.isdecimal() else args.driver
 
     # Snap Firefox needs a non-hidden HOME path for uploads and downloads.
-    with tempfile.TemporaryDirectory(prefix="rocx-library-conflict-", dir=Path.home()) as tmp:
+    with (
+        temporary_library() as database_url,
+        tempfile.TemporaryDirectory(prefix="rocx-library-conflict-", dir=Path.home()) as tmp,
+        server(database_url) as (base, _),
+    ):
         root = Path(tmp)
         source, downloads = root / "Report.docx", root / "downloads"
         downloads.mkdir()
         write_fixture(source, Document)
-        with server(root / "library.sqlite3") as (base, _):
-            browser = Firefox(driver, downloads)
-            try:
-                smoke(browser, base, source, downloads)
-            finally:
-                browser.command("", "DELETE")
+        browser = Firefox(driver, downloads)
+        try:
+            smoke(browser, base, source, downloads)
+        finally:
+            browser.command("", "DELETE")
 
 
 if __name__ == "__main__":

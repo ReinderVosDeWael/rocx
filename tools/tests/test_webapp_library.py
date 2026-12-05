@@ -1,21 +1,23 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from hashlib import sha256
-import os
-from pathlib import Path
-import stat
-from tempfile import TemporaryDirectory
 from threading import Barrier
+from time import monotonic, sleep
 import unittest
 
-from tools.webapp_library import Library, LibraryError, MAX_DOCX, MAX_ID_LENGTH, MAX_NAME_BYTES
+from tools.pg_test_library import temporary_library
 
 
 class LibraryTests(unittest.TestCase):
     def setUp(self):
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.path = Path(temporary.name) / "library.sqlite3"
-        self.library = Library(self.path)
+        self.dsn = self.enterContext(temporary_library())
+        from tools import webapp_library
+
+        self.storage = webapp_library
+        self.library = self.new_store()
+
+    def new_store(self):
+        return self.storage.Library(self.dsn)
 
     def first_payload(self, **changes):
         return {
@@ -38,7 +40,7 @@ class LibraryTests(unittest.TestCase):
         } | changes
 
     def assert_status(self, status, method, *args, **kwargs):
-        with self.assertRaises(LibraryError) as error:
+        with self.assertRaises(self.storage.LibraryError) as error:
             method(*args, **kwargs)
         self.assertEqual(error.exception.status, status)
 
@@ -50,7 +52,7 @@ class LibraryTests(unittest.TestCase):
             self.library.load(created["document"]), (created, first["original"], first["data"])
         )
         edit = self.update_payload(created, name="Budget – final 📄.docx")
-        saved = Library(self.path).save(**edit)
+        saved = self.new_store().save(**edit)
         self.assertNotEqual(saved["revision"], created["revision"])
         expected = {
             "document": created["document"],
@@ -58,7 +60,7 @@ class LibraryTests(unittest.TestCase):
             "name": edit["name"],
             "sha256": sha256(edit["data"]).hexdigest(),
         }
-        reopened = Library(self.path)
+        reopened = self.new_store()
         self.assertEqual(saved, expected)
         self.assertEqual(reopened.recent(), {"documents": [expected]})
         self.assertEqual(
@@ -68,7 +70,7 @@ class LibraryTests(unittest.TestCase):
     def test_lost_create_acknowledgement_does_not_duplicate_document(self):
         first = self.first_payload()
         lost_receipt = self.library.save(**first)
-        reopened = Library(self.path)
+        reopened = self.new_store()
         self.assertEqual(reopened.save(**first), lost_receipt)
         self.assertEqual(reopened.recent(), {"documents": [lost_receipt]})
 
@@ -79,7 +81,7 @@ class LibraryTests(unittest.TestCase):
         edited = self.library.save(**edit)
         latest = self.update_payload(edited, request_id="third", data=b"third edit")
         head = self.library.save(**latest)
-        reopened = Library(self.path)
+        reopened = self.new_store()
         self.assertEqual(reopened.save(**first), created)
         self.assertEqual(reopened.save(**edit), edited)
         self.assertEqual(reopened.recent(), {"documents": [head]})
@@ -94,7 +96,7 @@ class LibraryTests(unittest.TestCase):
         edit = self.update_payload(created)
         edited = self.library.save(**edit)
         latest = self.library.save(**self.update_payload(edited, request_id="third"))
-        reopened = Library(self.path)
+        reopened = self.new_store()
         for field, value in (
             ("document", other["document"]),
             ("base", latest["revision"]),
@@ -111,7 +113,7 @@ class LibraryTests(unittest.TestCase):
         created = self.library.save(**first)
         other = self.library.save(**self.first_payload(request_id="other"))
         winner = self.update_payload(created)
-        head = Library(self.path).save(**winner)
+        head = self.new_store().save(**winner)
         conflict = self.update_payload(created, request_id="loser", data=b"losing edit")
         for base in (created["revision"], other["revision"]):
             self.assert_status(409, self.library.save, **(conflict | {"base": base}))
@@ -120,28 +122,73 @@ class LibraryTests(unittest.TestCase):
             self.library.load(created["document"]), (head, first["original"], winner["data"])
         )
 
-    def test_two_simultaneous_writers_can_advance_the_same_parent_only_once(self):
-        first = self.first_payload()
-        created = self.library.save(**first)
+    def concurrent_saves(self, first, second):
+        """Observe both independent PostgreSQL backends blocked before release."""
+        import psycopg
+
+        stores = (self.new_store(), self.new_store())
         barrier = Barrier(2, timeout=5)
 
-        def writer(request_id):
-            instance = Library(self.path)
-            payload = self.update_payload(created, request_id=request_id, data=request_id.encode())
+        def writer(store, payload):
             barrier.wait()
             try:
-                return instance.save(**payload), payload["data"]
-            except LibraryError as error:
+                return store.save(**payload), payload["data"]
+            except self.storage.LibraryError as error:
                 return error.status, None
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(writer, ("writer-a", "writer-b")))
+            with psycopg.connect(self.dsn, autocommit=True) as lock:
+                lock.execute("BEGIN")
+                lock.execute("LOCK TABLE blobs IN ACCESS EXCLUSIVE MODE")
+                jobs = [
+                    pool.submit(writer, store, payload)
+                    for store, payload in zip(stores, (first, second), strict=True)
+                ]
+                try:
+                    deadline = monotonic() + 5
+                    while True:
+                        backends = lock.execute("""
+                            SELECT pid FROM pg_stat_activity
+                            WHERE datname = current_database()
+                              AND application_name = current_setting('application_name')
+                              AND wait_event_type = 'Lock'
+                              AND pid <> pg_backend_pid()
+                            """).fetchall()
+                        if len(backends) == 2:
+                            break
+                        if monotonic() >= deadline or any(job.done() for job in jobs):
+                            self.fail(f"Expected two blocked PostgreSQL writers, found {len(backends)}")
+                        # pg_stat_activity is cached for the current transaction.
+                        lock.execute("SELECT pg_stat_clear_snapshot()")
+                        sleep(0.01)
+                finally:
+                    lock.execute("ROLLBACK")
+            return [job.result(timeout=5) for job in jobs]
+
+    def test_two_simultaneous_writers_can_advance_the_same_parent_only_once(self):
+        first = self.first_payload()
+        created = self.library.save(**first)
+        results = self.concurrent_saves(
+            self.update_payload(created, request_id="writer-a", data=b"edit A"),
+            self.update_payload(created, request_id="writer-b", data=b"edit B"),
+        )
         successes = [result for result in results if result[1] is not None]
         self.assertEqual(len(successes), 1)
         self.assertIn((409, None), results)
         (head, data), = successes
         self.assertEqual(self.library.recent(), {"documents": [head]})
         self.assertEqual(self.library.load(created["document"]), (head, first["original"], data))
+
+    def test_simultaneous_create_with_same_request_returns_one_durable_receipt(self):
+        first = self.first_payload()
+        left, right = self.concurrent_saves(first, first)
+        self.assertEqual(left, right)
+        created, data = left
+        self.assertEqual(first["data"], data)
+        reopened = self.new_store()
+        self.assertEqual(reopened.save(**first), created)
+        self.assertEqual(reopened.recent(), {"documents": [created]})
+        self.assertEqual(reopened.load(created["document"]), (created, first["original"], first["data"]))
 
     def test_original_can_be_repeated_but_not_replaced(self):
         first = self.first_payload()
@@ -165,16 +212,16 @@ class LibraryTests(unittest.TestCase):
             (400, "name", " "),
             (400, "name", "line\nbreak"),
             (400, "name", "\ud800"),
-            (400, "name", "x" * (MAX_NAME_BYTES + 1)),
-            (400, "name", "é" * (MAX_NAME_BYTES // 2 + 1)),
+            (400, "name", "x" * (self.storage.MAX_NAME_BYTES + 1)),
+            (400, "name", "é" * (self.storage.MAX_NAME_BYTES // 2 + 1)),
             (400, "request_id", ""),
             (400, "request_id", "/path"),
-            (400, "request_id", "x" * (MAX_ID_LENGTH + 1)),
+            (400, "request_id", "x" * (self.storage.MAX_ID_LENGTH + 1)),
             (400, "original", None),
             (400, "data", b""),
             (400, "data", "not bytes"),
-            (413, "data", b"x" * (MAX_DOCX + 1)),
-            (413, "original", b"x" * (MAX_DOCX + 1)),
+            (413, "data", b"x" * (self.storage.MAX_DOCX + 1)),
+            (413, "original", b"x" * (self.storage.MAX_DOCX + 1)),
         ):
             with self.subTest(status=status, field=field, value_type=type(value)):
                 self.assert_status(status, self.library.save, **self.first_payload(**{field: value}))
@@ -185,15 +232,34 @@ class LibraryTests(unittest.TestCase):
         )
         self.assertEqual(self.library.recent(), {"documents": []})
 
-    @unittest.skipUnless(os.name == "posix", "Unix permission bits")
-    def test_new_database_has_private_permissions_even_with_permissive_umask(self):
-        path = self.path.with_name("private.sqlite3")
-        umask = os.umask(0)
-        try:
-            Library(path).save(**self.first_payload())
-        finally:
-            os.umask(umask)
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+class TemporaryLibraryTests(unittest.TestCase):
+    def test_schema_isolation_and_cleanup_on_success_and_failure(self):
+        with temporary_library() as observer_dsn:
+            import psycopg
+
+            class TestFailure(Exception):
+                pass
+
+            with psycopg.connect(observer_dsn, autocommit=True) as observer:
+                observer.execute("CREATE TABLE witness (observed boolean)")
+                observer_schema = observer.execute("SELECT current_schema()").fetchone()[0]
+                for failure in (False, True):
+                    with self.subTest(failure=failure):
+                        expected = self.assertRaises(TestFailure) if failure else nullcontext()
+                        with expected, temporary_library() as inner_dsn:
+                            with psycopg.connect(inner_dsn) as inner:
+                                schema, witness = inner.execute(
+                                    "SELECT current_schema(), to_regclass('witness')"
+                                ).fetchone()
+                                self.assertNotEqual(observer_schema, schema)
+                                self.assertIsNone(witness)
+                                inner.execute("CREATE TABLE witness (test_only boolean)")
+                            if failure:
+                                raise TestFailure("test body failed")
+                        self.assertIsNone(observer.execute(
+                            "SELECT to_regnamespace(%s)", (schema,)
+                        ).fetchone()[0])
 
 
 if __name__ == "__main__":

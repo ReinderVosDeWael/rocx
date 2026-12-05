@@ -689,7 +689,7 @@
     </div>
   </div>
   {#if saved}
-    <p>Opened from the local library: <strong>{saved.name}</strong>. The separate text copy is unchanged.</p>
+    <p>Opened from saved documents: <strong>{saved.name}</strong>. The separate text copy is unchanged.</p>
   {:else}
     <p>Opened from <strong>{file.name}</strong>, independently of any unsaved text-copy edits.
       Accepting here does not update the text copy or overwrite the upload.</p>
@@ -697,7 +697,7 @@
   <p id="core-status" role="status">{status}</p>
   {#if snapshot}
     <section class="rewrite-panel" aria-labelledby="library-save-heading">
-      <h2 id="library-save-heading">Local document library</h2>
+      <h2 id="library-save-heading">Document library</h2>
       <p>Save the current DOCX revision on this server. This does not save text-copy edits or pending previews.</p>
       <form class="actions" onsubmit={(event) => { event.preventDefault(); saveRevision(); }}>
         <label for="library-name">Saved document name</label>
@@ -708,7 +708,7 @@
       <p id="library-status" role="status">{#if saving}Saving…{:else if libraryError}{libraryError}
         {:else if !savedVersion}Not saved to the library.
         {:else if libraryDirty}Current revision or name not saved. The previous save is still in the library.
-        {:else}Saved to the local library.{/if}</p>
+        {:else}Saved to the document library.{/if}</p>
     </section>
     <section class="rewrite-panel" aria-labelledby="core-body-heading">
       <h2 id="core-body-heading">Document text</h2>

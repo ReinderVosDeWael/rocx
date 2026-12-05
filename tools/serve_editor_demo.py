@@ -19,7 +19,7 @@ that service; its runtime and dictionaries are not served as web assets.
 formatting, undo, history, restore, and revision-exact downloads through the
 native editor.
 
-POST /api/library/{list,save,open} optionally uses a local document library.
+POST /api/library/{list,save,open} optionally uses a PostgreSQL document library.
 Library metadata never includes package bytes; those are available via the
 native download route with a fresh opening and revision handle.
 """
@@ -30,13 +30,13 @@ import mimetypes
 import os
 import posixpath
 import re
+import sys
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import import_module
 from io import BytesIO
 from pathlib import Path
-from sqlite3 import Error as SQLiteError
 from urllib.parse import parse_qsl, unquote
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zlib import error as ZlibError
@@ -83,7 +83,7 @@ CORE_JSON_ACTIONS = {
     "/api/core/restore": "restore",
 }
 LIBRARY_PATHS = {"/api/library/list", "/api/library/save", "/api/library/open"}
-LIBRARY_UNAVAILABLE = "The local document library is unavailable."
+LIBRARY_UNAVAILABLE = "The document library is unavailable. Download your DOCX to keep your changes."
 SAMPLE = {
     "title": "A Seed Library for Maple Branch",
     "paragraphs": [
@@ -265,11 +265,10 @@ def core_download_query(query):
 
 class Handler(BaseHTTPRequestHandler):
     def __init__(self, *args, assets, sample, rewrite_service, core_edits, core_error,
-                 library, library_error, library_enabled):
+                 library, library_error):
         self.assets, self.sample, self.rewrite_service = assets, sample, rewrite_service
         self.core_edits, self.core_error = core_edits, core_error
         self.library, self.library_error = library, library_error
-        self.library_enabled = library_enabled
         super().__init__(*args)
 
     def setup(self):
@@ -417,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
         path, separator, _ = self.path.partition("?")
         try:
             self.require_local_origin()
-            if path not in LIBRARY_PATHS or not self.library_enabled:
+            if path not in LIBRARY_PATHS:
                 raise RequestError(HTTPStatus.NOT_FOUND, "Not found.")
             if self.command != "POST":
                 self.json_reply(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Method not allowed."}, allow="POST")
@@ -440,9 +439,12 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.core_edits.save_to_library(self.library, payload)
             else:
                 result = self.core_edits.open_from_library(self.library, payload)
-        except (RequestError, self.core_error, self.library_error) as exc:
+        except (RequestError, self.core_error) as exc:
             self.json_reply(exc.status, {"error": str(exc)})
-        except (OSError, SQLiteError):
+        except self.library_error as exc:
+            message = LIBRARY_UNAVAILABLE if exc.status >= 500 else str(exc)
+            self.json_reply(exc.status, {"error": message})
+        except OSError:
             self.json_reply(HTTPStatus.SERVICE_UNAVAILABLE, {"error": LIBRARY_UNAVAILABLE})
         else:
             self.json_reply(HTTPStatus.OK, result)
@@ -507,50 +509,49 @@ class Handler(BaseHTTPRequestHandler):
             self.json_reply(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
 
 
-def make_server(port, *, library_path=None):
+def load_library(dsn):
+    if not dsn or not dsn.strip():
+        return None, RequestError
+    try:
+        name = ".webapp_library" if __package__ else "webapp_library"
+        storage = import_module(name, __package__)
+    except ImportError:
+        print("Document library unavailable: install the PostgreSQL driver with "
+              "'uv sync --locked --extra interop --extra library', or run "
+              "\"python -m pip install 'psycopg[binary]'\" in the Python environment running the editor "
+              "(install 'psycopg' with system libpq if no wheel is available).",
+              file=sys.stderr)
+    else:
+        try:
+            return storage.Library(dsn), storage.LibraryError
+        except (storage.LibraryError, OSError, ValueError):
+            print("Document library unavailable: check the PostgreSQL service and "
+                  "ROCX_DATABASE_URL. Editing and downloads remain available.", file=sys.stderr)
+    return None, RequestError
+
+
+def make_server(port, *, library_dsn=None):
     rewrite_service = editor_rewrite.RewriteService.from_env(os.environ)
     core_edits, core_error = load_core_edits()
     sample = open_docx(export_docx(SAMPLE))
     assets = ASSETS.resolve()
-    library, library_error = None, RequestError
-    if library_path is not None:
-        name = ".webapp_library" if __package__ else "webapp_library"
-        storage = import_module(name, __package__)
-        library_error = storage.LibraryError
-        try:
-            path = Path(library_path).expanduser().resolve()
-            # Never place the database or its SQLite sidecars among served assets.
-            if path.is_relative_to(assets):
-                raise RequestError(HTTPStatus.BAD_REQUEST, "Place the library outside the served assets directory.")
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            library = storage.Library(path)
-        except (storage.LibraryError, OSError, SQLiteError, RuntimeError, ValueError):
-            pass  # Keep both editor modes usable; only library requests return 503.
+    library, library_error = load_library(library_dsn)
     handler = partial(Handler, assets=assets, sample=sample, rewrite_service=rewrite_service,
-                      core_edits=core_edits, core_error=core_error, library=library, library_error=library_error,
-                      library_enabled=library_path is not None)
+                      core_edits=core_edits, core_error=core_error, library=library, library_error=library_error)
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
-def default_library_path():
-    data_home = Path(os.environ.get("XDG_DATA_HOME", ""))
-    if not data_home.is_absolute():
-        data_home = Path.home() / ".local" / "share"
-    return data_home / "rocx" / "library.sqlite3"
-
-
 def main():
-    parser = argparse.ArgumentParser(description="Serve the local DOCX editor demo.")
+    parser = argparse.ArgumentParser(
+        description="Serve the local DOCX editor demo.",
+        epilog="Set ROCX_DATABASE_URL to enable PostgreSQL saves. Without it, edit and download only.",
+    )
     parser.add_argument("--port", type=int, default=8000, help="HTTP port (default: 8000)")
-    parser.add_argument("--library", type=Path,
-                        help="Database path (default: ROCX_LIBRARY_PATH or $XDG_DATA_HOME/rocx/library.sqlite3; "
-                             "XDG_DATA_HOME defaults to ~/.local/share)")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
     try:
-        path = args.library or os.environ.get("ROCX_LIBRARY_PATH") or default_library_path()
-        server = make_server(args.port, library_path=path)
+        server = make_server(args.port, library_dsn=os.environ.get("ROCX_DATABASE_URL") or None)
     except (editor_rewrite.ConfigurationError, RequestError) as exc:
         parser.error(str(exc))
     with server:

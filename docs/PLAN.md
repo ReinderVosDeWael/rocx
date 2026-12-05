@@ -3,7 +3,22 @@
 ## Webapp first, backed by rocx-core
 
 **Next product milestone: save and reopen a native DOCX revision.** Keep the
-local single-user library on disk, independent of the expiring edit session.
+single-user web library in PostgreSQL, independent of the expiring edit
+session. Replace the earlier local-file backend rather than maintaining a
+second runtime store. Use a real PostgreSQL instance for concurrency and
+browser restart qualification. A separate offline importer is the only
+component that should read old SQLite libraries. Resume work on version
+history after the PostgreSQL storage contract is qualified.
+
+PostgreSQL 16 qualification: 157 Python tests passed, including independent
+concurrent connections, save receipt replay, conflict rejection and the
+offline migration. Firefox recovered the exact original and edited DOCX
+after restarting the editor and exercised a two-tab conflict. A separate
+Compose run removed and recreated the database container while keeping its
+volume; the non-superuser application role reopened both byte streams.
+The earlier version-history draft in `/tmp/opencode/rocx-saved-version-history`
+is retained for its UI work; port its storage operations to PostgreSQL before
+integration, then remove the worktree after verification.
 Store the uploaded original and exact accepted DOCX, not reconstructed
 text. Save explicitly; never imply an unstaged edit or preview was saved.
 Reject a competing tab's stale head, and make an identical save retry

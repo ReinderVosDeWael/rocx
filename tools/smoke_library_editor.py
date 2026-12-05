@@ -1,8 +1,8 @@
 """Save a reviewed DOCX in Firefox, restart the server, and recover both files.
 
-Uses a temporary library and its own editor process; never writes to the
-developer's actual library. Start geckodriver and run this script with
---driver URL, or use just check-editor.
+Requires ROCX_TEST_DATABASE_URL for an isolated PostgreSQL test library.
+Uses its own editor process; never writes to the developer's actual library.
+Start geckodriver and run with --driver URL, or use just check-editor.
 """
 
 import argparse
@@ -22,10 +22,16 @@ from smoke_core_review import (
 )
 from smoke_editor_demo import ELEMENT, Firefox, downloaded_docx, request_json, wait_for
 
+if __package__:
+    from .pg_test_library import temporary_library
+else:
+    from pg_test_library import temporary_library
+
 
 @contextmanager
-def server(library, port=0):
-    env = {**os.environ, "ROCX_LIBRARY_PATH": str(library)}
+def server(database_url, port=0):
+    env = {**os.environ, "ROCX_DATABASE_URL": database_url}
+    env.pop("ROCX_TEST_DATABASE_URL", None)
     with subprocess.Popen(
         [sys.executable, Path(__file__).with_name("serve_editor_demo.py"), "--port", str(port)],
         env=env, stdout=subprocess.PIPE, text=True,
@@ -41,14 +47,17 @@ def server(library, port=0):
 
 
 def smoke(driver):
-    with tempfile.TemporaryDirectory(prefix="rocx-library-test-", dir=Path.home()) as tmp:
+    with (
+        temporary_library() as database_url,
+        tempfile.TemporaryDirectory(prefix="rocx-library-test-", dir=Path.home()) as tmp,
+    ):
         root = Path(tmp)
-        db, source, downloads = root / "library.sqlite3", root / "Report.docx", root / "downloads"
+        source, downloads = root / "Report.docx", root / "downloads"
         downloads.mkdir()
         write_fixture(source, Document)
         browser = Firefox(driver, downloads)
         try:
-            with server(db) as (base, port):
+            with server(database_url) as (base, port):
                 browser.command("/url", "POST", {"url": base})
                 wait_for_control(browser, "#core-open")
                 picker = browser.command("/element", "POST", {"using": "css selector", "value": "input[type=file]"})
@@ -57,7 +66,8 @@ def smoke(driver):
                 browser.click("#core-open")
                 wait_for(lambda: review_rows(browser).count(DUPLICATE) == 2, "uploaded source rows")
                 file = review_and_download(browser, downloads, DUPLICATE, "old", "new")
-                digest = sha256(file.read_bytes()).hexdigest()
+                accepted = file.read_bytes()
+                digest = sha256(accepted).hexdigest()
                 file.unlink()
                 wait_for_control(browser, "#library-save")
                 browser.click("#library-save")
@@ -65,7 +75,7 @@ def smoke(driver):
                                    "server has committed saved document")
                 assert len(entries) == 1 and entries[0]["sha256"] == digest
                 doc_id = entries[0]["document"]
-            with server(db, port) as (base, _):
+            with server(database_url, port) as (base, _):
                 browser.command("/url", "POST", {"url": base})
                 wait_for_control(browser, "#library-list")
                 browser.click("#library-list")
@@ -76,7 +86,7 @@ def smoke(driver):
                 wait_for_control(browser, "#core-download")
                 browser.click("#core-download")
                 file = wait_for(lambda: downloaded_docx(downloads), "recovered DOCX")
-                assert sha256(file.read_bytes()).hexdigest() == digest
+                assert file.read_bytes() == accepted
                 assert_preserved(source, file, Document, generated=False)
                 file.unlink()
                 wait_for_control(browser, "#download-original")

@@ -1,17 +1,17 @@
-"""Single-user SQLite storage for the local editor.
+"""Single-user PostgreSQL storage for the local editor.
 
-The database path is trusted service configuration; its parent must exist.
-Document names and IDs are database values, never filesystem paths.
+The DSN and its search_path are trusted service configuration. The first
+schema on that path must exist; the library creates its tables there.
+Document names and IDs are bound database values, never SQL identifiers.
 """
 
-from contextlib import closing
+from contextlib import contextmanager
 from hashlib import sha256
 import json
-import os
-from pathlib import Path
 import re
-import sqlite3
 from uuid import uuid4
+
+import psycopg
 
 
 MAX_DOCX = 2 * 1024 * 1024  # Same per-file limit as the editor's DOCX import.
@@ -20,30 +20,43 @@ MAX_ID_LENGTH = 128
 _ID = re.compile(rf"[A-Za-z0-9_-]{{1,{MAX_ID_LENGTH}}}")
 _INVALID_NAME = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
 _SCHEMA = """
-BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS blobs (
     sha256 TEXT PRIMARY KEY NOT NULL,
-    data BLOB NOT NULL
+    data BYTEA NOT NULL
 );
 CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY NOT NULL,
     original TEXT NOT NULL REFERENCES blobs(sha256),
-    head INTEGER NOT NULL REFERENCES revisions(seq)
+    head BIGINT NOT NULL
 );
 -- Each successful revision is also the durable receipt for its save request.
 CREATE TABLE IF NOT EXISTS revisions (
-    seq INTEGER PRIMARY KEY,
+    seq BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id TEXT NOT NULL UNIQUE,
     document TEXT NOT NULL REFERENCES documents(id) DEFERRABLE INITIALLY DEFERRED,
     name TEXT NOT NULL,
     sha256 TEXT NOT NULL REFERENCES blobs(sha256),
     request_id TEXT NOT NULL UNIQUE,
-    fingerprint TEXT NOT NULL
+    fingerprint TEXT NOT NULL,
+    UNIQUE (document, seq)
 );
+-- PostgreSQL requires both tables to exist before adding this circular reference.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_constraint
+        WHERE conrelid = 'documents'::regclass AND conname = 'documents_head_revision'
+    ) THEN
+        ALTER TABLE documents ADD CONSTRAINT documents_head_revision
+            FOREIGN KEY (id, head) REFERENCES revisions(document, seq);
+    END IF;
+END;
+$$;
 CREATE INDEX IF NOT EXISTS documents_by_head ON documents(head);
-COMMIT;
 """
 _META = "r.document, r.id, r.name, r.sha256"
+_UNAVAILABLE = "Document library is unavailable"
+_CONNECT_TIMEOUT_SECONDS = 3
 
 
 class LibraryError(Exception):
@@ -71,28 +84,38 @@ def _meta(document, revision, name, digest):
 
 
 class Library:
-    def __init__(self, path):
-        self._path = Path(path).absolute()
-        # Set permissions at creation, not after SQLite has written any data.
-        # SQLite's rollback journal inherits the database's permissions.
-        try:
-            fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            pass
-        else:
-            os.close(fd)
-        with closing(self._connect()) as db:
-            db.executescript(_SCHEMA)
+    def __init__(self, dsn):
+        if not isinstance(dsn, str) or not dsn.strip() or "\x00" in dsn:
+            raise LibraryError(503, _UNAVAILABLE)
+        self._dsn = dsn
+        with self._transaction(write=True) as db:
+            db.execute(_SCHEMA)
 
-    def _connect(self):
-        db = sqlite3.connect(self._path, isolation_level="DEFERRED")
+    @contextmanager
+    def _transaction(self, *, write=False):
         try:
-            db.execute("PRAGMA foreign_keys = ON")
-            db.execute("PRAGMA synchronous = FULL")
-        except sqlite3.Error:
-            db.close()
-            raise
-        return db
+            with psycopg.connect(
+                self._dsn, autocommit=True, connect_timeout=_CONNECT_TIMEOUT_SECONDS
+            ) as db, db.transaction():
+                db.execute("SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '2s'")
+                # Receipt lookup must see any transaction that committed while
+                # this one was waiting for the schema's lock.
+                db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+                if write:
+                    db.execute("SET LOCAL synchronous_commit = on")
+                    # One save at a time per schema, including first saves
+                    # with no document row to lock. Also serializes bootstrap.
+                    db.execute(
+                        """
+                        SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+                            'rocx.webapp_library:' || pg_catalog.current_schema(), 0
+                        ))
+                        """
+                    )
+                yield db
+        except (psycopg.Error, OSError, UnicodeError):
+            # Connection and SQL errors can include connection details or data.
+            raise LibraryError(503, _UNAVAILABLE) from None
 
     def save(self, *, document, base, name, request_id, original, data):
         """Create with original bytes, or advance a head without changing its original.
@@ -126,11 +149,9 @@ class Library:
         )
         fingerprint = sha256(payload.encode("ascii")).hexdigest()
 
-        with closing(self._connect()) as db, db:
-            # Serialize receipt lookup and head compare-and-swap across instances.
-            db.execute("BEGIN IMMEDIATE")
+        with self._transaction(write=True) as db:
             receipt = db.execute(
-                f"SELECT {_META}, r.fingerprint FROM revisions AS r WHERE r.request_id = ?",
+                f"SELECT {_META}, r.fingerprint FROM revisions AS r WHERE r.request_id = %s",
                 (request_id,),
             ).fetchone()
             if receipt is not None:
@@ -146,7 +167,7 @@ class Library:
                     """
                     SELECT d.head, d.original, r.id
                     FROM documents AS d JOIN revisions AS r ON r.seq = d.head
-                    WHERE d.id = ?
+                    WHERE d.id = %s
                     """,
                     (document,),
                 ).fetchone()
@@ -160,21 +181,22 @@ class Library:
 
             self._store_blob(db, digest, data)
             revision = uuid4().hex
-            seq = db.execute(
+            (seq,) = db.execute(
                 """
                 INSERT INTO revisions(id, document, name, sha256, request_id, fingerprint)
-                VALUES (?, ?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING seq
                 """,
                 (revision, document, name, digest, request_id, fingerprint),
-            ).lastrowid
+            ).fetchone()
             if creating:
                 db.execute(
-                    "INSERT INTO documents(id, original, head) VALUES (?, ?, ?)",
+                    "INSERT INTO documents(id, original, head) VALUES (%s, %s, %s)",
                     (document, original_digest, seq),
                 )
             else:
                 updated = db.execute(
-                    "UPDATE documents SET head = ? WHERE id = ? AND head = ?",
+                    "UPDATE documents SET head = %s WHERE id = %s AND head = %s",
                     (seq, document, head_seq),
                 )
                 if updated.rowcount != 1:
@@ -184,13 +206,13 @@ class Library:
     @staticmethod
     def _store_blob(db, digest, data):
         db.execute(
-            "INSERT INTO blobs(sha256, data) VALUES (?, ?) ON CONFLICT(sha256) DO NOTHING",
+            "INSERT INTO blobs(sha256, data) VALUES (%s, %s) ON CONFLICT(sha256) DO NOTHING",
             (digest, data),
         )
 
     def recent(self):
         """List current metadata newest-save-first, without reading blob data."""
-        with closing(self._connect()) as db:
+        with self._transaction() as db:
             rows = db.execute(
                 f"""
                 SELECT {_META} FROM documents AS d
@@ -202,14 +224,14 @@ class Library:
 
     def load(self, document):
         _validate_id(document, "document")
-        with closing(self._connect()) as db:
+        with self._transaction() as db:
             row = db.execute(
                 f"""
                 SELECT {_META}, original.data, current.data FROM documents AS d
                 JOIN revisions AS r ON r.seq = d.head
                 JOIN blobs AS original ON original.sha256 = d.original
                 JOIN blobs AS current ON current.sha256 = r.sha256
-                WHERE d.id = ?
+                WHERE d.id = %s
                 """,
                 (document,),
             ).fetchone()

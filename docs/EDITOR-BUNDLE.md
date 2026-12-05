@@ -45,9 +45,8 @@ ROCX_LANGUAGETOOL_URL=http://127.0.0.1:8081 python3 tools/serve_editor_demo.py
 `just dev-stack` supervises the two independent processes on one machine.
 The editor server itself does not provision or spawn LanguageTool.
 
-For persistent native DOCX saves, set `ROCX_LIBRARY_PATH` on the **editor**
-host to a writable SQLite file on persistent storage. Use the same path
-after restarting or replacing the editor process. Original uploads and
-explicitly saved revisions are stored there; LanguageTool has no access to
-the library. This is a local single-user store, not a multi-user sharing
-service.
+For persistent native DOCX saves, install the editor's PostgreSQL driver
+and set `ROCX_DATABASE_URL` on the **editor** host, as described in
+[PostgreSQL setup](POSTGRES-LIBRARY.md). Use the same database after
+restarting or replacing the editor process. Original uploads and saved
+revisions are stored there. LanguageTool does not need a database connection.

@@ -85,12 +85,23 @@ unaccepted suggestions or changes in the separate text-copy workspace.
 If another tab saves a newer revision first, keep or download your current
 work before reopening the newest version; the editor does not merge the two.
 
-The library lives on the machine running the editor. Set `ROCX_LIBRARY_PATH`
-to choose a SQLite database file, for example:
+The document library uses **PostgreSQL**. Set `ROCX_DATABASE_URL` on the
+editor server to connect an existing database, or use the included Compose
+service. For a new local installation:
 
 ```sh
-ROCX_LIBRARY_PATH="$HOME/rocx-documents/library.sqlite3" just demo-core
+export ROCX_POSTGRES_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+export ROCX_POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+docker compose up -d --wait postgres
+export ROCX_DATABASE_URL="postgresql://rocx:${ROCX_POSTGRES_PASSWORD}@127.0.0.1:5432/rocx"
+just demo-core
 ```
+
+Keep those credentials for subsequent runs. The database has a persistent
+volume; the editor uses the `rocx` application role, not the administrator.
+See [PostgreSQL setup](docs/POSTGRES-LIBRARY.md) for existing installations,
+tests, and migration. Without a database you can still edit and download
+DOCX files, but not save them to the library.
 
 With Firefox and geckodriver installed, `just check-editor` runs the browser
 journeys and checks the downloaded files independently with python-docx.

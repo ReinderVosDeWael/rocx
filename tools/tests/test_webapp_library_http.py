@@ -1,28 +1,58 @@
 """Exercise the local document library through the loopback HTTP API."""
 
-import json
-import os
-import sqlite3
-import unittest
-from contextlib import closing
+from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import json
+import os
+import re
+import select
+import socket
+import subprocess
+import sys
+import unittest
 from urllib.parse import urlencode
 from unittest.mock import patch
 
 from docx import Document
 
 from tools import serve_editor_demo as demo
+from tools.pg_test_library import temporary_library
 from tools.tests.test_webapp_core_http import request, serving
 
 
 class LibraryHTTPTests(unittest.TestCase):
     def setUp(self):
-        temp = self.enterContext(TemporaryDirectory())
-        self.db = Path(temp) / "library.sqlite3"
-        self.enterContext(patch.dict(os.environ, {}, clear=True))
+        self.dsn = self.enterContext(temporary_library())
+        self.enterContext(patch.dict(os.environ, {
+            "ROCX_AI_BASE_URL": "", "ROCX_AI_MODEL": "", "ROCX_AI_API_KEY": "",
+        }))
+
+    @contextmanager
+    def editor_process(self, dsn, *, redact=()):
+        env = dict(os.environ, ROCX_DATABASE_URL=dsn)
+        with subprocess.Popen(
+            [sys.executable, "-m", "tools.serve_editor_demo", "--port", "0"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as proc:
+            try:
+                self.assertTrue(select.select([proc.stdout], [], [], 10)[0], "Editor startup timed out")
+                line = proc.stdout.readline()
+                address = re.fullmatch(r"Open http://127\.0\.0\.1:(\d+)/ \(Ctrl-C to stop\)\n", line)
+                self.assertIsNotNone(address, "Editor did not announce a loopback address")
+                yield int(address[1])
+            finally:
+                proc.terminate()
+                try:
+                    output, errors = proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    output, errors = proc.communicate()
+                for marker in redact:
+                    self.assertFalse(
+                        marker in output or marker in errors,
+                        "Editor process output exposed connection details",
+                    )
 
     def checked(self, response, status, expected=None):
         actual, headers, payload = response
@@ -45,8 +75,6 @@ class LibraryHTTPTests(unittest.TestCase):
         doc.sections[0].header.paragraphs[0].text = "Keep header."
         original = demo.document_bytes(doc)
         response = request(port, "POST", "/api/core/open", original, {"Content-Type": demo.DOCX_TYPE})
-        if response[0] == 503:
-            self.skipTest("Optional native rocx editor not installed.")
         return original, self.checked(response, 200)
 
     def download(self, port, model, *, original=False, status=200):
@@ -79,7 +107,7 @@ class LibraryHTTPTests(unittest.TestCase):
         }
 
     def test_saves_only_committed_bytes_and_reopens_exact_original_after_restart(self):
-        with serving(demo.make_server(0, library_path=self.db)) as port:
+        with self.editor_process(self.dsn) as port:
             self.assertEqual({"documents": []}, self.post(port, "library/list", {}))
             original, initial = self.native_open(port)
             self.assertEqual(original, self.download(port, initial, original=True))
@@ -104,9 +132,10 @@ class LibraryHTTPTests(unittest.TestCase):
             self.assertEqual(proposal["outputSha256"], head["sha256"])
             self.assertEqual(sha256(canonical).hexdigest(), head["sha256"])
 
-        with serving(demo.make_server(0, library_path=self.db)) as port:
+        with self.editor_process(self.dsn) as port:
             self.assertEqual({"documents": [head]}, self.post(port, "library/list", {}))
             self.download(port, accepted, status=404)
+            self.post(port, "library/save", update, 409)  # Native opening handles do not survive restart.
             opened = self.post(port, "library/open", {"document": head["document"]})
             self.assertEqual({"model", "saved"}, opened.keys())
             self.assertEqual(head, opened["saved"])
@@ -119,12 +148,17 @@ class LibraryHTTPTests(unittest.TestCase):
             self.assertFalse(model["canUndo"])
             self.assertEqual(canonical, self.download(port, model))
             self.assertEqual(original, self.download(port, model, original=True))
+            # Rebind the same durable save to the new native opening. Its old
+            # base is stale for new writes but valid for an exact receipt replay.
+            replay = self.save_request(model, update["requestId"], metadata)
+            self.assertEqual(head, self.post(port, "library/save", replay))
+            self.assertEqual({"documents": [head]}, self.post(port, "library/list", {}))
             doc = Document(BytesIO(canonical))
             self.assertEqual("🌱 new", doc.paragraphs[0].text)
             self.assertEqual("Keep header.", doc.sections[0].header.paragraphs[0].text)
 
     def test_two_tabs_conflict_without_losing_local_edits_or_durable_original(self):
-        with serving(demo.make_server(0, library_path=self.db)) as port:
+        with serving(demo.make_server(0, library_dsn=self.dsn)) as port:
             original, initial = self.native_open(port)
             saved = self.post(port, "library/save", self.save_request(initial, "create-tabs"))
             first = self.post(port, "library/open", {"document": saved["document"]})["model"]
@@ -145,41 +179,27 @@ class LibraryHTTPTests(unittest.TestCase):
             self.assertEqual("🌱 first", reopened["model"]["rows"][0]["text"])
             self.assertEqual(original, self.download(port, reopened["model"], original=True))
 
-    def test_library_is_off_by_default_and_cannot_live_in_served_assets(self):
-        with patch.dict(os.environ, {"ROCX_LIBRARY_PATH": str(self.db)}):
-            with serving(demo.make_server(0)) as port:
-                self.post(port, "library/list", {}, 404)
-        self.assertFalse(self.db.exists())
-        self.db.write_bytes(b"Existing local library")
-        with patch.object(demo, "ASSETS", self.db.parent):
-            with self.assertRaises(demo.RequestError):
-                demo.make_server(0, library_path=self.db)
-        self.assertEqual(b"Existing local library", self.db.read_bytes())
+    def test_library_without_dsn_is_unavailable(self):
+        with self.editor_process("") as port:
+            self.assertEqual({"error": demo.LIBRARY_UNAVAILABLE}, self.post(port, "library/list", {}, 503))
 
-    def test_cli_library_path_precedence(self):
-        home = self.db.parent
-        for args, env, expected in (
-            (["--library", "explicit.sqlite3"], {"ROCX_LIBRARY_PATH": "env.sqlite3"}, Path("explicit.sqlite3")),
-            ([], {"ROCX_LIBRARY_PATH": "env.sqlite3"}, "env.sqlite3"),
-            ([], {}, home / ".local/share/rocx/library.sqlite3"),
-        ):
-            with (
-                self.subTest(args=args, env=env),
-                patch.dict(os.environ, env),
-                patch("sys.argv", ["serve_editor_demo.py", "--port", "0", *args]),
-                patch.object(Path, "home", return_value=home),
-                patch.object(demo, "make_server") as make_server,
-                patch("builtins.print"),
-            ):
-                demo.main()
-                make_server.assert_called_once_with(0, library_path=expected)
+    def test_unreachable_postgres_is_private_and_does_not_disable_either_editor(self):
+        import psycopg
+        from psycopg.conninfo import make_conninfo
 
-    def test_unusable_default_storage_does_not_disable_either_editor(self):
-        self.db.touch()  # Not a directory: ensures init fails even when tests run as root.
-        with patch.dict(os.environ, {"XDG_DATA_HOME": str(self.db)}):
-            path = demo.default_library_path()
-            self.assertEqual(self.db / "rocx/library.sqlite3", path)
-            with serving(demo.make_server(0, library_path=path)) as port:
+        # Bind but do not listen: the port stays reserved and PostgreSQL
+        # connections are refused by the kernel, without risking another DB.
+        with socket.socket() as unavailable:
+            unavailable.bind(("127.0.0.1", 0))
+            db_port = unavailable.getsockname()[1]
+            user, password, database = "secret-test-user", "secret-test-password", "secret-test-db"
+            dsn = make_conninfo(
+                hostaddr="127.0.0.1", port=db_port, dbname=database,
+                user=user, password=password, connect_timeout=2,
+            )
+            with self.assertRaises(psycopg.OperationalError):
+                psycopg.connect(dsn)
+            with self.editor_process(dsn, redact=(user, password, database, str(db_port))) as port:
                 error = {"error": demo.LIBRARY_UNAVAILABLE}
                 self.assertEqual(error, self.post(port, "library/list", {}, 503))
                 self.assertEqual(error, self.post(port, "library/open", {"document": "unknown"}, 503))
@@ -190,30 +210,37 @@ class LibraryHTTPTests(unittest.TestCase):
                 self.assertEqual(200, status)
                 self.assertEqual("Still works.", Document(BytesIO(exported)).paragraphs[-1].text)
                 _, model = self.native_open(port)
-                self.assertEqual(error, self.post(port, "library/save", self.save_request(model, "no-disk"), 503))
+                self.assertEqual(error, self.post(port, "library/save", self.save_request(model, "no-db"), 503))
                 accepted = self.accept(port, model, self.preview(port, model, "old", "editable"))
                 self.assertEqual("🌱 editable", accepted["rows"][0]["text"])
 
     def test_storage_failure_returns_no_receipt_and_keeps_saved_head_and_native_edit(self):
-        with serving(demo.make_server(0, library_path=self.db)) as port:
+        import psycopg
+
+        with serving(demo.make_server(0, library_dsn=self.dsn)) as port:
             original, model = self.native_open(port)
             saved = self.post(port, "library/save", self.save_request(model, "before-error"))
             accepted = self.accept(port, model, self.preview(port, model, "old", "new"))
             update = self.save_request(accepted, "after-error", saved)
-            with closing(sqlite3.connect(self.db)) as connection:
-                connection.execute(
-                    "CREATE TRIGGER fail_write BEFORE UPDATE OF head ON documents "
-                    "BEGIN SELECT RAISE(ABORT, 'private details'); END"
-                )
+            with psycopg.connect(self.dsn, autocommit=True) as connection:
+                connection.execute("""
+                    CREATE FUNCTION fail_write() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN RAISE EXCEPTION 'private PostgreSQL error details'; END;
+                    $$
+                    """)
+                connection.execute("""
+                    CREATE TRIGGER fail_write BEFORE UPDATE OF head ON documents
+                    FOR EACH ROW EXECUTE FUNCTION fail_write()
+                    """)
                 self.assertEqual({"error": demo.LIBRARY_UNAVAILABLE}, self.post(port, "library/save", update, 503))
                 self.assertEqual({"documents": [saved]}, self.post(port, "library/list", {}))
                 self.assertEqual(original, self.download(port, accepted, original=True))
                 self.assertEqual(accepted["sourceSha256"], sha256(self.download(port, accepted)).hexdigest())
-                connection.execute("DROP TRIGGER fail_write")
+                connection.execute("DROP TRIGGER fail_write ON documents")
             self.assertEqual(accepted["sourceSha256"], self.post(port, "library/save", update)["sha256"])
 
     def test_invalid_requests_and_origin_get_private_errors(self):
-        with serving(demo.make_server(0, library_path=self.db)) as port:
+        with serving(demo.make_server(0, library_dsn=self.dsn)) as port:
             path = "/api/library/list"
             for action in ("list", "save", "open"):
                 for headers in (
@@ -244,13 +271,13 @@ class LibraryHTTPTests(unittest.TestCase):
             self.post(port, "library/list", {"extra": True}, 400)
             self.post(port, "library/missing", {}, 404)
             with patch.object(demo, "load_core_edits", return_value=(None, demo.RequestError)):
-                with serving(demo.make_server(0, library_path=self.db)) as nonnative:
+                with serving(demo.make_server(0, library_dsn=self.dsn)) as nonnative:
                     self.post(nonnative, "library/open", {"document": "unknown"}, 503)
                     self.post(nonnative, "library/save", {}, 503)
                     self.assertEqual({"documents": []}, self.post(nonnative, "library/list", {}))
 
     def test_save_does_not_accept_client_package_bytes(self):
-        with serving(demo.make_server(0, library_path=self.db)) as port:
+        with serving(demo.make_server(0, library_dsn=self.dsn)) as port:
             _, model = self.native_open(port)
             save = self.save_request(model, "invalid-save")
             self.post(port, "library/save", {**save, "data": "untrusted upload"}, 400)
