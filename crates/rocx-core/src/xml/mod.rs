@@ -164,37 +164,8 @@ impl Node {
 
     /// Retain source bindings only, for prefix-valued attributes on imported roots.
     pub(crate) fn parse_original(bytes: &[u8]) -> Result<Self> {
-        let decoded;
-        let utf16le = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0x3c, 0]);
-        let utf16be = bytes.starts_with(&[0xfe, 0xff]) || bytes.starts_with(&[0, 0x3c]);
-        let text = if utf16le || utf16be {
-            let offset = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
-                2
-            } else {
-                0
-            };
-            if !(bytes.len() - offset).is_multiple_of(2) {
-                return Err(Error::Validation(
-                    "odd byte count in UTF-16 XML part".into(),
-                ));
-            }
-            let units: Vec<_> = bytes[offset..]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|b| {
-                    if utf16le {
-                        u16::from_le_bytes([b[0], b[1]])
-                    } else {
-                        u16::from_be_bytes([b[0], b[1]])
-                    }
-                })
-                .collect();
-            decoded = String::from_utf16(&units).map_err(|e| Error::Validation(e.to_string()))?;
-            &decoded
-        } else {
-            std::str::from_utf8(bytes).map_err(|e| Error::Validation(e.to_string()))?
-        };
+        let decoded = decode(bytes)?;
+        let text = decoded.as_ref();
         let doc = parse_with_read_budget(text)?;
         fn convert(n: roxmltree::Node<'_, '_>, source: &str) -> Node {
             let mut node = Node::new(Name::expanded(
@@ -358,7 +329,41 @@ impl Node {
 
 pub(crate) const MAX_READ_DEPTH: usize = 256;
 
-fn parse_with_read_budget(text: &str) -> Result<roxmltree::Document<'_>> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<std::borrow::Cow<'_, str>> {
+    use std::borrow::Cow;
+    let utf16le = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0x3c, 0]);
+    let utf16be = bytes.starts_with(&[0xfe, 0xff]) || bytes.starts_with(&[0, 0x3c]);
+    if !utf16le && !utf16be {
+        return std::str::from_utf8(bytes)
+            .map(Cow::Borrowed)
+            .map_err(|e| Error::Validation(e.to_string()));
+    }
+    let offset = if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
+        2
+    } else {
+        0
+    };
+    let (units, tail) = bytes[offset..].as_chunks::<2>();
+    if !tail.is_empty() {
+        return Err(Error::Validation(
+            "odd byte count in UTF-16 XML part".into(),
+        ));
+    }
+    let units: Vec<_> = units
+        .iter()
+        .copied()
+        .map(if utf16le {
+            u16::from_le_bytes
+        } else {
+            u16::from_be_bytes
+        })
+        .collect();
+    String::from_utf16(&units)
+        .map(Cow::Owned)
+        .map_err(|e| Error::Validation(e.to_string()))
+}
+
+pub(crate) fn parse_with_read_budget(text: &str) -> Result<roxmltree::Document<'_>> {
     let doc = roxmltree::Document::parse_with_options(
         text,
         roxmltree::ParsingOptions {

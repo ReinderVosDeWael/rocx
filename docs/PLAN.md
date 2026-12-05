@@ -2,6 +2,16 @@
 
 ## Webapp first, backed by rocx-core
 
+**Native editor migration ([#261](http://forgejo.home/reinder/rocx/issues/261)).**
+The `rocx::editor_demo` text-copy path owns the built-in proposal, bounded
+main-story extraction in XML order (including table cells), and fresh
+formatted DOCX export. It does not produce anchors or replace
+`ImportedDocument`. The preserving adapter can use its conventional-main
+upload envelope and direct-leading-Title check plus an exact ZIP-payload
+comparison for no-op layout edits. See the
+[Python DOCX audit](NATIVE-EDITOR-DOCX-AUDIT.md) for the handoff and the
+remaining formatting and integration checks.
+
 **Product milestone: saved version history and restore.** The Recent saved
 documents panel lists durable PostgreSQL revisions newest first, with the
 current saved version marked. Restoring an older version appends a new head
