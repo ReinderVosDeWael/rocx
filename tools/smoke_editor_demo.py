@@ -173,6 +173,15 @@ def smoke(browser, base, downloads, open_docx):
         browser.command(f"/element/{picker[ELEMENT]}/value", "POST", {"text": str(other_path)})
         expect_text(["Imported heading", "Imported body"], "open formatted file without overwrite dialog")
         assert browser.evaluate('return document.querySelector("#title").value') == "Meeting"
+        # The editable copy has no bold styling. Recovery must still return
+        # the exact imported package after editing that copy.
+        path.unlink()
+        browser.click("#page")
+        browser.keys(END, CONTROL)
+        browser.keys(" revised")
+        browser.click("#download-original")
+        original = wait_for(lambda: downloaded_docx(downloads), "original DOCX download")
+        assert original.read_bytes() == other_path.read_bytes(), "original package was rewritten"
     print(f"PASS: loaded proposal, typed, undid/redid, inserted paragraph, reopened {path.name}")
 
 

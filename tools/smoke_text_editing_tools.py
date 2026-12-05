@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Check text-copy editing tools in Firefox against a running editor demo."""
+
+import argparse
+import os
+from urllib.error import HTTPError
+
+from smoke_editor_demo import CONTROL, END, ENTER, Firefox, request_json, wait_for
+
+
+class ClipboardFirefox(Firefox):
+    """Allow the real clipboard read without an OS permission UI in headless Firefox."""
+
+    def __init__(self, driver):
+        self.driver = driver.rstrip("/")
+        options = {"args": ["-headless"], "prefs": {"dom.events.testing.asyncClipboard": True}}
+        if binary := os.environ.get("FIREFOX_BIN"):
+            options["binary"] = binary
+        self.session = request_json(
+            f"{self.driver}/session",
+            "POST",
+            {"capabilities": {"alwaysMatch": {
+                "browserName": "firefox", "moz:firefoxOptions": options,
+                "unhandledPromptBehavior": "ignore",
+            }}},
+        )["value"]["sessionId"]
+
+
+def smoke(browser, base):
+    browser.command("/url", "POST", {"url": f"{base}/"})
+
+    def text():
+        return browser.evaluate('return document.querySelector("#page")?.innerText')
+
+    def status():
+        return browser.evaluate('return document.querySelector("#text-tools-status")?.textContent')
+
+    def selection():
+        return browser.evaluate("return getSelection().toString()")
+
+    def set_field(selector, value):
+        browser.click(selector)
+        browser.keys("a", CONTROL)
+        browser.keys(value or "\ue003")  # Backspace clears an empty replacement field.
+
+    def page_end():
+        browser.click("#page")
+        browser.keys(END, CONTROL)
+
+    def handle_discard(accept):
+        browser.click("#text-new")
+
+        def prompt():
+            try:
+                return browser.command("/alert/text")
+            except HTTPError as error:
+                if error.code != 404:
+                    raise
+                return None
+
+        assert "discard" in wait_for(prompt, "unsaved changes prompt").lower()
+        browser.command("/alert/accept" if accept else "/alert/dismiss", "POST", {})
+
+    wait_for(lambda: browser.evaluate('return !document.querySelector("#text-new")?.disabled && '
+                                      'document.querySelector("#page")?.isContentEditable'),
+             "editable sample and editing tools")
+    browser.click("#page")
+    browser.keys("a", CONTROL)
+    browser.keys("x alpha ALPHA alpha")
+    browser.keys(ENTER)
+    browser.keys("alpha")
+    baseline = "x alpha ALPHA alpha\nalpha"
+    assert text() == baseline
+
+    set_field("#text-find-query", "alpha")
+    set_field("#text-replacement", "beta")
+    browser.click("#text-find-next")
+    assert selection() == "alpha"
+    browser.click("#text-replace")
+    assert text() == "x beta ALPHA alpha\nalpha"
+    browser.keys("z", CONTROL)
+    assert text() == baseline, "Native Undo did not restore the replacement"
+
+    browser.click("#text-find-next")
+    assert selection() == "alpha"
+    browser.keys("\ue014")  # Right collapses this match to an editor caret.
+    browser.click("#text-replace")
+    assert text() == baseline and "Find next" in status(), "A stale match was replaced"
+
+    # Literal matching must not bridge an actual paragraph break.
+    set_field("#text-find-query", "alphaalpha")
+    browser.click("#text-replace-all")
+    assert text() == baseline and status() == "No matches."
+    set_field("#text-find-query", "alpha")
+    browser.click("#text-replace-all")
+    assert text() == "x beta ALPHA beta\nbeta", (text(), status())
+    browser.keys("z", CONTROL)
+    assert text() == "x alpha ALPHA beta\nbeta", "Undo did not revert the last native replacement"
+    browser.keys("z", CONTROL)
+    assert text() == "x alpha ALPHA alpha\nbeta"
+    browser.keys("z", CONTROL)
+    assert text() == baseline
+
+    set_field("#text-replacement", "")
+    browser.click("#text-find-next")
+    browser.click("#text-replace")
+    assert text().count("alpha") == 2, "Empty replacement did not delete the match"
+    browser.keys("z", CONTROL)
+    assert text() == baseline
+
+    browser.click("#text-spellcheck")
+    assert browser.evaluate('return document.querySelector("#page").spellcheck') is False
+    browser.click("#text-spellcheck")
+    assert browser.evaluate('return document.querySelector("#page").spellcheck') is True
+
+    # Copy real rich content with Ctrl+C, then use the text-copy paste button.
+    browser.evaluate("""
+        const source = document.createElement('div');
+        source.id = 'smoke-clipboard-source';
+        source.tabIndex = 0;
+        source.innerHTML = '<b> clipboard</b>';
+        document.body.prepend(source);
+        source.focus();
+        const range = document.createRange();
+        range.selectNodeContents(source);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        document.addEventListener('copy', event => { window.smokeTrustedCopy = event.isTrusted; }, {once: true});
+    """)
+    browser.keys("c", CONTROL)
+    assert browser.evaluate("return window.smokeTrustedCopy")
+    browser.evaluate('document.querySelector("#smoke-clipboard-source").remove();')
+    page_end()
+    browser.click("#text-paste-plain")
+    wait_for(lambda: status() == "Pasted as plain text.", "paste via the real clipboard")
+    assert text() == f"{baseline} clipboard"
+    assert browser.evaluate('return !document.querySelector("#page").querySelector("b,strong")')
+    browser.keys("z", CONTROL)
+    assert text() == baseline
+    page_end()
+    browser.keys("v", CONTROL)
+    assert text() == f"{baseline} clipboard", "Native paste shortcut was intercepted"
+    browser.keys("z", CONTROL)
+    assert text() == baseline
+
+    # Stub only the browser's async clipboard boundary for deterministic failure and race tests.
+    browser.evaluate("navigator.clipboard.readText = undefined;")
+    browser.click("#text-paste-plain")
+    wait_for(lambda: "Clipboard reading is unavailable" in status(), "unavailable clipboard API")
+    assert text() == baseline
+    browser.evaluate("navigator.clipboard.readText = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'));")
+    page_end()
+    browser.click("#text-paste-plain")
+    wait_for(lambda: "Could not read clipboard text" in status(), "clipboard permission failure")
+    assert text() == baseline
+    browser.evaluate("navigator.clipboard.readText = () => new Promise(resolve => { window.finishPaste = resolve; });")
+    browser.click("#text-paste-plain")
+    wait_for(lambda: status() == "Reading clipboard…", "clipboard read in flight")
+    page_end()
+    browser.keys("!")
+    browser.evaluate("window.finishPaste('must not be inserted'); delete navigator.clipboard.readText;")
+    wait_for(lambda: "Paste canceled" in status(), "clipboard result rejected after an edit")
+    assert text() == f"{baseline}!"
+
+    set_field("#title", "Discarded title")
+    handle_discard(False)
+    assert text() == f"{baseline}!", "Canceling New document discarded edits"
+    handle_discard(True)
+    wait_for(lambda: text() == "", "blank new text copy after confirmation")
+    assert browser.evaluate('return document.querySelector("#title").value') == "Untitled document"
+    assert browser.evaluate('return document.querySelector("#download-original").disabled')
+    browser.keys("z", CONTROL)
+    assert text() == "", "Undo reached edits from the discarded document"
+    browser.keys("New draft")
+    assert text() == "New draft", "New document did not focus the editable page"
+    browser.keys("z", CONTROL)
+    assert text() == "", "Native Undo did not restore the new document baseline"
+    browser.keys("y", CONTROL)
+    assert text() == "New draft", "Native Redo did not restore the new draft"
+    browser.click("#title")
+    browser.keys("z", CONTROL)
+    assert browser.evaluate('return document.querySelector("#title").value') == "Untitled document", \
+        "Undo reached the title of the discarded document"
+    print("PASS: Firefox find/replace, native Undo, plain clipboard paste and failures, spellcheck, and New document")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base_url", help="running editor demo URL")
+    parser.add_argument("--driver", default="http://127.0.0.1:4444", help="geckodriver URL")
+    args = parser.parse_args()
+    browser = ClipboardFirefox(args.driver)
+    try:
+        smoke(browser, args.base_url.rstrip("/"))
+    finally:
+        browser.command("", "DELETE")
+
+
+if __name__ == "__main__":
+    main()
