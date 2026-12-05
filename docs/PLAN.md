@@ -33,6 +33,9 @@ Compose run removed and recreated the database container while keeping its
 volume; the non-superuser application role reopened both byte streams.
 PostgreSQL 19.0 also passed all 24 storage, HTTP and migration tests on a
 dedicated database, and both Firefox restart and conflicting-save journeys.
+The [16.15 → 19.0 upgrade replay](POSTGRES19-QUALIFICATION.md) retained
+documents and save receipts; the next save remained readable after recreating
+the 19.0 container with its volume.
 Store the uploaded original and exact accepted DOCX, not reconstructed
 text. Save explicitly; never imply an unstaged edit or preview was saved.
 Reject a competing tab's stale head, and make an identical save retry

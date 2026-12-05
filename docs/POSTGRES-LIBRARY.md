@@ -49,7 +49,8 @@ docker compose exec -T postgres pg_restore -U rocx -d rocx \
 ```
 
 Reopen a saved document and verify its downloads before retiring the old
-volume and backup.
+volume and backup. See the [tested 16.15 to 19.0 upgrade](POSTGRES19-QUALIFICATION.md)
+for an executable replay covering exact DOCX recovery and retry receipts.
 
 ## Verify
 
