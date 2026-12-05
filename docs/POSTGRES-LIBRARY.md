@@ -27,6 +27,11 @@ does not fall back to a local file. Back up the database with PostgreSQL
 tools such as `pg_dump`. For libraries created by the previous development
 version, use the [one-time import](LIBRARY-MIGRATION.md).
 
+Sustained database contention can return `503` without confirming a save.
+The editor retains the attempt so **Retry save** sends the same request ID and
+payload. A committed attempt then returns its existing durable receipt,
+not a second saved document or revision.
+
 ### Upgrading a PostgreSQL 16 Compose library
 
 Before switching checkouts, stop the editor and dump the old database while
