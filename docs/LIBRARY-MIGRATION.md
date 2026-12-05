@@ -18,15 +18,19 @@ is not part of the editor bundle or startup process.
    revision identity (normally the role that owns the library tables). Keep
    the new editor stopped during the import and do not pass the database URL
    on the command line or share it in logs.
-3. From the checkout, initialize the destination using the current editor's
-   library, then run the import:
+3. If the destination has never been used, start the current editor with
+   that connection, check that Recent documents loads successfully, and
+   stop the editor again. This initializes the tables without saving a
+   document. From the checkout, run the offline importer:
 
    ```sh
-   uv run --locked --no-install-project --extra library python -c \
-     'import os; from tools.webapp_library import Library; Library(os.environ["ROCX_DATABASE_URL"])'
-   uv run --locked --no-install-project --extra library \
-     python -m tools.migrations.import_legacy_library /path/to/library.sqlite3
+   cargo run --locked -p rocx-library --features legacy-import \
+     --bin rocx-import-legacy-library -- /path/to/library.sqlite3
    ```
+
+   Building the importer requires a C toolchain and OpenSSL development
+   headers. It builds SQLite for the importer only; the editor does not
+   include SQLite.
 
 The import preserves every blob and revision, the original document bytes,
 heads, IDs, revision order, and save receipts. It verifies source references,
@@ -52,6 +56,9 @@ that can create schemas. The tests provision and remove an isolated schema
 per test; they never use `ROCX_DATABASE_URL` as a fallback.
 
 ```sh
-uv run --locked --no-install-project --extra interop --extra library \
-  python -m unittest tools.tests.test_import_legacy_library
+cargo test --locked -p rocx-library --features legacy-import -- --include-ignored
 ```
+
+The ignored tests require a live PostgreSQL 19 instance; passing
+`--include-ignored` without its configured test database fails rather than
+silently skipping the storage and import checks.
