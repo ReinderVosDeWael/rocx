@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS documents (
     original TEXT NOT NULL REFERENCES blobs(sha256),
     head BIGINT NOT NULL
 );
--- Each successful revision is also the durable receipt for its save request.
+-- Each successful revision is also the durable receipt for its write request.
 CREATE TABLE IF NOT EXISTS revisions (
     seq BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     id TEXT NOT NULL UNIQUE,
@@ -105,7 +105,7 @@ class Library:
                 db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
                 if write:
                     db.execute("SET LOCAL synchronous_commit = on")
-                    # One save at a time per schema, including first saves
+                    # One write at a time per schema, including first saves
                     # with no document row to lock. Also serializes bootstrap.
                     db.execute(
                         """
@@ -152,58 +152,80 @@ class Library:
         fingerprint = sha256(payload.encode("ascii")).hexdigest()
 
         with self._transaction(write=True) as db:
-            receipt = db.execute(
-                f"SELECT {_META}, r.fingerprint FROM revisions AS r WHERE r.request_id = %s",
-                (request_id,),
-            ).fetchone()
+            receipt = self._receipt(db, request_id, fingerprint)
             if receipt is not None:
-                if fingerprint != receipt[-1]:
-                    raise LibraryError(409, "requestId already used for a different save")
-                return _meta(*receipt[:-1])
+                return receipt
 
+            head_seq = None
             if creating:
                 document = uuid4().hex
                 self._store_blob(db, original_digest, original)
             else:
-                head = db.execute(
-                    """
-                    SELECT d.head, d.original, r.id
-                    FROM documents AS d JOIN revisions AS r ON r.seq = d.head
-                    WHERE d.id = %s
-                    """,
-                    (document,),
-                ).fetchone()
-                if head is None:
-                    raise LibraryError(404, "Document not found")
-                head_seq, stored_original, head_revision = head
-                if base != head_revision:
-                    raise LibraryError(409, "Stale base revision")
+                head_seq, stored_original = self._check_head(db, document, base)
                 if original_digest is not None and original_digest != stored_original:
                     raise LibraryError(409, "Original data cannot be changed")
 
             self._store_blob(db, digest, data)
-            revision = uuid4().hex
-            (seq,) = db.execute(
-                """
-                INSERT INTO revisions(id, document, name, sha256, request_id, fingerprint)
-                VALUES (%s, %s, %s, %s, %s, %s)
-                RETURNING seq
-                """,
-                (revision, document, name, digest, request_id, fingerprint),
-            ).fetchone()
+            seq, saved = self._append(db, document, name, digest, request_id, fingerprint)
             if creating:
                 db.execute(
                     "INSERT INTO documents(id, original, head) VALUES (%s, %s, %s)",
                     (document, original_digest, seq),
                 )
             else:
-                updated = db.execute(
-                    "UPDATE documents SET head = %s WHERE id = %s AND head = %s",
-                    (seq, document, head_seq),
-                )
-                if updated.rowcount != 1:
-                    raise LibraryError(409, "Stale base revision")
-            return _meta(document, revision, name, digest)
+                self._advance(db, document, head_seq, seq)
+            return saved
+
+    @staticmethod
+    def _receipt(db, request_id, fingerprint):
+        row = db.execute(
+            f"SELECT {_META}, r.fingerprint FROM revisions AS r WHERE r.request_id = %s",
+            (request_id,),
+        ).fetchone()
+        if row is not None:
+            if fingerprint != row[-1]:
+                raise LibraryError(409, "requestId already used for a different write")
+            return _meta(*row[:-1])
+        return None
+
+    @staticmethod
+    def _check_head(db, document, base):
+        head = db.execute(
+            """
+            SELECT d.head, d.original, r.id
+            FROM documents AS d JOIN revisions AS r ON r.seq = d.head
+            WHERE d.id = %s
+            """,
+            (document,),
+        ).fetchone()
+        if head is None:
+            raise LibraryError(404, "Document not found")
+        seq, original, revision = head
+        if base != revision:
+            raise LibraryError(409, "Stale base revision")
+        return seq, original
+
+    @staticmethod
+    def _append(db, document, name, digest, request_id, fingerprint):
+        revision = uuid4().hex
+        (seq,) = db.execute(
+            """
+            INSERT INTO revisions(id, document, name, sha256, request_id, fingerprint)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING seq
+            """,
+            (revision, document, name, digest, request_id, fingerprint),
+        ).fetchone()
+        return seq, _meta(document, revision, name, digest)
+
+    @staticmethod
+    def _advance(db, document, previous, seq):
+        updated = db.execute(
+            "UPDATE documents SET head = %s WHERE id = %s AND head = %s",
+            (seq, document, previous),
+        )
+        if updated.rowcount != 1:
+            raise LibraryError(409, "Stale base revision")
 
     @staticmethod
     def _store_blob(db, digest, data):
@@ -223,6 +245,44 @@ class Library:
                 """
             )
             return {"documents": [_meta(*row) for row in rows]}
+
+    def history(self, document):
+        """List durable revisions newest-first; the first entry is the head."""
+        _validate_id(document, "document")
+        with self._transaction() as db:
+            rows = db.execute(
+                f"SELECT {_META} FROM revisions AS r WHERE r.document = %s ORDER BY r.seq DESC",
+                (document,),
+            )
+            revisions = [_meta(*row) for row in rows]
+            if not revisions:
+                raise LibraryError(404, "Document not found")
+            return {"revisions": revisions}
+
+    def restore(self, *, document, base, revision, request_id):
+        """Append a receipt pointing at a saved blob; exact retries replay it."""
+        _validate_id(document, "document")
+        _validate_id(base, "base revision")
+        _validate_id(revision, "revision")
+        _validate_id(request_id, "requestId")
+        payload = json.dumps(["restore", document, base, revision], separators=(",", ":"))
+        fingerprint = sha256(payload.encode("ascii")).hexdigest()
+
+        with self._transaction(write=True) as db:
+            receipt = self._receipt(db, request_id, fingerprint)
+            if receipt is not None:
+                return receipt
+            head_seq, _ = self._check_head(db, document, base)
+            source = db.execute(
+                "SELECT name, sha256 FROM revisions WHERE document = %s AND id = %s",
+                (document, revision),
+            ).fetchone()
+            if source is None:
+                raise LibraryError(404, "Saved revision not found")
+            name, digest = source
+            seq, saved = self._append(db, document, name, digest, request_id, fingerprint)
+            self._advance(db, document, head_seq, seq)
+            return saved
 
     def load(self, document):
         _validate_id(document, "document")

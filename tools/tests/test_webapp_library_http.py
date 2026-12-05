@@ -157,6 +157,29 @@ class LibraryHTTPTests(unittest.TestCase):
             self.assertEqual("🌱 new", doc.paragraphs[0].text)
             self.assertEqual("Keep header.", doc.sections[0].header.paragraphs[0].text)
 
+            document = {"document": head["document"]}
+            self.assertEqual({"revisions": [head, metadata]}, self.post(port, "library/history", document))
+            restore = document | {"base": head["revision"], "revision": metadata["revision"], "requestId": "restore"}
+            self.post(port, "library/restore", restore | {"base": metadata["revision"]}, 409)
+            self.post(port, "library/restore", restore | {"data": "unexpected bytes"}, 400)
+            restored = self.post(port, "library/restore", restore)
+            self.assertEqual(metadata | {"revision": restored["revision"]}, restored)
+            self.assertNotIn(restored["revision"], (metadata["revision"], head["revision"]))
+            self.post(port, "library/save", self.save_request(model, "stale-after-restore", head), 409)
+
+        with self.editor_process(self.dsn) as port:
+            self.assertEqual(restored, self.post(port, "library/restore", restore))
+            self.assertEqual({"revisions": [restored, head, metadata]}, self.post(port, "library/history", document))
+            self.assertEqual({"documents": [restored]}, self.post(port, "library/list", {}))
+            opened = self.post(port, "library/open", document)
+            self.assertEqual(restored, opened["saved"])
+            restored_bytes = self.download(port, opened["model"])
+            self.assertEqual(original, restored_bytes)
+            self.assertEqual(original, self.download(port, opened["model"], original=True))
+            doc = Document(BytesIO(restored_bytes))
+            self.assertEqual("🌱 old", doc.paragraphs[0].text)
+            self.assertEqual("Keep header.", doc.sections[0].header.paragraphs[0].text)
+
     def test_two_tabs_conflict_without_losing_local_edits_or_durable_original(self):
         with serving(demo.make_server(0, library_dsn=self.dsn)) as port:
             original, initial = self.native_open(port)
@@ -236,13 +259,24 @@ class LibraryHTTPTests(unittest.TestCase):
                 self.assertEqual({"documents": [saved]}, self.post(port, "library/list", {}))
                 self.assertEqual(original, self.download(port, accepted, original=True))
                 self.assertEqual(accepted["sourceSha256"], sha256(self.download(port, accepted)).hexdigest())
+                connection.execute("ALTER TABLE documents DISABLE TRIGGER fail_write")
+                head = self.post(port, "library/save", update)
+                self.assertEqual(accepted["sourceSha256"], head["sha256"])
+                connection.execute("ALTER TABLE documents ENABLE TRIGGER fail_write")
+                document = {"document": saved["document"]}
+                restore = document | {
+                    "base": head["revision"], "revision": saved["revision"], "requestId": "restore-after-error",
+                }
+                self.assertEqual({"error": demo.LIBRARY_UNAVAILABLE}, self.post(port, "library/restore", restore, 503))
+                self.assertEqual({"revisions": [head, saved]}, self.post(port, "library/history", document))
                 connection.execute("DROP TRIGGER fail_write ON documents")
-            self.assertEqual(accepted["sourceSha256"], self.post(port, "library/save", update)["sha256"])
+            restored = self.post(port, "library/restore", restore)
+            self.assertEqual({"revisions": [restored, head, saved]}, self.post(port, "library/history", document))
 
     def test_invalid_requests_and_origin_get_private_errors(self):
         with serving(demo.make_server(0, library_dsn=self.dsn)) as port:
             path = "/api/library/list"
-            for action in ("list", "save", "open"):
+            for action in ("list", "history", "save", "restore", "open"):
                 for headers in (
                     {"Origin": "https://not-local.invalid"},
                     {"Host": "not-local.invalid"},

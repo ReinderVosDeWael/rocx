@@ -122,6 +122,34 @@ class LibraryTests(unittest.TestCase):
             self.library.load(created["document"]), (head, first["original"], winner["data"])
         )
 
+    def test_restore_replays_receipt_and_preserves_history_original_and_identity(self):
+        first = self.first_payload()
+        created = self.library.save(**first)
+        head = self.library.save(**self.update_payload(created))
+        other = self.library.save(**self.first_payload(request_id="other"))
+        document = created["document"]
+        restore = dict(document=document, base=head["revision"], revision=created["revision"], request_id="restore")
+        self.assertEqual({"revisions": [head, created]}, self.library.history(document))
+        self.assertEqual({"revisions": [other]}, self.library.history(other["document"]))
+        self.assert_status(400, self.library.history, "../invalid")
+        self.assert_status(404, self.library.history, "unknown")
+        self.assert_status(404, self.library.restore, **(restore | {"revision": other["revision"]}))
+        self.assert_status(409, self.library.restore, **(restore | {"request_id": first["request_id"]}))
+        restored = self.library.restore(**restore)
+        self.assertNotIn(restored["revision"], (created["revision"], head["revision"]))
+        self.assertEqual(created | {"revision": restored["revision"]}, restored)
+        self.assertEqual((restored, first["original"], first["data"]), self.library.load(document))
+        reopened = self.new_store()
+        self.assert_status(409, reopened.restore, **(restore | {"request_id": "stale"}))
+        self.assert_status(409, reopened.restore, **(restore | {"revision": head["revision"]}))
+        self.assert_status(409, reopened.save, **self.update_payload(restored, request_id="restore"))
+        latest = reopened.restore(**(restore | {
+            "base": restored["revision"], "revision": head["revision"], "request_id": "stale",
+        }))
+        self.assertEqual(restored, reopened.restore(**restore))
+        self.assertEqual({"revisions": [latest, restored, head, created]}, reopened.history(document))
+        self.assertEqual({"documents": [latest, other]}, reopened.recent())
+
     def await_blocked_writers(self, lock, jobs, *, timeout=5):
         deadline = monotonic() + timeout
         while True:
@@ -140,7 +168,7 @@ class LibraryTests(unittest.TestCase):
             lock.execute("SELECT pg_stat_clear_snapshot()")
             sleep(0.01)
 
-    def concurrent_saves(self, first, second):
+    def concurrent_writes(self, first, second, *, second_action="save"):
         """Observe both independent PostgreSQL backends blocked before release."""
         import psycopg
 
@@ -152,20 +180,20 @@ class LibraryTests(unittest.TestCase):
         stores = (ObservedWriter(self.dsn), ObservedWriter(self.dsn))
         barrier = Barrier(2, timeout=5)
 
-        def writer(store, payload):
+        def writer(store, action, payload):
             barrier.wait()
             try:
-                return store.save(**payload), payload["data"]
+                return getattr(store, action)(**payload), payload.get("data")
             except self.storage.LibraryError as error:
                 return error.status, None
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             with psycopg.connect(self.dsn, autocommit=True) as lock:
                 lock.execute("BEGIN")
-                lock.execute("LOCK TABLE blobs IN ACCESS EXCLUSIVE MODE")
+                lock.execute("LOCK TABLE revisions IN ACCESS EXCLUSIVE MODE")
                 jobs = [
-                    pool.submit(writer, store, payload)
-                    for store, payload in zip(stores, (first, second), strict=True)
+                    pool.submit(writer, store, action, payload)
+                    for store, action, payload in zip(stores, ("save", second_action), (first, second), strict=True)
                 ]
                 try:
                     self.await_blocked_writers(lock, jobs)
@@ -204,7 +232,7 @@ class LibraryTests(unittest.TestCase):
     def test_two_simultaneous_writers_can_advance_the_same_parent_only_once(self):
         first = self.first_payload()
         created = self.library.save(**first)
-        results = self.concurrent_saves(
+        results = self.concurrent_writes(
             self.update_payload(created, request_id="writer-a", data=b"edit A"),
             self.update_payload(created, request_id="writer-b", data=b"edit B"),
         )
@@ -217,7 +245,7 @@ class LibraryTests(unittest.TestCase):
 
     def test_simultaneous_create_with_same_request_returns_one_durable_receipt(self):
         first = self.first_payload()
-        left, right = self.concurrent_saves(first, first)
+        left, right = self.concurrent_writes(first, first)
         self.assertEqual(left, right)
         created, data = left
         self.assertEqual(first["data"], data)
@@ -225,6 +253,21 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(reopened.save(**first), created)
         self.assertEqual(reopened.recent(), {"documents": [created]})
         self.assertEqual(reopened.load(created["document"]), (created, first["original"], first["data"]))
+
+    def test_simultaneous_save_and_restore_cannot_both_advance_the_head(self):
+        first = self.first_payload()
+        created = self.library.save(**first)
+        head = self.library.save(**self.update_payload(created))
+        document = created["document"]
+        save = self.update_payload(head, request_id="new-save", data=b"third edit")
+        results = self.concurrent_writes(save, {
+            "document": document, "base": head["revision"],
+            "revision": created["revision"], "request_id": "competing-restore",
+        }, second_action="restore")
+        self.assertIn((409, None), results)
+        (winner, data), = [result for result in results if isinstance(result[0], dict)]
+        self.assertEqual({"revisions": [winner, head, created]}, self.library.history(document))
+        self.assertEqual((winner, first["original"], data or first["data"]), self.library.load(document))
 
     def test_original_can_be_repeated_but_not_replaced(self):
         first = self.first_payload()

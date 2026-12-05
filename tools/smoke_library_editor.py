@@ -1,4 +1,4 @@
-"""Save a reviewed DOCX in Firefox, restart the server, and recover both files.
+"""List and restore saved DOCX versions in Firefox across server restarts.
 
 Requires ROCX_TEST_DATABASE_URL for an isolated PostgreSQL test library.
 Uses its own editor process; never writes to the developer's actual library.
@@ -46,6 +46,48 @@ def server(database_url, port=0):
             proc.wait(timeout=10)
 
 
+def library_status(browser):
+    return browser.evaluate("""
+        const status = document.querySelector("#library-status");
+        return status?.getClientRects().length ? status.innerText : "";
+    """)
+
+
+def save(browser):
+    wait_for_control(browser, "#library-save")
+    browser.click("#library-save")
+    wait_for(lambda: "Saved to the document library." in library_status(browser), "visible save confirmation")
+
+
+def show_saved_history(browser, document):
+    wait_for_control(browser, "#library-list")
+    browser.click("#library-list")
+    button = f'[data-library-history="{document}"]'
+    wait_for_control(browser, button)
+    browser.click(button)
+
+
+def listed_revisions(browser):
+    return browser.evaluate("""
+        return [...document.querySelectorAll("#library-history [data-library-revision]")]
+            .filter(item => item.getClientRects().length)
+            .map(item => item.dataset.libraryRevision);
+    """)
+
+
+def restore_version(browser, revision, *, accept=True):
+    button = f'[data-library-restore="{revision}"]'
+    wait_for_control(browser, button)
+    browser.click(button)
+    assert "as a new saved version" in browser.command("/alert/text")
+    browser.command("/alert/accept" if accept else "/alert/dismiss", "POST", {})
+
+
+def wait_for_library_message(browser, text):
+    wait_for(lambda: text in browser.evaluate('return document.querySelector("#library-recent [role=status]").innerText'),
+             text)
+
+
 def smoke(driver):
     with (
         temporary_library() as database_url,
@@ -69,16 +111,37 @@ def smoke(driver):
                 accepted = file.read_bytes()
                 digest = sha256(accepted).hexdigest()
                 file.unlink()
-                wait_for_control(browser, "#library-save")
-                browser.click("#library-save")
-                entries = wait_for(lambda: request_json(base + "/api/library/list", "POST", {})["documents"],
-                                   "server has committed saved document")
-                assert len(entries) == 1 and entries[0]["sha256"] == digest
-                doc_id = entries[0]["document"]
+                save(browser)
+                first, = request_json(base + "/api/library/list", "POST", {})["documents"]
+                assert first["sha256"] == digest
+                doc_id = first["document"]
+                later = review_and_download(browser, downloads, UPDATED, "new", "later")
+                later_digest = sha256(later.read_bytes()).hexdigest()
+                later.unlink()
+                save(browser)
+                head, = request_json(base + "/api/library/list", "POST", {})["documents"]
+                assert head["revision"] != first["revision"] and head["sha256"] == later_digest
             with server(database_url, port) as (base, _):
                 browser.command("/url", "POST", {"url": base})
-                wait_for_control(browser, "#library-list")
-                browser.click("#library-list")
+                show_saved_history(browser, doc_id)
+                previous = [head["revision"], first["revision"]]
+                wait_for(lambda: listed_revisions(browser) == previous, "durable versions newest-first after restart")
+                assert "Version 2" in browser.evaluate('return document.querySelector("#library-history li").innerText')
+                assert browser.evaluate("""
+                    return document.querySelector("#library-history li strong").innerText;
+                """) == "Current saved version"
+                restore_version(browser, first["revision"], accept=False)
+                assert request_json(base + "/api/library/list", "POST", {})["documents"] == [head]
+                restore_version(browser, first["revision"])
+                wait_for_library_message(browser, "Version 1 restored as a new saved version.")
+                restored, = request_json(base + "/api/library/list", "POST", {})["documents"]
+                assert restored["revision"] not in previous and restored["sha256"] == digest
+                assert listed_revisions(browser) == [restored["revision"], *previous]
+            with server(database_url, port) as (base, _):
+                browser.command("/url", "POST", {"url": base})
+                show_saved_history(browser, doc_id)
+                wait_for(lambda: listed_revisions(browser) == [restored["revision"], *previous],
+                         "restored head and both prior versions after restart")
                 button = f'[data-library-document="{doc_id}"]'
                 wait_for_control(browser, button)
                 browser.click(button)
@@ -93,7 +156,7 @@ def smoke(driver):
                 browser.click("#download-original")
                 original = wait_for(lambda: downloaded_docx(downloads), "recovered original")
                 assert original.read_bytes() == source.read_bytes()
-            print("PASS: saved DOCX and original recovered byte-for-byte after editor process restart")
+            print("PASS: Firefox listed durable versions, restored a fresh head, and recovered it and the original byte-for-byte after restart")
         finally:
             browser.command("", "DELETE")
 

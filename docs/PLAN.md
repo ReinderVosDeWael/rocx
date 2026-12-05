@@ -2,6 +2,19 @@
 
 ## Webapp first, backed by rocx-core
 
+**Product milestone: saved version history and restore.** The Recent saved
+documents panel lists durable PostgreSQL revisions newest first, with the
+current saved version marked. Restoring an older version appends a new head
+using the selected revision's exact DOCX bytes and saved name; the original,
+document identity and earlier receipts stay unchanged. Save and restore both
+compare the expected head before advancing it, and an exact restore retry
+replays the receipt without appending again. Restoring does not change an
+open editor: reopen separately to use the new head.
+
+The single-user web library is independent of the expiring edit session.
+PostgreSQL replaces the earlier local-file backend; only the separate offline
+importer reads old SQLite libraries.
+
 Use PostgreSQL 19 in Compose and hosted verification. Qualify the official
 image's major-version-specific data directory under `/var/lib/postgresql`,
 new installations, and a logical upgrade from a 16 database without
@@ -11,13 +24,6 @@ in `/tmp/opencode/rocx-direct-paragraph-writing`; qualify typing, cancel,
 apply, stale-base rejection, undo, and downloaded DOCX readback before
 landing it. Retire the worktree after integration and verification.
 
-**Next product milestone: save and reopen a native DOCX revision.** Keep the
-single-user web library in PostgreSQL, independent of the expiring edit
-session. Replace the earlier local-file backend rather than maintaining a
-second runtime store. Use a real PostgreSQL instance for concurrency and
-browser restart qualification. A separate offline importer is the only
-component that should read old SQLite libraries. Resume work on version
-history after the PostgreSQL storage contract is qualified.
 
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the
@@ -30,9 +36,6 @@ dedicated database, and both Firefox restart and conflicting-save journeys.
 The [16.15 → 19.0 upgrade replay](POSTGRES19-QUALIFICATION.md) retained
 documents and save receipts; the next save remained readable after recreating
 the 19.0 container with its volume.
-The earlier version-history draft in `/tmp/opencode/rocx-saved-version-history`
-is retained for its UI work; port its storage operations to PostgreSQL before
-integration, then remove the worktree after verification.
 Store the uploaded original and exact accepted DOCX, not reconstructed
 text. Save explicitly; never imply an unstaged edit or preview was saved.
 Reject a competing tab's stale head, and make an identical save retry
@@ -45,11 +48,15 @@ Keep saved revisions separate from transient undo history: accepting a
 proposal or toggling bold changes the working revision; only an acknowledged
 library save promises recovery after restart.
 
-Local qualification passed: Firefox saved a reviewed edit, restarted the
-editor process, and recovered both the edited DOCX and its original
-byte-for-byte. A separate two-tab test verified that the losing save reports
-a conflict, leaves the winning revision intact, and still lets the user
-download their local changes. Run `just check-editor` for both journeys.
+Version-history qualification: Firefox listed two saves after an editor
+restart, restored the older one, then reopened and independently read back
+the exact edited DOCX and its unchanged original after another restart.
+The two-tab witness rejected a stale restore and preserved the losing tab's
+downloadable local edit. HTTP tests verified receipt replay after restart;
+independent PostgreSQL connections verified that simultaneous save and
+restore against the same head cannot both succeed. Run `just check-editor`
+for the browser journeys. Transient undo and accepted-but-unsaved edits do
+not appear in the durable history.
 
 The first product is the webapp; `crates/rocx-core` is the programmatic
 document-editing product. Prioritize core and renderer slices by the user
