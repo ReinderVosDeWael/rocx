@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: 45
     env:
       ROCX_SCHEMA_DIR: ${{ github.workspace }}/.validation-schemas
-      ROCX_INSTALL_BROWSER: "1"
+      RUN_LAYOUT_FIREFOX: ${{ (needs.impact.outputs.layout_wasm != 'false' && (github.event_name != 'pull_request' || needs.impact.outputs.layout_ui != 'false')) && 'yes' || 'no' }}
     steps:
       - uses: https://github.com/actions/checkout@v4
         with:
@@ -68,17 +68,21 @@ jobs:
       - uses: https://github.com/actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - run: bash tools/ci/install_uv.sh
+      - if: needs.impact.outputs.packed_js != 'false' || env.RUN_LAYOUT_FIREFOX != 'no'
+        run: bash tools/ci/install_uv.sh
       - if: needs.impact.outputs.packed_js != 'false'
         run: uv sync --locked --group test
-      - if: needs.impact.outputs.packed_js == 'false'
+      - if: needs.impact.outputs.packed_js == 'false' && env.RUN_LAYOUT_FIREFOX != 'no'
         run: uv sync --locked --no-install-project --group test
       - if: needs.impact.outputs.packed_js != 'false'
         run: uv run --no-sync python javascript/tests/test_packed_scratch.py
       - if: needs.impact.outputs.packed_js != 'false'
         run: uv run --no-sync python tools/validate_ooxml.py --download-schemas
+      - if: needs.impact.outputs.packed_js != 'false'
+        run: uv run --no-sync python -B -m unittest discover -s tools/tests -p test_catalog_validation.py
       - run: bash tools/ci/install_wasm_bindgen.sh
-      - name: Compare experimental layout Wasm against native geometry
+      - id: layout
+        name: Compare experimental layout Wasm against native geometry
         if: needs.impact.outputs.layout_wasm != 'false'
         run: |
           set -eu
@@ -90,43 +94,82 @@ jobs:
           cargo clippy --locked --manifest-path "$manifest" --target wasm32-unknown-unknown --target-dir target -- -D warnings
           cargo build --locked --release --manifest-path "$manifest" --target wasm32-unknown-unknown --target-dir target
           wasm-bindgen --target web --out-dir "$scratch/pkg" --out-name rocx target/wasm32-unknown-unknown/release/rocx_js_experimental_layout.wasm
+          if [ "$RUN_LAYOUT_FIREFOX" = yes ]; then
+            (cd "$scratch/pkg" && sha256sum rocx.js rocx_bg.wasm) > "$scratch/SHA256SUMS"
+          fi
           echo '{"type":"module"}' > "$scratch/package.json"
           cargo run --locked --quiet --manifest-path "$manifest" --target-dir target --example fixture -- "$font" > "$scratch/fixture.json"
           node javascript/experimental-layout/test.mjs "$scratch/pkg/rocx.js" "$font" "$scratch/fixture.json"
           renderer=$(python3 -B tools/ci/renderer_member.py)
           echo "Renderer workspace package: $renderer"
           if [ "$renderer" = present ]; then
+            # Build the native oracle once; each page still gets a fresh process.
+            paint_page=$(python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          result = subprocess.run(
+              ["cargo", "build", "--locked", "--quiet", "-p", "rocx-render",
+               "--target-dir", "target", "--example", "paint_page", "--message-format=json"],
+              stdout=subprocess.PIPE, text=True,
+          )
+          manifest = str(Path("crates/rocx-render/Cargo.toml").resolve())
+          executables = []
+          for line in result.stdout.splitlines():
+              message = json.loads(line)
+              if message["reason"] == "compiler-message":
+                  sys.stderr.write(message["message"].get("rendered") or "")
+              if (
+                  message["reason"] == "compiler-artifact"
+                  and message["manifest_path"] == manifest
+                  and message["target"]["name"] == "paint_page"
+                  and message["target"]["kind"] == ["example"]
+                  and message.get("executable")
+              ):
+                  executables.append(Path(message["executable"]))
+          result.check_returncode()
+          if len(executables) != 1:
+              raise SystemExit(f"Expected one rocx-render paint_page executable, got {len(executables)}")
+          executable = executables[0]
+          if not executable.is_absolute() or not executable.is_file() or not os.access(executable, os.X_OK):
+              raise SystemExit(f"Invalid paint_page executable: {executable}")
+          print(executable)
+          PY
+            )
             scenes=crates/rocx-layout/tests/fixtures
-            cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-font-sizes.docx" 0 > "$scratch/page.svg"
+            "$paint_page" "$font" "$scenes/physical-font-sizes.docx" 0 > "$scratch/page.svg"
             for page in 0 1; do
-              cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-next-page-sections.docx" "$page" > "$scratch/section-$page.svg"
-              cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-renderer-mixed-sections.docx" "$page" > "$scratch/mixed-section-$page.svg"
+              "$paint_page" "$font" "$scenes/physical-next-page-sections.docx" "$page" > "$scratch/section-$page.svg"
+              "$paint_page" "$font" "$scenes/physical-renderer-mixed-sections.docx" "$page" > "$scratch/mixed-section-$page.svg"
             done
-            cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-direct-run-colors.docx" 0 > "$scratch/colors.svg"
-            cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-direct-underlines.docx" 0 > "$scratch/underlines.svg"
+            "$paint_page" "$font" "$scenes/physical-direct-run-colors.docx" 0 > "$scratch/colors.svg"
+            "$paint_page" "$font" "$scenes/physical-direct-underlines.docx" 0 > "$scratch/underlines.svg"
             for page in 0 5; do
-              cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-page-borders.docx" "$page" > "$scratch/borders-$page.svg"
+              "$paint_page" "$font" "$scenes/physical-page-borders.docx" "$page" > "$scratch/borders-$page.svg"
             done
             for format in png jpeg; do
-              cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-inline-$format.docx" 1 > "$scratch/$format.svg"
+              "$paint_page" "$font" "$scenes/physical-inline-$format.docx" 1 > "$scratch/$format.svg"
             done
             for page in 0 1 2; do
-              cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-variant-page-stories.docx" "$page" > "$scratch/story-$page.svg"
+              "$paint_page" "$font" "$scenes/physical-variant-page-stories.docx" "$page" > "$scratch/story-$page.svg"
             done
-            cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-odd-page-section.docx" 3 > "$scratch/parity-blank.svg"
+            "$paint_page" "$font" "$scenes/physical-odd-page-section.docx" 3 > "$scratch/parity-blank.svg"
             for page in 0 1; do
-              cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-equal-columns-separator.docx" "$page" > "$scratch/column-rule-$page.svg"
+              "$paint_page" "$font" "$scenes/physical-equal-columns-separator.docx" "$page" > "$scratch/column-rule-$page.svg"
             done
-            cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-decimal-lists.docx" 0 > "$scratch/list-labels.svg"
-            cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-multiple-footnotes.docx" 0 > "$scratch/stacked-notes.svg"
+            "$paint_page" "$font" "$scenes/physical-decimal-lists.docx" 0 > "$scratch/list-labels.svg"
+            "$paint_page" "$font" "$scenes/physical-multiple-footnotes.docx" 0 > "$scratch/stacked-notes.svg"
             for page in 0 1; do
-              cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-multiple-footnotes-spill.docx" "$page" > "$scratch/spilled-notes-$page.svg"
+              "$paint_page" "$font" "$scenes/physical-multiple-footnotes-spill.docx" "$page" > "$scratch/spilled-notes-$page.svg"
             done
             for spec in fixed-grid-table:3 horizontal-table-span:2 vertical-table-merge:3 repeated-table-headers:4 table-row-fragments:2 renderer-table-layers:1; do
               scene=${spec%:*}
               page=0
               while [ "$page" -lt "${spec#*:}" ]; do
-                cargo run --locked --quiet -p rocx-render --example paint_page -- "$font" "$scenes/physical-$scene.docx" "$page" > "$scratch/$scene-$page.svg"
+                "$paint_page" "$font" "$scenes/physical-$scene.docx" "$page" > "$scratch/$scene-$page.svg"
                 page=$((page + 1))
               done
             done
@@ -139,28 +182,53 @@ jobs:
               "$scratch/stacked-notes.svg" "$scratch/spilled-notes-0.svg" "$scratch/spilled-notes-1.svg"
           fi
           node --test javascript/experimental-layout/demo/*.test.mjs
+          python3 -B -m unittest discover -s tools/tests -p test_serve_layout_demo.py
           cp javascript/experimental-layout/types.mts "$scratch/"
           npm --prefix "$scratch" exec --yes --package typescript@5.9.3 -- tsc --noEmit --strict --module nodenext --lib esnext,dom "$scratch/types.mts"
+          if [ "$RUN_LAYOUT_FIREFOX" = yes ]; then
+            verified=$(mktemp -d "$RUNNER_TEMP/layout-verified.XXXXXXXX")
+            mv "$scratch/pkg" "$scratch/SHA256SUMS" "$verified/"
+            printf 'verified_package=%s\n' "$verified" >> "$GITHUB_OUTPUT"
+          fi
       - name: Exercise the layout worker, page clicks and DOCX downloads in Firefox
-        if: needs.impact.outputs.layout_wasm != 'false' && (github.event_name != 'pull_request' || needs.impact.outputs.layout_ui != 'false')
+        if: env.RUN_LAYOUT_FIREFOX != 'no'
+        env:
+          VERIFIED_PACKAGE: ${{ steps.layout.outputs.verified_package }}
         run: |
+          set -euo pipefail
+          test -d "$VERIFIED_PACKAGE"
+          trap 'rm -r -- "$VERIFIED_PACKAGE"' EXIT
           apt-get update -q
           apt-get install -y --no-install-recommends firefox-esr
           curl --fail --silent --show-error --location --retry 3 \
             https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-linux64.tar.gz \
             | tar -xz -C "$RUNNER_TEMP" geckodriver
           PATH="$RUNNER_TEMP:$PATH" FIREFOX_BIN=/usr/bin/firefox-esr \
-            .venv/bin/python tools/serve_layout_demo.py --smoke
+            .venv/bin/python tools/serve_layout_demo.py --smoke --verified-package "$VERIFIED_PACKAGE"
       - if: needs.impact.outputs.packed_js != 'false'
         run: cargo fmt --manifest-path javascript/Cargo.toml --check
       - if: needs.impact.outputs.packed_js != 'false'
-        run: cargo clippy --manifest-path javascript/Cargo.toml --locked --target wasm32-unknown-unknown -- -D warnings
+        run: cargo clippy --locked --manifest-path javascript/Cargo.toml --target wasm32-unknown-unknown --target-dir target -- -D warnings
+      - name: Install only the locked Playwright Chromium headless shell on PRs
+        if: needs.impact.outputs.packed_js != 'false' && github.event_name == 'pull_request'
+        run: |
+          set -eu
+          scratch=$(mktemp -d "$RUNNER_TEMP/playwright.XXXXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          cp javascript/tests/package{,-lock}.json "$scratch/"
+          npm --prefix "$scratch" ci --ignore-scripts --prefer-offline --no-audit --no-fund
+          "$scratch/node_modules/.bin/playwright" install --with-deps --only-shell chromium
       - id: packed
         if: needs.impact.outputs.packed_js != 'false'
         # The toolchain action sets CARGO_INCREMENTAL; verify the shipped source
         # with Cargo's unmodified release defaults, as local consumers do.
         run: env -u CARGO_INCREMENTAL bash javascript/tests/check-packed.sh --keep-output
         env:
+          # Only native oracles reuse the layout target. The pack/replay Wasm
+          # builds still run in clean, independent source trees.
+          ROCX_NATIVE_TARGET_DIR: ${{ github.workspace }}/target
+          # Packed PR consumers all use chromium.launch() with the default shell.
+          ROCX_INSTALL_BROWSER: ${{ github.event_name == 'pull_request' && '0' || '1' }}
           TMPDIR: ${{ runner.temp }}
       - if: needs.impact.outputs.packed_js != 'false'
         uses: https://data.forgejo.org/forgejo/upload-artifact@v4

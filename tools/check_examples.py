@@ -932,19 +932,16 @@ def verify_run_text(original: bytes, replaced: bytes) -> None:
         assert numbered._p.xpath("w:pPr/w:numPr/w:numId/@w:val") == ["9049"]
 
 
-def verify_javascript_catalog(rust: pathlib.Path, directory: pathlib.Path) -> None:
-    """Require every file and check content and untouched payloads separately."""
-    artifacts = {}
+def verify_javascript_catalog(native: dict[str, bytes], directory: pathlib.Path) -> None:
+    """Require every JavaScript file to match the corresponding Rust snapshot."""
     for suffix in CATALOG_SUFFIXES:
         path = directory / f"all_features-javascript{suffix}"
         data = path.read_bytes()
         try:
-            digest = exact_bytes(rust.with_suffix(suffix).read_bytes(), data, language="JavaScript")
+            digest = exact_bytes(native[suffix], data, language="JavaScript")
         except AssertionError as error:
             raise AssertionError(f"{path}: {error}") from error
-        artifacts[suffix] = data
         print(f"Byte-identical {path}: {len(data)} bytes; SHA-256 {digest}")
-    verify_catalog_readback(artifacts)
 
 
 def verify_catalog_readback(files: dict[str, bytes]) -> None:
@@ -1049,10 +1046,10 @@ def main() -> None:
         digest = exact_bytes(data, python.with_suffix(suffix).read_bytes())
         print(f"Byte-identical {suffix}: {len(data)} bytes; SHA-256 {digest}")
         native[suffix] = data
+    for directory in args.javascript_dir:
+        verify_javascript_catalog(native, directory)
     verify_catalog_readback(native)
     print(f"Rust:   {rust}\nPython: {python}")
-    for directory in args.javascript_dir:
-        verify_javascript_catalog(rust, directory)
 
 
 if __name__ == "__main__":
