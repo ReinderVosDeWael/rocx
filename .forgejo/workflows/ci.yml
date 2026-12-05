@@ -57,6 +57,8 @@ jobs:
     if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false' || needs.impact.outputs.renderer_rust != 'false'
     runs-on: docker
     env:
+      # Keep debug assertions and overflow checks, but skip emitting debug symbols.
+      CARGO_PROFILE_DEV_DEBUG: "0"
       PYO3_PYTHON: ${{ github.workspace }}/.venv/bin/python
       CORE_RUST: ${{ needs.impact.outputs.core_rust }}
       LAYOUT_RUST: ${{ needs.impact.outputs.layout_rust }}
@@ -70,8 +72,12 @@ jobs:
           components: rustfmt, clippy
       - if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false'
         run: bash tools/ci/install_uv.sh
-      - if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false'
+      # Only core's all-feature tests read back DOCX with Python packages.
+      - if: needs.impact.outputs.core_rust != 'false'
         run: uv sync --locked --no-install-project --group test
+      - if: needs.impact.outputs.core_rust == 'false' && needs.impact.outputs.layout_rust != 'false'
+        name: Provision CPython for layout binding lint
+        run: uv venv --python "$(cat .python-version)"
       - if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false'
         run: bash tools/ci/configure_libpython.sh
       - run: cargo fmt --all --check
@@ -108,6 +114,8 @@ jobs:
     needs: impact
     if: needs.impact.outputs.core_rust != 'false' || needs.impact.outputs.layout_rust != 'false' || needs.impact.outputs.renderer_rust != 'false' || needs.impact.outputs.mcp != 'false'
     runs-on: docker
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: https://github.com/actions/checkout@v4
         with:
@@ -154,6 +162,9 @@ jobs:
     if: needs.impact.outputs.core_python != 'false' || needs.impact.outputs.layout_python != 'false'
     runs-on: docker
     env:
+      # Skip debug symbols for native pytest helpers and examples together so
+      # Cargo still reuses artifacts. The release wheel profile is unchanged.
+      CARGO_PROFILE_DEV_DEBUG: "0"
       ROCX_SCHEMA_DIR: ${{ github.workspace }}/.validation-schemas
       ROCX_REQUIRE_SCHEMAS: "1"
     steps:

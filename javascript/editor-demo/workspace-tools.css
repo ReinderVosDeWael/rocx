@@ -1,0 +1,102 @@
+#workspace-tools {
+  padding: .55rem max(1rem, calc((100% - 90rem) / 2));
+  border-bottom: 1px solid var(--rule);
+  background: #fff;
+  font-size: .85rem;
+}
+
+/* Keep both bars in flow so neither can cover the editor or its controls. */
+#workspace-tools ~ .status-bar { position: static; }
+
+.workspace-tool-controls,
+#workspace-tools .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+}
+
+.workspace-tool-controls { column-gap: 1.25rem; }
+#workspace-tools .actions { flex: 0 1 auto; min-width: 0; }
+#workspace-tools button { flex: none; }
+#workspace-tools button[aria-pressed="true"] { border-color: var(--accent); background: #edf0fc; }
+#workspace-find {
+  width: min(11rem, 55vw);
+  min-height: 2.5rem;
+  border: 1px solid var(--rule);
+  padding-inline: .5rem;
+  border-radius: .45rem;
+}
+#workspace-find-status, .workspace-zoom { color: var(--muted); font-variant-numeric: tabular-nums; }
+.workspace-outline { margin-top: .45rem; }
+.workspace-outline summary { width: fit-content; cursor: pointer; }
+.workspace-outline nav { max-height: 25vh; overflow: auto; }
+.workspace-outline ol { padding: 0; margin: .3rem 0 0; list-style: none; }
+.workspace-outline li { padding-inline-start: calc(var(--heading-level) * .7rem); }
+.workspace-outline button {
+  max-width: 100%;
+  text-align: start;
+  color: var(--accent);
+  background: #fff;
+  border: none;
+  padding: .3rem;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.workspace.workspace-fit-width { width: calc(100% - 2rem); }
+.workspace .sheet, .workspace #core-rows { zoom: var(--workspace-view-zoom, 1); }
+::highlight(workspace-find) { background-color: #ffef9b; color: #222; }
+::highlight(workspace-current) { background-color: #e98326; color: #191919; }
+.workspace-view-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+}
+.workspace-view-overlay span { position: absolute; color: #40518c; line-height: 1; }
+.workspace-match-box { outline: 2px solid #ad4600; background: #ffe47555; }
+
+@media print {
+  :root, body { background: #fff; color: #000; }
+  #app { display: block; min-height: 0; }
+  #app > :not(.workspace, :has(.workspace)),
+  .workspace[hidden], #app > [hidden],
+  .workspace:has(#page) > :not(.sheet),
+  .core-review > :not(:has(#core-rows)),
+  .core-review section:has(#core-rows) > :not(#core-rows),
+  #core-rows .core-row-label {
+    display: none !important;
+  }
+  .workspace, .workspace.workspace-fit-width {
+    width: auto;
+    margin: 0;
+    padding: 0;
+  }
+  .workspace .sheet, .core-review section:has(#core-rows), #core-rows, #core-rows .core-row {
+    zoom: 1;
+    background: none;
+    box-shadow: none;
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .workspace:has(#page) .sheet h1, .workspace #page {
+    padding: 0;
+    min-height: 0;
+    color: #000;
+    outline: none;
+  }
+  .workspace:has(#page) .sheet h1, #core-rows :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+    margin-block-end: .5em;
+  }
+  #core-rows [data-core-row] { color: #000; margin-block-end: .45em; outline: none; }
+  ::highlight(workspace-find), ::highlight(workspace-current), ::selection {
+    background: transparent;
+    color: inherit;
+  }
+}

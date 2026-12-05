@@ -11,8 +11,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; }
 #app { min-height: 100vh; display: flex; flex-direction: column; }
-button, input { font: inherit; }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button, input, select, textarea { font: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 ::selection { background: #d7ddff; color: #182044; }
 
 .app-bar { background: #fff; border-bottom: 1px solid var(--rule); }
@@ -119,6 +119,90 @@ h1 { margin: 0; font-size: clamp(1.55rem, 3.6vw, 2.15rem); line-height: 1.12; le
   font-weight: 650;
 }
 .mode span { width: .39rem; height: .39rem; border-radius: 50%; background: #5867c7; }
+.rewrite-panel {
+  border: 1px solid var(--rule);
+  border-radius: .55rem;
+  background: #fff;
+  padding: 1rem;
+}
+.rewrite-panel h2 { margin: 0; font-size: 1.15rem; }
+.rewrite-panel p { margin: .5rem 0; color: var(--muted); font-size: .875rem; }
+.rewrite-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .75rem;
+  margin-block: .75rem;
+}
+.rewrite-comparison > div {
+  padding: .75rem;
+  border: 1px solid var(--rule);
+  border-radius: .35rem;
+  background: #f7f8fc;
+}
+.rewrite-comparison dt, .rewrite-panel label { font-size: .875rem; font-weight: 700; }
+.rewrite-comparison dd { margin: .25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rewrite-panel textarea {
+  display: block;
+  width: 100%;
+  margin-block: .35rem .75rem;
+  padding: .5rem;
+  border: 1px solid var(--muted);
+  border-radius: .35rem;
+  resize: vertical;
+}
+.rewrite-panel .actions { flex-wrap: wrap; }
+.rewrite-panel button[aria-disabled="true"] { opacity: .55; cursor: default; }
+.rewrite-status { margin: .6rem 0; color: var(--muted); font-size: .875rem; }
+.rewrite-status:empty { margin: 0; }
+.core-review > p { color: var(--muted); }
+.core-review .rewrite-panel + .rewrite-panel { margin-top: .85rem; }
+.core-review form, .core-review .rewrite-panel > .actions:last-child { margin-top: .85rem; }
+.core-format { align-items: center; margin-block: .75rem; }
+.core-format button[aria-pressed="true"]:not(:disabled),
+.core-format button[aria-pressed="mixed"]:not(:disabled) {
+  background: #edf0fc;
+  border-color: var(--accent);
+}
+.core-format button[aria-pressed="mixed"] { border-style: dashed; }
+.core-style { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.core-style select {
+  min-height: 2.5rem;
+  padding: .35rem;
+  border: 1px solid var(--rule);
+  border-radius: .55rem;
+  color: inherit;
+  background: #fff;
+}
+.core-style select:disabled { opacity: .55; }
+#core-rows { border-block-start: 1px solid var(--rule); margin-block: .75rem; }
+.core-row { border-block-end: 1px solid var(--rule); padding: .6rem 0; }
+.core-row-active { background: #f7f8fc; }
+.core-row-label { color: var(--muted); font-weight: 650; font-size: .75rem; }
+.rewrite-panel [data-core-row] {
+  margin: var(--core-before, .15rem) 0 var(--core-after, 0);
+  color: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: var(--core-line, 1.5);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rewrite-panel [data-core-row]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rewrite-panel h1[data-core-row] { font-size: 1.7rem; }
+.rewrite-panel h2[data-core-row] { font-size: 1.4rem; }
+.rewrite-panel h3[data-core-row] { font-size: 1.15rem; }
+.core-tracking { margin-block: .75rem; }
+.core-tracking input[type="checkbox"] { margin: 0 .25rem 0 0; }
+.core-tracking input[type="text"] {
+  display: block;
+  width: min(100%, 22rem);
+  margin-top: .25rem;
+  padding: .4rem;
+  border: 1px solid var(--muted);
+  border-radius: .35rem;
+}
+.core-review .core-digest { overflow-wrap: anywhere; }
 .sheet {
   border: 1px solid var(--rule);
   border-radius: .4rem;
@@ -161,7 +245,7 @@ h1 { margin: 0; font-size: clamp(1.55rem, 3.6vw, 2.15rem); line-height: 1.12; le
 
 @media (max-width: 44rem) {
   .app-bar-inner { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .7rem 1rem; }
-  .actions { grid-column: 1 / -1; }
+  .actions { grid-column: 1 / -1; flex-wrap: wrap; }
   .actions button { flex: 1; }
 }
 

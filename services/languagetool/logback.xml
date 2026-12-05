@@ -1,0 +1,4 @@
+<!-- Upstream exceptions can contain submitted text. Do not log them. -->
+<configuration>
+    <root level="OFF"/>
+</configuration>
