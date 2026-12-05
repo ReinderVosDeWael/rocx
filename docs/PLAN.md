@@ -1,5 +1,12 @@
 # Active plan — editing existing DOCX files
 
+## Browser writing demo (#173)
+
+`just demo` starts the Svelte 5 editor with a directly editable proposal and
+plain DOCX import/export through python-docx. Firefox verified native typing,
+undo/redo, paragraph insertion and the downloaded document's text. The Wasm
+renderer fixture viewer remains available with `just layout-demo`.
+
 ## Forgejo layout merge queue
 
 **Closed:** [#51](http://forgejo.home/reinder/rocx/issues/51#issuecomment-1431).

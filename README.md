@@ -11,13 +11,17 @@ API: [Rust](https://reindervosdewael.github.io/rocx/api/rust/rocx/) ·
 [Python](https://reindervosdewael.github.io/rocx/api/python/) ·
 [JavaScript](https://reindervosdewael.github.io/rocx/javascript/) (Node/browser tarball, not on npm).
 
-## Try the experimental renderer
+## Try the document editor
 
 Run `just demo` from the checkout and open **http://127.0.0.1:8000/**.
-Choose **Open or reset DOCX sample**, click the first paragraph, then use
-**Apply edit** and **Download current DOCX**. See the
-[demo guide](javascript/experimental-layout/demo/README.md#build-and-serve)
-for prerequisites and sample controls.
+Click the proposal and type directly on the page. Try splitting a paragraph
+with Enter, undoing it, and downloading the edited DOCX. You can also open
+a supported plain-text DOCX. The launcher uses Node.js and npm to build the
+Svelte 5 interface, and Python 3 with `venv` to install `python-docx` if
+needed. Press Ctrl-C to stop.
+
+For the separate Wasm renderer fixture viewer, run `just layout-demo`
+([build prerequisites](javascript/experimental-layout/demo/README.md#build-and-serve)).
 
 ## Example
 
