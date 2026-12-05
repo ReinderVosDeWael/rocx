@@ -2,13 +2,18 @@
 
 ## Webapp first, backed by rocx-core
 
-**Next product milestone: save and reopen a native DOCX revision.** Keep the
-single-user web library in PostgreSQL, independent of the expiring edit
-session. Replace the earlier local-file backend rather than maintaining a
-second runtime store. Use a real PostgreSQL instance for concurrency and
-browser restart qualification. A separate offline importer is the only
-component that should read old SQLite libraries. Resume work on version
-history after the PostgreSQL storage contract is qualified.
+**Product milestone: saved version history and restore.** The Recent saved
+documents panel lists durable PostgreSQL revisions newest first, with the
+current saved version marked. Restoring an older version appends a new head
+using the selected revision's exact DOCX bytes and saved name; the original,
+document identity and earlier receipts stay unchanged. Save and restore both
+compare the expected head before advancing it, and an exact restore retry
+replays the receipt without appending again. Restoring does not change an
+open editor: reopen separately to use the new head.
+
+The single-user web library is independent of the expiring edit session.
+PostgreSQL replaces the earlier local-file backend; only the separate offline
+importer reads old SQLite libraries.
 
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the
@@ -16,26 +21,16 @@ offline migration. Firefox recovered the exact original and edited DOCX
 after restarting the editor and exercised a two-tab conflict. A separate
 Compose run removed and recreated the database container while keeping its
 volume; the non-superuser application role reopened both byte streams.
-The earlier version-history draft in `/tmp/opencode/rocx-saved-version-history`
-is retained for its UI work; port its storage operations to PostgreSQL before
-integration, then remove the worktree after verification.
-Store the uploaded original and exact accepted DOCX, not reconstructed
-text. Save explicitly; never imply an unstaged edit or preview was saved.
-Reject a competing tab's stale head, and make an identical save retry
-idempotent if the first response was lost. Qualify reopening from the
-recent-documents UI after an actual server restart, including original
-download, header preservation and exact digest of the recovered revision.
-Develop this slice on `feat/webapp-saved-documents`, stacked on
-[the toolbar and preserving-editor PR](http://forgejo.home/reinder/rocx/pulls/250).
-Keep saved revisions separate from transient undo history: accepting a
-proposal or toggling bold changes the working revision; only an acknowledged
-library save promises recovery after restart.
 
-Local qualification passed: Firefox saved a reviewed edit, restarted the
-editor process, and recovered both the edited DOCX and its original
-byte-for-byte. A separate two-tab test verified that the losing save reports
-a conflict, leaves the winning revision intact, and still lets the user
-download their local changes. Run `just check-editor` for both journeys.
+Version-history qualification: Firefox listed two saves after an editor
+restart, restored the older one, then reopened and independently read back
+the exact edited DOCX and its unchanged original after another restart.
+The two-tab witness rejected a stale restore and preserved the losing tab's
+downloadable local edit. HTTP tests verified receipt replay after restart;
+independent PostgreSQL connections verified that simultaneous save and
+restore against the same head cannot both succeed. Run `just check-editor`
+for the browser journeys. Transient undo and accepted-but-unsaved edits do
+not appear in the durable history.
 
 The first product is the webapp; `crates/rocx-core` is the programmatic
 document-editing product. Prioritize core and renderer slices by the user

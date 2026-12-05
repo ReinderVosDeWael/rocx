@@ -15,25 +15,14 @@ from smoke_core_review import (
     DUPLICATE, UPDATED, review_and_download, review_rows, wait_for_control, write_fixture,
 )
 from smoke_editor_demo import ELEMENT, Firefox, downloaded_docx, request_json, wait_for
-from smoke_library_editor import server
+from smoke_library_editor import (
+    library_status, listed_revisions, restore_version, save, server, show_saved_history, wait_for_library_message,
+)
 
 if __package__:
     from .pg_test_library import temporary_library
 else:
     from pg_test_library import temporary_library
-
-
-def library_status(browser):
-    return browser.evaluate("""
-        const status = document.querySelector("#library-status");
-        return status?.getClientRects().length ? status.innerText : "";
-    """)
-
-
-def save(browser):
-    wait_for_control(browser, "#library-save")
-    browser.click("#library-save")
-    wait_for(lambda: "Saved to the document library." in library_status(browser), "visible save confirmation")
 
 
 def reopen(browser, base, document, row):
@@ -121,7 +110,28 @@ def smoke(browser, base, source, downloads):
     switch(first)
     assert reopen(browser, base, document, "🌱 first") == winner_rows, "Reopening did not return the winning edit"
     assert download(browser, downloads) == winner, "Reopening changed the winning DOCX bytes"
-    print("PASS: Firefox stale save showed a conflict, kept the local edit, and preserved the first saved DOCX")
+    versions = [committed["revision"], baseline["revision"]]
+    show_saved_history(browser, document)
+    wait_for(lambda: listed_revisions(browser) == versions, "first tab loaded saved versions")
+    switch(second)
+    show_saved_history(browser, document)
+    wait_for(lambda: listed_revisions(browser) == versions, "second tab loaded the same saved versions")
+
+    switch(first)
+    restore_version(browser, baseline["revision"])
+    wait_for_library_message(browser, "Version 1 restored as a new saved version.")
+    restored, = heads()
+    assert restored["revision"] not in versions and restored["sha256"] == sha256(seed).hexdigest()
+    assert download(browser, downloads) == winner, "Restore replaced the first tab's open DOCX"
+
+    switch(second)
+    assert listed_revisions(browser) == versions, "Second tab did not retain its stale history snapshot"
+    restore_version(browser, baseline["revision"])
+    wait_for_library_message(browser, "Restore conflict.")
+    assert listed_revisions(browser) == [restored["revision"], *versions]
+    assert heads() == [restored]
+    assert review_rows(browser) == loser_rows and download(browser, downloads) == loser
+    print("PASS: Firefox rejected stale save and restore, preserved local edits, and refreshed the losing tab's history")
 
 
 def main():

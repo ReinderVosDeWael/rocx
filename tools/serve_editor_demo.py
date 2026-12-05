@@ -19,7 +19,7 @@ that service; its runtime and dictionaries are not served as web assets.
 formatting, undo, history, restore, and revision-exact downloads through the
 native editor.
 
-POST /api/library/{list,save,open} optionally uses a PostgreSQL document library.
+POST /api/library/{list,history,save,restore,open} uses the configured PostgreSQL document library.
 Library metadata never includes package bytes; those are available via the
 native download route with a fresh opening and revision handle.
 """
@@ -82,7 +82,7 @@ CORE_JSON_ACTIONS = {
     "/api/core/history": "history",
     "/api/core/restore": "restore",
 }
-LIBRARY_PATHS = {"/api/library/list", "/api/library/save", "/api/library/open"}
+LIBRARY_PATHS = {f"/api/library/{action}" for action in ("list", "history", "save", "restore", "open")}
 LIBRARY_UNAVAILABLE = "The document library is unavailable. Download your DOCX to keep your changes."
 SAMPLE = {
     "title": "A Seed Library for Maple Branch",
@@ -433,6 +433,17 @@ class Handler(BaseHTTPRequestHandler):
                 if payload:
                     raise RequestError(HTTPStatus.BAD_REQUEST, "Expected an empty JSON object.")
                 result = self.library.recent()
+            elif path == "/api/library/history":
+                if payload.keys() != {"document"}:
+                    raise RequestError(HTTPStatus.BAD_REQUEST, "Expected document.")
+                result = self.library.history(payload["document"])
+            elif path == "/api/library/restore":
+                if payload.keys() != {"document", "base", "revision", "requestId"}:
+                    raise RequestError(HTTPStatus.BAD_REQUEST, "Expected document, base, revision and requestId.")
+                result = self.library.restore(
+                    document=payload["document"], base=payload["base"],
+                    revision=payload["revision"], request_id=payload["requestId"],
+                )
             elif self.core_edits is None:
                 raise RequestError(HTTPStatus.SERVICE_UNAVAILABLE, "Native DOCX editing is unavailable.")
             elif path == "/api/library/save":
