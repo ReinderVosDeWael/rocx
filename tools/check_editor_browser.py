@@ -88,7 +88,7 @@ def main():
                "smoke_text_editing_tools.py", "smoke_language_editor.py"]
     if args.core:
         scripts.extend(["smoke_core_review.py", "smoke_format_editor.py", "smoke_paragraph_editor.py",
-                        *LIBRARY_SMOKES])
+                        "smoke_direct_write.py", *LIBRARY_SMOKES])
     if args.only:
         for script in args.only:
             if script not in scripts:

@@ -77,6 +77,15 @@ replacement, accept it, then download that revision. The text-copy workspace
 and the preserving review have independent drafts; changes typed into the
 text copy do not alter the uploaded file.
 
+**Type into the DOCX itself:** choose **Format & review DOCX**, focus a
+supported body paragraph and choose **Edit paragraph** (or double-click it).
+Type in the paragraph, then **Apply** to commit the change or **Cancel** to
+leave the DOCX untouched. The edit is bound to the paragraph you selected;
+if that revision changes, the editor retains the draft instead of applying
+it elsewhere. This first writing mode edits one paragraph at a time. Undo
+works within the draft while typing and on the committed revision after
+Apply. Use **Save** to keep it across a restart.
+
 **Save and reopen.** In the DOCX formatting workspace, save the current
 revision to the local document library. Later, choose it from saved documents
 to resume with the same DOCX bytes, even after restarting the server. The

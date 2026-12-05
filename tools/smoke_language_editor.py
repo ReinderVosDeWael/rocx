@@ -16,7 +16,7 @@ from smoke_editor_demo import CONTROL, ELEMENT, END, ENTER, Firefox, wait_for
 
 
 PANEL = "main [data-proofread]"
-CORE_PANEL = "#core-rows ~ [data-proofread]"
+CORE_PANEL = ".core-review [data-proofread]"
 CHECK = f"{PANEL} [data-proofread-check]"
 STATUS = f"{PANEL} [data-proofread-status]"
 RESULTS = f"{PANEL} [data-proofread-results]"

@@ -24,6 +24,17 @@ in `/tmp/opencode/rocx-direct-paragraph-writing`; qualify typing, cancel,
 apply, stale-base rejection, undo, and downloaded DOCX readback before
 landing it. Retire the worktree after integration and verification.
 
+Direct-write checkpoint: `/api/core/write` validates the opening, exact
+revision, source digest, row and expected original text. Native rocx applies
+the smallest single Unicode-scalar splice; no-op and rejected writes leave
+the head unchanged. Independent tests cover stale requests, insert/delete,
+safe empty rows, reinsertion and exact-byte undo. Firefox exercised native
+draft undo, cancel, apply and preserved DOCX readback. The hosted journey
+in run 2253 exposed a stale proofreading-test selector after native drafting
+wrapped that panel to make it inert during a draft. Scope the selector to
+the preserving workspace and require a fresh Firefox gate. Paragraph
+boundaries and an OS-level IME are separate qualification gates.
+
 
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the
