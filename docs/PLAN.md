@@ -110,6 +110,17 @@ template metadata. Firefox verified opening after undo without a discard prompt.
 
 ## Forgejo layout merge queue
 
+[#242](http://forgejo.home/reinder/rocx/pulls/242) now qualifies the guarded
+paired-move, inherited locked-flow, weighted-row, and pinned-header slices
+together against the live default branch. The earlier independent gates
+covered smaller pairs; they do not stand in for this aggregate qualification.
+Forgejo already records #243 (`832134a9`), #245 (`1b55dde1`), #247
+(`589dadf6`), and #249 (`5c8fc6d5`) as merged into their original layout
+topics. Verify #244, #246, and #248 in their original targets after the
+aggregate gates pass, then verify all eight proposed tips on `main`. Keep
+the existing profile limits: no general script handling, inherited-footer
+spacing, or admission of the full layout catalog.
+
 **Closed:** [#51](http://forgejo.home/reinder/rocx/issues/51#issuecomment-1431).
 [#210](http://forgejo.home/reinder/rocx/pulls/210), #211 and #212
 reached `main` at `5ab521f5`, `874c0927` and `5e64f544` after all four
