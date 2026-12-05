@@ -1,6 +1,8 @@
 """Provisioning checks and opt-in integration with the real HTTP service."""
 
+from contextlib import redirect_stderr
 import hashlib
+from io import BytesIO, StringIO
 import json
 import os
 import socket
@@ -11,8 +13,10 @@ import time
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.error import URLError
 from urllib.parse import urlencode
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from tools import languagetool_runtime as lt
@@ -20,6 +24,13 @@ from tools import languagetool_runtime as lt
 
 LAUNCHER = Path(lt.__file__).resolve()
 ARCHIVE = os.environ.get("ROCX_LANGUAGETOOL_TEST_ARCHIVE")
+
+
+class DownloadResponse(BytesIO):
+    status = 200
+
+    def geturl(self):
+        return lt.DOWNLOAD_URL
 
 
 class ProvisioningTests(unittest.TestCase):
@@ -32,9 +43,11 @@ class ProvisioningTests(unittest.TestCase):
         ))
         self.enterContext(patch.dict(os.environ, {"ROCX_LANGUAGETOOL_ARCHIVE": ""}))
 
-    def pin_test_zip(self, extra_member=None):
+    def pin_test_zip(self, extra_member=None, *, members=None):
+        if members is None:
+            members = ("languagetool-server.jar", "libs/languagetool-core.jar", "COPYING.txt")
         with ZipFile(self.archive, "w") as zipped:
-            for name in ("languagetool-server.jar", "libs/languagetool-core.jar", "COPYING.txt"):
+            for name in members:
                 zipped.writestr(f"{lt.DIST_NAME}/{name}", name)
             if extra_member:
                 zipped.writestr(extra_member, b"outside expected ZIP root")
@@ -52,6 +65,8 @@ class ProvisioningTests(unittest.TestCase):
         self.assertTrue((dist / "languagetool-server.jar").is_file())
         self.archive.unlink()
         self.assertEqual(lt.prepare(self.cache, offline=True), dist)
+        self.assertEqual(lt.prepare(self.cache), dist)
+        self.network.assert_not_called()
         self.assertEqual(list(self.cache.iterdir()), [dist])
 
     def test_same_size_wrong_sha256_is_not_extracted(self):
@@ -71,6 +86,77 @@ class ProvisioningTests(unittest.TestCase):
         with self.assertRaisesRegex(lt.LanguageToolError, "offline ZIP"):
             lt.prepare(self.cache, offline=True)
         self.network.assert_not_called()
+
+    def test_read_timeout_restarts_partial_archive_and_verifies_fresh_bytes(self):
+        original = self.pin_test_zip()
+        partial = DownloadResponse()
+        partial.read1 = Mock(side_effect=[original[:10], TimeoutError("stalled read")])
+        self.network.side_effect = [partial, DownloadResponse(original)]
+        with redirect_stderr(StringIO()) as log:
+            dist = lt.prepare(self.cache)
+        self.assertIn("retrying once", log.getvalue())
+        self.assertEqual(self.network.call_count, 2)
+        self.assertEqual((dist / "COPYING.txt").read_text(), "COPYING.txt")
+        self.assertEqual(list(self.cache.iterdir()), [dist])
+
+    def test_timeout_uses_one_retry_and_leaves_no_installed_cache(self):
+        self.network.side_effect = URLError(TimeoutError("stalled connection"))
+        with redirect_stderr(StringIO()), self.assertRaisesRegex(lt.LanguageToolError, "stalled connection"):
+            lt.prepare(self.cache)
+        self.assertEqual(self.network.call_count, 2)
+        self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_retry_keeps_original_deadline_and_does_not_publish_after_expiration(self):
+        original = self.pin_test_zip()
+        self.network.side_effect = [TimeoutError("stalled read"), DownloadResponse(original)]
+        clock = SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 590, 590, 599, 600]))
+        with patch.object(lt, "time", clock), redirect_stderr(StringIO()), self.assertRaisesRegex(
+            lt.LanguageToolError, "download timed out",
+        ):
+            lt.prepare(self.cache)
+        self.assertEqual([call.kwargs["timeout"] for call in self.network.call_args_list], [30, 10])
+        self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_timeout_does_not_retry_if_original_budget_is_exhausted(self):
+        self.network.side_effect = TimeoutError("stalled read")
+        clock = SimpleNamespace(monotonic=Mock(side_effect=[0, 0, 600]))
+        with patch.object(lt, "time", clock), self.assertRaisesRegex(lt.LanguageToolError, "stalled read"):
+            lt.prepare(self.cache)
+        self.network.assert_called_once()
+        self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_network_integrity_rejections_are_not_retried(self):
+        original = self.pin_test_zip()
+        for data in (b"?" + original[1:], original[:-1], original + b"?"):
+            with self.subTest(length=len(data)):
+                self.network.reset_mock()
+                self.network.side_effect = [DownloadResponse(data)]
+                with self.assertRaisesRegex(lt.LanguageToolError, "size/SHA-256"):
+                    lt.prepare(self.cache)
+                self.network.assert_called_once()
+                self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_incomplete_status_or_insecure_redirect_is_not_retried(self):
+        original = self.pin_test_zip()
+        incomplete = DownloadResponse(original)
+        incomplete.status = 206
+        insecure = DownloadResponse(original)
+        insecure.geturl = Mock(return_value="http://example.test/download.zip")
+        for response in (incomplete, insecure):
+            self.network.reset_mock()
+            self.network.side_effect = [response]
+            with self.assertRaisesRegex(lt.LanguageToolError, "over HTTPS"):
+                lt.prepare(self.cache)
+            self.network.assert_called_once()
+            self.assertEqual(list(self.cache.iterdir()), [])
+
+    def test_verified_zip_without_runtime_layout_is_not_retried(self):
+        original = self.pin_test_zip(members=("COPYING.txt",))
+        self.network.side_effect = [DownloadResponse(original)]
+        with self.assertRaisesRegex(lt.LanguageToolError, "expected runtime layout"):
+            lt.prepare(self.cache)
+        self.network.assert_called_once()
+        self.assertEqual(list(self.cache.iterdir()), [])
 
 
 def local_request(port, path, *, form=None):

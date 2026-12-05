@@ -8,3 +8,16 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-commit]
+      - id: clippy
+        name: Rust workspace Clippy
+        entry: uv run --no-project cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
+        language: system
+        files: '(\.rs$|(^|/)Cargo\.(toml|lock)$)'
+        pass_filenames: false
+        stages: [pre-commit]
+      - id: ruff
+        name: Python bug lint (Ruff)
+        entry: uvx --from ruff==0.14.10 ruff check --no-cache --no-fix --select F63,F7,F82
+        language: system
+        types_or: [python, pyi]
+        stages: [pre-commit]
