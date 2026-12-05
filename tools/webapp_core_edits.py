@@ -18,7 +18,7 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zlib import error as ZlibError
 
 try:
-    from rocx.editor import BodyParagraph, BodyTable, ImportedDocument, TextRangeEdit
+    from rocx.editor import BodyParagraph, BodyTable, ImportedDocument, TextInsertion, TextRangeEdit
 except ImportError:
     ImportedDocument = None
 
@@ -57,9 +57,12 @@ PREVIEW_TTL = 5 * 60
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _OFFICE_DOCUMENT = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
 _MAIN = "word/document.xml"
+_TITLE_STYLE = "Title"
 _NATIVE_ERRORS = (ValueError, OSError, KeyError)
 # Stricter than core's XML character check: this slice is single-line text.
 _INVALID_TEXT = re.compile(r"[\x00-\x1f\x85\u2028\u2029\ud800-\udfff\ufffe\uffff]")
+_LINE_BREAK = re.compile(r"[\r\n\x85\u2028\u2029]")
+_WRITE_PROBE = "x"  # Never encoded or committed.
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _STYLES = ("Normal", "Heading1", "Heading2", "Heading3")
 
@@ -114,7 +117,7 @@ def _leading_title(data):
                 first is not None
                 and first.tag == _W + "p"
                 and any(
-                    style.get(_W + "val") == "Title"
+                    style.get(_W + "val") == _TITLE_STYLE
                     for style in first.findall(f"{_W}pPr/{_W}pStyle")
                 )
             )
@@ -138,6 +141,60 @@ def _stage(doc, paragraph, start, end, replacement):
         return doc.preview([], text_ranges=[edit])
     except _NATIVE_ERRORS:
         raise CoreEditError(422, "rocx does not support editing this range.") from None
+
+
+def _stage_write(doc, paragraph, old, text):
+    try:
+        if old == text:
+            # Still ask native core to validate ownership/protected ranges.
+            if old:
+                doc.preview([], text_ranges=[TextRangeEdit(paragraph.anchor, 0, len(old), old)])
+            else:
+                doc.preview([], text_insertions=[TextInsertion(paragraph.anchor, 0, _WRITE_PROBE)])
+            return None
+        # Keep the longest common prefix and non-overlapping suffix out of
+        # the edit so their existing runs and formatting need not be rewritten.
+        start, end, new_end = 0, len(old), len(text)
+        prefix_limit = min(end, new_end)
+        while start < prefix_limit and old[start] == text[start]:
+            start += 1
+        while start < end and start < new_end and old[end - 1] == text[new_end - 1]:
+            end -= 1
+            new_end -= 1
+        replacement = text[start:new_end]
+        if start == end:
+            staged = doc.preview([], text_insertions=[TextInsertion(paragraph.anchor, start, replacement)])
+        else:
+            staged = doc.preview([], text_ranges=[TextRangeEdit(paragraph.anchor, start, end, replacement)])
+        return staged.to_docx()
+    except _NATIVE_ERRORS:
+        if not old:
+            raise CoreEditError(422, "This empty paragraph has unsupported markup or is in a protected range.") from None
+        raise CoreEditError(422, "Direct writing requires a plain, unprotected body paragraph.") from None
+
+
+def _write_candidates(doc, body, slots):
+    """Check native text ownership without encoding any preview bytes."""
+    probes = [
+        (slot, TextInsertion(body[slot].anchor, 0, _WRITE_PROBE))
+        for slot in slots
+        if body[slot].layout.get("style_id") != _TITLE_STYLE and not _INVALID_TEXT.search(body[slot].text)
+    ]
+    pending = [probes] if probes else []
+    writable = set()
+    while pending:
+        group = pending.pop()
+        try:
+            # Ordinary documents need one native pass; isolate rejected
+            # targets only when a batch contains unsupported markup.
+            doc.preview([], text_insertions=[edit for _, edit in group])
+        except _NATIVE_ERRORS:
+            if len(group) > 1:
+                middle = len(group) // 2
+                pending.extend((group[:middle], group[middle:]))
+        else:
+            writable.update(slot for slot, _ in group)
+    return writable
 
 
 def _new_handle():
@@ -181,6 +238,7 @@ class _Row:
     body_index: int
     scalar_length: int | None  # Placeholder labels are not document text.
     slot: int | None
+    write_candidate: bool
     formatting: dict
 
     def model(self, row_id):
@@ -189,6 +247,7 @@ class _Row:
             "id": row_id,
             "text": self.text,
             "candidate": self.slot is not None and bool(self.text),
+            "writeCandidate": self.write_candidate,
         }
 
 
@@ -208,7 +267,7 @@ def _describe(inspect, *args):
 
 def _project(data):
     leading_title = _leading_title(data)
-    _, body = _native_open(data)
+    doc, body = _native_open(data)
     if len(body) > MAX_ROWS:
         raise CoreEditError(413, "DOCX has too many body blocks.")
     projected = []
@@ -229,6 +288,7 @@ def _project(data):
             raise CoreEditError(413, "DOCX projection exceeds the text limit.")
         projected.append((text, eligible, scalar_length))
     slots = [slot for _, slot, _ in projected if slot is not None]
+    write_candidates = _write_candidates(doc, body, slots)
     formats = _describe(webapp_formatting.describe_rows, data, slots) if webapp_formatting else {}
     paragraphs, paragraph_catalog = {}, {}
     if webapp_paragraph_format:
@@ -239,7 +299,7 @@ def _project(data):
         toolbar_rows = _describe(webapp_toolbar.describe_rows, data, list(range(len(projected))))
         toolbar_catalog = _describe(webapp_toolbar.describe_document, data)
     rows = {
-        _new_handle(): _Row(text, index, scalar_length, slot, {
+        _new_handle(): _Row(text, index, scalar_length, slot, slot in write_candidates, {
             **toolbar_rows.get(index, {}), **paragraphs.get(slot, {}), **formats.get(slot, {}),
         })
         for index, (text, slot, scalar_length) in enumerate(projected)
@@ -514,6 +574,45 @@ class CoreEdits:
                 self._publish(opening_id, opening, preview.output, preview.projection)
             else:
                 del self._previews[key]
+            return self._model(opening_id, opening)
+
+    def write(self, payload) -> dict:
+        _fields(payload, "opening", "revision", "sourceSha256", "row", "expectedOld", "text")
+        opening_id, revision, row_id = (payload[key] for key in ("opening", "revision", "row"))
+        for handle in (opening_id, revision, row_id):
+            _handle(handle)
+        _digest(payload["sourceSha256"])
+        old, text = payload["expectedOld"], payload["text"]
+        if any(not isinstance(value, str) or len(value) > MAX_ROW_TEXT for value in (old, text)):
+            raise CoreEditError(422, "Expected bounded paragraph text.")
+        with self._lock:
+            self._sweep()
+            opening = self._head(opening_id, revision)
+            source = opening.revisions[revision]
+            row = opening.projection.rows.get(row_id)
+            if source.digest != payload["sourceSha256"] or row is None or row.text != old:
+                raise _stale()
+            if row.scalar_length is None:
+                raise CoreEditError(422, "This row is read-only for direct writing.")
+            doc, body = _native_open(source.data)
+            paragraph = body[row.body_index]
+            if not isinstance(paragraph, BodyParagraph) or paragraph.text != old:
+                raise _stale()
+            if _LINE_BREAK.search(old) or any(inline.kind == "break" for inline in paragraph.inline_items):
+                raise CoreEditError(422, "Paragraphs with embedded breaks are read-only for direct writing.")
+            if row.slot is None or paragraph.layout.get("style_id") == _TITLE_STYLE:
+                raise CoreEditError(422, "This row is read-only for direct writing.")
+            if _LINE_BREAK.search(text):
+                raise CoreEditError(422, "Splitting DOCX paragraphs is not supported; use single-line text.")
+            if _INVALID_TEXT.search(old) or _INVALID_TEXT.search(text):
+                raise CoreEditError(422, "Direct writing requires single-line XML text without tabs.")
+            data = _stage_write(doc, paragraph, old, text)
+            if opening.expires <= monotonic():
+                raise _stale()
+            if data is not None:
+                output, projection = _changed_snapshot(source, data)
+                if projection is not None:
+                    self._publish(opening_id, opening, output, projection)
             return self._model(opening_id, opening)
 
     def format(self, payload) -> dict:

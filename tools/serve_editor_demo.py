@@ -77,6 +77,7 @@ CORE_JSON_ACTIONS = {
     "/api/core/selection": "selection",
     "/api/core/preview": "preview",
     "/api/core/accept": "accept",
+    "/api/core/write": "write",
     "/api/core/format": "format",
     "/api/core/undo": "undo",
     "/api/core/history": "history",
