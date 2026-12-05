@@ -48,6 +48,16 @@ opening, row-scoped selections and an accepted preview download. The local
 implementation uses a separate direct-body review view; flattened text-copy
 paragraphs cannot be submitted to it as native targets.
 
+Preserving browser checkpoint: `just check-editor` passed three Firefox
+journeys against the integrated server and checkout-built native binding.
+A manual edit after an astral character and an offline-generated edit in a
+second paragraph both downloaded with the reviewed SHA-256. Independent
+readback verified the two intended changes, original bytes, untouched table,
+bold run, header and non-main package payloads. The core API is local and
+in-memory: this does not qualify durable save, cross-user access, or general
+formatting support. Next: recover an accepted revision after a tab reload
+and explicitly handle conflicting edits from two tabs.
+
 Active implementation worktree: `/tmp/opencode/rocx-webapp-ai-review`.
 Remove after integration and verification, once its development sessions
 are finished.

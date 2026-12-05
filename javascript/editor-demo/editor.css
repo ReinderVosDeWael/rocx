@@ -154,6 +154,20 @@ h1 { margin: 0; font-size: clamp(1.55rem, 3.6vw, 2.15rem); line-height: 1.12; le
 .rewrite-panel button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .rewrite-status { margin: .6rem 0; color: var(--muted); font-size: .875rem; }
 .rewrite-status:empty { margin: 0; }
+.core-review > p { color: var(--muted); }
+.core-review .rewrite-panel + .rewrite-panel { margin-top: .85rem; }
+.core-review form, .core-review .rewrite-panel > .actions:last-child { margin-top: .85rem; }
+#core-rows { border-block-start: 1px solid var(--rule); margin-block: .75rem; }
+.core-row { border-block-end: 1px solid var(--rule); padding: .6rem 0; }
+.core-row-label { color: var(--muted); font-weight: 650; font-size: .75rem; }
+.rewrite-panel .core-row p {
+  margin: .15rem 0 0;
+  color: inherit;
+  font-size: 1rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.core-review .core-digest { overflow-wrap: anywhere; }
 .sheet {
   border: 1px solid var(--rule);
   border-radius: .4rem;

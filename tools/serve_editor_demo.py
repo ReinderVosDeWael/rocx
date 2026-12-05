@@ -10,6 +10,9 @@ table cells. Styles, other stories and objects are not exported.
 
 GET /api/rewrite/status describes the rewrite mode without contacting a model.
 POST /api/rewrite proposes a replacement for explicitly submitted text only.
+
+/api/core optionally exposes immutable openings, selection, preview, accept,
+and revision-exact downloads through the native editor.
 """
 
 import argparse
@@ -21,9 +24,10 @@ import re
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import import_module
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import parse_qsl, unquote
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zlib import error as ZlibError
 
@@ -56,6 +60,12 @@ MAX_JSON = 256 * 1024
 MAX_DOCX = 2 * 1024 * 1024
 MAX_EXPANDED = 4 * 1024 * 1024
 MAX_PARAGRAPHS = 2000
+MAX_CORE_QUERY = 2048
+CORE_JSON_ACTIONS = {
+    "/api/core/selection": "selection",
+    "/api/core/preview": "preview",
+    "/api/core/accept": "accept",
+}
 SAMPLE = {
     "title": "A Seed Library for Maple Branch",
     "paragraphs": [
@@ -187,9 +197,58 @@ class RequestError(Exception):
         self.status = status
 
 
+def load_core_edits():
+    try:
+        # Probe the public binding: the adapter can itself import without it.
+        import_module("rocx.editor")
+        name = ".webapp_core_edits" if __package__ else "webapp_core_edits"
+        native = import_module(name, __package__)
+        try:
+            return native.CoreEdits(), native.CoreEditError
+        except native.CoreEditError as exc:
+            if exc.status != HTTPStatus.SERVICE_UNAVAILABLE:
+                raise
+    except ImportError:
+        pass  # The plain editor does not require the native package.
+    return None, RequestError
+
+
+def core_json(data):
+    def unique_object(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError
+        return result
+
+    def reject_constant(_):
+        raise ValueError
+
+    try:
+        payload = json.loads(data.decode("utf-8"), object_pairs_hook=unique_object, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        raise RequestError(HTTPStatus.BAD_REQUEST, "Expected valid UTF-8 JSON with unique fields.") from None
+    if not isinstance(payload, dict):
+        raise RequestError(HTTPStatus.BAD_REQUEST, "Expected a JSON object.")
+    return payload
+
+
+def core_download_query(query):
+    try:
+        if len(query) > MAX_CORE_QUERY or not query.isascii() or re.search(r"%(?![0-9A-Fa-f]{2})", query):
+            raise ValueError
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=2, errors="strict")
+        params = dict(pairs)
+        if params.keys() != {"opening", "revision"} or any(not value.strip() for value in params.values()):
+            raise ValueError
+    except ValueError:
+        raise RequestError(HTTPStatus.BAD_REQUEST, "Expected exactly one opening and one revision.") from None
+    return params["opening"], params["revision"]
+
+
 class Handler(BaseHTTPRequestHandler):
-    def __init__(self, *args, assets, sample, rewrite_service):
+    def __init__(self, *args, assets, sample, rewrite_service, core_edits, core_error):
         self.assets, self.sample, self.rewrite_service = assets, sample, rewrite_service
+        self.core_edits, self.core_error = core_edits, core_error
         super().__init__(*args)
 
     def setup(self):
@@ -200,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
         # BaseHTTPRequestHandler can log raw request URLs and malformed input.
         pass
 
-    def reply(self, status, content_type, data, *, download=False, no_store=False):
+    def reply(self, status, content_type, data, *, download=False, no_store=False, allow=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
@@ -209,24 +268,30 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
         if download:
             self.send_header("Content-Disposition", 'attachment; filename="proposal.docx"')
+        if allow:
+            self.send_header("Allow", allow)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def json_reply(self, status, data):
-        self.reply(status, "application/json; charset=utf-8", json.dumps(data).encode("utf-8"), no_store=True)
+    def json_reply(self, status, data, *, allow=None):
+        self.reply(status, "application/json; charset=utf-8", json.dumps(data).encode("utf-8"),
+                   no_store=True, allow=allow)
 
     def do_HEAD(self):
         self.do_GET()
 
     def do_GET(self):
         path = self.path.partition("?")[0]
+        if path.startswith("/api/core/"):
+            self.handle_core()
+            return
         if path == "/api/sample":
             self.json_reply(HTTPStatus.OK, self.sample)
             return
         if path == "/api/rewrite/status":
             try:
-                self.require_rewrite_origin()
+                self.require_local_origin()
             except RequestError as exc:
                 self.json_reply(exc.status, {"error": str(exc)})
             else:
@@ -267,7 +332,7 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(HTTPStatus.BAD_REQUEST, "Incomplete request body.")
         return body
 
-    def require_rewrite_origin(self):
+    def require_local_origin(self):
         host, port = self.server.server_address
         authority = f"{host}:{port}"
         origin = f"http://{host if port == 80 else authority}"
@@ -277,15 +342,49 @@ class Handler(BaseHTTPRequestHandler):
             or self.headers.get_all("Origin", []) not in ([], [origin])
             or self.headers.get_all("Sec-Fetch-Site", []) not in ([], ["same-origin"], ["none"])
         ):
-            raise RequestError(HTTPStatus.FORBIDDEN, "Only the local editor origin can request rewrites.")
+            raise RequestError(HTTPStatus.FORBIDDEN, "Only the local editor origin can access this API.")
+
+    def require_content_type(self, media_type):
+        if len(self.headers.get_all("Content-Type", [])) != 1 or self.headers.get_content_type() != media_type:
+            raise RequestError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, f"Expected {media_type}.")
+
+    def handle_core(self):
+        path, separator, query = self.path.partition("?")
+        try:
+            self.require_local_origin()
+            if path == "/api/core/download":
+                allowed = ("GET", "HEAD")
+            elif path == "/api/core/open" or path in CORE_JSON_ACTIONS:
+                allowed = ("POST",)
+            else:
+                raise RequestError(HTTPStatus.NOT_FOUND, "Not found.")
+            if self.command not in allowed:
+                self.json_reply(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Method not allowed."},
+                                allow=", ".join(allowed))
+                return
+            if self.core_edits is None:
+                raise RequestError(HTTPStatus.SERVICE_UNAVAILABLE, "Native DOCX editing is unavailable.")
+            if path == "/api/core/download":
+                opening, revision = core_download_query(query)
+                data = self.core_edits.download(opening, revision)
+                self.reply(HTTPStatus.OK, DOCX_TYPE, data, download=True, no_store=True)
+            elif separator:
+                raise RequestError(HTTPStatus.BAD_REQUEST, "POST endpoints do not accept a query string.")
+            elif path == "/api/core/open":
+                self.require_content_type(DOCX_TYPE)
+                result = self.core_edits.open(self.read_body(MAX_DOCX))
+                self.json_reply(HTTPStatus.OK, result)
+            else:
+                self.require_content_type("application/json")
+                payload = core_json(self.read_body(MAX_JSON))
+                result = getattr(self.core_edits, CORE_JSON_ACTIONS[path])(payload)
+                self.json_reply(HTTPStatus.OK, result)
+        except (RequestError, self.core_error) as exc:
+            self.json_reply(exc.status, {"error": str(exc)})
 
     def post_rewrite(self):
-        self.require_rewrite_origin()
-        if (
-            len(self.headers.get_all("Content-Type", [])) != 1
-            or self.headers.get_content_type() != "application/json"
-        ):
-            raise RequestError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Expected application/json.")
+        self.require_local_origin()
+        self.require_content_type("application/json")
         data = editor_rewrite.parse_request(self.read_body(editor_rewrite.MAX_BODY))
         try:
             replacement = self.rewrite_service.rewrite(data)
@@ -297,6 +396,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.partition("?")[0]
+        if path.startswith("/api/core/"):
+            self.handle_core()
+            return
         try:
             if path == "/api/export":
                 if self.headers.get_content_type() != "application/json":
@@ -321,8 +423,10 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(port):
     rewrite_service = editor_rewrite.RewriteService.from_env(os.environ)
+    core_edits, core_error = load_core_edits()
     sample = open_docx(export_docx(SAMPLE))
-    handler = partial(Handler, assets=ASSETS.resolve(), sample=sample, rewrite_service=rewrite_service)
+    handler = partial(Handler, assets=ASSETS.resolve(), sample=sample, rewrite_service=rewrite_service,
+                      core_edits=core_edits, core_error=core_error)
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 

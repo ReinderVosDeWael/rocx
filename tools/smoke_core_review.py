@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Smoke-test source-preserving DOCX review in headless Firefox.
+
+Start the compiled editor demo in offline example mode with the native rocx
+Python binding available, and geckodriver on port 4444. Then run:
+    .venv/bin/python tools/smoke_core_review.py http://127.0.0.1:8000
+
+Requires Firefox, geckodriver, and python-docx. No live provider is needed.
+"""
+
+import argparse
+from hashlib import sha256
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile
+
+from smoke_editor_demo import CONTROL, ELEMENT, Firefox, downloaded_docx, request_json, wait_for
+
+
+TITLE = "Source-preserving review"
+DUPLICATE = "🌱 old"
+UPDATED = "🌱 new"
+CONCISE_TARGET = "We met in order to plan the pilot."
+CONCISE_UPDATED = "We met to plan the pilot."
+BOLD = "Keep the bold run"
+HEADER = "Keep the header"
+MAIN = "word/document.xml"
+
+
+def write_fixture(path, document):
+    fixture = document()
+    fixture.add_paragraph(TITLE, style="Title")
+    cell = fixture.add_table(rows=1, cols=1).cell(0, 0)
+    cell.text = DUPLICATE
+    cell.add_paragraph("Another cell paragraph")
+    fixture.add_paragraph(DUPLICATE)
+    target = fixture.add_paragraph("🌱 ")
+    target.add_run("old")
+    concise = fixture.add_paragraph("We met ")
+    concise.add_run("in order to")
+    concise.add_run(" plan the pilot.")
+    fixture.add_paragraph().add_run(BOLD).bold = True
+    fixture.sections[0].header.paragraphs[0].text = HEADER
+    fixture.save(path)
+
+
+def assert_preserved(source, output, document, *, generated):
+    from lxml import etree  # Installed with python-docx.
+
+    edited = document(output)
+    concise = CONCISE_UPDATED if generated else CONCISE_TARGET
+    assert [p.text for p in edited.paragraphs] == [TITLE, DUPLICATE, UPDATED, concise, BOLD]
+    assert edited.paragraphs[0].style.name == "Title"
+    assert edited.paragraphs[-1].runs[0].bold is True
+    assert [p.text for p in edited.tables[0].cell(0, 0).paragraphs] == [
+        DUPLICATE, "Another cell paragraph",
+    ]
+    assert edited.sections[0].header.paragraphs[0].text == HEADER
+
+    with ZipFile(source) as before, ZipFile(output) as after:
+        assert sorted(before.namelist()) == sorted(after.namelist()), "DOCX package members changed"
+        for name in before.namelist():
+            if name != MAIN:
+                assert before.read(name) == after.read(name), f"Unexpected change to {name}"
+        expected = etree.fromstring(before.read(MAIN))
+        actual = etree.fromstring(after.read(MAIN))
+
+    # The third direct paragraph is the target. The title is first and the
+    # intervening table occupies a body slot, not a direct paragraph index.
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    changes = [(3, "old", "new")]
+    if generated:
+        changes.append((4, "in order to", "to"))
+    for index, old, new in changes:
+        selected = expected.find(f"./w:body/w:p[{index}]/w:r[2]/w:t", ns)
+        assert selected is not None and selected.text == old
+        selected.text = new
+    assert etree.tostring(actual, method="c14n", exclusive=True) == etree.tostring(
+        expected, method="c14n", exclusive=True,
+    ), "Main-part markup differed outside the selected text"
+
+
+def wait_for_control(browser, selector):
+    wait_for(lambda: browser.evaluate(f"""
+        const control = document.querySelector({selector!r});
+        return !!control?.getClientRects().length && !control.disabled;
+    """), f"{selector} visible and enabled")
+
+
+def review_rows(browser):
+    return browser.evaluate("""
+        return Array.from(document.querySelectorAll("#core-rows [data-core-row]"),
+            row => row.textContent);
+    """)
+
+
+def select_target(browser, row_text, passage):
+    # Use the last matching direct row, not text lookup alone. Setting a DOM
+    # Range keeps the selection deterministic without exercising internal state.
+    return browser.command("/execute/sync", "POST", {"args": [row_text, passage], "script": """
+        const [rowText, passage] = arguments;
+        const rows = Array.from(document.querySelectorAll('#core-rows [data-candidate="true"]'));
+        const row = rows.filter(row => row.textContent === rowText).at(-1);
+        const node = row?.firstChild;
+        if (!node || node.nodeType !== Node.TEXT_NODE || node.data !== rowText) return null;
+        const start = node.data.indexOf(passage); // UTF-16 offset; the first target starts after an astral scalar.
+        if (start === -1) return null;
+        const range = new Range();
+        range.setStart(node, start);
+        range.setEnd(node, start + passage.length);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return range.toString();
+    """})
+
+
+def review_and_download(browser, downloads, row, old, new, *, instruction=None):
+    before_rows = review_rows(browser)
+    assert select_target(browser, row, old) == old, f"Could not select {old!r} in {row!r}"
+    wait_for_control(browser, "#core-stage")
+    browser.click("#core-stage")
+    if instruction is None:
+        field, action, text = "#core-replacement", "#core-preview", new
+    else:
+        field, action, text = "#core-instruction", "#core-generate", instruction
+    wait_for_control(browser, field)
+    browser.click(field)
+    browser.keys("a", CONTROL)
+    browser.keys(text)
+    wait_for_control(browser, action)
+    browser.click(action)
+
+    wait_for_control(browser, "#core-accept")
+    before, after, digest = browser.evaluate("""
+        return ["#core-before", "#core-after", "#core-output-sha256"]
+            .map(selector => document.querySelector(selector)?.textContent);
+    """)
+    assert (before, after) == (old, new), f"Unexpected review: {before!r} → {after!r}"
+    assert review_rows(browser) == before_rows, "Preview changed the open document"
+
+    browser.click("#core-accept")
+    target = max(index for index, text in enumerate(before_rows) if text == row)
+    expected_rows = before_rows.copy()
+    expected_rows[target] = row.replace(old, new, 1)
+    wait_for(lambda: review_rows(browser) == expected_rows, "accepted edit changes only the target row")
+    wait_for_control(browser, "#core-download")
+    browser.click("#core-download")
+    output = wait_for(lambda: downloaded_docx(downloads), "completed edited DOCX download")
+    assert sha256(output.read_bytes()).hexdigest() == digest, "Download differs from reviewed preview bytes"
+    return output
+
+
+def smoke(browser, base, source, downloads, document):
+    assert request_json(f"{base}/api/rewrite/status")["mode"] == "example", "Start the demo in offline mode"
+    write_fixture(source, document)
+    original = source.read_bytes()
+    browser.command("/url", "POST", {"url": f"{base}/"})
+    wait_for(
+        lambda: browser.evaluate('return document.querySelector("#page")?.isContentEditable;'),
+        "sample loaded",
+    )
+    picker = browser.command("/element", "POST", {"using": "css selector", "value": "input[type=file]"})
+    browser.command(f"/element/{picker[ELEMENT]}/value", "POST", {"text": str(source)})
+
+    wait_for_control(browser, "#core-open")
+    browser.click("#core-open")
+    wait_for(lambda: review_rows(browser).count(DUPLICATE) >= 2, "duplicate rows in preserving mode")
+    manual = review_and_download(browser, downloads, DUPLICATE, "old", "new")
+    assert source.read_bytes() == original, "Source file changed during manual review"
+    assert_preserved(source, manual, document, generated=False)
+    manual.unlink()
+
+    generated = review_and_download(
+        browser, downloads, CONCISE_TARGET, "in order to", "to", instruction="Make concise",
+    )
+    assert source.read_bytes() == original, "Source file changed during review"
+    assert_preserved(source, generated, document, generated=True)
+    generated.unlink()
+
+    wait_for_control(browser, "#download-original")
+    browser.click("#download-original")
+    original_download = wait_for(lambda: downloaded_docx(downloads), "completed original DOCX download")
+    assert original_download.read_bytes() == original, "Original browser download differs from the upload"
+    assert [p.text for p in document(original_download).paragraphs] == [
+        TITLE, DUPLICATE, DUPLICATE, CONCISE_TARGET, BOLD,
+    ]
+    print("PASS: manual and offline-generated DOCX revisions match preview digests; package and original verified")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("base_url", help="running editor demo URL")
+    parser.add_argument("--driver", default="http://127.0.0.1:4444", help="geckodriver URL")
+    args = parser.parse_args()
+    try:
+        from docx import Document
+    except ImportError:
+        parser.error("python-docx is required; use the repository's Python environment")
+
+    # Snap Firefox needs a non-hidden HOME path for uploads and downloads.
+    with tempfile.TemporaryDirectory(prefix="rocx-core-review-", dir=Path.home()) as scratch:
+        root = Path(scratch)
+        downloads = root / "downloads"
+        downloads.mkdir()
+        browser = Firefox(args.driver, downloads)
+        try:
+            smoke(browser, args.base_url.rstrip("/"), root / "Review fixture.docx", downloads, Document)
+        finally:
+            browser.command("", "DELETE")
+
+
+if __name__ == "__main__":
+    main()

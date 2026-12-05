@@ -1,8 +1,10 @@
 <script>
   import { onMount, tick } from 'svelte';
+  import PreserveReview from './PreserveReview.svelte';
   let page, picker;
   let instructionField = $state();
   let openedOriginal = $state.raw(null);
+  let preserving = $state(false), preserveStart = $state();
   let title = $state(''), text = $state(''), ready = $state(false);
   let busy = $state(false), dirty = $state(false), status = $state('Opening sample…');
   let savedTitle = '', savedText = '';
@@ -199,6 +201,7 @@
   async function openFile() {
     const file = picker.files[0]; picker.value = '';
     if (!file) return;
+    preserving = false;
     draftChanged();
     busy = true;
     try {
@@ -222,6 +225,17 @@
   function downloadOriginal() {
     if (openedOriginal) downloadBlob(openedOriginal, openedOriginal.name);
   }
+  function startPreserveReview() {
+    if (!openedOriginal || busy) return;
+    editorSelection = null;
+    clearRewrite();
+    preserving = true;
+  }
+  async function closePreserveReview() {
+    preserving = false;
+    await tick();
+    preserveStart?.focus();
+  }
   async function download() {
     const currentTitle = title, currentText = page.innerText, name = title.trim() || 'Untitled';
     busy = true;
@@ -244,16 +258,19 @@
 <header class="app-bar"><div class="app-bar-inner">
   <div class="brand"><span class="brand-icon">▤</span> rocx <span class="brand-secondary">Writer</span></div>
   <div class="document-name"><label for="title">Document name</label>
-    <input id="title" value={title} oninput={(e) => { draftChanged(); title = e.currentTarget.value; changed(); }} disabled={!ready} />
+    <input id="title" value={title} oninput={(e) => { draftChanged(); title = e.currentTarget.value; changed(); }} disabled={!ready || preserving} />
   </div>
   <div class="actions">
     <button disabled={busy} onclick={() => picker.click()}>Open DOCX</button>
     <input hidden type="file" accept=".docx" bind:this={picker} onchange={openFile} />
     <button id="download-original" disabled={!openedOriginal || busy} onclick={downloadOriginal}>Download original</button>
-    <button class="primary" id="download" disabled={!ready || busy} onclick={download}>Download text copy</button>
+    <button class="primary" id="download" disabled={!ready || busy || preserving} onclick={download}>Download text copy</button>
   </div>
 </div></header>
-<main class="workspace">
+{#if preserving && openedOriginal}
+  <PreserveReview file={openedOriginal} onclose={closePreserveReview} {downloadBlob} />
+{/if}
+<main class="workspace" hidden={preserving}>
   <div class="workspace-header">
     <div><p class="eyebrow">Document workspace</p><p class="mode"><span></span> Body text only · text copies omit formatting and objects</p></div>
     <div class="actions">
@@ -261,6 +278,10 @@
       <button disabled={!ready} onmousedown={(e) => e.preventDefault()} onclick={() => history('redo')}>↷ Redo</button>
       <button id="rewrite-start" disabled={!ready || busy} onmousedown={(e) => e.preventDefault()}
         onclick={startRewrite}>Rewrite selection</button>
+      {#if openedOriginal}
+        <button id="core-open" bind:this={preserveStart} disabled={busy}
+          onclick={startPreserveReview}>Review original DOCX</button>
+      {/if}
     </div>
   </div>
   {#if target}
@@ -302,7 +323,7 @@
       oncompositionstart={draftChanged} oninput={input}></div>
   </article>
 </main>
-<footer class="status-bar"><div class="status-inner">
+<footer class="status-bar" hidden={preserving}><div class="status-inner">
   <span id="status" role="status" data-state={dirty ? 'dirty' : 'ready'}>{status}</span>
   <span id="word-count">{words} {words === 1 ? 'word' : 'words'}</span>
 </div></footer>

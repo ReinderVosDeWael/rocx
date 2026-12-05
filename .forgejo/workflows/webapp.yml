@@ -6,6 +6,11 @@ on:
       - 'tools/*editor*.py'
       - 'tools/*rewrite*.py'
       - 'tools/tests/test_editor*.py'
+      - 'tools/*core*.py'
+      - 'tools/tests/test_webapp_core*.py'
+      - 'crates/rocx-core/src/editor/**'
+      - 'crates/rocx-core/src/editor.rs'
+      - 'justfile'
       - '.forgejo/workflows/webapp.yml'
   push:
     branches: [main]
@@ -14,6 +19,11 @@ on:
       - 'tools/*editor*.py'
       - 'tools/*rewrite*.py'
       - 'tools/tests/test_editor*.py'
+      - 'tools/*core*.py'
+      - 'tools/tests/test_webapp_core*.py'
+      - 'crates/rocx-core/src/editor/**'
+      - 'crates/rocx-core/src/editor.rs'
+      - 'justfile'
       - '.forgejo/workflows/webapp.yml'
   workflow_dispatch:
 permissions:
@@ -21,23 +31,25 @@ permissions:
 jobs:
   writing-journey:
     runs-on: docker
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: https://github.com/actions/checkout@v4
       - uses: https://github.com/actions/setup-node@v4
         with:
           node-version: '24'
       - run: npm --prefix javascript/editor-demo ci && npm --prefix javascript/editor-demo run build
-      - name: Install browser and DOCX reader
+      - uses: https://github.com/dtolnay/rust-toolchain@stable
+      - run: bash tools/ci/install_uv.sh
+      - run: uv sync --locked --extra interop
+      - name: Install browser
         run: |
           apt-get update -q
-          apt-get install -y --no-install-recommends firefox-esr python3-venv
-          python3 -m venv "$RUNNER_TEMP/editor-venv"
-          "$RUNNER_TEMP/editor-venv/bin/python" -m pip install python-docx==1.2.0
+          apt-get install -y --no-install-recommends firefox-esr
           curl -fsSL --retry 3 https://github.com/mozilla/geckodriver/releases/download/v0.36.0/geckodriver-v0.36.0-linux64.tar.gz \
             | tar -xz -C "$RUNNER_TEMP" geckodriver
       - name: Check document I/O and review proposals in Firefox
         run: |
-          "$RUNNER_TEMP/editor-venv/bin/python" -m unittest discover -s tools/tests -p 'test_editor*.py'
+          .venv/bin/python -m unittest discover -s tools/tests -p 'test_editor*.py'
+          .venv/bin/python -m unittest discover -s tools/tests -p 'test_webapp_core*.py'
           PATH="$RUNNER_TEMP:$PATH" FIREFOX_BIN=/usr/bin/firefox-esr \
-            "$RUNNER_TEMP/editor-venv/bin/python" tools/check_editor_browser.py
+            .venv/bin/python tools/check_editor_browser.py --core

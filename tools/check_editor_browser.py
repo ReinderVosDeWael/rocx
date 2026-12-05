@@ -1,6 +1,7 @@
 """Run the built local editor and its Firefox checks on disposable ports."""
 
 from contextlib import ExitStack, contextmanager
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -43,6 +44,13 @@ def webdriver(profile):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--core", action="store_true", help="also check a preserving native DOCX revision")
+    args = parser.parse_args()
+    scripts = ["smoke_editor_demo.py", "smoke_rewrite_demo.py"]
+    if args.core:
+        from rocx.editor import ImportedDocument  # noqa: F401 (fail before starting processes)
+        scripts.append("smoke_core_review.py")
     if not (ASSETS / "index.html").is_file():
         raise SystemExit("Build javascript/editor-demo with npm ci and npm run build first.")
     if not shutil.which("geckodriver"):
@@ -61,7 +69,7 @@ def main():
         thread.start()
         stack.callback(thread.join)
         stack.callback(server.shutdown)
-        for script in ("smoke_editor_demo.py", "smoke_rewrite_demo.py"):
+        for script in scripts:
             subprocess.run([sys.executable, Path(__file__).with_name(script),
                             f"http://127.0.0.1:{server.server_port}", "--driver", driver],
                            check=True, timeout=180)
