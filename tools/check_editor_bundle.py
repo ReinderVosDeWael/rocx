@@ -17,7 +17,9 @@ from urllib.request import Request, urlopen
 def packaged_editor(root, service):
     # No JVM or subprocess-based checker is available to the editor.
     env = {**os.environ, "PATH": "", "ROCX_LANGUAGETOOL_URL": service}
-    for key in ("PYTHONPATH", "ROCX_AI_BASE_URL", "ROCX_AI_MODEL", "ROCX_AI_API_KEY"):
+    # This check needs neither a saved-document library nor a live AI provider.
+    for key in ("PYTHONPATH", "ROCX_AI_BASE_URL", "ROCX_AI_MODEL", "ROCX_AI_API_KEY",
+                "ROCX_DATABASE_URL", "ROCX_TEST_DATABASE_URL"):
         env.pop(key, None)
     with subprocess.Popen(
         [sys.executable, "-B", "tools/serve_editor_demo.py", "--port", "0"],

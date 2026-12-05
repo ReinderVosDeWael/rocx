@@ -2,6 +2,73 @@
 
 ## Webapp first, backed by rocx-core
 
+**Product milestone: saved version history and restore.** The Recent saved
+documents panel lists durable PostgreSQL revisions newest first, with the
+current saved version marked. Restoring an older version appends a new head
+using the selected revision's exact DOCX bytes and saved name; the original,
+document identity and earlier receipts stay unchanged. Save and restore both
+compare the expected head before advancing it, and an exact restore retry
+replays the receipt without appending again. Restoring does not change an
+open editor: reopen separately to use the new head.
+
+The single-user web library is independent of the expiring edit session.
+PostgreSQL replaces the earlier local-file backend; only the separate offline
+importer reads old SQLite libraries.
+
+Use PostgreSQL 19 in Compose and hosted verification. Qualify the official
+image's major-version-specific data directory under `/var/lib/postgresql`,
+new installations, and a logical upgrade from a 16 database without
+modifying its old volume. Keep advancing the merge queue and the next
+product slice concurrently. Direct native paragraph writing is in progress
+in `/tmp/opencode/rocx-direct-paragraph-writing`; qualify typing, cancel,
+apply, stale-base rejection, undo, and downloaded DOCX readback before
+landing it. Retire the worktree after integration and verification.
+
+Direct-write checkpoint: `/api/core/write` validates the opening, exact
+revision, source digest, row and expected original text. Native rocx applies
+the smallest single Unicode-scalar splice; no-op and rejected writes leave
+the head unchanged. Independent tests cover stale requests, insert/delete,
+safe empty rows, reinsertion and exact-byte undo. Firefox exercised native
+draft undo, cancel, apply and preserved DOCX readback. The hosted journey
+in run 2253 exposed a stale proofreading-test selector after native drafting
+wrapped that panel to make it inert during a draft. Scope the selector to
+the preserving workspace and require a fresh Firefox gate. Paragraph
+boundaries and an OS-level IME are separate qualification gates.
+
+
+PostgreSQL 16 qualification: 157 Python tests passed, including independent
+concurrent connections, save receipt replay, conflict rejection and the
+offline migration. Firefox recovered the exact original and edited DOCX
+after restarting the editor and exercised a two-tab conflict. A separate
+Compose run removed and recreated the database container while keeping its
+volume; the non-superuser application role reopened both byte streams.
+PostgreSQL 19.0 also passed all 24 storage, HTTP and migration tests on a
+dedicated database, and both Firefox restart and conflicting-save journeys.
+The [16.15 → 19.0 upgrade replay](POSTGRES19-QUALIFICATION.md) retained
+documents and save receipts; the next save remained readable after recreating
+the 19.0 container with its volume.
+Store the uploaded original and exact accepted DOCX, not reconstructed
+text. Save explicitly; never imply an unstaged edit or preview was saved.
+Reject a competing tab's stale head, and make an identical save retry
+idempotent if the first response was lost. Qualify reopening from the
+recent-documents UI after an actual server restart, including original
+download, header preservation and exact digest of the recovered revision.
+Develop this slice on `feat/webapp-saved-documents`, stacked on
+[the toolbar and preserving-editor PR](http://forgejo.home/reinder/rocx/pulls/250).
+Keep saved revisions separate from transient undo history: accepting a
+proposal or toggling bold changes the working revision; only an acknowledged
+library save promises recovery after restart.
+
+Version-history qualification: Firefox listed two saves after an editor
+restart, restored the older one, then reopened and independently read back
+the exact edited DOCX and its unchanged original after another restart.
+The two-tab witness rejected a stale restore and preserved the losing tab's
+downloadable local edit. HTTP tests verified receipt replay after restart;
+independent PostgreSQL connections verified that simultaneous save and
+restore against the same head cannot both succeed. Run `just check-editor`
+for the browser journeys. Transient undo and accepted-but-unsaved edits do
+not appear in the durable history.
+
 The first product is the webapp; `crates/rocx-core` is the programmatic
 document-editing product. Prioritize core and renderer slices by the user
 workflows they unblock. Keep the existing layout qualification gates for
@@ -453,6 +520,48 @@ landed on Forgejo `main` at `12222e2`. Resume the layout queue with #23
 once the CI changes below are on `main`.
 
 ## Forgejo verification runtime and cost
+
+Use the [hosted PR feedback baseline](CI-FEEDBACK.md) before claiming a CI
+speedup. The December sample observed 9 started jobs for docs-only, 14 for
+the layout stack and 15 per completed web wave. Stacked #249 took 42:09,
+including 17:58 before the first runner; with prompt dispatch, Packed JS
+still took 12:25–16:44 on #250. Prioritize exact-diff ownership and runner
+dispatch separately from toolchain/browser provisioning, then profile Python
+and installed MCP execution. Keep installed, byte-parity and browser gates.
+The tool-only sample was still queued; collect its completed run and
+higher-attempt metadata before comparing that class or claiming a retry rate.
+
+Local CI changes retained 841 native tests: omitting debug symbols changed
+cold compile time from 46.57 to 36.41 s, full command time from 205.34 to
+195.67 s, and target size from 23 to 3.1 GiB. Packed catalog qualification
+now validates 15 distinct byte streams instead of 75 copies while keeping
+all 60 byte comparisons; combined semantic opens fell from 72 to 36.
+Ten local Firefox scenarios took 87.65 s serial versus 55.09 and 42.36 s
+paired. Keep hosted Firefox serial; local results do not establish safe
+hosted parallelism. Selector replay narrowed 2115/2116 from 10 to 8 suites,
+with 2137/2204 unchanged. The headless-only PR browser install removes an
+unused download, not the whole 59–195 s historical acquisition interval.
+The first [#255](http://forgejo.home/reinder/rocx/pulls/255) run exercised
+the isolated probe base. The single proofreading regression then passed
+the exact `main` pair (2276–2280) and landed at `352ed733`.
+[#256](http://forgejo.home/reinder/rocx/pulls/256) passed
+all four exact-pair gates (2259–2262) and reached `main` at `47e2223e`.
+On [#257](http://forgejo.home/reinder/rocx/pulls/257), packed run 2265
+stopped at schema acquisition with `Network is unreachable`; it never
+started the package build. The schema fetch now has bounded transport
+retries and still requires the pinned digests. The local retry and full
+catalog-validation tests passed; require the hosted packed and editor gates
+on the integration pair before claiming savings.
+Web run 2295 exposed a second-opening focus failure: focusing a writable
+row with an existing native selection could leave Edit paragraph disabled.
+The Firefox smoke now verifies that focus enables it before any
+`selectionchange` notification, preserves the selection after an astral
+character, and round-trips the paragraph back to DOCX.
+All five gates (2326–2330) passed the repaired head `91e28b95` against
+the then-current direct-writing base `7d8358bb`. After #254 landed at
+`348c6ea3`, #257 retargeted `main`; the final diff leaves the landed
+editor, direct-write smoke and library unchanged. Qualify that exact
+pair separately and keep timing claims tied to matched samples.
 
 Support CPython 3.15 only (CI pins 3.15.2) and Node 26.13.1 only. Keep the
 support declarations, ABI floor and runner pins in sync. Run one Python

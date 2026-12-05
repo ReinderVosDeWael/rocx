@@ -15,6 +15,8 @@ import os
 from pathlib import Path
 import posixpath
 import tempfile
+import time
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -60,15 +62,26 @@ def default_directory():
     return Path(os.environ.get("ROCX_SCHEMA_DIR", Path(tempfile.gettempdir()) / "rocx-validation-schemas"))
 
 
+def specification_payload(key, url, digest):
+    retries = (1, 4, None)
+    for delay in retries:
+        try:
+            with urlopen(url, timeout=45) as response:
+                data = response.read()
+            break
+        except (URLError, TimeoutError) as error:
+            transient = not isinstance(error, HTTPError) or error.code in (408, 429, 500, 502, 503, 504)
+            if not transient or delay is None:
+                raise ValidationError(f"Cannot download {key} specification from {url}: {error}") from error
+            time.sleep(delay)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValidationError(f"{key} specification download changed; review its source and digest")
+    return data
+
+
 def download(directory):
+    payloads = {key: specification_payload(key, *source) for key, source in SOURCES.items()}
     directory.mkdir(parents=True, exist_ok=True)
-    payloads = {}
-    for key, (url, digest) in SOURCES.items():
-        with urlopen(url, timeout=45) as response:
-            data = response.read()
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise ValidationError(f"{key} specification download changed; review its source and digest")
-        payloads[key] = data
     with ZipFile(io.BytesIO(payloads["ecma"])) as archive:
         with ZipFile(io.BytesIO(archive.read("OfficeOpenXML-XMLSchema-Transitional.zip"))) as schemas:
             for name in schemas.namelist():

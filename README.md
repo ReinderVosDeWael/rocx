@@ -77,9 +77,40 @@ replacement, accept it, then download that revision. The text-copy workspace
 and the preserving review have independent drafts; changes typed into the
 text copy do not alter the uploaded file.
 
-Download accepted work before closing the session. The local server keeps
-review state in memory, with openings expiring after 30 minutes; this is
-not a persistent document library.
+**Type into the DOCX itself:** choose **Format & review DOCX**, focus a
+supported body paragraph and choose **Edit paragraph** (or double-click it).
+Type in the paragraph, then **Apply** to commit the change or **Cancel** to
+leave the DOCX untouched. The edit is bound to the paragraph you selected;
+if that revision changes, the editor retains the draft instead of applying
+it elsewhere. This first writing mode edits one paragraph at a time. Undo
+works within the draft while typing and on the committed revision after
+Apply. Use **Save** to keep it across a restart.
+
+**Save and reopen.** In the DOCX formatting workspace, save the current
+revision to the local document library. Later, choose it from saved documents
+to resume with the same DOCX bytes, even after restarting the server. The
+uploaded original remains available separately. Saving does not include
+unaccepted suggestions or changes in the separate text-copy workspace.
+If another tab saves a newer revision first, keep or download your current
+work before reopening the newest version; the editor does not merge the two.
+
+The document library uses **PostgreSQL**. Set `ROCX_DATABASE_URL` on the
+editor server to connect an existing database, or use the included Compose
+service. For a new local installation:
+
+```sh
+export ROCX_POSTGRES_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+export ROCX_POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+docker compose up -d --wait postgres
+export ROCX_DATABASE_URL="postgresql://rocx:${ROCX_POSTGRES_PASSWORD}@127.0.0.1:5432/rocx"
+just demo-core
+```
+
+Keep those credentials for subsequent runs. The database has a persistent
+volume; the editor uses the `rocx` application role, not the administrator.
+See [PostgreSQL setup](docs/POSTGRES-LIBRARY.md) for existing installations,
+tests, and migration. Without a database you can still edit and download
+DOCX files, but not save them to the library.
 
 With Firefox and geckodriver installed, `just check-editor` runs the browser
 journeys and checks the downloaded files independently with python-docx.

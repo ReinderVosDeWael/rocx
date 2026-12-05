@@ -1,24 +1,68 @@
+<script module>
+  function validRow(row) {
+    if (typeof row?.text !== 'string' || typeof row.candidate !== 'boolean' ||
+        (row.formatCandidate != null && typeof row.formatCandidate !== 'boolean') ||
+        (row.writeCandidate != null && typeof row.writeCandidate !== 'boolean') ||
+        ((row.id != null || row.candidate || row.formatCandidate || row.writeCandidate) && typeof row.id !== 'string') ||
+        (row.style != null && typeof row.style !== 'string')) return false;
+    if (row.spans == null) return true;
+    if (!Array.isArray(row.spans)) return false;
+    if (!row.spans.length) return true;
+    let previousEnd = 0;
+    const length = Array.from(row.text).length;
+    return row.spans.every(span => {
+      if (!Number.isInteger(span?.start) || !Number.isInteger(span.end) ||
+          span.start < previousEnd || span.start >= span.end || span.end > length ||
+          typeof span.bold !== 'boolean' || typeof span.italic !== 'boolean') return false;
+      previousEnd = span.end;
+      return true;
+    });
+  }
+
+  export function validateSnapshot(model) {
+    if (typeof model?.opening !== 'string' || typeof model.revision !== 'string' ||
+        (model.originalRevision != null && typeof model.originalRevision !== 'string') ||
+        !/^[a-f0-9]{64}$/u.test(model.sourceSha256) || !Array.isArray(model.rows) ||
+        !model.rows.every(validRow) || (model.canUndo != null && typeof model.canUndo !== 'boolean')) {
+      throw new Error('The core returned an invalid document projection.');
+    }
+    return model;
+  }
+</script>
+
 <script>
   import { onMount, tick } from 'svelte';
   import MoreDocumentTools from './MoreDocumentTools.svelte';
   import ParagraphOptions from './ParagraphOptions.svelte';
   import Proofread from './Proofread.svelte';
   import RevisionHistory from './RevisionHistory.svelte';
+  import { isSavedDocument, libraryPost } from './SavedDocuments.svelte';
 
-  let { file, onclose, downloadBlob } = $props();
+  let { file = null, model = null, saved = null, onclose, onsaved, downloadBlob } = $props();
   let heading, workspace;
   let rowsElement = $state(), replacementField = $state();
   let snapshot = $state.raw(null), committed = $state(false), stale = $state(false);
   let selection = $state.raw(null), selectionId = $state(null), preview = $state.raw(null);
   let sourceRange = $state.raw(null);
+  let paragraphEdit = $state.raw(null), draftText = $state(''), draftError = $state('');
+  let draftField = $state(), composing = $state(false);
   let instruction = $state(''), replacement = $state(''), mode = $state(null);
   let trackReplacement = $state(false), trackedAuthor = $state('');
-  let pending = $state(null), status = $state('Opening original with rocx…');
+  let stage = $state(null), status = $state('Opening original with rocx…');
   let operation;
+  let original, saveRequest;
+  let savedVersion = $state.raw(null), saveAttempt = $state.raw(null);
+  let libraryName = $state(''), libraryError = $state('');
+  let saving = $state(false), conflict = $state(false);
+  let pending = $derived(saving ? 'save' : stage);
+  let editBlocked = $derived(!!saveAttempt || !!paragraphEdit);
+  let canDownload = $derived(!!snapshot && (committed || !!saved) && !pending && !stale);
+  let libraryDirty = $derived(!!snapshot &&
+    (savedVersion?.sha256 !== snapshot.sourceSha256 || savedVersion?.name !== libraryName.trim()));
   const forbiddenText = /[\u0000-\u001f\u0085\u2028\u2029\ufffe\uffff]/u;
   const styles = {Normal: 'Normal', Heading1: 'Heading 1', Heading2: 'Heading 2', Heading3: 'Heading 3'};
   const headingTags = {Heading1: 'h1', Heading2: 'h2', Heading3: 'h3'};
-  let mutating = $derived(['accept', 'format', 'undo', 'restore'].includes(pending));
+  let mutating = $derived(['accept', 'format', 'undo', 'restore', 'save', 'write'].includes(pending));
   let formatRange = $derived(sourceRange?.row.formatCandidate ? sourceRange : null);
   let activeRow = $derived(sourceRange?.row ?? null);
   let inlineEnabled = $derived(!!formatRange && formatRange.start < formatRange.end);
@@ -48,7 +92,7 @@
   function stopOperation() {
     operation?.abort();
     operation = null;
-    pending = null;
+    stage = null;
   }
 
   function resetReview() {
@@ -67,11 +111,11 @@
     status = message;
   }
 
-  async function run(stage, message, work) {
+  async function run(nextStage, message, work) {
     stopOperation();
     const controller = new AbortController();
     operation = controller;
-    pending = stage;
+    stage = nextStage;
     status = message;
     const current = () => operation === controller;
     try {
@@ -82,53 +126,39 @@
       if (error.status === 409) {
         stale = true;
         clearSelection(`${message} Close this review and reopen the original to try again.`);
-      } else {
+      } else if (nextStage !== 'write') {
         status = message;
+      } else {
+        status = 'Paragraph edit not confirmed.';
+      }
+      if (nextStage === 'write') {
+        draftError = stale
+          ? `${message} Copy your draft before reopening the DOCX. It was not reapplied to a newer revision.`
+          : message;
       }
     } finally {
       if (current()) stopOperation();
     }
   }
 
-  function validRow(row) {
-    if (typeof row?.text !== 'string' || typeof row.candidate !== 'boolean' ||
-        (row.formatCandidate != null && typeof row.formatCandidate !== 'boolean') ||
-        ((row.id != null || row.candidate || row.formatCandidate) && typeof row.id !== 'string') ||
-        (row.style != null && typeof row.style !== 'string')) return false;
-    if (row.spans == null) return true;
-    if (!Array.isArray(row.spans)) return false;
-    if (!row.spans.length) return true;
-    let previousEnd = 0;
-    const length = Array.from(row.text).length;
-    return row.spans.every(span => {
-      if (!Number.isInteger(span?.start) || !Number.isInteger(span.end) ||
-          span.start < previousEnd || span.start >= span.end || span.end > length ||
-          typeof span.bold !== 'boolean' || typeof span.italic !== 'boolean') return false;
-      previousEnd = span.end;
-      return true;
-    });
-  }
-
-  function validateSnapshot(model) {
-    if (typeof model?.opening !== 'string' || typeof model.revision !== 'string' ||
-        !/^[a-f0-9]{64}$/u.test(model.sourceSha256) || !Array.isArray(model.rows) ||
-        !model.rows.every(validRow) || (model.canUndo != null && typeof model.canUndo !== 'boolean')) {
-      throw new Error('The core returned an invalid document projection.');
-    }
-    return model;
-  }
-
   onMount(() => {
     heading.focus();
+    savedVersion = saved;
+    libraryName = saved?.name ?? (file.name.replace(/\.docx$/iu, '') || 'Untitled');
     run('open', 'Opening original with rocx…', async (signal, current) => {
-      const response = await fetch('/api/core/open', {method: 'POST', body: file, signal, cache: 'no-store',
-        headers: {'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}});
-      const model = validateSnapshot(await (await checked(response)).json());
+      let projection = model;
+      if (file) {
+        const response = await fetch('/api/core/open', {method: 'POST', body: file, signal, cache: 'no-store',
+          headers: {'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}});
+        projection = await (await checked(response)).json();
+      }
+      const opened = validateSnapshot(projection);
       if (!current()) return;
-      snapshot = model;
-      status = model.rows.some(row => row.formatCandidate || row.spacing)
+      original = {opening: opened.opening, revision: opened.originalRevision ?? opened.revision};
+      snapshot = opened;
+      status = opened.rows.some(row => row.formatCandidate || row.spacing)
         ? 'Select text to format or rewrite it, or place the caret in a paragraph to change its style.'
-        : model.rows.some(row => row.candidate)
+        : opened.rows.some(row => row.candidate)
         ? 'Select text in one candidate paragraph, then validate the selection.'
         : 'No rewrite candidates. Focus a row to see available document tools.';
     });
@@ -140,6 +170,7 @@
       }).catch(() => {}); // Manual replacement does not require the rewrite service.
     return () => {
       modeRequest.abort();
+      saveRequest?.abort();
       stopOperation();
     };
   });
@@ -192,7 +223,7 @@
   }
 
   function selectionChanged() {
-    if (!visible() || mutating) return;
+    if (!visible() || mutating || paragraphEdit) return;
     const range = liveRange();
     if (!touchesRows(range) && (!range || range.collapsed)) return;
     sourceRange = readSourceRange(range);
@@ -253,10 +284,95 @@
   }
 
   function focusRow(event, index) {
-    if (readSourceRange(liveRange())?.index === index || mutating) return;
-    const element = event.currentTarget;
-    document.getSelection().collapse(element, 0);
+    if (mutating || paragraphEdit) return;
+    // A browser can already have a valid DOM range when focus lands on the
+    // row. Keep it, but sync the toolbar even if no selectionchange arrives.
+    if (readSourceRange(liveRange())?.index !== index) {
+      document.getSelection().collapse(event.currentTarget, 0);
+    }
     selectionChanged();
+  }
+
+  function writable(row) {
+    return (row?.writeCandidate ?? row?.candidate) === true &&
+      row.text.isWellFormed() && !forbiddenText.test(row.text);
+  }
+
+  async function startParagraphEdit(index) {
+    const row = snapshot?.rows[index];
+    if (!writable(row) || stale || pending || editBlocked) return;
+    const range = currentSourceRange();
+    const bookmark = range?.index === index ? range : {row, index, start: 0, end: 0, backward: false};
+    if (selection && !sameRange(bookmark, selection.source)) {
+      clearSelection('Selection changed. Validate the new selection to continue.');
+    }
+    const edit = {base: snapshot, bookmark};
+    paragraphEdit = edit;
+    sourceRange = bookmark;
+    draftText = row.text;
+    draftError = '';
+    composing = false;
+    await tick();
+    if (paragraphEdit !== edit || !visible()) return;
+    const scalars = Array.from(row.text);
+    draftField.focus();
+    draftField.setSelectionRange(scalars.slice(0, bookmark.start).join('').length,
+      scalars.slice(0, bookmark.end).join('').length, bookmark.backward ? 'backward' : 'forward');
+  }
+
+  async function cancelParagraphEdit() {
+    if (!paragraphEdit || pending === 'write') return;
+    const {base, bookmark} = paragraphEdit;
+    paragraphEdit = null;
+    await tick();
+    if (!visible() || snapshot !== base) return;
+    restoreSourceRange(bookmark, base, base);
+    focusParagraph(bookmark.index);
+  }
+
+  function focusParagraph(index) {
+    rowsElement?.children[index]?.querySelector('[data-core-row]')?.focus({preventScroll: true});
+  }
+
+  async function applyParagraphEdit() {
+    if (!paragraphEdit || pending || stale || composing) return;
+    const edit = paragraphEdit;
+    const {base, bookmark: {row, index}} = edit;
+    const text = draftText;
+    if (text === row.text) return;
+    if (!text.isWellFormed() || forbiddenText.test(text)) {
+      draftError = 'Use single-line text without tabs, paragraph breaks, or invalid characters.';
+      draftField.focus();
+      return;
+    }
+    if (snapshot !== base) {
+      draftError = 'The document revision changed. Copy your draft before reopening the DOCX.';
+      stale = true;
+      return;
+    }
+    const {opening, revision, sourceSha256} = base;
+    const start = Array.from(text.slice(0, draftField.selectionStart)).length;
+    const end = Array.from(text.slice(0, draftField.selectionEnd)).length;
+    const bookmark = {row, index, start, end, backward: draftField.selectionDirection === 'backward'};
+    draftError = '';
+    await run('write', 'Applying paragraph edit…', async (signal, current) => {
+      const result = await post('/api/core/write', {opening, revision, sourceSha256, row: row.id,
+        expectedOld: row.text, text}, signal);
+      if (!current()) return;
+      const model = validateSnapshot(result);
+      if (model.opening !== opening || model.revision === revision || model.sourceSha256 === sourceSha256 ||
+          model.rows.length !== base.rows.length || model.rows[index].text !== text) {
+        stale = true;
+        throw new Error('The core did not confirm the requested paragraph edit.');
+      }
+      paragraphEdit = null;
+      await installModel(base, model, bookmark, 'Paragraph edit applied.');
+      if (visible() && document.activeElement === document.body) focusParagraph(index);
+    });
+    if (paragraphEdit === edit && visible() &&
+        (document.activeElement === document.body || document.activeElement?.id === 'paragraph-apply')) {
+      draftField.focus({preventScroll: true});
+    }
   }
 
   function selectionCurrent(candidate) {
@@ -272,7 +388,7 @@
   }
 
   async function stageSelection() {
-    if (!snapshot || stale || mutating || pending === 'download') return;
+    if (!snapshot || stale || mutating || paragraphEdit || pending === 'download') return;
     const source = currentSourceRange();
     clearSelection('Select complete characters within one candidate paragraph. Read-only rows cannot be rewritten.');
     if (!source?.row.candidate || source.start === source.end) return;
@@ -299,7 +415,8 @@
 
   function proofreadReplacement(base, row) {
     return async ({offset, length, original, replacement: suggested}) => {
-      if (!visible() || stale || pending || snapshot !== base || currentSourceRange()?.row !== row) return false;
+      if (!visible() || stale || pending || paragraphEdit || snapshot !== base ||
+          currentSourceRange()?.row !== row) return false;
       const {text} = row;
       const endOffset = offset + length;
       if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 ||
@@ -330,7 +447,7 @@
   }
 
   async function preparePreview(useRewrite) {
-    if (!selectionId || pending || authorMissing || (useRewrite && (!mode || !instruction.trim()))) return;
+    if (!selectionId || pending || paragraphEdit || authorMissing || (useRewrite && (!mode || !instruction.trim()))) return;
     const candidate = selection;
     if (!selectionCurrent(candidate)) {
       clearSelection('Selection changed. Validate the new selection to continue.');
@@ -377,7 +494,7 @@
   }
 
   async function accept() {
-    if (!preview || pending || preview.before === preview.after) return;
+    if (!preview || pending || editBlocked || preview.before === preview.after) return;
     if (!selectionCurrent(selection)) {
       clearSelection('Selection changed. Validate the new selection to continue.');
       return;
@@ -459,7 +576,7 @@
   }
 
   async function changeFormatting(kind, requestedValue) {
-    if (!snapshot || stale || pending) return false;
+    if (!snapshot || stale || pending || editBlocked) return false;
     const bookmark = currentSourceRange();
     const inline = kind === 'bold' || kind === 'italic';
     const quickFormat = inline || kind === 'style';
@@ -495,7 +612,7 @@
   }
 
   async function undo() {
-    if (!snapshot?.canUndo || stale || pending) return;
+    if (!snapshot?.canUndo || stale || pending || editBlocked) return;
     const base = snapshot, bookmark = currentSourceRange();
     const {opening, revision} = base;
     await run('undo', 'Undoing the last edit…', async (signal, current) => {
@@ -512,7 +629,7 @@
 
   async function restoreRevision(target) {
     const base = snapshot;
-    if (!base || stale || (typeof target === 'string' && pending)) return;
+    if (!base || stale || editBlocked || (typeof target === 'string' && pending)) return;
     const {opening, revision} = base;
     const bookmark = currentSourceRange();
     await run('restore', 'Restoring a document revision…', async (signal, current) => {
@@ -530,12 +647,17 @@
   }
 
   function shortcuts(event) {
-    if (event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey || event.altKey ||
-        !(event.ctrlKey || event.metaKey) || !visible() ||
-        event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey ||
+        !(event.ctrlKey || event.metaKey) || !visible()) return;
+    const key = event.key.toLowerCase();
+    if (key === 's') {
+      event.preventDefault();
+      if (!event.repeat) saveRevision();
+      return;
+    }
+    if (event.repeat || event.target.closest?.('input, textarea, select, [contenteditable]')) return;
     if (!workspace.contains(event.target) &&
         !(event.target === document.body && touchesRows(liveRange()))) return;
-    const key = event.key.toLowerCase();
     if (key === 'b' || key === 'i') {
       event.preventDefault();
       changeFormatting(key === 'b' ? 'bold' : 'italic');
@@ -546,16 +668,90 @@
   }
 
   async function download() {
-    if (!snapshot || !committed || pending || stale) return;
+    if (!canDownload) return;
     const {opening, revision} = snapshot;
     await run('download', 'Downloading reviewed DOCX…', async (signal, current) => {
       const response = await fetch(`/api/core/download?${new URLSearchParams({opening, revision})}`,
         {signal, cache: 'no-store'});
       const bytes = await (await checked(response)).blob();
       if (!current()) return;
-      downloadBlob(bytes, `${file.name.replace(/\.docx$/iu, '')}-reviewed.docx`);
-      status = 'Downloaded the accepted DOCX revision.';
+      downloadBlob(bytes, `${downloadName()}-reviewed.docx`);
+      status = 'Downloaded the current DOCX revision.';
     });
+  }
+
+  function downloadName() {
+    return (savedVersion?.name ?? file?.name ?? 'Untitled').replace(/\.docx$/iu, '')
+      .replace(/[\\/:*?"<>|]/gu, '_') || 'Untitled';
+  }
+
+  export async function downloadOriginal() {
+    if (file) {
+      downloadBlob(file, file.name);
+    } else if (original && !pending) {
+      await run('download', 'Downloading the preserved original…', async (signal, current) => {
+        const response = await fetch(`/api/core/download?${new URLSearchParams(original)}`, {signal, cache: 'no-store'});
+        const bytes = await (await checked(response)).blob();
+        if (!current()) return;
+        downloadBlob(bytes, `${downloadName()}-original.docx`);
+        status = 'Downloaded the preserved original DOCX.';
+      });
+    }
+  }
+
+  export function confirmReplace() {
+    if (mutating) throw new Error('Wait for the current DOCX operation to finish.');
+    const hasDraft = preview || (selectionId && replacement !== selection?.expectedOld) ||
+      (paragraphEdit && draftText !== paragraphEdit.bookmark.row.text);
+    if (!saveAttempt && !hasDraft && !((committed || savedVersion) && libraryDirty)) return true;
+    return confirm('Replace this formatting workspace? Unsaved DOCX edits will be lost.');
+  }
+
+  async function saveRevision() {
+    if (!snapshot || pending || stale || conflict || paragraphEdit ||
+        (!saveAttempt && (!libraryDirty || !libraryName.trim()))) return;
+    const {opening, revision, sourceSha256} = snapshot;
+    // Keep the native head and name unchanged until an ambiguous save can be
+    // retried with the identical payload. Only acknowledgement advances base.
+    const attempt = saveAttempt ?? {
+      opening, revision, sourceSha256, document: savedVersion?.document ?? null,
+      base: savedVersion?.revision ?? null, name: libraryName.trim(), requestId: crypto.randomUUID(),
+    };
+    saveAttempt = attempt;
+    const request = new AbortController();
+    saveRequest = request;
+    saving = true;
+    libraryError = '';
+    try {
+      const result = await libraryPost('save', attempt, request.signal);
+      if (request.signal.aborted) return;
+      if (!isSavedDocument(result) || result.sha256 !== attempt.sourceSha256 ||
+          (attempt.document !== null && attempt.document !== result.document)) {
+        throw new Error('The library did not acknowledge the requested revision.');
+      }
+      savedVersion = result;
+      saveAttempt = null;
+      if (libraryName.trim() === attempt.name) libraryName = result.name;
+      onsaved?.();
+    } catch (error) {
+      if (request.signal.aborted) return;
+      const message = boundedMessage(error.message, 'Request could not be completed.');
+      if (error.status === 409) {
+        conflict = true;
+        saveAttempt = null;
+        libraryError = `Save conflict. ${message} Your DOCX is unchanged here. Download it before reopening the saved document.`;
+      } else if (error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) {
+        saveAttempt = null;
+        libraryError = `Could not save. ${message}`;
+      } else {
+        libraryError = `Save not confirmed. ${message} Retry this save before applying more DOCX edits.`;
+      }
+    } finally {
+      if (saveRequest === request) {
+        saveRequest = null;
+        saving = false;
+      }
+    }
   }
 
   function reject() {
@@ -586,27 +782,49 @@
     </div>
     <div class="actions">
       <button id="core-close" disabled={mutating} onclick={onclose}>Back to text copy</button>
-      <button class="primary" id="core-download" disabled={!committed || stale || !!pending}
+      <button class="primary" id="core-download" disabled={!canDownload}
         onclick={download}>Download reviewed DOCX</button>
     </div>
   </div>
-  <p>Opened from <strong>{file.name}</strong>, independently of any unsaved text-copy edits.
-    Accepting here does not update the text copy or overwrite the upload.</p>
+  {#if saved}
+    <p>Opened from saved documents: <strong>{saved.name}</strong>. The separate text copy is unchanged.</p>
+  {:else}
+    <p>Opened from <strong>{file.name}</strong>, independently of any unsaved text-copy edits.
+      Accepting here does not update the text copy or overwrite the upload.</p>
+  {/if}
   <p id="core-status" role="status">{status}</p>
   {#if snapshot}
+    <section class="rewrite-panel" aria-labelledby="library-save-heading">
+      <h2 id="library-save-heading">Document library</h2>
+      <p>Save the current DOCX revision on this server. This does not save text-copy edits, paragraph drafts, or pending previews.</p>
+      <form class="actions" onsubmit={(event) => { event.preventDefault(); saveRevision(); }}>
+        <label for="library-name">Saved document name</label>
+        <input id="library-name" type="text" bind:value={libraryName} readonly={saving || !!saveAttempt} />
+        <button type="submit" id="library-save" aria-keyshortcuts="Control+S Meta+S" disabled={stale || !!pending || conflict || !!paragraphEdit ||
+          (!saveAttempt && (!libraryDirty || !libraryName.trim()))}>{saveAttempt && !saving ? 'Retry save' : 'Save revision'}</button>
+      </form>
+      <p id="library-status" role="status">{#if saving}Saving…{:else if libraryError}{libraryError}
+        {:else if !savedVersion}Not saved to the library.
+        {:else if libraryDirty}Current revision or name not saved. The previous save is still in the library.
+        {:else}Saved to the document library.{/if}</p>
+    </section>
     <section class="rewrite-panel" aria-labelledby="core-body-heading">
       <h2 id="core-body-heading">Document text</h2>
       <p id="core-selection-help">Select text in one paragraph to format or validate it for a rewrite.
-        Focus a row to target it with paragraph or object tools.</p>
+        Focus a row to target it with paragraph or object tools. To type directly, focus a supported
+        paragraph and choose Edit paragraph, or double-click its text.</p>
       <div class="actions core-format" role="group" aria-label="Document formatting">
+        <button id="paragraph-edit" disabled={!writable(activeRow) || stale || !!pending || editBlocked}
+          onmousedown={(event) => event.preventDefault()}
+          onclick={() => startParagraphEdit(currentSourceRange()?.index)}>Edit paragraph</button>
         <button id="fmt-bold" aria-pressed={bold} aria-keyshortcuts="Control+B Meta+B"
-          disabled={!inlineEnabled || stale || !!pending}
+          disabled={!inlineEnabled || stale || !!pending || editBlocked}
           onmousedown={(event) => event.preventDefault()} onclick={() => changeFormatting('bold')}>Bold</button>
         <button id="fmt-italic" aria-pressed={italic} aria-keyshortcuts="Control+I Meta+I"
-          disabled={!inlineEnabled || stale || !!pending}
+          disabled={!inlineEnabled || stale || !!pending || editBlocked}
           onmousedown={(event) => event.preventDefault()} onclick={() => changeFormatting('italic')}>Italic</button>
         <label class="core-style" for="fmt-style">Paragraph style
-          <select id="fmt-style" value={paragraphStyle} disabled={!formatRange || stale || !!pending}
+          <select id="fmt-style" value={paragraphStyle} disabled={!formatRange || stale || !!pending || editBlocked}
             onchange={changeStyle}>
             <option value="" disabled>—</option>
             {#each Object.entries(styles) as [value, label]}
@@ -615,56 +833,81 @@
           </select>
         </label>
         <button id="fmt-undo" aria-label="Undo last document edit" aria-keyshortcuts="Control+Z Meta+Z"
-          disabled={!snapshot.canUndo || stale || !!pending}
+          disabled={!snapshot.canUndo || stale || !!pending || editBlocked}
           onmousedown={(event) => event.preventDefault()} onclick={undo}>Undo</button>
       </div>
       {#if Array.isArray(snapshot.catalog?.paragraphStyles)}
         <ParagraphOptions catalog={snapshot.catalog} row={activeRow}
-          disabled={!activeRow?.spacing || stale || !!pending} onformat={changeFormatting} />
+          disabled={!activeRow?.spacing || stale || !!pending || editBlocked} onformat={changeFormatting} />
       {/if}
       <MoreDocumentTools catalog={snapshot.catalog} row={activeRow}
-        disabled={!activeRow || stale || !!pending} onformat={changeFormatting} />
+        disabled={!activeRow || stale || !!pending || editBlocked} onformat={changeFormatting} />
       {#key snapshot.revision}
         <div id="core-rows" bind:this={rowsElement} aria-describedby="core-selection-help">
           {#each snapshot.rows as row, index}
             <div class="core-row" class:core-row-active={row === activeRow} style:--core-before={points(row.spacing?.beforePt)}
               style:--core-after={points(row.spacing?.afterPt)}
               style:--core-line={row.spacing?.lineMultiple > 0 ? row.spacing.lineMultiple : undefined}>
-              <span class="core-row-label">{row.candidate ? 'Candidate' : 'Read-only text'}</span>
+              <span class="core-row-label">{row.candidate ? 'Candidate' : writable(row) ? 'Editable paragraph' : 'Read-only text'}</span>
               {#if !headingTag(row) && !row.spans?.some(span => span.bold || span.italic)}
                 <!-- svelte-ignore a11y_no_noninteractive_tabindex (Focus selects the paragraph for keyboard formatting.) -->
                 <p data-core-row={row.id ?? ''} data-core-index={index} data-candidate={row.candidate}
+                  data-write-candidate={writable(row)}
                   data-format-candidate={row.formatCandidate === true} tabindex={canFocusRow(row) ? 0 : undefined}
-                  onfocus={(event) => focusRow(event, index)}>{row.text}</p>
+                  onfocus={(event) => focusRow(event, index)} ondblclick={() => startParagraphEdit(index)}>{row.text}</p>
               {:else}
+                <!-- svelte-ignore a11y_no_static_element_interactions (Edit paragraph provides the equivalent keyboard action.) -->
                 <svelte:element this={headingTag(row) ?? 'p'}
                   data-core-row={row.id ?? ''} data-core-index={index} data-candidate={row.candidate}
+                  data-write-candidate={writable(row)}
                   data-format-candidate={row.formatCandidate === true} tabindex={canFocusRow(row) ? 0 : undefined}
-                  onfocus={(event) => focusRow(event, index)}>{#each textSegments(row) as segment}
+                  onfocus={(event) => focusRow(event, index)} ondblclick={() => startParagraphEdit(index)}>{#each textSegments(row) as segment}
                     {#if segment.bold && segment.italic}<strong><em>{segment.text}</em></strong>
                     {:else if segment.bold}<strong>{segment.text}</strong>
                     {:else if segment.italic}<em>{segment.text}</em>
                     {:else}{segment.text}{/if}
                   {/each}</svelte:element>
               {/if}
+              {#if paragraphEdit?.bookmark.index === index}
+                <form class="paragraph-editor" aria-label="Edit paragraph" onsubmit={(event) => {
+                  event.preventDefault();
+                  applyParagraphEdit();
+                }}>
+                  <label for="paragraph-draft">Paragraph draft</label>
+                  <p id="paragraph-draft-help">Single paragraph only. Apply to update the DOCX, or cancel to discard this draft.</p>
+                  <textarea id="paragraph-draft" rows="3" bind:this={draftField} bind:value={draftText}
+                    aria-describedby="paragraph-draft-help paragraph-draft-error" readonly={pending === 'write'}
+                    oncompositionstart={() => { composing = true; }} oncompositionend={() => { composing = false; }}
+                    oninput={() => { if (!stale) draftError = ''; }}></textarea>
+                  <p id="paragraph-draft-error" class="rewrite-status" role="status">{draftError}</p>
+                  <div class="actions">
+                    <button id="paragraph-apply" class="primary" type="submit"
+                      disabled={stale || !!pending || composing || draftText === row.text}>Apply paragraph edit</button>
+                    <button id="paragraph-cancel" type="button" disabled={pending === 'write'}
+                      onclick={cancelParagraphEdit}>Cancel paragraph edit</button>
+                  </div>
+                </form>
+              {/if}
             </div>
           {/each}
         </div>
       {/key}
       <div class="actions">
-        <button id="core-stage" disabled={stale || mutating || pending === 'download' ||
+        <button id="core-stage" disabled={stale || mutating || !!paragraphEdit || pending === 'download' ||
             !snapshot.rows.some(row => row.candidate)}
           onmousedown={(event) => event.preventDefault()} onclick={stageSelection}>Validate selection</button>
       </div>
       {#if activeRow?.candidate && !stale}
         {#key `${snapshot.revision}:${activeRow.id}`}
-          <Proofread text={activeRow.text} onreplace={proofreadReplacement(snapshot, activeRow)} />
+          <div inert={!!paragraphEdit}>
+            <Proofread text={activeRow.text} onreplace={proofreadReplacement(snapshot, activeRow)} />
+          </div>
         {/key}
       {/if}
     </section>
   {/if}
   {#if selectionId}
-    <section class="rewrite-panel" aria-labelledby="core-preview-heading">
+    <section class="rewrite-panel" aria-labelledby="core-preview-heading" inert={!!paragraphEdit}>
       <h2 id="core-preview-heading" tabindex="-1">Prepare a replacement</h2>
       <dl class="rewrite-comparison">
         <div><dt>Validated passage</dt><dd id="core-selection">{selection.expectedOld}</dd></div>
@@ -716,7 +959,7 @@
       {/if}
       <div class="actions">
         {#if preview}
-          <button class="primary" id="core-accept" disabled={!!pending || preview.before === preview.after}
+          <button class="primary" id="core-accept" disabled={!!pending || editBlocked || preview.before === preview.after}
             onclick={accept}>Accept</button>
         {/if}
         <button id="core-reject" disabled={mutating} onclick={reject}>{preview ? 'Reject' : 'Cancel review'}</button>
@@ -724,6 +967,6 @@
     </section>
   {/if}
   {#if snapshot}
-    <RevisionHistory model={snapshot} disabled={stale || !!pending} onrestore={restoreRevision} />
+    <RevisionHistory model={snapshot} disabled={stale || !!pending || editBlocked} onrestore={restoreRevision} />
   {/if}
 </main>
