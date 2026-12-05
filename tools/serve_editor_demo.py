@@ -7,13 +7,17 @@ accepts that model as JSON and builds a new DOCX, not a preserved copy.
 
 POST /api/open imports main-body text from DOCX, including paragraphs in
 table cells. Styles, other stories and objects are not exported.
+
+GET /api/rewrite/status describes the rewrite mode without contacting a model.
+POST /api/rewrite proposes a replacement for explicitly submitted text only.
 """
 
 import argparse
 import json
 import mimetypes
-import re
+import os
 import posixpath
+import re
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,6 +31,11 @@ from docx import Document
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 from lxml import etree  # installed by python-docx
+
+if __package__:
+    from . import editor_rewrite
+else:
+    import editor_rewrite
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "javascript/editor-demo/dist"
@@ -47,7 +56,6 @@ MAX_JSON = 256 * 1024
 MAX_DOCX = 2 * 1024 * 1024
 MAX_EXPANDED = 4 * 1024 * 1024
 MAX_PARAGRAPHS = 2000
-INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 SAMPLE = {
     "title": "A Seed Library for Maple Branch",
     "paragraphs": [
@@ -106,7 +114,7 @@ def validate_model(model):
     if len(paragraphs) > MAX_PARAGRAPHS:
         raise ValueError(f"At most {MAX_PARAGRAPHS} paragraphs are supported.")
     for text in (title, *paragraphs):
-        if not isinstance(text, str) or INVALID_XML.search(text):
+        if not isinstance(text, str) or editor_rewrite.INVALID_XML.search(text):
             raise ValueError("Title and paragraphs must contain only valid DOCX text.")
     return {
         "title": normalize_breaks(title),
@@ -180,19 +188,25 @@ class RequestError(Exception):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def __init__(self, *args, assets, sample):
-        self.assets, self.sample = assets, sample
+    def __init__(self, *args, assets, sample, rewrite_service):
+        self.assets, self.sample, self.rewrite_service = assets, sample, rewrite_service
         super().__init__(*args)
 
     def setup(self):
         self.request.settimeout(10)
         super().setup()
 
-    def reply(self, status, content_type, data, *, download=False):
+    def log_message(self, format, *args):
+        # BaseHTTPRequestHandler can log raw request URLs and malformed input.
+        pass
+
+    def reply(self, status, content_type, data, *, download=False, no_store=False):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("X-Content-Type-Options", "nosniff")
+        if no_store:
+            self.send_header("Cache-Control", "no-store")
         if download:
             self.send_header("Content-Disposition", 'attachment; filename="proposal.docx"')
         self.end_headers()
@@ -200,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def json_reply(self, status, data):
-        self.reply(status, "application/json; charset=utf-8", json.dumps(data).encode("utf-8"))
+        self.reply(status, "application/json; charset=utf-8", json.dumps(data).encode("utf-8"), no_store=True)
 
     def do_HEAD(self):
         self.do_GET()
@@ -209,6 +223,14 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.partition("?")[0]
         if path == "/api/sample":
             self.json_reply(HTTPStatus.OK, self.sample)
+            return
+        if path == "/api/rewrite/status":
+            try:
+                self.require_rewrite_origin()
+            except RequestError as exc:
+                self.json_reply(exc.status, {"error": str(exc)})
+            else:
+                self.json_reply(HTTPStatus.OK, {"mode": self.rewrite_service.mode})
             return
         try:
             path = unquote(path, errors="strict")
@@ -245,6 +267,34 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(HTTPStatus.BAD_REQUEST, "Incomplete request body.")
         return body
 
+    def require_rewrite_origin(self):
+        host, port = self.server.server_address
+        authority = f"{host}:{port}"
+        origin = f"http://{host if port == 80 else authority}"
+        hosts = ([authority], [host]) if port == 80 else ([authority],)
+        if (
+            self.headers.get_all("Host", []) not in hosts
+            or self.headers.get_all("Origin", []) not in ([], [origin])
+            or self.headers.get_all("Sec-Fetch-Site", []) not in ([], ["same-origin"], ["none"])
+        ):
+            raise RequestError(HTTPStatus.FORBIDDEN, "Only the local editor origin can request rewrites.")
+
+    def post_rewrite(self):
+        self.require_rewrite_origin()
+        if (
+            len(self.headers.get_all("Content-Type", [])) != 1
+            or self.headers.get_content_type() != "application/json"
+        ):
+            raise RequestError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Expected application/json.")
+        data = editor_rewrite.parse_request(self.read_body(editor_rewrite.MAX_BODY))
+        try:
+            replacement = self.rewrite_service.rewrite(data)
+        except editor_rewrite.ProviderTimeout:
+            raise RequestError(HTTPStatus.GATEWAY_TIMEOUT, "The rewrite provider timed out.") from None
+        except editor_rewrite.ProviderError:
+            raise RequestError(HTTPStatus.BAD_GATEWAY, "The rewrite provider could not return a suggestion.") from None
+        self.json_reply(HTTPStatus.OK, {"mode": self.rewrite_service.mode, "replacement": replacement})
+
     def do_POST(self):
         path = self.path.partition("?")[0]
         try:
@@ -259,6 +309,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(HTTPStatus.OK, DOCX_TYPE, export_docx(validate_model(model)), download=True)
             elif path == "/api/open":
                 self.json_reply(HTTPStatus.OK, open_docx(self.read_body(MAX_DOCX)))
+            elif path == "/api/rewrite":
+                self.post_rewrite()
             else:
                 raise RequestError(HTTPStatus.NOT_FOUND, "Not found.")
         except RequestError as exc:
@@ -268,8 +320,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server(port):
+    rewrite_service = editor_rewrite.RewriteService.from_env(os.environ)
     sample = open_docx(export_docx(SAMPLE))
-    handler = partial(Handler, assets=ASSETS.resolve(), sample=sample)
+    handler = partial(Handler, assets=ASSETS.resolve(), sample=sample, rewrite_service=rewrite_service)
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
@@ -279,7 +332,11 @@ def main():
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
-    with make_server(args.port) as server:
+    try:
+        server = make_server(args.port)
+    except editor_rewrite.ConfigurationError as exc:
+        parser.error(str(exc))
+    with server:
         print(f"Open http://127.0.0.1:{server.server_port}/ (Ctrl-C to stop)", flush=True)
         try:
             server.serve_forever()

@@ -1,5 +1,53 @@
 # Active plan — editing existing DOCX files
 
+## Webapp first, backed by rocx-core
+
+The first product is the webapp; `crates/rocx-core` is the programmatic
+document-editing product. Prioritize core and renderer slices by the user
+workflows they unblock. Keep the existing layout qualification gates for
+claims about pagination. The [web editor plan](WEB-EDITOR-PLAN.md) defines
+the broader pilot; start with a local workflow people can exercise today.
+
+1. **Review a passage rewrite locally** ([#178](https://github.com/ReinderVosDeWael/rocx/issues/178)).
+   Select, ask, inspect before/after, accept or reject, undo, download and
+   reopen. Prove that generating a proposal never edits the page and an old
+   proposal cannot replace new text. Record deterministic browser evidence
+   separately from live-provider evaluation.
+2. **Keep the DOCX when accepting.** First prove a digest-bound replacement
+   in `rocx-core` against an independent fixture with unrelated formatting
+   and a header. Next, drive the same operation from the webapp on an
+   immutable opening; accepted preview bytes must be the bytes downloaded.
+   The current plain-text-copy export cannot qualify this preservation gate.
+3. **Qualify a writing task with users.** Use a recurring report and an
+   account brief to measure open → review → export completion. Record the
+   first blocker per file, unsupported content, task time and stale-edit
+   outcomes. Verify save/reload and two-tab conflict handling before calling
+   the webapp a durable workspace. Pilot users and corpus still need selection.
+
+The [five-file text-copy baseline](WEBAPP-CORPUS-BASELINE.md) found that
+readable exports lost headers, sections, tables, bold runs and a Writer
+drawing. Keep an exact original download alongside the edited text copy;
+qualify them separately from a future core-preserving edited export.
+
+Local review checkpoint: the compiled Svelte app and loopback server passed
+`python tools/check_editor_browser.py` in Firefox. This verified example-mode
+generation, rejection, exact selection replacement, undo/redo, stale proposal
+invalidation, edited DOCX readback, and byte-identical original download.
+Provider transport passed tests against a local mock endpoint; no live model
+quality, latency or cost result is claimed.
+
+Core checkpoint: the [reviewed replacement example](../crates/rocx-core/examples/reviewed_replacement.rs)
+passed four independent fixture tests for preservation, stale source, bad
+target and no-clobber behavior, plus the 67-test imported-editor suite. Run
+`python -m unittest tools.tests.test_reviewed_replacement` with python-docx
+installed to reproduce the fixture checks. Web integration still needs
+an authoritative mapping from a displayed selection to its original block;
+the current flat paragraph list is not such a mapping.
+
+Active implementation worktree: `/tmp/opencode/rocx-webapp-ai-review`.
+Remove after integration and verification, once its development sessions
+are finished.
+
 ## Browser writing demo (#173)
 
 `just demo` starts the Svelte 5 editor with a directly editable proposal and
@@ -189,8 +237,8 @@ decimal-tab locale witness. It does not close the associated coverage issues.
 
 Resolve all open Forgejo layout and renderer issues against their acceptance
 criteria and the [layout completion gates](LAYOUT-PLAN.md#completion-gates).
-The [reviewed AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md) is separate
-and does not authorize implementation or deployment.
+The webapp-first product milestones above now authorize local implementation
+of the [reviewed AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md).
 
 For [rich table cells (#50)](http://forgejo.home/reinder/rocx/issues/50),
 [#168](http://forgejo.home/reinder/rocx/pulls/168) records a Writer

@@ -1,0 +1,71 @@
+"""Run the built local editor and its Firefox checks on disposable ports."""
+
+from contextlib import ExitStack, contextmanager
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+from time import monotonic, sleep
+from urllib.error import URLError
+from urllib.request import urlopen
+
+from serve_editor_demo import ASSETS, make_server
+from threading import Thread
+
+
+@contextmanager
+def webdriver(profile):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    with subprocess.Popen(["geckodriver", "--profile-root", profile, "--port", str(port)]) as proc:
+        try:
+            deadline = monotonic() + 15
+            while proc.poll() is None and monotonic() < deadline:
+                try:
+                    with urlopen(f"{url}/status", timeout=1):
+                        break
+                except URLError:
+                    sleep(0.1)
+            else:
+                raise RuntimeError("geckodriver did not start")
+            yield url
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
+def main():
+    if not (ASSETS / "index.html").is_file():
+        raise SystemExit("Build javascript/editor-demo with npm ci and npm run build first.")
+    if not shutil.which("geckodriver"):
+        raise SystemExit("geckodriver and Firefox are required.")
+    # Always exercise the deterministic example, even on a configured workstation.
+    for key in ("ROCX_AI_BASE_URL", "ROCX_AI_API_KEY", "ROCX_AI_MODEL"):
+        os.environ.pop(key, None)
+    snap = Path("/snap/firefox/current/usr/lib/firefox/firefox")
+    if snap.is_file():
+        os.environ.setdefault("FIREFOX_BIN", str(snap.resolve()))
+    with ExitStack() as stack:
+        profile = stack.enter_context(tempfile.TemporaryDirectory(prefix="rocx-web-test-", dir=Path.home()))
+        driver = stack.enter_context(webdriver(profile))
+        server = stack.enter_context(make_server(0))
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        stack.callback(thread.join)
+        stack.callback(server.shutdown)
+        for script in ("smoke_editor_demo.py", "smoke_rewrite_demo.py"):
+            subprocess.run([sys.executable, Path(__file__).with_name(script),
+                            f"http://127.0.0.1:{server.server_port}", "--driver", driver],
+                           check=True, timeout=180)
+
+
+if __name__ == "__main__":
+    main()

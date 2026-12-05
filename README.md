@@ -1,8 +1,10 @@
 # rocx
 
-Create Word `.docx` files in **Rust**, **Python**, or **JavaScript**. Describe the document in
-code; `rocx` writes the DOCX package. It does not render pages, paginate
-documents, or calculate fields such as page numbers.
+rocx has two entry points: a local **web editor** for people working on a
+document, and **[rocx-core](crates/rocx-core)** for programs that create,
+inspect, and edit Word `.docx` files in Rust, Python, or JavaScript. The
+programmatic editor can target an existing document without rebuilding it
+from the text shown on screen.
 
 [Install and write your first DOCX](https://reindervosdewael.github.io/rocx/getting-started/) ·
 [Feature guides](https://reindervosdewael.github.io/rocx/) · [Compatibility](COMPATIBILITY.md)
@@ -16,12 +18,50 @@ API: [Rust](https://reindervosdewael.github.io/rocx/api/rust/rocx/) ·
 Run `just demo` from the checkout and open **http://127.0.0.1:8000/**.
 Click the proposal and type directly on the page. Try splitting a paragraph
 with Enter, undoing it, and downloading the edited DOCX. You can also open
-a supported plain-text DOCX. The launcher uses Node.js and npm to build the
+a DOCX as body text. Downloads from this workspace are new DOCX copies;
+they do not preserve the original's formatting, headers or drawings.
+The launcher uses Node.js and npm to build the
 Svelte 5 interface, and Python 3 with `venv` to install `python-docx` if
 needed. Press Ctrl-C to stop.
 
 For the separate Wasm renderer fixture viewer, run `just layout-demo`
 ([build prerequisites](javascript/experimental-layout/demo/README.md#build-and-serve)).
+
+### Try a reviewed rewrite
+
+Select a passage within one paragraph, open the rewrite tool, enter an
+instruction, and generate a suggestion. Compare the original and proposed
+text. Reject leaves the document alone; Accept replaces the passage and can
+be undone. The default mode is an offline example for trying the review
+workflow, not a language model. For example, select “At the end of the
+pilot” in the sample's last paragraph; the offline rule proposes “After the
+pilot”. It leaves unmatched phrases unchanged.
+
+To try a model, configure an OpenAI-compatible chat completions service on
+the machine running `just demo`:
+
+```sh
+export ROCX_AI_BASE_URL='http://127.0.0.1:8080/v1'
+export ROCX_AI_MODEL='your-served-model'
+# Set ROCX_AI_API_KEY in the server environment if your service requires it.
+just demo
+```
+
+Generating a suggestion sends the selected passage and your instruction to
+that service. The key stays on the server. See the
+[product plan](docs/WEB-EDITOR-PLAN.md) for the path from this local prototype
+to a durable workspace.
+
+### Apply an already-reviewed edit with rocx-core
+
+For a programmatic edit that needs to preserve the existing package, see the
+[Rust replacement example](crates/rocx-core/examples/reviewed_replacement.rs).
+It takes the digest recorded during review, the original body block and
+Unicode scalar range, the expected text, and its replacement. It checks the
+source and writes to a new file. An independent fixture verifies that a
+change inside one eligible paragraph leaves its header, unrelated bold text
+and non-main ZIP payloads intact. The webapp's text-copy export does not yet
+use this path.
 
 ## Example
 

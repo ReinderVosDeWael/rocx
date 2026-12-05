@@ -7,8 +7,10 @@ Continue the DOCX layout and renderer work until all open layout issues meet
 their acceptance criteria and the completion gates in `docs/PLAN.md` and
 `docs/LAYOUT-PLAN.md` pass on `main`. Pending hosted checks and open PRs are
 not stopping points. Keep the Forgejo issues current and preserve ongoing work
-across sessions. The reviewed web-editor plan is separate; this assignment
-does not authorize its implementation or deployment.
+across sessions. The webapp-first direction authorizes local implementation
+of `docs/WEB-EDITOR-PLAN.md`; prioritize user-visible editing tasks and the
+`rocx-core` programmatic operations needed for them. See `docs/PLAN.md` for
+the active milestone and acceptance criteria.
 Honor later user direction and report genuine blockers rather than guessing
 or bypassing a gate.
 
