@@ -1,0 +1,729 @@
+<script>
+  import { onMount, tick } from 'svelte';
+  import MoreDocumentTools from './MoreDocumentTools.svelte';
+  import ParagraphOptions from './ParagraphOptions.svelte';
+  import Proofread from './Proofread.svelte';
+  import RevisionHistory from './RevisionHistory.svelte';
+
+  let { file, onclose, downloadBlob } = $props();
+  let heading, workspace;
+  let rowsElement = $state(), replacementField = $state();
+  let snapshot = $state.raw(null), committed = $state(false), stale = $state(false);
+  let selection = $state.raw(null), selectionId = $state(null), preview = $state.raw(null);
+  let sourceRange = $state.raw(null);
+  let instruction = $state(''), replacement = $state(''), mode = $state(null);
+  let trackReplacement = $state(false), trackedAuthor = $state('');
+  let pending = $state(null), status = $state('Opening original with rocx…');
+  let operation;
+  const forbiddenText = /[\u0000-\u001f\u0085\u2028\u2029\ufffe\uffff]/u;
+  const styles = {Normal: 'Normal', Heading1: 'Heading 1', Heading2: 'Heading 2', Heading3: 'Heading 3'};
+  const headingTags = {Heading1: 'h1', Heading2: 'h2', Heading3: 'h3'};
+  let mutating = $derived(['accept', 'format', 'undo', 'restore'].includes(pending));
+  let formatRange = $derived(sourceRange?.row.formatCandidate ? sourceRange : null);
+  let activeRow = $derived(sourceRange?.row ?? null);
+  let inlineEnabled = $derived(!!formatRange && formatRange.start < formatRange.end);
+  let bold = $derived(pressed(formatRange, 'bold'));
+  let italic = $derived(pressed(formatRange, 'italic'));
+  let paragraphStyle = $derived(Object.hasOwn(styles, styleId(formatRange?.row)) ? styleId(formatRange.row) : '');
+  let authorMissing = $derived(trackReplacement && !trackedAuthor.trim());
+
+  function boundedMessage(error, fallback) {
+    return typeof error === 'string' && error.trim() ? error.trim().slice(0, 400) : fallback;
+  }
+
+  async function checked(response) {
+    if (response.ok) return response;
+    const result = await response.json().catch(() => null);
+    const error = new Error(boundedMessage(result?.error, `Request failed (${response.status}).`));
+    error.status = response.status;
+    throw error;
+  }
+
+  async function post(path, body, signal) {
+    const response = await fetch(path, {method: 'POST', signal, cache: 'no-store',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    return (await checked(response)).json();
+  }
+
+  function stopOperation() {
+    operation?.abort();
+    operation = null;
+    pending = null;
+  }
+
+  function resetReview() {
+    selection = null;
+    selectionId = null;
+    preview = null;
+    instruction = '';
+    replacement = '';
+    trackReplacement = false;
+    trackedAuthor = '';
+  }
+
+  function clearSelection(message) {
+    stopOperation();
+    resetReview();
+    status = message;
+  }
+
+  async function run(stage, message, work) {
+    stopOperation();
+    const controller = new AbortController();
+    operation = controller;
+    pending = stage;
+    status = message;
+    const current = () => operation === controller;
+    try {
+      return await work(controller.signal, current);
+    } catch (error) {
+      if (!current()) return;
+      const message = boundedMessage(error.message, 'Request could not be completed.');
+      if (error.status === 409) {
+        stale = true;
+        clearSelection(`${message} Close this review and reopen the original to try again.`);
+      } else {
+        status = message;
+      }
+    } finally {
+      if (current()) stopOperation();
+    }
+  }
+
+  function validRow(row) {
+    if (typeof row?.text !== 'string' || typeof row.candidate !== 'boolean' ||
+        (row.formatCandidate != null && typeof row.formatCandidate !== 'boolean') ||
+        ((row.id != null || row.candidate || row.formatCandidate) && typeof row.id !== 'string') ||
+        (row.style != null && typeof row.style !== 'string')) return false;
+    if (row.spans == null) return true;
+    if (!Array.isArray(row.spans)) return false;
+    if (!row.spans.length) return true;
+    let previousEnd = 0;
+    const length = Array.from(row.text).length;
+    return row.spans.every(span => {
+      if (!Number.isInteger(span?.start) || !Number.isInteger(span.end) ||
+          span.start < previousEnd || span.start >= span.end || span.end > length ||
+          typeof span.bold !== 'boolean' || typeof span.italic !== 'boolean') return false;
+      previousEnd = span.end;
+      return true;
+    });
+  }
+
+  function validateSnapshot(model) {
+    if (typeof model?.opening !== 'string' || typeof model.revision !== 'string' ||
+        !/^[a-f0-9]{64}$/u.test(model.sourceSha256) || !Array.isArray(model.rows) ||
+        !model.rows.every(validRow) || (model.canUndo != null && typeof model.canUndo !== 'boolean')) {
+      throw new Error('The core returned an invalid document projection.');
+    }
+    return model;
+  }
+
+  onMount(() => {
+    heading.focus();
+    run('open', 'Opening original with rocx…', async (signal, current) => {
+      const response = await fetch('/api/core/open', {method: 'POST', body: file, signal, cache: 'no-store',
+        headers: {'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}});
+      const model = validateSnapshot(await (await checked(response)).json());
+      if (!current()) return;
+      snapshot = model;
+      status = model.rows.some(row => row.formatCandidate || row.spacing)
+        ? 'Select text to format or rewrite it, or place the caret in a paragraph to change its style.'
+        : model.rows.some(row => row.candidate)
+        ? 'Select text in one candidate paragraph, then validate the selection.'
+        : 'No rewrite candidates. Focus a row to see available document tools.';
+    });
+    const modeRequest = new AbortController();
+    fetch('/api/rewrite/status', {signal: modeRequest.signal, cache: 'no-store'})
+      .then(checked).then(response => response.json())
+      .then(result => {
+        if (!modeRequest.signal.aborted && (result.mode === 'provider' || result.mode === 'example')) mode = result.mode;
+      }).catch(() => {}); // Manual replacement does not require the rewrite service.
+    return () => {
+      modeRequest.abort();
+      stopOperation();
+    };
+  });
+
+  function liveRange() {
+    const selected = document.getSelection();
+    return selected?.rangeCount === 1 ? selected.getRangeAt(0) : null;
+  }
+
+  function touchesRows(range) {
+    return range && rowsElement &&
+      (rowsElement.contains(range.startContainer) || rowsElement.contains(range.endContainer));
+  }
+
+  function rowElement(node) {
+    const element = (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)
+      ?.closest('[data-core-row]');
+    return element?.parentElement?.parentElement === rowsElement ? element : null;
+  }
+
+  function readSourceRange(range) {
+    if (!range) return null;
+    const element = rowElement(range.startContainer);
+    if (!element || element !== rowElement(range.endContainer)) return null;
+    const index = Number(element.dataset.coreIndex);
+    const row = snapshot?.rows[index];
+    if (!row || element.textContent !== row.text || !row.text.isWellFormed()) return null;
+
+    // Range offsets count UTF-16 units in text nodes and children in elements.
+    // Measure both boundaries from the row start before converting to scalars.
+    const prefix = new Range();
+    prefix.setStart(element, 0);
+    prefix.setEnd(range.startContainer, range.startOffset);
+    const before = prefix.toString();
+    prefix.setEnd(range.endContainer, range.endOffset);
+    const through = prefix.toString();
+    if (!before.isWellFormed() || !through.isWellFormed()) return null;
+    const selected = document.getSelection();
+    const backward = !range.collapsed && selected.anchorNode === range.endContainer &&
+      selected.anchorOffset === range.endOffset;
+    return {index, row, start: Array.from(before).length, end: Array.from(through).length, backward};
+  }
+
+  function sameRange(a, b) {
+    return a?.row === b.row && a.start === b.start && a.end === b.end;
+  }
+
+  function visible() {
+    return !!workspace?.getClientRects().length;
+  }
+
+  function selectionChanged() {
+    if (!visible() || mutating) return;
+    const range = liveRange();
+    if (!touchesRows(range) && (!range || range.collapsed)) return;
+    sourceRange = readSourceRange(range);
+    if (selection && !sameRange(sourceRange, selection.source)) {
+      clearSelection('Selection changed. Validate the new selection to continue.');
+    }
+  }
+
+  function currentSourceRange() {
+    const range = liveRange();
+    return touchesRows(range) || (range && !range.collapsed) ? readSourceRange(range) : sourceRange;
+  }
+
+  function textPoint(element, offset) {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const scalars = Array.from(node.data);
+      if (offset <= scalars.length) return [node, scalars.slice(0, offset).join('').length];
+      offset -= scalars.length;
+    }
+    return [element, element.childNodes.length];
+  }
+
+  function restoreSourceRange(bookmark, base, model, remapText) {
+    if (!bookmark || base.rows.length !== model.rows.length) return;
+    const {index, backward} = bookmark;
+    const row = model.rows[index];
+    const element = rowsElement?.children[index]?.querySelector('[data-core-row]');
+    if (!element || element.textContent !== row.text) return;
+    const text = Array.from(row.text);
+    let {start, end} = bookmark;
+    if (remapText && bookmark.row.text !== row.text) {
+      const old = Array.from(bookmark.row.text);
+      // Undo can shorten or lengthen a replacement. Keep offsets in the
+      // unchanged prefix/suffix; preserve the selected extent over the edit.
+      let prefix = 0, suffix = 0;
+      while (prefix < old.length && prefix < text.length && old[prefix] === text[prefix]) prefix++;
+      while (suffix < old.length - prefix && suffix < text.length - prefix &&
+          old[old.length - suffix - 1] === text[text.length - suffix - 1]) suffix++;
+      const oldEnd = old.length - suffix, newEnd = text.length - suffix;
+      const map = (offset, affinity) => {
+        if (offset <= prefix) return offset;
+        if (offset >= oldEnd) return offset + newEnd - oldEnd;
+        if (affinity === 'caret') return Math.min(offset, newEnd);
+        return affinity === 'start' ? prefix : newEnd;
+      };
+      const collapsed = start === end;
+      start = map(start, collapsed ? 'caret' : 'start');
+      end = map(end, collapsed ? 'caret' : 'end');
+    }
+    start = Math.min(start, text.length);
+    end = Math.min(end, text.length);
+    const from = textPoint(element, start);
+    const to = textPoint(element, end);
+    sourceRange = {index, row, start, end, backward};
+    if (visible()) document.getSelection().setBaseAndExtent(...(backward ? to : from), ...(backward ? from : to));
+  }
+
+  function focusRow(event, index) {
+    if (readSourceRange(liveRange())?.index === index || mutating) return;
+    const element = event.currentTarget;
+    document.getSelection().collapse(element, 0);
+    selectionChanged();
+  }
+
+  function selectionCurrent(candidate) {
+    if (!candidate || selection !== candidate || snapshot !== candidate.base || stale) return false;
+    return sameRange(currentSourceRange(), candidate.source);
+  }
+
+  function selectionResultCurrent(candidate, current) {
+    if (!current()) return false;
+    if (selectionCurrent(candidate)) return true;
+    clearSelection('Selection changed. Validate the new selection to continue.');
+    return false;
+  }
+
+  async function stageSelection() {
+    if (!snapshot || stale || mutating || pending === 'download') return;
+    const source = currentSourceRange();
+    clearSelection('Select complete characters within one candidate paragraph. Read-only rows cannot be rewritten.');
+    if (!source?.row.candidate || source.start === source.end) return;
+    const {row, start, end} = source;
+    sourceRange = source;
+    const expectedOld = Array.from(row.text).slice(start, end).join('');
+    const base = snapshot;
+    const candidate = {base, source, expectedOld};
+    selection = candidate;
+    return run('selection', 'Validating the original selection…', async (signal, current) => {
+      const {opening, revision, sourceSha256} = base;
+      const result = await post('/api/core/selection', {opening, revision, sourceSha256, row: row.id,
+        start, end, expectedOld}, signal);
+      if (!selectionResultCurrent(candidate, current)) return;
+      if (typeof result.selection !== 'string') throw new Error('The core did not validate the selection.');
+      selectionId = result.selection;
+      replacement = expectedOld;
+      status = 'Selection validated. Generate a suggestion or preview a manual replacement.';
+      await tick();
+      if (current() && document.activeElement?.id === 'core-stage') replacementField.focus();
+      return current();
+    });
+  }
+
+  function proofreadReplacement(base, row) {
+    return async ({offset, length, original, replacement: suggested}) => {
+      if (!visible() || stale || pending || snapshot !== base || currentSourceRange()?.row !== row) return false;
+      const {text} = row;
+      const endOffset = offset + length;
+      if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 ||
+          length < 0 || endOffset > text.length || text.slice(offset, endOffset) !== original ||
+          !text.slice(0, offset).isWellFormed() || !text.slice(0, endOffset).isWellFormed() ||
+          typeof suggested !== 'string' || !suggested.isWellFormed() || forbiddenText.test(suggested)) {
+        status = 'This proofreading suggestion does not match a supported text replacement.';
+        return false;
+      }
+      let start = Array.from(text.slice(0, offset)).length;
+      let end = Array.from(text.slice(0, endOffset)).length;
+      let proposed = suggested;
+      if (start === end) {
+        // The review endpoint requires nonempty source text. Keep one scalar
+        // unchanged in the proposal so insertion still has a verified anchor.
+        const scalars = Array.from(text);
+        if (end < scalars.length) proposed += scalars[end++];
+        else proposed = scalars[--start] + proposed;
+      }
+      const source = {index: base.rows.indexOf(row), row, backward: false, start, end};
+      restoreSourceRange(source, base, base);
+      if (!await stageSelection() || snapshot !== base || !sameRange(selection?.source, source)) return false;
+      replacement = proposed;
+      const prepared = await preparePreview(false);
+      if (prepared && visible() && snapshot === base) workspace.querySelector('#core-preview-heading')?.focus();
+      return prepared === true;
+    };
+  }
+
+  async function preparePreview(useRewrite) {
+    if (!selectionId || pending || authorMissing || (useRewrite && (!mode || !instruction.trim()))) return;
+    const candidate = selection;
+    if (!selectionCurrent(candidate)) {
+      clearSelection('Selection changed. Validate the new selection to continue.');
+      return;
+    }
+    const id = selectionId;
+    const prompt = instruction.trim();
+    const author = trackReplacement ? trackedAuthor.trim() : null;
+    preview = null;
+    return run('preview', useRewrite ? 'Generating a suggestion…' : 'Preparing a core preview…', async (signal, current) => {
+      let proposed = replacement, suggestionMode = null;
+      if (useRewrite) {
+        let result;
+        try {
+          result = await post('/api/rewrite', {text: candidate.expectedOld, instruction: prompt}, signal);
+        } catch (error) {
+          if (!current()) return;
+          throw new Error(`${error.message} Try a manual replacement instead.`);
+        }
+        if (!selectionResultCurrent(candidate, current)) return;
+        if (result.mode !== 'provider' && result.mode !== 'example') throw new Error('Rewrite mode was invalid.');
+        proposed = result.replacement;
+        suggestionMode = result.mode;
+      }
+      if (typeof proposed !== 'string' || !proposed.isWellFormed() || forbiddenText.test(proposed)) {
+        throw new Error('Use single-line text without tabs, paragraph breaks, or invalid characters.');
+      }
+      if (author && (!proposed || proposed === candidate.expectedOld)) {
+        throw new Error('Tracking requires a changed, nonempty text replacement.');
+      }
+      status = 'Preparing a core preview…';
+      const result = await post('/api/core/preview', {
+        selection: id, replacement: proposed, ...(author ? {trackedAuthor: author} : {}),
+      }, signal);
+      if (!selectionResultCurrent(candidate, current)) return;
+      if (typeof result.preview !== 'string' || !/^[a-f0-9]{64}$/u.test(result.outputSha256) ||
+          result.before !== candidate.expectedOld || result.after !== proposed) {
+        throw new Error('The core returned a preview that does not match the requested replacement.');
+      }
+      preview = {...result, mode: suggestionMode, trackedAuthor: author};
+      status = result.before === result.after ? 'No changes to accept.' : 'Preview ready. Review before accepting.';
+      return true;
+    });
+  }
+
+  async function accept() {
+    if (!preview || pending || preview.before === preview.after) return;
+    if (!selectionCurrent(selection)) {
+      clearSelection('Selection changed. Validate the new selection to continue.');
+      return;
+    }
+    const base = snapshot;
+    const {opening, revision} = base;
+    const {preview: id, outputSha256, after} = preview;
+    const bookmark = {...selection.source, end: selection.source.start + Array.from(after).length};
+    await run('accept', 'Accepting the reviewed bytes…', async (signal, current) => {
+      const model = validateSnapshot(await post('/api/core/accept',
+        {opening, revision, preview: id, outputSha256}, signal));
+      if (!current()) return;
+      if (model.opening !== opening || model.revision === revision || model.sourceSha256 !== outputSha256) {
+        stale = true;
+        clearSelection('Acceptance did not confirm the reviewed bytes. Close this review and reopen the original.');
+        return;
+      }
+      await installModel(base, model, bookmark,
+        'Accepted. Download the reviewed DOCX; the original upload and text copy are unchanged.');
+    });
+    if (visible() && snapshot !== base) workspace.querySelector('#core-download')?.focus();
+  }
+
+  async function installModel(base, model, bookmark, message, remapText = false) {
+    const focusInRows = rowsElement.contains(document.activeElement);
+    snapshot = model;
+    committed = true;
+    sourceRange = null;
+    resetReview();
+    status = message;
+    await tick();
+    if (focusInRows && visible() && document.activeElement === document.body) {
+      const row = base.rows.length === model.rows.length
+        ? rowsElement?.children[bookmark?.index]?.querySelector('[tabindex="0"]') : null;
+      (row ?? heading).focus({preventScroll: true});
+    }
+    restoreSourceRange(bookmark, base, model, remapText);
+  }
+
+  function pressed(range, kind) {
+    if (!range || range.start === range.end) return false;
+    const {row, start, end} = range;
+    let covered = 0;
+    for (const span of row.spans ?? []) {
+      if (span[kind]) covered += Math.max(0, Math.min(end, span.end) - Math.max(start, span.start));
+    }
+    return covered === end - start ? true : covered > 0 ? 'mixed' : false;
+  }
+
+  function textSegments(row) {
+    const styled = row.spans?.filter(span => span.bold || span.italic) ?? [];
+    if (!styled.length) return [{text: row.text}];
+    const text = Array.from(row.text), segments = [];
+    let offset = 0;
+    for (const span of styled) {
+      if (offset < span.start) segments.push({text: text.slice(offset, span.start).join('')});
+      segments.push({...span, text: text.slice(span.start, span.end).join('')});
+      offset = span.end;
+    }
+    if (offset < text.length) segments.push({text: text.slice(offset).join('')});
+    return segments;
+  }
+
+  function styleId(row) {
+    return row?.paragraphStyleId ?? row?.style;
+  }
+
+  function headingTag(row) {
+    const id = styleId(row);
+    return Object.hasOwn(headingTags, id) ? headingTags[id] : null;
+  }
+
+  function canFocusRow(row) {
+    return !!row?.id;
+  }
+
+  function points(value) {
+    return Number.isFinite(value) && value >= 0 ? `${value}pt` : undefined;
+  }
+
+  async function changeFormatting(kind, requestedValue) {
+    if (!snapshot || stale || pending) return false;
+    const bookmark = currentSourceRange();
+    const inline = kind === 'bold' || kind === 'italic';
+    const quickFormat = inline || kind === 'style';
+    if (!bookmark?.row.id || (quickFormat && !bookmark.row.formatCandidate)) return false;
+    const {row, start, end} = bookmark;
+    if ((kind === 'style' && !Object.hasOwn(styles, requestedValue)) || (inline && start === end)) return false;
+    const value = inline ? pressed(bookmark, kind) !== true : requestedValue;
+    if (kind === 'style' && value === styleId(row)) return true;
+    const base = snapshot;
+    const {opening, revision, sourceSha256} = base;
+    // Object commands target the row, never a range in its display placeholder.
+    const target = kind === 'objectTools' ? {start: 0, end: 0} : {start, end};
+    return (await run('format', 'Applying document edit…', async (signal, current) => {
+      const model = validateSnapshot(await post('/api/core/format',
+        {opening, revision, sourceSha256, row: row.id, ...target, kind, value}, signal));
+      if (!current()) return;
+      if (model.opening !== opening || (model.revision === revision && model.sourceSha256 !== sourceSha256)) {
+        stale = true;
+        clearSelection('Formatting did not confirm the document revision. Close this review and reopen the original.');
+        return false;
+      }
+      if (model.revision === revision) status = 'Document is unchanged.';
+      else await installModel(base, model, bookmark, quickFormat ? 'Formatting applied.' : 'Document edit applied.', true);
+      return true;
+    })) === true;
+  }
+
+  function changeStyle(event) {
+    const value = event.currentTarget.value;
+    // Keep the displayed style tied to the confirmed revision, even on failure.
+    event.currentTarget.value = paragraphStyle;
+    changeFormatting('style', value);
+  }
+
+  async function undo() {
+    if (!snapshot?.canUndo || stale || pending) return;
+    const base = snapshot, bookmark = currentSourceRange();
+    const {opening, revision} = base;
+    await run('undo', 'Undoing the last edit…', async (signal, current) => {
+      const model = validateSnapshot(await post('/api/core/undo', {opening, revision}, signal));
+      if (!current()) return;
+      if (model.opening !== opening || model.revision === revision) {
+        stale = true;
+        clearSelection('Undo did not confirm a new document revision. Close this review and reopen the original.');
+        return;
+      }
+      await installModel(base, model, bookmark, 'Last edit undone.', true);
+    });
+  }
+
+  async function restoreRevision(target) {
+    const base = snapshot;
+    if (!base || stale || (typeof target === 'string' && pending)) return;
+    const {opening, revision} = base;
+    const bookmark = currentSourceRange();
+    await run('restore', 'Restoring a document revision…', async (signal, current) => {
+      const model = validateSnapshot(typeof target === 'string'
+        ? await post('/api/core/restore', {opening, revision, target}, signal) : target);
+      if (!current()) return;
+      if (model.opening !== opening || model.revision === revision) {
+        stale = true;
+        clearSelection('Restore did not confirm a new document revision. Close this review and reopen the original.');
+        return;
+      }
+      const unchanged = bookmark && model.rows[bookmark.index]?.text === bookmark.row.text;
+      await installModel(base, model, unchanged ? bookmark : null, 'Document revision restored.');
+    });
+  }
+
+  function shortcuts(event) {
+    if (event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey || event.altKey ||
+        !(event.ctrlKey || event.metaKey) || !visible() ||
+        event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (!workspace.contains(event.target) &&
+        !(event.target === document.body && touchesRows(liveRange()))) return;
+    const key = event.key.toLowerCase();
+    if (key === 'b' || key === 'i') {
+      event.preventDefault();
+      changeFormatting(key === 'b' ? 'bold' : 'italic');
+    } else if (key === 'z') {
+      event.preventDefault();
+      undo();
+    }
+  }
+
+  async function download() {
+    if (!snapshot || !committed || pending || stale) return;
+    const {opening, revision} = snapshot;
+    await run('download', 'Downloading reviewed DOCX…', async (signal, current) => {
+      const response = await fetch(`/api/core/download?${new URLSearchParams({opening, revision})}`,
+        {signal, cache: 'no-store'});
+      const bytes = await (await checked(response)).blob();
+      if (!current()) return;
+      downloadBlob(bytes, `${file.name.replace(/\.docx$/iu, '')}-reviewed.docx`);
+      status = 'Downloaded the accepted DOCX revision.';
+    });
+  }
+
+  function reject() {
+    clearSelection(preview ? 'Preview rejected. The DOCX is unchanged.' : 'Review canceled. The DOCX is unchanged.');
+    document.getElementById('core-stage')?.focus();
+  }
+
+  function invalidatePreview() {
+    if (!preview) return;
+    preview = null;
+    status = 'Input changed. Prepare a new preview before accepting.';
+  }
+
+  function trackingChanged() {
+    if (pending === 'preview') stopOperation();
+    preview = null;
+    status = 'Tracking options changed. Prepare a new preview before accepting.';
+  }
+</script>
+
+<svelte:document onselectionchange={selectionChanged} onkeydown={shortcuts} />
+
+<main class="workspace core-review" aria-labelledby="core-heading" bind:this={workspace}>
+  <div class="workspace-header">
+    <div>
+      <p class="eyebrow">Source-preserving review</p>
+      <h1 id="core-heading" bind:this={heading} tabindex="-1">Review original DOCX</h1>
+    </div>
+    <div class="actions">
+      <button id="core-close" disabled={mutating} onclick={onclose}>Back to text copy</button>
+      <button class="primary" id="core-download" disabled={!committed || stale || !!pending}
+        onclick={download}>Download reviewed DOCX</button>
+    </div>
+  </div>
+  <p>Opened from <strong>{file.name}</strong>, independently of any unsaved text-copy edits.
+    Accepting here does not update the text copy or overwrite the upload.</p>
+  <p id="core-status" role="status">{status}</p>
+  {#if snapshot}
+    <section class="rewrite-panel" aria-labelledby="core-body-heading">
+      <h2 id="core-body-heading">Document text</h2>
+      <p id="core-selection-help">Select text in one paragraph to format or validate it for a rewrite.
+        Focus a row to target it with paragraph or object tools.</p>
+      <div class="actions core-format" role="group" aria-label="Document formatting">
+        <button id="fmt-bold" aria-pressed={bold} aria-keyshortcuts="Control+B Meta+B"
+          disabled={!inlineEnabled || stale || !!pending}
+          onmousedown={(event) => event.preventDefault()} onclick={() => changeFormatting('bold')}>Bold</button>
+        <button id="fmt-italic" aria-pressed={italic} aria-keyshortcuts="Control+I Meta+I"
+          disabled={!inlineEnabled || stale || !!pending}
+          onmousedown={(event) => event.preventDefault()} onclick={() => changeFormatting('italic')}>Italic</button>
+        <label class="core-style" for="fmt-style">Paragraph style
+          <select id="fmt-style" value={paragraphStyle} disabled={!formatRange || stale || !!pending}
+            onchange={changeStyle}>
+            <option value="" disabled>—</option>
+            {#each Object.entries(styles) as [value, label]}
+              <option {value}>{label}</option>
+            {/each}
+          </select>
+        </label>
+        <button id="fmt-undo" aria-label="Undo last document edit" aria-keyshortcuts="Control+Z Meta+Z"
+          disabled={!snapshot.canUndo || stale || !!pending}
+          onmousedown={(event) => event.preventDefault()} onclick={undo}>Undo</button>
+      </div>
+      {#if Array.isArray(snapshot.catalog?.paragraphStyles)}
+        <ParagraphOptions catalog={snapshot.catalog} row={activeRow}
+          disabled={!activeRow?.spacing || stale || !!pending} onformat={changeFormatting} />
+      {/if}
+      <MoreDocumentTools catalog={snapshot.catalog} row={activeRow}
+        disabled={!activeRow || stale || !!pending} onformat={changeFormatting} />
+      {#key snapshot.revision}
+        <div id="core-rows" bind:this={rowsElement} aria-describedby="core-selection-help">
+          {#each snapshot.rows as row, index}
+            <div class="core-row" class:core-row-active={row === activeRow} style:--core-before={points(row.spacing?.beforePt)}
+              style:--core-after={points(row.spacing?.afterPt)}
+              style:--core-line={row.spacing?.lineMultiple > 0 ? row.spacing.lineMultiple : undefined}>
+              <span class="core-row-label">{row.candidate ? 'Candidate' : 'Read-only text'}</span>
+              {#if !headingTag(row) && !row.spans?.some(span => span.bold || span.italic)}
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex (Focus selects the paragraph for keyboard formatting.) -->
+                <p data-core-row={row.id ?? ''} data-core-index={index} data-candidate={row.candidate}
+                  data-format-candidate={row.formatCandidate === true} tabindex={canFocusRow(row) ? 0 : undefined}
+                  onfocus={(event) => focusRow(event, index)}>{row.text}</p>
+              {:else}
+                <svelte:element this={headingTag(row) ?? 'p'}
+                  data-core-row={row.id ?? ''} data-core-index={index} data-candidate={row.candidate}
+                  data-format-candidate={row.formatCandidate === true} tabindex={canFocusRow(row) ? 0 : undefined}
+                  onfocus={(event) => focusRow(event, index)}>{#each textSegments(row) as segment}
+                    {#if segment.bold && segment.italic}<strong><em>{segment.text}</em></strong>
+                    {:else if segment.bold}<strong>{segment.text}</strong>
+                    {:else if segment.italic}<em>{segment.text}</em>
+                    {:else}{segment.text}{/if}
+                  {/each}</svelte:element>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/key}
+      <div class="actions">
+        <button id="core-stage" disabled={stale || mutating || pending === 'download' ||
+            !snapshot.rows.some(row => row.candidate)}
+          onmousedown={(event) => event.preventDefault()} onclick={stageSelection}>Validate selection</button>
+      </div>
+      {#if activeRow?.candidate && !stale}
+        {#key `${snapshot.revision}:${activeRow.id}`}
+          <Proofread text={activeRow.text} onreplace={proofreadReplacement(snapshot, activeRow)} />
+        {/key}
+      {/if}
+    </section>
+  {/if}
+  {#if selectionId}
+    <section class="rewrite-panel" aria-labelledby="core-preview-heading">
+      <h2 id="core-preview-heading" tabindex="-1">Prepare a replacement</h2>
+      <dl class="rewrite-comparison">
+        <div><dt>Validated passage</dt><dd id="core-selection">{selection.expectedOld}</dd></div>
+      </dl>
+      <label for="core-replacement">Manual replacement</label>
+      <textarea id="core-replacement" rows="2" bind:this={replacementField} bind:value={replacement}
+        readonly={!!pending} oninput={invalidatePreview}></textarea>
+      <div class="core-tracking">
+        <label for="core-track">
+          <input id="core-track" type="checkbox" bind:checked={trackReplacement}
+            disabled={mutating} onchange={trackingChanged} aria-describedby="core-track-help" />
+          Track text replacement in Word
+        </label>
+        <p id="core-track-help">Works for a changed, nonempty replacement of one complete Word text run.
+          Does not track formatting.</p>
+        {#if trackReplacement}
+          <label for="core-author">Track changes author</label>
+          <input id="core-author" type="text" bind:value={trackedAuthor} required
+            readonly={mutating} oninput={trackingChanged} />
+        {/if}
+      </div>
+      <div class="actions">
+        <button id="core-preview" disabled={!!pending || authorMissing} onclick={() => preparePreview(false)}>Preview replacement</button>
+      </div>
+      {#if mode}
+        <form onsubmit={(event) => { event.preventDefault(); preparePreview(true); }}>
+          <label for="core-instruction">Rewrite instruction (optional)</label>
+          <p id="core-provider-note">
+            Only Generate sends the selected text and instruction to the configured provider, if enabled.
+            {mode === 'example' ? ' Offline example: the local demo server does not call a provider.' : ' Provider mode is enabled.'}
+          </p>
+          <textarea id="core-instruction" rows="2" bind:value={instruction} readonly={!!pending}
+            aria-describedby="core-provider-note" oninput={invalidatePreview}></textarea>
+          <div class="actions">
+            <button id="core-generate" type="submit" disabled={!!pending || authorMissing || !instruction.trim()}>Generate</button>
+          </div>
+        </form>
+      {:else}
+        <p>Manual preview works without a rewrite provider.</p>
+      {/if}
+      {#if preview}
+        {#if preview.mode === 'example'}<p>Offline example · core-validated preview</p>{/if}
+        {#if preview.trackedAuthor}<p>Word will track this text replacement under the author {preview.trackedAuthor}.</p>{/if}
+        <dl class="rewrite-comparison">
+          <div><dt>Before</dt><dd id="core-before">{preview.before}</dd></div>
+          <div><dt>After</dt><dd id="core-after">{preview.after}</dd></div>
+        </dl>
+        <p class="core-digest">Preview SHA-256: <code id="core-output-sha256">{preview.outputSha256}</code></p>
+      {/if}
+      <div class="actions">
+        {#if preview}
+          <button class="primary" id="core-accept" disabled={!!pending || preview.before === preview.after}
+            onclick={accept}>Accept</button>
+        {/if}
+        <button id="core-reject" disabled={mutating} onclick={reject}>{preview ? 'Reject' : 'Cancel review'}</button>
+      </div>
+    </section>
+  {/if}
+  {#if snapshot}
+    <RevisionHistory model={snapshot} disabled={stale || !!pending} onrestore={restoreRevision} />
+  {/if}
+</main>

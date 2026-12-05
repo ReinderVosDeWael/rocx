@@ -1,8 +1,10 @@
 # rocx
 
-Create Word `.docx` files in **Rust**, **Python**, or **JavaScript**. Describe the document in
-code; `rocx` writes the DOCX package. It does not render pages, paginate
-documents, or calculate fields such as page numbers.
+rocx has two entry points: a local **web editor** for people working on a
+document, and **[rocx-core](crates/rocx-core)** for programs that create,
+inspect, and edit Word `.docx` files in Rust, Python, or JavaScript. The
+programmatic editor can target an existing document without rebuilding it
+from the text shown on screen.
 
 [Install and write your first DOCX](https://reindervosdewael.github.io/rocx/getting-started/) ·
 [Feature guides](https://reindervosdewael.github.io/rocx/) · [Compatibility](COMPATIBILITY.md)
@@ -11,13 +13,76 @@ API: [Rust](https://reindervosdewael.github.io/rocx/api/rust/rocx/) ·
 [Python](https://reindervosdewael.github.io/rocx/api/python/) ·
 [JavaScript](https://reindervosdewael.github.io/rocx/javascript/) (Node/browser tarball, not on npm).
 
-## Try the experimental renderer
+## Try the document editor
 
 Run `just demo` from the checkout and open **http://127.0.0.1:8000/**.
-Choose **Open or reset DOCX sample**, click the first paragraph, then use
-**Apply edit** and **Download current DOCX**. See the
-[demo guide](javascript/experimental-layout/demo/README.md#build-and-serve)
-for prerequisites and sample controls.
+Click the proposal and type directly on the page. Try splitting a paragraph
+with Enter, undoing it, and downloading the edited DOCX. You can also open
+a DOCX as body text. Downloads from this workspace are new DOCX copies;
+they do not preserve the original's formatting, headers or drawings.
+The launcher uses Node.js and npm to build the Svelte 5 interface. With `uv`
+and Rust/Cargo installed, it also builds the checkout's native document
+engine. Otherwise it uses Python 3 with `venv` and `python-docx` for the text
+workspace. Press Ctrl-C to stop.
+
+**LanguageTool is a separate microservice.** The Svelte client requests a
+check from the editor, which calls the service over HTTP. Neither the
+browser nor the editor bundle includes Java, Wasm, or LanguageTool
+dictionaries. Set `ROCX_LANGUAGETOOL_URL` on the editor server to use an
+existing service. See [separate service and editor setup](docs/EDITOR-BUNDLE.md).
+
+For the separate Wasm renderer fixture viewer, run `just layout-demo`
+([build prerequisites](javascript/experimental-layout/demo/README.md#build-and-serve)).
+
+### Try a reviewed rewrite
+
+Select a passage within one paragraph, open the rewrite tool, enter an
+instruction, and generate a suggestion. Compare the original and proposed
+text. Reject leaves the document alone; Accept replaces the passage and can
+be undone. The default mode is an offline example for trying the review
+workflow, not a language model. For example, select “At the end of the
+pilot” in the sample's last paragraph; the offline rule proposes “After the
+pilot”. It leaves unmatched phrases unchanged.
+
+To try a model, configure an OpenAI-compatible chat completions service on
+the machine running `just demo`:
+
+```sh
+export ROCX_AI_BASE_URL='http://127.0.0.1:8080/v1'
+export ROCX_AI_MODEL='your-served-model'
+# Set ROCX_AI_API_KEY in the server environment if your service requires it.
+just demo
+```
+
+Generating a suggestion sends the selected passage and your instruction to
+that service. The key stays on the server. See the
+[product plan](docs/WEB-EDITOR-PLAN.md) for the path from this local prototype
+to a durable workspace.
+
+### Apply an already-reviewed edit with rocx-core
+
+For a programmatic edit that needs to preserve the existing package, see the
+[Rust replacement example](crates/rocx-core/examples/reviewed_replacement.rs).
+It takes the digest recorded during review, the original body block and
+Unicode scalar range, the expected text, and its replacement. It checks the
+source and writes to a new file. An independent fixture verifies that a
+change inside one eligible paragraph leaves its header, unrelated bold text
+and non-main ZIP payloads intact.
+
+For the webapp with the native binding built from this checkout, run
+`just demo-core` (requires `uv`, Rust/Cargo, and Node.js). It uses the pinned
+Python version and package lock. Open a DOCX and choose its preserving
+review mode. Select a passage in one eligible body paragraph, preview a
+replacement, accept it, then download that revision. The text-copy workspace
+and the preserving review have independent drafts; changes typed into the
+text copy do not alter the uploaded file.
+
+Download accepted work before closing the session. The local server keeps
+review state in memory, with openings expiring after 30 minutes; this is
+not a persistent document library.
+
+With Firefox and geckodriver installed, `just check-editor` runs the browser
+journeys and checks the downloaded files independently with python-docx.
 
 ## Example
 

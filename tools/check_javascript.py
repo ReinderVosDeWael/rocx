@@ -35,10 +35,17 @@ EDITOR_OUTPUTS = ("body", "cell", "mixedBody", "noop", "removal", "range", "poin
                   "linkedNumbering", "linkedMixed")
 
 
-def verify_file(validator: Validator, path: Path, reference: bytes, *, language: str) -> bytes:
+def compare_file(path: Path, reference: bytes, *, language: str) -> tuple[bytes, str]:
     data = path.read_bytes()
     try:
-        digest = exact_bytes(reference, data, language=language)
+        return data, exact_bytes(reference, data, language=language)
+    except Exception as error:
+        raise AssertionError(f"{path}: {error}") from error
+
+
+def verify_file(validator: Validator, path: Path, reference: bytes, *, language: str) -> bytes:
+    data, digest = compare_file(path, reference, language=language)
+    try:
         parts = validator.validate(path)
     except Exception as error:
         raise AssertionError(f"{path}: {error}") from error
@@ -49,20 +56,37 @@ def verify_file(validator: Validator, path: Path, reference: bytes, *, language:
 
 def verify_catalog(validator: Validator, parity: Path) -> None:
     references = parity / "catalog-references"
-    native = {suffix: (references / f"all_features-rust{suffix}").read_bytes() for suffix in CATALOG_SUFFIXES}
-    for language in ("rust", "python"):
-        expected = {f"all_features-{language}{suffix}" for suffix in native}
-        assert {p.name for p in references.glob(f"all_features-{language}*.docx")} == expected
-        for suffix, data in native.items():
-            verify_file(validator, references / f"all_features-{language}{suffix}", data, language=language)
+    catalogs = [
+        ("rust", references, "all_features-rust"),
+        ("python", references, "all_features-python"),
+        *((runtime, parity / runtime, "catalog") for runtime in RUNTIMES),
+    ]
+    for _, directory, stem in catalogs:
+        expected = {f"{stem}{suffix}" for suffix in CATALOG_SUFFIXES}
+        actual = {path.name for path in directory.glob(f"{stem}*.docx")}
+        assert actual == expected, (
+            f"{directory / stem}: missing={sorted(expected - actual)}, "
+            f"unexpected={sorted(actual - expected)}"
+        )
 
-    for runtime in RUNTIMES:
-        directory = parity / runtime
-        assert {p.name for p in directory.glob("catalog*.docx")} == {f"catalog{s}" for s in native}
-        files = {s: verify_file(validator, directory / f"catalog{s}", data, language=runtime)
-                 for s, data in native.items()}
-        verify_catalog_readback(files)
-        print(f"{runtime}: catalog, independent python-docx and untouched-part checks passed")
+    paths = {suffix: references / f"all_features-rust{suffix}" for suffix in CATALOG_SUFFIXES}
+    native = {suffix: path.read_bytes() for suffix, path in paths.items()}
+    for language, directory, stem in catalogs[1:]:
+        for suffix, reference in native.items():
+            path = directory / f"{stem}{suffix}"
+            data, digest = compare_file(path, reference, language=language)
+            print(f"{path}: byte-identical to Rust; {len(data)} bytes; SHA-256 {digest}")
+
+    # Both validators depend on the package bytes, not on the producing runtime.
+    # Qualify the same snapshots compared above; no other checker need have run.
+    for suffix, path in paths.items():
+        try:
+            parts = validator.validate(native[suffix])
+        except Exception as error:
+            raise AssertionError(f"{path}: {error}") from error
+        print(f"{path}: {len(parts)} schema-covered parts and OPC relationships")
+    verify_catalog_readback(native)
+    print("Rust catalog references: independent python-docx and untouched-part checks passed")
 
 
 def verify_focused(validator: Validator, parity: Path) -> None:
