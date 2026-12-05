@@ -2,17 +2,16 @@
 
 ## Webapp first, backed by rocx-core
 
-**Current priority — remove Python from the product dependency chain
+**Current priority — remove Python from final hosted service runtimes
 ([Forgejo #260](http://forgejo.home/reinder/rocx/issues/260)).** The Python
 binding is a separately shipped SDK. Implement missing DOCX behavior in
 `rocx-core` (#261); call it directly from the editor host (#262). Migrate the
 PostgreSQL library (#263), service adapters and launchers (#264), product
-packaging and demos (#265), and non-Python build and qualification paths
-(#266). Inventory direct and transitive uses, including external commands.
-Before cutover, build, package and run the editor from a clean environment
-without Python or uv and verify editing, save/reopen, restore, undo, export
-and proofreading. Keep independent Python interop checks separate from
-non-Python products and keep the existing demo usable during migration.
+runtime packaging and demos (#265), and verify deployed binaries, images,
+and entrypoints (#266). Before cutover, run the shipped services and editor
+demo on a clean host without Python or uv and verify editing, save/reopen,
+restore, undo, export and proofreading. Repository docs, CI, tests, build
+helpers, release tooling and hooks may use Python; #267–269 are out of scope.
 
 **Product milestone: saved version history and restore.** The Recent saved
 documents panel lists durable PostgreSQL revisions newest first, with the

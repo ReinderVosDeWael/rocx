@@ -2,11 +2,12 @@
 
 Baseline: Forgejo `main` at `7e24bd563815a834eb562dc18bde38f795cdcaab`
 (1,696 tracked paths, 406 `.py` files, no `.pyi` files). This is a dependency
-audit, not evidence that the Python-free build or runtime passes. The target
-is [#260][260]: the editor, native core, MCP, JavaScript/Wasm and non-Python
-deliverables must build, package, run and qualify without Python or uv. The
-Python SDK stays supported; independent fixture authorship and readback stay
-independent rather than being replaced with self-validation by rocx.
+audit, not evidence that a Python-free runtime passes. The target is
+[#260][260]: final hosted services and their runtime entrypoints must operate
+without Python or uv. The Python SDK stays supported. Repository docs, build,
+CI, test, and release tools may use Python. The detailed inventory below
+records the original broader audit: repository-only entries are informational,
+not migration requirements; #267–269 were closed as out of scope.
 
 ## Product, development and distribution paths
 
