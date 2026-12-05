@@ -56,8 +56,8 @@ does not yield body carets or selections.
 
 ## Build and serve
 
-From the checkout root, with `just`, Python 3, Rust's `wasm32-unknown-unknown`
-target (`rustup target add wasm32-unknown-unknown`) and the matching CLI
+From the checkout root, with `just`, the Node version pinned in `.nvmrc`,
+Rust's `wasm32-unknown-unknown` target (`rustup target add wasm32-unknown-unknown`) and the matching CLI
 (`cargo install wasm-bindgen-cli --version 0.2.130 --locked`):
 
 ```sh
@@ -66,49 +66,30 @@ just layout-demo
 
 Open the printed URL (default `http://127.0.0.1:8000/`). Press Ctrl-C to
 stop, or choose another port with `just layout-demo 8080`.
-Use `python3 tools/serve_layout_demo.py --check` to build and stage without
-serving. For a manual build equivalent:
+Use `node tools/serve_layout_demo.mjs --check` to build and stage without
+serving. To build into an existing empty directory for a static web server,
+use `node tools/serve_layout_demo.mjs --stage PATH`. The launcher checks both
+font digests, builds native atlases and the locked Wasm module, and serves the
+assets on loopback. It cleans up its own temporary directory on exit.
+
+Wasm, the fonts, and the outline atlases are generated or staged locally;
+no generated assets are checked in. See
+the [pinned font's provenance](../../../crates/rocx-layout/tests/fonts/README.md).
+
+Python is not required to build, stage or start the demo. After the Cargo
+dependencies and bindgen CLI are installed, `CARGO_NET_OFFLINE=true just
+layout-demo` runs without downloading dependencies. To check the offline
+build and launcher from a clean Linux x86-64 image without Python or `uv`:
 
 ```sh
-(
-set -eu
-scratch=$(mktemp -d /tmp/opencode/rocx-layout-demo.XXXXXXXX)
-trap 'rm -r -- "$scratch"' EXIT
-demo=javascript/experimental-layout/demo
-font=crates/rocx-layout/tests/fonts/DejaVuSans-subset.ttf
-printf '%s  %s\n' ac6e1cd9abc68c06cd7a56ea128d79b55fc0af4bc0be247b9f3737bf01ee11e4 \
-  "$font" | sha256sum -c -
-cp "$demo"/{index.html,style.css,main.mjs,layout-worker.mjs} "$scratch/"
-cp "$font" "$scratch/font.ttf"
-cp crates/rocx-layout/tests/fixtures/working-text.docx "$scratch/working-text.docx"
-cp crates/rocx-layout/tests/fixtures/physical-font-sizes.docx "$scratch/physical-font-sizes.docx"
-cp crates/rocx-layout/tests/fixtures/physical-next-page-sections.docx "$scratch/physical-next-page-sections.docx"
-cp crates/rocx-layout/tests/fixtures/physical-default-page-stories.docx "$scratch/physical-default-page-stories.docx"
-cp crates/rocx-layout/tests/fixtures/physical-decimal-lists.docx "$scratch/physical-decimal-lists.docx"
-cp crates/rocx-layout/tests/fixtures/physical-fixed-grid-table.docx "$scratch/physical-fixed-grid-table.docx"
-cp crates/rocx-layout/tests/fixtures/physical-table-row-fragments.docx "$scratch/physical-table-row-fragments.docx"
-cp crates/rocx-layout/tests/fixtures/physical-direct-run-colors.docx "$scratch/physical-direct-run-colors.docx"
-cp crates/rocx-layout/tests/fixtures/physical-direct-hyperlink.docx "$scratch/physical-direct-hyperlink.docx"
-cp crates/rocx-layout/tests/fixtures/physical-inline-png.docx "$scratch/physical-inline-png.docx"
-cp crates/rocx-layout/tests/fixtures/physical-direct-underlines.docx "$scratch/physical-direct-underlines.docx"
-cp crates/rocx-layout/tests/fixtures/physical-direct-footnote-long.docx "$scratch/physical-direct-footnote-long.docx"
-cp crates/rocx-layout/tests/fixtures/physical-multiple-footnotes.docx "$scratch/physical-multiple-footnotes.docx"
-cp crates/rocx-layout/tests/fonts/LICENSE.txt "$scratch/FONT-LICENSE.txt"
-cargo run --locked --quiet -p rocx-layout --example font_atlas \
-  -- "$scratch/font.ttf" > "$scratch/font-atlas.json"
-cargo build --locked --release \
-  --manifest-path javascript/experimental-layout/Cargo.toml \
-  --target wasm32-unknown-unknown --target-dir target
-wasm-bindgen --target web --out-dir "$scratch/pkg" --out-name rocx \
-  target/wasm32-unknown-unknown/release/rocx_js_experimental_layout.wasm
-python3 -m http.server 8000 --bind 127.0.0.1 --directory "$scratch"
-)
+docker build --target layout-no-python -f tools/ci/Dockerfile.no-python .
 ```
 
-Open <http://127.0.0.1:8000/>. Stop the server to clean up the staging
-directory. Wasm, the font copy, and the outline atlas
-are generated or staged locally; no generated assets are checked in. See
-the [pinned font's provenance](../../../crates/rocx-layout/tests/fonts/README.md).
+That check fetches locked build inputs once, then disables networking for
+the build and smoke. It verifies Wasm instantiation, both native atlases,
+the DOCX fixture bytes, loopback startup, address conflict, cleanup on
+SIGTERM and SIGINT, and restart. The separate Firefox check below retains
+independent Python DOCX readback.
 
 ## Browser smoke
 

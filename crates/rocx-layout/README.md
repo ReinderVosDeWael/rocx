@@ -799,7 +799,7 @@ support source-bound previews. See the [regular/off/bold cell fixtures](tests/fi
 ## Run the consumers
 
 - **Interactive browser demo:** from the checkout run
-  `python3 tools/serve_layout_demo.py`, then open `http://127.0.0.1:8000/`.
+  `just layout-demo`, then open `http://127.0.0.1:8000/`. It uses Node, not Python.
   Install the `wasm32-unknown-unknown` Rust target and `wasm-bindgen-cli`
   0.2.130 first. See the [demo guide](../../javascript/experimental-layout/demo/README.md).
 - **JavaScript:** see the [experimental Wasm consumer](../../javascript/experimental-layout/README.md)

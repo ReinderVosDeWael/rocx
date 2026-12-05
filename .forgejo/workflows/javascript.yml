@@ -184,7 +184,7 @@ jobs:
               "$scratch/stacked-notes.svg" "$scratch/spilled-notes-0.svg" "$scratch/spilled-notes-1.svg"
           fi
           node --test javascript/experimental-layout/demo/*.test.mjs
-          python3 -B -m unittest discover -s tools/tests -p test_serve_layout_demo.py
+          node --test tools/tests/serve_layout_demo.test.mjs
           cp javascript/experimental-layout/types.mts "$scratch/"
           npm --prefix "$scratch" exec --yes --package typescript@5.9.3 -- tsc --noEmit --strict --module nodenext --lib esnext,dom "$scratch/types.mts"
           if [ "$RUN_LAYOUT_FIREFOX" = yes ]; then

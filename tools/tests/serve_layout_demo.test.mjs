@@ -35,10 +35,10 @@ function assertAssets(dest) {
   assert.ok(readFileSync(resolve(dest, "layout-worker.mjs")).length > 0);
 }
 
-test("verified staging only invokes native atlas builds, not a Wasm rebuild", t => {
+test("verified staging only invokes native atlas builds, not a Wasm rebuild", async t => {
   const { dest, verified } = scratch(t);
   const calls = [];
-  stage(dest, { verified, command: (cmd, args) => { calls.push([cmd, args]); return "{}"; } });
+  await stage(dest, { verified, command: (cmd, args) => { calls.push([cmd, args]); return "{}"; } });
   assert.equal(calls.length, 2);
   for (const [cmd, args] of calls) {
     assert.equal(cmd, "cargo");
@@ -58,10 +58,10 @@ for (const name of Object.keys(files)) {
   });
 }
 
-test("standalone staging builds locked native and Wasm and runs matching bindgen", t => {
+test("standalone staging builds locked native and Wasm and runs matching bindgen", async t => {
   const { dest } = scratch(t);
   const calls = [];
-  stage(dest, { command(cmd, args) {
+  await stage(dest, { command(cmd, args) {
     calls.push([cmd, args]);
     return cmd === "wasm-bindgen" ? "wasm-bindgen 0.2.130\n" : "{}";
   } });
@@ -76,7 +76,7 @@ test("standalone staging builds locked native and Wasm and runs matching bindgen
 
 test("loopback serves worker and Wasm MIME types and never lists other files", async t => {
   const { dest, verified } = scratch(t);
-  stage(dest, { verified, command: () => "{}" });
+  await stage(dest, { verified, command: () => "{}" });
   writeFileSync(resolve(dest, "secret.txt"), "not public");
   const server = staticServer(dest).listen(0, "127.0.0.1");
   t.after(() => { server.close(); server.closeAllConnections(); });

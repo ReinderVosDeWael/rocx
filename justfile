@@ -1,6 +1,6 @@
 # Compile the Svelte app shared by both launch modes.
 _build-editor:
-    npm --prefix javascript/editor-demo ci --no-audit --no-fund
+    npm --prefix javascript/editor-demo ci --ignore-scripts --no-audit --no-fund
     npm --prefix javascript/editor-demo run build
 
 # Prepare the standalone proofreading service (not required on an editor host).
@@ -56,4 +56,4 @@ check-editor: _build-editor language-tools
 
 # Run the separate Wasm renderer fixture viewer.
 layout-demo port="8000":
-    python3 tools/serve_layout_demo.py --port "{{port}}"
+    node tools/serve_layout_demo.mjs --port "{{port}}"

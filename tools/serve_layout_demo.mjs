@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
@@ -61,24 +61,44 @@ function digest(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function run(command, args, { capture = false } = {}) {
-  const result = spawnSync(command, args, {
-    cwd: ROOT, stdio: ["ignore", capture ? "pipe" : "inherit", "inherit"],
+function run(command, args, { capture = false, signal } = {}) {
+  return new Promise((done, reject) => {
+    signal?.throwIfAborted();
+    const detached = process.platform !== "win32";
+    const child = spawn(command, args, {
+      cwd: ROOT, detached, stdio: ["ignore", capture ? "pipe" : "inherit", "inherit"],
+    });
     // Atlas JSON and bindgen's version are captured; build logs stream instead.
-    maxBuffer: 64 * 1024 * 1024,
+    const chunks = [];
+    child.stdout?.on("data", chunk => chunks.push(chunk));
+    const stop = () => {
+      if (!child.pid) return;
+      try {
+        if (detached) process.kill(-child.pid, "SIGTERM");
+        else child.kill("SIGTERM");
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+      }
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    let failure;
+    child.once("error", error => { failure = error; });
+    child.once("close", (code, stoppedBy) => {
+      signal?.removeEventListener("abort", stop);
+      if (signal?.aborted) reject(signal.reason);
+      else if (failure) reject(failure);
+      else if (code !== 0) reject(new Error(`${command} exited with ${stoppedBy ?? code}`));
+      else done(capture ? Buffer.concat(chunks) : undefined);
+    });
   });
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    throw new Error(`${command} exited with ${result.signal ?? result.status}`);
-  }
-  return result.stdout;
 }
 
-function bindgenCommand(target, command) {
+async function bindgenCommand(target, command) {
   const local = join(target, "release", process.platform === "win32" ? "wasm-bindgen.exe" : "wasm-bindgen");
   for (const candidate of ["wasm-bindgen", local]) {
     try {
-      if (command(candidate, ["--version"], { capture: true }).toString().trim() === `wasm-bindgen ${BINDGEN}`) {
+      const version = await command(candidate, ["--version"], { capture: true });
+      if (version.toString().trim() === `wasm-bindgen ${BINDGEN}`) {
         return candidate;
       }
     } catch (error) {
@@ -106,9 +126,12 @@ export function stageVerifiedPackage(dest, verified) {
   console.log("Staged layout JS and Wasm match the parity build SHA-256 digests.");
 }
 
-export function stage(dest, { verified, command = run, target = resolve(ROOT, process.env.CARGO_TARGET_DIR ?? "target") } = {}) {
+export async function stage(dest, {
+  verified, signal, command = (bin, args, options) => run(bin, args, { ...options, signal }),
+  target = resolve(ROOT, process.env.CARGO_TARGET_DIR ?? "target"),
+} = {}) {
   if (readdirSync(dest).length !== 0) throw new Error("The staging directory must be empty");
-  const cli = verified ? undefined : bindgenCommand(target, command);
+  const cli = verified ? undefined : await bindgenCommand(target, command);
   for (const name of ASSETS) copyFileSync(join(EXPERIMENT, "demo", name), join(dest, name));
   for (const [prefix, name, expected, license] of FONTS) {
     const bytes = readFileSync(join(TESTS, "fonts", name));
@@ -116,7 +139,7 @@ export function stage(dest, { verified, command = run, target = resolve(ROOT, pr
     const font = join(dest, `${prefix}.ttf`);
     writeFileSync(font, bytes);
     copyFileSync(join(TESTS, "fonts", license), join(dest, `${prefix.toUpperCase()}-LICENSE.txt`));
-    const atlas = command("cargo", [
+    const atlas = await command("cargo", [
       "run", "--locked", "--quiet", "--target-dir", target, "-p", "rocx-layout",
       "--example", "font_atlas", "--", font,
     ], { capture: true });
@@ -127,11 +150,11 @@ export function stage(dest, { verified, command = run, target = resolve(ROOT, pr
     stageVerifiedPackage(dest, verified);
     return;
   }
-  command("cargo", [
+  await command("cargo", [
     "build", "--locked", "--release", "--manifest-path", join(EXPERIMENT, "Cargo.toml"),
     "--target", "wasm32-unknown-unknown", "--target-dir", target,
   ]);
-  command(cli, [
+  await command(cli, [
     "--target", "web", "--out-dir", join(dest, "pkg"), "--out-name", "rocx",
     join(target, "wasm32-unknown-unknown/release/rocx_js_experimental_layout.wasm"),
   ]);
@@ -180,32 +203,34 @@ async function main() {
   const port = Number(values.port);
   if (!/^\d+$/.test(values.port) || port > 65535) throw new Error("--port must be between 0 and 65535");
   const dest = values.stage === undefined ? mkdtempSync(join(tmpdir(), "rocx-layout-demo.")) : resolve(values.stage);
+  const controller = new AbortController();
+  let server;
+  const stop = () => {
+    controller.abort();
+    server?.close();
+    server?.closeAllConnections();
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
   try {
-    stage(dest, { verified: values["verified-package"] });
+    await stage(dest, { verified: values["verified-package"], signal: controller.signal });
     if (values.check || values.stage !== undefined) {
       console.log("Layout demo staged successfully.");
       return;
     }
-    const server = staticServer(dest);
-    const stop = () => {
-      server.close();
-      server.closeAllConnections();
-    };
-    process.on("SIGINT", stop);
-    process.on("SIGTERM", stop);
-    try {
-      await new Promise((done, reject) => {
-        server.once("error", reject);
-        server.once("close", done);
-        server.listen(port, "127.0.0.1", () => {
-          console.log(`Open http://127.0.0.1:${server.address().port}/ (Ctrl-C to stop)`);
-        });
+    server = staticServer(dest);
+    await new Promise((done, reject) => {
+      server.once("error", reject);
+      server.once("close", done);
+      server.listen({ port, host: "127.0.0.1", signal: controller.signal }, () => {
+        console.log(`Open http://127.0.0.1:${server.address().port}/ (Ctrl-C to stop)`);
       });
-    } finally {
-      process.off("SIGINT", stop);
-      process.off("SIGTERM", stop);
-    }
+    });
+  } catch (error) {
+    if (!controller.signal.aborted) throw error;
   } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
     if (values.stage === undefined) rmSync(dest, { recursive: true, force: true });
   }
 }

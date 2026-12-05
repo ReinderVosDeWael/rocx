@@ -132,9 +132,11 @@ def owners(path):
         return "layout geometry and downstream renderer and hosts", LAYOUT
     if path.startswith("crates/rocx-render/") or path == "tools/check_renderer_consumer.py":
         return "SVG renderer and experimental Wasm/UI consumers", WASM_UI | {"renderer_rust"}
-    if path == "tools/tests/test_serve_layout_demo.py":
+    if path in {"tools/tests/test_serve_layout_demo.py", "tools/tests/serve_layout_demo.test.mjs"}:
         return "layout staging tests run in Wasm parity before Firefox", frozenset({"layout_wasm"})
-    if path.startswith("javascript/experimental-layout/") or path == "tools/serve_layout_demo.py":
+    if path.startswith("javascript/experimental-layout/") or path in {
+        "tools/serve_layout_demo.py", "tools/serve_layout_demo.mjs", "tools/smoke_layout_demo.mjs",
+    }:
         return "experimental Wasm renderer and UI", WASM_UI
     if path.startswith("javascript/src/"):
         return "published JS and shared experimental Wasm adapter", WASM_UI | {"packed_js"}
