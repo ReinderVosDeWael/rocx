@@ -84,6 +84,14 @@ jobs:
       - uses: https://github.com/dtolnay/rust-toolchain@stable
       - run: bash tools/ci/install_uv.sh
       - run: uv sync --locked --extra interop --extra library
+      - name: Confirm PostgreSQL 19 test service
+        run: |
+          .venv/bin/python - <<'PY'
+          import os, psycopg
+          with psycopg.connect(os.environ["ROCX_TEST_DATABASE_URL"]) as db:
+              if db.info.server_version // 10_000 != 19:
+                  raise SystemExit("The web editor qualification requires PostgreSQL 19")
+          PY
       - uses: https://github.com/actions/setup-java@v4
         with:
           distribution: temurin

@@ -12,6 +12,7 @@
   let preserveReview = $state(), library;
   let preserving = $state(false), preserveStart = $state();
   let title = $state(''), text = $state(''), ready = $state(false);
+  let opening = $state(0);
   let busy = $state(false), dirty = $state(false), status = $state('Opening sample…');
   let savedTitle = '', savedText = '';
   const words = $derived(text.trim() ? text.trim().split(/\s+/u).length : 0);
@@ -36,7 +37,7 @@
   }
 
   function inEditor(range) {
-    return range && page.contains(range.startContainer) && page.contains(range.endContainer);
+    return range && page?.contains(range.startContainer) && page.contains(range.endContainer);
   }
 
   function sameRange(a, b) {
@@ -179,11 +180,17 @@
     if (target) clearRewrite('Document changed. Start another rewrite to continue.');
   }
   function input() { draftChanged(); text = page.innerText; changed(); }
-  function display(model) {
+  async function display(model) {
     editorSelection = null;
     clearRewrite();
+    // Gecko can retain native undo even when an editable element is replaced.
+    // End the editing session before mounting fresh controls for this opening.
+    ready = false;
+    await tick();
     title = model.title;
     text = model.paragraphs.join('\n');
+    opening += 1;
+    await tick();
     page.textContent = text;
     ready = true;
     savedTitle = title;
@@ -200,7 +207,7 @@
   }
   onMount(async () => {
     busy = true;
-    try { display(await (await checked(await fetch('/api/sample'))).json()); }
+    try { await display(await (await checked(await fetch('/api/sample'))).json()); }
     catch (e) { status = e.message; }
     finally { busy = false; }
   });
@@ -216,7 +223,7 @@
       if (preserveReview && !preserveReview.confirmReplace()) return;
       preserving = false;
       nativeWorkspace = null;
-      display({...model, title: model.title || file.name.replace(/\.docx$/i, '')});
+      await display({...model, title: model.title || file.name.replace(/\.docx$/i, '')});
       openedOriginal = file;
       status = 'Opened as text · original available separately';
     } catch (e) { status = e.message; }
@@ -260,7 +267,7 @@
     preserving = false;
     nativeWorkspace = null;
     openedOriginal = null;
-    display({title: 'Untitled document', paragraphs: ['']});
+    await display({title: 'Untitled document', paragraphs: ['']});
     await tick();
     page.focus();
   }
@@ -313,7 +320,9 @@
 <header class="app-bar"><div class="app-bar-inner">
   <div class="brand"><span class="brand-icon">▤</span> rocx <span class="brand-secondary">Writer</span></div>
   <div class="document-name"><label for="title">{preserving ? 'Text copy name' : 'Document name'}</label>
-    <input id="title" value={title} oninput={(e) => { draftChanged(); title = e.currentTarget.value; changed(); }} disabled={!ready || preserving} />
+    {#key opening}
+      <input id="title" value={title} oninput={(e) => { draftChanged(); title = e.currentTarget.value; changed(); }} disabled={!ready || preserving} />
+    {/key}
   </div>
   <div class="actions">
     <button disabled={busy} onclick={() => picker.click()}>Open DOCX</button>
@@ -381,9 +390,11 @@
   <p class="rewrite-status" role="status">{rewriteStatus}</p>
   <article class="sheet">
     <h1>{title || 'Untitled document'}</h1>
-    <div id="page" role="textbox" tabindex="0" aria-label="Document text" aria-multiline="true"
-      contenteditable={ready ? 'plaintext-only' : 'false'} bind:this={page}
-      oncompositionstart={draftChanged} oninput={input}></div>
+    {#key opening}
+      <div id="page" role="textbox" tabindex="0" aria-label="Document text" aria-multiline="true"
+        contenteditable={ready ? 'plaintext-only' : 'false'} bind:this={page}
+        oncompositionstart={draftChanged} oninput={input}></div>
+    {/key}
   </article>
 </main>
 <footer class="status-bar" hidden={preserving}><div class="status-inner">
