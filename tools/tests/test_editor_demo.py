@@ -127,23 +127,19 @@ class EditorDemoTests(unittest.TestCase):
         self.assertEqual(400, self.request("POST", "/api/export", b"{", headers)[0])
         self.assertEqual(413, self.request("POST", "/api/export", b" " * (demo.MAX_JSON + 1), headers)[0])
 
-    def test_open_rejects_unsupported_structures_and_formatting(self):
-        changes = {
-            "bold": lambda doc: setattr(doc.add_paragraph().add_run("Bold"), "bold", True),
-            "table": lambda doc: doc.add_table(rows=1, cols=1),
-            "heading": lambda doc: doc.add_heading("Heading", level=1),
-            "page break": lambda doc: doc.add_page_break(),
-            "header": lambda doc: setattr(doc.sections[0].header.paragraphs[0], "text", "Header"),
-        }
-        for name, change in changes.items():
-            with self.subTest(name=name):
-                document = Document()
-                change(document)
-                archive = BytesIO()
-                document.save(archive)
-                status, _, data = self.request("POST", "/api/open", archive.getvalue())
-                self.assertEqual(400, status)
-                self.assertTrue(json.loads(data)["error"])
+    def test_open_imports_formatted_body_text_with_non_template_metadata(self):
+        document = Document()
+        document.core_properties.author = "Other author"
+        document.add_heading("Invitation", level=1)
+        document.add_paragraph().add_run("Please join us.").bold = True
+        document.add_table(rows=1, cols=1).cell(0, 0).text = "Room 2"
+        document.sections[0].header.paragraphs[0].text = "Not body text"
+        document.add_paragraph("Friday")
+        archive = BytesIO()
+        document.save(archive)
+        status, _, data = self.request("POST", "/api/open", archive.getvalue())
+        self.assertEqual(200, status)
+        self.assertEqual(["Invitation", "Please join us.", "Room 2", "Friday"], json.loads(data)["paragraphs"])
 
     def test_open_rejects_bad_zip_and_excessive_expanded_size(self):
         self.assertEqual(400, self.request("POST", "/api/open", b"not an archive")[0])
