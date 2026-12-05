@@ -21,6 +21,7 @@ pub mod application;
 pub mod authoring;
 pub mod document;
 pub mod editor;
+pub mod editor_demo;
 mod error;
 pub mod resolution;
 
