@@ -1,4 +1,4 @@
-import { declarative as d, openDocx, resolveComponent } from "rocx-docx";
+import { declarative as d, editorDemo, openDocx, resolveComponent } from "rocx-docx";
 import {
   HEADER_BATCH_LABEL, HEADER_INLINE_LABEL, HEADER_LINK_RUNS, STORY_VARIANTS,
   assert, assertBytes, authorCatalog, storyLabel,
@@ -58,6 +58,11 @@ export const catalogNames = Object.freeze({
 });
 const EDIT_TABLE_LABEL = "Imported editor table: bold label";
 const SECOND_CELL_RUNS = ["Fixed-width ", "second column"];
+
+// Companion sample: deliberately rebuild a new DOCX without anchors.
+export async function generateTextCopy(source) {
+  return editorDemo.exportDocx(await editorDemo.openDocx(source));
+}
 
 function checkText(items, expected) {
   assert(items.length === expected.length &&

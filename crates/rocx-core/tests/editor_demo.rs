@@ -273,3 +273,35 @@ fn compare_payloads_not_container_bytes() {
     assert!(!same_package_payloads(&a, &c).unwrap());
     assert!(same_package_payloads(&a, b"not a ZIP").is_err());
 }
+
+#[test]
+fn only_internal_main_parts_are_imported_and_preserving_has_stricter_limits() {
+    let main = format!("<w:document xmlns:w='{W}'><w:body/></w:document>");
+    let internal = relationship("word/document.xml");
+    let external = internal.replace(" Target=", " TargetMode='External' Target=");
+    for rels in [
+        external,
+        internal.replace(
+            "</Relationships>",
+            &format!("<Relationship Id='other' Type='{OFFICE_DOCUMENT}' Target='word/document.xml'/></Relationships>"),
+        ),
+        relationship("../word/document.xml"),
+    ] {
+        let bytes = zip(
+            &[("_rels/.rels", rels.as_bytes()), ("word/document.xml", main.as_bytes())],
+            CompressionMethod::Stored,
+        );
+        assert!(open_docx(&bytes).is_err());
+        assert!(preserving_leading_title(&bytes).is_err());
+    }
+
+    let names: Vec<_> = (0..MAX_PARTS).map(|i| format!("blank/{i}")).collect();
+    let mut entries = vec![
+        ("_rels/.rels", internal.as_bytes()),
+        ("word/document.xml", main.as_bytes()),
+    ];
+    entries.extend(names.iter().map(|name| (name.as_str(), b"".as_slice())));
+    let bytes = zip(&entries, CompressionMethod::Stored);
+    assert!(open_docx(&bytes).is_ok());
+    assert!(preserving_leading_title(&bytes).is_err());
+}
