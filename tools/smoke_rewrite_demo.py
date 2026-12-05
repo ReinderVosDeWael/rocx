@@ -12,7 +12,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from smoke_editor_demo import CONTROL, END, Firefox, downloaded_docx, request_json, wait_for
+from smoke_editor_demo import CONTROL, Firefox, downloaded_docx, request_json, wait_for
 
 
 def control_available(browser, selector):
@@ -67,13 +67,13 @@ def smoke(browser, base, downloads, open_docx):
 
     browser.command("/url", "POST", {"url": f"{base}/"})
 
-    def expect_document(expected, label):
+    def expect_document(expected, label, *, expected_title=title):
         wait_for(lambda: browser.evaluate("""
             const page = document.querySelector("#page");
             return page?.isContentEditable
                 ? [document.querySelector("#title").value, page.innerText]
                 : null;
-        """) == [title, expected], label)
+        """) == [expected_title, expected], label)
 
     def propose(selection, expected):
         select_passage(browser, selection)
@@ -115,9 +115,22 @@ def smoke(browser, base, downloads, open_docx):
 
     # Edit outside the proposal range. A stale proposal must become
     # unacceptably out of date even when its original passage is still intact.
-    propose("We propose a free seed library at Maple Branch, starting with a six-week spring pilot.", accepted)
-    browser.click("#page")
-    browser.keys(END, CONTROL)
+    later_passage = "We propose a free seed library at Maple Branch, starting with a six-week spring pilot."
+    propose(later_passage, accepted)
+    # Firefox ESR can leave Ctrl+End at the start after focusing this editor.
+    # Set only the caret, as with select_passage; type through WebDriver below.
+    focused = browser.evaluate("""
+        const page = document.querySelector("#page");
+        page.focus();
+        const range = document.createRange();
+        range.selectNodeContents(page);
+        range.collapse(false);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return document.activeElement === page && selection.isCollapsed;
+    """)
+    assert focused, "Could not focus the editor with a collapsed selection"
     # Moving the caret may already dismiss the review. In either case the
     # next human edit must survive, with no old proposal left to accept.
     typed = " Keep this human edit."
@@ -125,6 +138,20 @@ def smoke(browser, base, downloads, open_docx):
     expect_document(accepted + typed, "typed edit leaves the proposed passage unchanged")
     wait_for(lambda: not control_available(browser, "#rewrite-accept"), "edit invalidates proposal")
     expect_document(accepted + typed, "stale proposal does not overwrite the human edit")
+
+    # Editing the title doesn't move the body caret, so this time native
+    # document input must dismiss an active review.
+    propose(later_passage, accepted + typed)
+    browser.click("#title")
+    browser.keys("a", CONTROL)
+    assert control_available(browser, "#rewrite-accept"), "Title focus dismissed the proposal before typing"
+    revised_title = title + " (revised)"
+    browser.keys(revised_title)
+    wait_for(lambda: not control_available(browser, "#rewrite-accept"), "title input invalidates active proposal")
+    assert browser.evaluate("""
+        return document.querySelector(".rewrite-status").textContent.startsWith("Document changed.");
+    """), "Expected invalidation by document input, not by caret movement"
+    expect_document(accepted + typed, "stale proposal leaves both edits intact", expected_title=revised_title)
 
     print(
         f"PASS: reviewed, rejected, accepted, undid/redid, reopened {path.name}, "
