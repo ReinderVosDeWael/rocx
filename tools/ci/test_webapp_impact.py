@@ -142,10 +142,15 @@ class WebappScopeTests(unittest.TestCase):
         self.assertEqual(plan["smokes"], "smoke_paragraph_editor.py")
         self.assertEqual(plan["bundle"], "true")
 
-    def test_browser_runner_unit_change_does_not_start_browser_or_services(self):
+    def test_browser_runner_unit_change_needs_postgres_but_not_firefox_java_or_native(self):
         plan = plan_for("tools/tests/test_browser_runner.py")
-        self.check_flags(plan, "needed", "python")
+        self.check_flags(plan, "needed", "python", "postgres")
         self.assertEqual(plan["units"], "tools.tests.test_browser_runner")
+        self.assertEqual(plan["smokes"], "")
+        self.assertEqual(
+            plan_for("tools/check_editor_browser.py", "tools/tests/test_browser_runner.py"),
+            impact.outputs(None),
+        )
 
     def test_native_format_change_does_not_require_database_or_java(self):
         plan = plan_for("tools/webapp_formatting.py")

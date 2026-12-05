@@ -20,7 +20,7 @@ SMOKES = (
 NATIVE_SMOKES = set(SMOKES) - {"editor_demo", "rewrite_demo", "text_editing_tools"}
 LIBRARY_SMOKES = {"library_editor", "library_conflict"}
 REVISION_UI_SMOKES = ("core_review", "format_editor", "paragraph_editor", "direct_write")
-DB_UNITS = {"webapp_library", "webapp_library_http", "import_legacy_library"}
+DB_UNITS = {"browser_runner", "webapp_library", "webapp_library_http", "import_legacy_library"}
 NATIVE_UNITS = {
     "webapp_core_edits", "webapp_core_http", "webapp_direct_write",
     "webapp_format_routes", "webapp_formatting", "webapp_history",
@@ -84,7 +84,7 @@ UNIT_CONSUMERS = {
     "webapp_core_http": {"webapp_direct_write", "webapp_format_routes", "webapp_history", "webapp_library_http"},
 }
 KNOWN_UNITS = NATIVE_UNITS | DB_UNITS | {
-    "browser_runner", "editor_demo", "editor_rewrite", "editor_stack", "language_client", "language_http",
+    "editor_demo", "editor_rewrite", "editor_stack", "language_client", "language_http",
     "languagetool_runtime",
 }
 PACKAGED_DOCS = {
