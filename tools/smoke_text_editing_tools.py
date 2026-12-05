@@ -162,6 +162,7 @@ def smoke(browser, base):
     wait_for(lambda: "Paste canceled" in status(), "clipboard result rejected after an edit")
     assert text() == f"{baseline}!"
 
+    set_field("#title", "Discarded title")
     handle_discard(False)
     assert text() == f"{baseline}!", "Canceling New document discarded edits"
     handle_discard(True)
@@ -172,6 +173,14 @@ def smoke(browser, base):
     assert text() == "", "Undo reached edits from the discarded document"
     browser.keys("New draft")
     assert text() == "New draft", "New document did not focus the editable page"
+    browser.keys("z", CONTROL)
+    assert text() == "", "Native Undo did not restore the new document baseline"
+    browser.keys("y", CONTROL)
+    assert text() == "New draft", "Native Redo did not restore the new draft"
+    browser.click("#title")
+    browser.keys("z", CONTROL)
+    assert browser.evaluate('return document.querySelector("#title").value') == "Untitled document", \
+        "Undo reached the title of the discarded document"
     print("PASS: Firefox find/replace, native Undo, plain clipboard paste and failures, spellcheck, and New document")
 
 
