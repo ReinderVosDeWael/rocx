@@ -1,6 +1,6 @@
 use rocx::editor_demo::*;
-use std::io::{Cursor, Write};
-use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+use std::io::{Cursor, Read, Write};
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const REL: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -46,6 +46,28 @@ fn sample_and_new_document_are_deterministic_and_round_trip() {
     assert_eq!(export_docx(&model).unwrap(), first);
     assert_eq!(open_docx(&first).unwrap(), model);
     assert!(preserving_leading_title(&first).unwrap());
+    let mut xml = String::new();
+    ZipArchive::new(Cursor::new(&first))
+        .unwrap()
+        .by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut xml)
+        .unwrap();
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    let size = doc
+        .descendants()
+        .find(|n| n.has_tag_name((W, "pgSz")))
+        .unwrap();
+    assert_eq!(
+        (size.attribute((W, "w")), size.attribute((W, "h"))),
+        (Some("12240"), Some("15840"))
+    );
+    let margins = doc
+        .descendants()
+        .find(|n| n.has_tag_name((W, "pgMar")))
+        .unwrap();
+    assert_eq!(margins.attribute((W, "top")), Some("1296"));
+    assert_eq!(margins.attribute((W, "left")), Some("1440"));
 
     let model = TextModel {
         title: String::new(),

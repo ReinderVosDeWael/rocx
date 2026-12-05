@@ -15,11 +15,11 @@ preserving envelope uses 2,048 members and rejects case-equivalent duplicates.
 Both reject encrypted or unsupported compression, malformed required XML,
 duplicate ZIP members, DTDs, and missing or ambiguous internal main parts.
 Core XML parsing supports UTF-8 and UTF-16 and retains its own node/depth
-limits; there is no libxml legacy-encoding fallback. For new exports, the
-resulting archive must also satisfy the text-copy ZIP envelope; a model that
-inflates past that envelope is rejected rather than producing a file the
-editor refuses to read back. The HTTP owner handles transport JSON typing,
-status mapping, and compressed request-body size before allocating a request.
+limits; there is no libxml legacy-encoding fallback. Export limits apply to
+the model, not the generated XML: heavily marked-up exports can exceed the
+independent import envelope, as in the Python path. The HTTP owner handles
+transport JSON typing, status mapping, and compressed request-body size
+before allocating a request.
 
 No HTTP routes, database operations or distribution artifacts are changed by
 these core APIs. The task worktree `/tmp/opencode/rocx-no-python-261` remains
