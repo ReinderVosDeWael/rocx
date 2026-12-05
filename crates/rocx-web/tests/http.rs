@@ -6,7 +6,7 @@ use std::{
     net::{Shutdown, TcpStream},
     path::Path,
     process::{Child, Command, Stdio},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 // Authored outside rocx with python-docx; includes a table, formatting and a header.
@@ -20,9 +20,17 @@ struct Server {
 
 impl Server {
     fn start() -> Self {
+        Self::with_config(&[])
+    }
+
+    fn with_config(env: &[(&str, &str)]) -> Self {
         let assets =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../javascript/experimental-layout/demo");
         let mut child = Command::new(env!("CARGO_BIN_EXE_rocx-web"))
+            .env_remove("ROCX_DATABASE_URL")
+            .env_remove("ROCX_EDITOR_SERVICES_URL")
+            .env_remove("ROCX_EDITOR_SERVICES_TOKEN")
+            .envs(env.iter().copied())
             .arg("--port")
             .arg("0")
             .arg("--assets")
@@ -52,7 +60,7 @@ impl Server {
     fn raw(&self, headers: &str, body: &[u8]) -> Reply {
         let mut stream = TcpStream::connect(&self.address).unwrap();
         stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
+            .set_read_timeout(Some(Duration::from_secs(30)))
             .unwrap();
         stream.write_all(headers.as_bytes()).unwrap();
         stream.write_all(body).unwrap();
@@ -84,6 +92,15 @@ impl Server {
         self.request(
             "POST",
             &format!("/api/core/{action}"),
+            "application/json",
+            payload.to_string().as_bytes(),
+        )
+    }
+
+    fn library(&self, action: &str, payload: Value) -> Reply {
+        self.request(
+            "POST",
+            &format!("/api/library/{action}"),
             "application/json",
             payload.to_string().as_bytes(),
         )
@@ -298,4 +315,328 @@ fn protected_routes_reject_ambiguous_requests_and_escaped_asset_traversal() {
     let method = server.request("POST", "/api/core/download", "", b"");
     assert_eq!(method.status, 405);
     assert_eq!(method.headers["allow"], "GET, HEAD");
+}
+
+#[test]
+fn plain_copy_round_trips_and_ignores_other_stories() {
+    let server = Server::start();
+    assert_eq!(
+        server.request("GET", "/api/sample", "", b"").json(200)["title"],
+        "A Seed Library for Maple Branch"
+    );
+    let projection = server.request("POST", "/api/open", DOCX, SOURCE).json(200);
+    assert_eq!(
+        projection,
+        json!({"title":"","paragraphs":["Patch me","Unrelated bold","","Untouched cell"]})
+    );
+    let authored = json!({"title": "Report", "paragraphs": ["", "  Café 🍃\tline\nnext", " "]});
+    let response = server.request(
+        "POST",
+        "/api/export",
+        "application/json",
+        authored.to_string().as_bytes(),
+    );
+    assert_eq!(response.status, 200);
+    assert_eq!(response.headers["content-type"], DOCX);
+    assert_eq!(
+        response.headers["content-disposition"],
+        "attachment; filename=\"proposal.docx\""
+    );
+    let raw_parts = package(&response.bytes);
+    assert!(!raw_parts.contains_key("word/header1.xml"));
+    assert_eq!(
+        server
+            .request("POST", "/api/open", DOCX, &response.bytes)
+            .json(200),
+        authored
+    );
+    server
+        .request("POST", "/api/open", DOCX, b"not a package")
+        .json(400);
+}
+
+fn format(model: &Value, text: &str, start: usize, end: usize, kind: &str, value: Value) -> Value {
+    json!({
+        "opening": model["opening"], "revision": model["revision"], "sourceSha256": model["sourceSha256"],
+        "row": row(model, text)["id"], "start": start, "end": end, "kind": kind, "value": value,
+    })
+}
+
+#[test]
+fn native_formatting_splits_only_selected_run_and_keeps_direct_layout() {
+    let server = Server::start();
+    let original = server.open();
+    let edited = server
+        .core(
+            "format",
+            format(&original, "Patch me", 0, 5, "bold", json!(true)),
+        )
+        .json(200);
+    assert_eq!(
+        row(&edited, "Patch me")["spans"],
+        json!([
+            {"start":0,"end":5,"bold":true,"italic":false},
+            {"start":5,"end":8,"bold":false,"italic":false},
+        ])
+    );
+    let repeated = server
+        .core(
+            "format",
+            format(&edited, "Patch me", 0, 5, "bold", json!(true)),
+        )
+        .json(200);
+    assert_eq!(repeated, edited);
+    server
+        .core(
+            "format",
+            format(&original, "Patch me", 0, 5, "italic", json!(true)),
+        )
+        .json(409);
+    let part = server.download("GET", &edited["opening"], &edited["revision"]);
+    let mut after = package(&part.bytes);
+    let xml = String::from_utf8(after.remove("word/document.xml").unwrap()).unwrap();
+    let tree = roxmltree::Document::parse(&xml).unwrap();
+    let formatted = tree
+        .descendants()
+        .find(|n| n.tag_name().name() == "t" && n.text() == Some("Patch"))
+        .unwrap();
+    assert!(
+        formatted
+            .parent()
+            .unwrap()
+            .descendants()
+            .any(|n| n.tag_name().name() == "b")
+    );
+    let mut before = package(SOURCE);
+    before.remove("word/document.xml");
+    assert_eq!(before, after);
+    let spaced = server
+        .core(
+            "format",
+            format(
+                &edited,
+                "Patch me",
+                0,
+                0,
+                "spacing",
+                json!({"beforePt": 7.25, "lineMultiple": 1.15}),
+            ),
+        )
+        .json(200);
+    assert_eq!(
+        row(&spaced, "Patch me")["spacing"],
+        json!({"beforePt":7.25,"afterPt":null,"lineMultiple":1.15})
+    );
+    let style = server.core("format", format(&spaced, "Patch me", 0, 0, "createStyle", json!({"name":"Field Notes","basedOn":"Normal","fontSizePt":13.5,"color":"#244649"}))).json(200);
+    let style_id = style["catalog"]["paragraphStyles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["name"] == "Field Notes")
+        .unwrap()["id"]
+        .clone();
+    let styled = server
+        .core(
+            "format",
+            format(&style, "Patch me", 0, 0, "paragraphStyle", style_id.clone()),
+        )
+        .json(200);
+    assert_eq!(row(&styled, "Patch me")["paragraphStyleId"], style_id);
+    assert_eq!(row(&styled, "Patch me")["spacing"]["beforePt"], 7.25);
+}
+
+#[test]
+fn text_services_are_unavailable_without_configuration_but_editing_works() {
+    let server = Server::start();
+    server
+        .request("GET", "/api/rewrite/status", "", b"")
+        .json(503);
+    let language = |text: &str| {
+        let body = json!({"text": text, "language": "en-US"});
+        server.request(
+            "POST",
+            "/api/language/check",
+            "application/json",
+            body.to_string().as_bytes(),
+        )
+    };
+    language("🌱 This are incorrect.").json(503);
+    language(&"🌱".repeat(10_001)).json(413);
+    assert!(server.open()["opening"].is_string());
+}
+
+#[test]
+#[ignore = "requires Node and real LanguageTool via ROCX_TEST_LANGUAGETOOL_URL"]
+fn configured_bridge_preserves_example_mode_and_utf16_offsets() {
+    const TOKEN: &str = "fixture-token-for-http-test-only-123456789";
+    let language_url =
+        std::env::var("ROCX_TEST_LANGUAGETOOL_URL").expect("real LanguageTool origin");
+    let entry = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/serve-editor-services.mjs");
+    let mut child = Command::new("node")
+        .arg(entry)
+        .arg("--port")
+        .arg("0")
+        .env_remove("ROCX_AI_BASE_URL")
+        .env_remove("ROCX_AI_MODEL")
+        .env_remove("ROCX_AI_API_KEY")
+        .env("ROCX_LANGUAGETOOL_URL", language_url)
+        .env("ROCX_EDITOR_SERVICES_TOKEN", TOKEN)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut startup = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut startup)
+        .unwrap();
+    let url = startup
+        .trim()
+        .strip_prefix("Editor services listening at ")
+        .unwrap();
+    let bridge = Server {
+        address: url.to_owned(),
+        child,
+    };
+    let server = Server::with_config(&[
+        ("ROCX_EDITOR_SERVICES_URL", url),
+        ("ROCX_EDITOR_SERVICES_TOKEN", TOKEN),
+    ]);
+    assert_eq!(
+        server
+            .request("GET", "/api/rewrite/status", "", b"")
+            .json(200),
+        json!({"mode":"example"})
+    );
+    assert_eq!(
+        server
+            .request(
+                "POST",
+                "/api/rewrite",
+                "application/json",
+                br#"{"text":"Use it in order to learn.","instruction":"Be concise."}"#
+            )
+            .json(200),
+        json!({"mode":"example","replacement":"Use it to learn."}),
+    );
+    let text = "🌱 This are bad. I recieved a letter.";
+    let payload = json!({"text": text, "language": "en-US"}).to_string();
+    let check = || {
+        server.request(
+            "POST",
+            "/api/language/check",
+            "application/json",
+            payload.as_bytes(),
+        )
+    };
+    let result = check().json(200);
+    assert_eq!(result["language"], "en-US");
+    let units: Vec<_> = text.encode_utf16().collect();
+    assert!(result["matches"].as_array().unwrap().iter().any(|item| {
+        let start = item["offset"].as_u64().unwrap() as usize;
+        let end = start + item["length"].as_u64().unwrap() as usize;
+        String::from_utf16(&units[start..end]).unwrap() == "recieved"
+            && item["replacements"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("received"))
+    }));
+    drop(bridge);
+    check().json(503);
+    let opened = server.open();
+    assert_eq!(
+        server
+            .download("GET", &opened["opening"], &opened["revision"])
+            .bytes,
+        SOURCE
+    );
+}
+
+#[test]
+#[ignore = "requires an isolated PostgreSQL 19 database supplied via ROCX_TEST_DATABASE_URL"]
+fn postgres_library_replays_receipts_across_restart_and_keeps_exact_bytes() {
+    let dsn = std::env::var("ROCX_TEST_DATABASE_URL").expect("dedicated PostgreSQL 19 database");
+    let start = || Server::with_config(&[("ROCX_DATABASE_URL", &dsn)]);
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let server = start();
+    let original = server.open();
+    let edited = server
+        .core("write", write(&original, "Patch me", "First saved text 🌱"))
+        .json(200);
+    let accepted_bytes = server
+        .download("GET", &edited["opening"], &edited["revision"])
+        .bytes;
+    let save = |model: &Value, name: &str, document: Value, base: Value, suffix: &str| {
+        json!({
+            "opening": model["opening"], "revision": model["revision"], "sourceSha256": model["sourceSha256"],
+            "name": name, "document": document, "base": base, "requestId": format!("http-{nonce}-{suffix}"),
+        })
+    };
+    let first_request = save(&edited, "First", Value::Null, Value::Null, "first");
+    let first = server.library("save", first_request.clone()).json(200);
+    assert_eq!(first["sha256"], edited["sourceSha256"]);
+    assert_eq!(server.library("save", first_request).json(200), first);
+    let second_model = server
+        .core("write", write(&edited, "First saved text 🌱", "Second"))
+        .json(200);
+    let second = server
+        .library(
+            "save",
+            save(
+                &second_model,
+                "Second",
+                first["document"].clone(),
+                first["revision"].clone(),
+                "second",
+            ),
+        )
+        .json(200);
+    assert_eq!(second["sha256"], second_model["sourceSha256"]);
+    server
+        .library(
+            "save",
+            save(
+                &second_model,
+                "Conflict",
+                first["document"].clone(),
+                first["revision"].clone(),
+                "stale",
+            ),
+        )
+        .json(409);
+    let restore = json!({
+        "document": first["document"], "base": second["revision"], "revision": first["revision"],
+        "requestId": format!("http-{nonce}-restore"),
+    });
+    let restored = server.library("restore", restore.clone()).json(200);
+    assert_ne!(restored["revision"], first["revision"]);
+    assert_eq!(restored["sha256"], first["sha256"]);
+    drop(server);
+    let server = start();
+    assert_eq!(server.library("restore", restore).json(200), restored);
+    let history = server
+        .library("history", json!({"document": first["document"]}))
+        .json(200);
+    assert_eq!(history["revisions"], json!([restored, second, first]));
+    let list = server.library("list", json!({})).json(200);
+    assert!(list["documents"].as_array().unwrap().contains(&restored));
+    let reopened = server
+        .library("open", json!({"document": first["document"]}))
+        .json(200);
+    assert_eq!(reopened["saved"], restored);
+    let model = &reopened["model"];
+    assert_ne!(model["opening"], edited["opening"]);
+    assert_eq!(
+        server
+            .download("GET", &model["opening"], &model["revision"])
+            .bytes,
+        accepted_bytes
+    );
+    assert_eq!(
+        server
+            .download("GET", &model["opening"], &model["originalRevision"])
+            .bytes,
+        SOURCE
+    );
 }

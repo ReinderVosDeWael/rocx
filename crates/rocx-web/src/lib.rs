@@ -1,5 +1,7 @@
 //! Loopback HTTP host for the Svelte editor. rocx-core is the sole DOCX writer.
 
+mod editor_services;
+mod formatting;
 mod http;
 mod json;
 mod session;

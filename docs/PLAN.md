@@ -63,10 +63,16 @@ boundaries and an OS-level IME are separate qualification gates.
 `rocx-web` now serves the preserving opening, direct-write, review,
 undo, transient history/restore and exact download routes on loopback.
 Its HTTP tests use a python-docx-authored fixture and compare untouched
-package payloads and restored downloads byte for byte. This is an
-intermediate checkpoint: wire the core text-copy helpers, formatting and
-toolbar families, PostgreSQL library, rewrite and proofreading adapters,
-then run the unchanged Svelte journeys before switching any launcher.
+package payloads and restored downloads byte for byte. The host also serves
+the core text-copy helpers, guarded range formatting and paragraph
+styles/spacing, PostgreSQL library, and optional rewrite/proofreading bridge.
+Native HTTP checks passed with PostgreSQL 19.0 (save, conflict, replay,
+restart, history, restore, and exact edited/original recovery) and real
+LanguageTool 6.6 (UTF-16 correction, deterministic rewrite without model
+credentials, and editing while the bridge is unavailable). The deployed
+runtime smoke and unchanged Svelte journeys remain separate gates. The
+advanced list, insert/layout, review and object toolbar families are not
+ready; leave the existing launcher in place.
 
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the

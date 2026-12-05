@@ -1,31 +1,27 @@
 //! Bounded process-local openings. Preview/commit store bytes, never replay edits.
 
 use crate::{
-    ApiError, Result,
+    ApiError, Result, formatting,
     json::{self as wire, Object},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::{RngCore, rngs::OsRng};
+use rocx::editor_demo::MAX_DOCX;
 use rocx::{
     editor::{
         BodyBlock, EditBatch, EditPreview, ImportedDocument, ImportedInline, ImportedInlineNode,
         ImportedParagraph, LayoutField, LayoutValue, TextInsertion, TextRangeEdit, TrackedText,
     },
+    editor_demo::{MAX_EXPANDED, MAX_PARTS, preserving_leading_title, same_package_payloads},
     opc::ReadLimits,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashSet, VecDeque},
-    io::{Cursor, Read},
+    collections::VecDeque,
     sync::Arc,
     time::{Duration, Instant},
 };
-use zip::{CompressionMethod, ZipArchive};
-
-pub(crate) const MAX_DOCX: usize = 2 * 1024 * 1024;
-const MAX_EXPANDED: u64 = 4 * 1024 * 1024;
-const MAX_PARTS: usize = 2048;
 const MAX_ROWS: usize = 2000;
 const MAX_ROW_TEXT: usize = 128 * 1024;
 const MAX_PASSAGE: usize = 16 * 1024;
@@ -37,10 +33,6 @@ const MAX_PREVIEWS: usize = 4;
 const OPEN_TTL: Duration = Duration::from_secs(30 * 60);
 const SELECTION_TTL: Duration = Duration::from_secs(2 * 60);
 const PREVIEW_TTL: Duration = Duration::from_secs(5 * 60);
-const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const OFFICE_DOCUMENT: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
-const MAIN: &str = "word/document.xml";
 
 pub(crate) type Bytes = Arc<[u8]>;
 
@@ -64,15 +56,20 @@ struct Row {
     scalar_len: Option<usize>,
     editable: bool,
     writable: bool,
+    formatting: Object,
 }
 
 impl Row {
     fn model(&self) -> Value {
-        json!({
-            "id": self.id, "text": self.text,
-            "candidate": self.editable && !self.text.is_empty(),
-            "writeCandidate": self.writable,
-        })
+        let mut fields = self.formatting.clone();
+        fields.insert("id".into(), json!(self.id));
+        fields.insert("text".into(), json!(self.text));
+        fields.insert(
+            "candidate".into(),
+            json!(self.editable && !self.text.is_empty()),
+        );
+        fields.insert("writeCandidate".into(), json!(self.writable));
+        Value::Object(fields)
     }
 }
 
@@ -81,7 +78,7 @@ struct Opening {
     expires: Instant,
     // Oldest first. The oldest entry is always the original; the last is the head.
     revisions: VecDeque<(String, Revision)>,
-    rows: Vec<Row>,
+    projection: Projection,
     undo: VecDeque<Revision>,
 }
 
@@ -99,7 +96,8 @@ impl Opening {
     }
 
     fn row(&self, row_id: &str) -> Result<&Row> {
-        self.rows
+        self.projection
+            .rows
             .iter()
             .find(|row| row.id == row_id)
             .ok_or_else(stale)
@@ -108,8 +106,8 @@ impl Opening {
     fn model(&self) -> Value {
         json!({
             "opening": self.id, "revision": self.head().0, "originalRevision": self.original().0,
-            "sourceSha256": self.head().1.digest, "rows": self.rows.iter().map(Row::model).collect::<Vec<_>>(),
-            "catalog": {}, "canUndo": !self.undo.is_empty(),
+            "sourceSha256": self.head().1.digest, "rows": self.projection.rows.iter().map(Row::model).collect::<Vec<_>>(),
+            "catalog": self.projection.catalog, "canUndo": !self.undo.is_empty(),
         })
     }
 
@@ -139,7 +137,12 @@ struct Preview {
     revision: String,
     expires: Instant,
     output: Revision,
-    rows: Option<Vec<Row>>,
+    rows: Option<Projection>,
+}
+
+struct Projection {
+    rows: Vec<Row>,
+    catalog: Value,
 }
 
 #[derive(Default)]
@@ -177,7 +180,7 @@ impl Sessions {
         &mut self,
         index: usize,
         output: Revision,
-        rows: Vec<Row>,
+        projection: Projection,
         basis: Publish,
     ) -> Result<Value> {
         let opening = &mut self.openings[index];
@@ -197,7 +200,7 @@ impl Sessions {
             opening.revisions.remove(1);
         }
         opening.revisions.push_back((handle(), output));
-        opening.rows = rows;
+        opening.projection = projection;
         self.selections
             .retain(|record| record.opening != opening.id);
         self.previews.retain(|record| record.opening != opening.id);
@@ -214,7 +217,7 @@ impl Sessions {
             return Err(ApiError(413, "DOCX exceeds the upload limit."));
         }
         self.sweep();
-        let rows = project(&current)?;
+        let projection = project(&current)?;
         let mut revisions = VecDeque::from([(handle(), Revision::new(original))]);
         if current != revisions[0].1.bytes {
             revisions.push_back((handle(), Revision::new(current)));
@@ -223,7 +226,7 @@ impl Sessions {
             id: handle(),
             expires: Instant::now() + OPEN_TTL,
             revisions,
-            rows,
+            projection,
             undo: VecDeque::new(),
         };
         let model = opening.model();
@@ -244,6 +247,33 @@ impl Sessions {
             .ok_or_else(missing_revision)
     }
 
+    pub(crate) fn save_bytes(&mut self, payload: &Object) -> Result<(Bytes, Bytes)> {
+        wire::fields(
+            payload,
+            &[
+                "opening",
+                "revision",
+                "sourceSha256",
+                "document",
+                "base",
+                "name",
+                "requestId",
+            ],
+            &[],
+        )?;
+        let (opening, revision) = opening_key(payload)?;
+        let digest = source_digest(payload, "sourceSha256")?;
+        self.sweep();
+        let state = &self.openings[self.head(opening, revision)?];
+        if state.head().1.digest != digest {
+            return Err(stale());
+        }
+        Ok((
+            state.original().1.bytes.clone(),
+            state.head().1.bytes.clone(),
+        ))
+    }
+
     pub(crate) fn action(&mut self, action: &str, payload: Object) -> Result<Value> {
         self.sweep();
         match action {
@@ -254,7 +284,7 @@ impl Sessions {
             "undo" => self.undo(&payload),
             "history" => self.history(&payload),
             "restore" => self.restore(&payload),
-            "format" => Err(ApiError(503, "Requested formatting is unavailable.")),
+            "format" => self.format(&payload),
             _ => Err(ApiError(404, "Not found.")),
         }
     }
@@ -480,6 +510,74 @@ impl Sessions {
         }
     }
 
+    fn format(&mut self, payload: &Object) -> Result<Value> {
+        wire::fields(
+            payload,
+            &[
+                "opening",
+                "revision",
+                "sourceSha256",
+                "row",
+                "start",
+                "end",
+                "kind",
+                "value",
+            ],
+            &[],
+        )?;
+        let (opening, revision) = opening_key(payload)?;
+        let row_id = key(payload, "row")?;
+        let digest = source_digest(payload, "sourceSha256")?;
+        let kind = string(payload, "kind").ok_or(ApiError(422, "Unsupported format kind."))?;
+        formatting::validate(kind, &payload["value"])?;
+        let (start, end) = offsets(payload)
+            .filter(|(start, end)| start <= end)
+            .ok_or(ApiError(422, "Expected an ordered scalar range."))?;
+        if matches!(kind, "bold" | "italic") && start == end {
+            return Err(ApiError(422, "Expected a nonempty scalar range."));
+        }
+        let index = self.head(opening, revision)?;
+        let opening = &self.openings[index];
+        let source = &opening.head().1;
+        let row = opening.row(row_id)?;
+        if source.digest != digest {
+            return Err(stale());
+        }
+        if !(row.editable || kind == "textTools" && row.scalar_len.is_some())
+            || end > row.scalar_len.unwrap_or_default()
+            || matches!(kind, "bold" | "italic" | "style")
+                && row.formatting.get("formatCandidate") != Some(&Value::Bool(true))
+        {
+            return Err(ApiError(
+                422,
+                "Formatting target is read-only or the range is invalid.",
+            ));
+        }
+        if kind == "textTools" && !row.formatting.contains_key("textTools") {
+            return Err(formatting::unsupported());
+        }
+        let doc = native_open(&source.bytes)?;
+        let target = formatting::Target {
+            slot: row.index,
+            start,
+            end,
+            kind,
+            value: &payload["value"],
+        };
+        let output = formatting::apply(&doc, &source.bytes, paragraph(&doc, row.index)?, target)?;
+        opening.check_live()?;
+        if let Some(data) = output {
+            if same_package_payloads(&source.bytes, &data).unwrap_or(false) {
+                return Ok(opening.model());
+            }
+            let (output, projection) = changed(source, data)?;
+            if let Some(projection) = projection {
+                return self.publish(index, output, projection, Publish::Edit);
+            }
+        }
+        Ok(opening.model())
+    }
+
     fn undo(&mut self, payload: &Object) -> Result<Value> {
         wire::fields(payload, &["opening", "revision"], &[])?;
         let (opening, revision) = opening_key(payload)?;
@@ -526,8 +624,13 @@ impl Sessions {
     }
 }
 
-fn project(bytes: &[u8]) -> Result<Vec<Row>> {
-    let leading_title = envelope(bytes)?;
+fn project(bytes: &[u8]) -> Result<Projection> {
+    let leading_title = preserving_leading_title(bytes).map_err(|_| {
+        ApiError(
+            422,
+            "Unsupported DOCX package; no preserving edit available.",
+        )
+    })?;
     let doc = native_open(bytes)?;
     if doc.body().len() > MAX_ROWS {
         return Err(ApiError(413, "DOCX has too many body blocks."));
@@ -540,7 +643,7 @@ fn project(bytes: &[u8]) -> Result<Vec<Row>> {
             BodyBlock::Paragraph(paragraph) => {
                 let text = &paragraph.text;
                 let editable = !(paragraph.has_opaque_content || index == 0 && leading_title);
-                if editable && !title_style(paragraph) && !invalid_single_line(text) {
+                if !paragraph.has_opaque_content && !invalid_single_line(text) {
                     probes.push((index, insertion(paragraph, 0, "x")));
                 }
                 (text.as_str(), Some(text.chars().count()), editable)
@@ -559,6 +662,7 @@ fn project(bytes: &[u8]) -> Result<Vec<Row>> {
             scalar_len,
             editable,
             writable: false,
+            formatting: Object::new(),
         });
     }
     // Approve ordinary documents with one native pass. Isolate rejected
@@ -587,96 +691,20 @@ fn project(bytes: &[u8]) -> Result<Vec<Row>> {
             groups.extend([left, right]);
         }
     }
-    Ok(rows)
+    let styles = formatting::Styles::read(&doc, bytes);
+    for (row, block) in rows.iter_mut().zip(doc.body()) {
+        if let BodyBlock::Paragraph(paragraph) = block {
+            row.formatting = styles.row(paragraph, row.editable, row.writable);
+            row.writable &= row.editable && !title_style(paragraph);
+        }
+    }
+    Ok(Projection {
+        rows,
+        catalog: styles.catalog(),
+    })
 }
 
-// The legacy web profile admits only a conventional unambiguous main part.
-// Core alone projects text/anchors and builds edit output; this only checks the
-// transport envelope and the first paragraph's Title marker.
-fn envelope(bytes: &[u8]) -> Result<bool> {
-    fn root_is_title(xml: &str, main: bool) -> Option<bool> {
-        let doc = roxmltree::Document::parse(xml).ok()?;
-        if !main {
-            let mut relations = doc
-                .root_element()
-                .children()
-                .filter(|node| node.attribute("Type") == Some(OFFICE_DOCUMENT));
-            let relation = relations.next()?;
-            return (relations.next().is_none()
-                && relation.attribute("TargetMode").unwrap_or("Internal") == "Internal"
-                && matches!(
-                    relation.attribute("Target"),
-                    Some(MAIN | "/word/document.xml")
-                ))
-            .then_some(false);
-        }
-        let mut bodies = doc
-            .root_element()
-            .children()
-            .filter(|node| node.has_tag_name((W, "body")));
-        let body = bodies.next()?;
-        if bodies.next().is_some() {
-            return None;
-        }
-        let first = body
-            .children()
-            .find(|node| node.is_element() && !node.has_tag_name((W, "sectPr")));
-        Some(first.is_some_and(|node| {
-            node.has_tag_name((W, "p"))
-                && node
-                    .children()
-                    .filter(|node| node.has_tag_name((W, "pPr")))
-                    .flat_map(|node| node.children())
-                    .any(|node| {
-                        node.has_tag_name((W, "pStyle"))
-                            && node.attribute((W, "val")) == Some("Title")
-                    })
-        }))
-    }
-    fn check(bytes: &[u8]) -> Option<bool> {
-        let mut archive = ZipArchive::new(Cursor::new(bytes)).ok()?;
-        if archive.len() > MAX_PARTS {
-            return None;
-        }
-        let mut names = HashSet::new();
-        let mut total = 0u64;
-        for index in 0..archive.len() {
-            let part = archive.by_index_raw(index).ok()?;
-            if part.encrypted()
-                || !matches!(
-                    part.compression(),
-                    CompressionMethod::Stored | CompressionMethod::Deflated
-                )
-                || !names.insert(part.name().ok()?.to_lowercase())
-            {
-                return None;
-            }
-            total = total.checked_add(part.size())?;
-            if total > MAX_EXPANDED {
-                return None;
-            }
-        }
-        for (path, main) in [("_rels/.rels", false), (MAIN, true)] {
-            let mut xml = String::new();
-            let part = archive.by_name(path).ok()?;
-            part.take(MAX_EXPANDED + 1).read_to_string(&mut xml).ok()?;
-            if xml.len() as u64 > MAX_EXPANDED {
-                return None;
-            }
-            let title = root_is_title(&xml, main)?;
-            if main {
-                return Some(title);
-            }
-        }
-        None
-    }
-    check(bytes).ok_or(ApiError(
-        422,
-        "Unsupported DOCX package; no preserving edit available.",
-    ))
-}
-
-fn native_open(bytes: &[u8]) -> Result<ImportedDocument> {
+pub(crate) fn native_open(bytes: &[u8]) -> Result<ImportedDocument> {
     ImportedDocument::open_with_limits(
         bytes,
         ReadLimits {
@@ -840,7 +868,7 @@ fn stage_tracked(
     .map_err(|_| unsupported())
 }
 
-fn changed(source: &Revision, bytes: Vec<u8>) -> Result<(Revision, Option<Vec<Row>>)> {
+fn changed(source: &Revision, bytes: Vec<u8>) -> Result<(Revision, Option<Projection>)> {
     if bytes.as_slice() == source.bytes.as_ref() {
         return Ok((source.clone(), None));
     }
@@ -900,7 +928,7 @@ fn offsets(payload: &Object) -> Option<(usize, usize)> {
     ))
 }
 
-fn scalar_range(text: &str, start: usize, end: usize) -> Option<&str> {
+pub(crate) fn scalar_range(text: &str, start: usize, end: usize) -> Option<&str> {
     let position = |index| {
         text.char_indices()
             .map(|(i, _)| i)
@@ -924,7 +952,7 @@ fn line_break(c: char) -> bool {
     matches!(c, '\r' | '\n' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
-fn invalid_single_line(text: &str) -> bool {
+pub(crate) fn invalid_single_line(text: &str) -> bool {
     text.contains(|c| matches!(c, '\0'..='\u{1f}' | '\u{fffe}' | '\u{ffff}') || line_break(c))
 }
 

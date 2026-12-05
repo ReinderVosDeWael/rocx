@@ -35,7 +35,7 @@ fn run() -> io::Result<()> {
             }
             Some("--help" | "-h") => {
                 println!(
-                    "Serve the local DOCX editor.\nUsage: rocx-web [--port PORT] [--assets DIR]"
+                    "Serve the local DOCX editor.\nUsage: rocx-web [--port PORT] [--assets DIR]\nSet ROCX_DATABASE_URL to enable PostgreSQL saves."
                 );
                 return Ok(());
             }
@@ -49,6 +49,5 @@ fn run() -> io::Result<()> {
             "compiled editor assets are missing index.html",
         ));
     }
-    println!("Open http://{}/ (Ctrl-C to stop)", listener.local_addr()?);
     rocx_web::serve(listener, assets)
 }

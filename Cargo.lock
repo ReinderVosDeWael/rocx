@@ -901,6 +901,7 @@ dependencies = [
  "percent-encoding",
  "rand",
  "rocx",
+ "rocx-library",
  "roxmltree",
  "serde",
  "serde_json",

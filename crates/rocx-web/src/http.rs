@@ -2,13 +2,17 @@
 //! protected APIs require the loopback authority and a same-origin browser.
 
 use crate::{
-    ApiError, Result, json as wire,
-    session::{Bytes, MAX_DOCX, Sessions},
+    ApiError, Result,
+    editor_services::{Action, EditorServices, PROOFREAD_MAX_BODY, REWRITE_MAX_BODY},
+    json as wire,
+    session::{Bytes, Sessions},
 };
 use percent_encoding::percent_decode_str;
-use serde_json::json;
+use rocx::editor_demo::{self, MAX_DOCX, MAX_JSON, TextModel};
+use rocx_library::{Library, LibraryError, Save};
+use serde_json::{Value, json};
 use std::{
-    fs,
+    env, fs,
     io::{self, BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::{Path, PathBuf},
@@ -18,7 +22,6 @@ use std::{
 
 const DOCX: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const JSON: &str = "application/json; charset=utf-8";
-const MAX_JSON: usize = 256 * 1024;
 const MAX_QUERY: usize = 2048;
 const MAX_HEADERS: usize = 16 * 1024;
 const CONNECTIONS: usize = 16;
@@ -42,6 +45,8 @@ struct State {
     origin: String,
     assets: PathBuf,
     sessions: Mutex<Sessions>,
+    library: Option<Library>,
+    services: Option<EditorServices>,
 }
 
 /// Serve an existing loopback listener and the selected Svelte asset directory.
@@ -61,6 +66,8 @@ pub fn serve(listener: TcpListener, assets: impl AsRef<Path>) -> io::Result<()> 
         origin,
         assets: assets.as_ref().canonicalize()?,
         sessions: Mutex::default(),
+        library: load_library(),
+        services: EditorServices::from_env()?,
     });
     let (send, queue) = mpsc::sync_channel(CONNECTIONS);
     let queue = Arc::new(Mutex::new(queue));
@@ -76,12 +83,27 @@ pub fn serve(listener: TcpListener, assets: impl AsRef<Path>) -> io::Result<()> 
             }
         });
     }
+    println!("Open http://{address}/ (Ctrl-C to stop)");
     for stream in listener.incoming() {
         // A bounded queue and fixed worker pool prevent slow readers from
         // allocating arbitrary numbers of threads or request bodies.
         let _ = send.try_send(stream?);
     }
     Ok(())
+}
+
+fn load_library() -> Option<Library> {
+    let dsn = env::var_os("ROCX_DATABASE_URL")?;
+    if dsn.to_str().is_some_and(|dsn| dsn.trim().is_empty()) {
+        return None;
+    }
+    let library = dsn.to_str().and_then(|dsn| Library::new(dsn).ok());
+    if library.is_none() {
+        eprintln!(
+            "Document library unavailable: check PostgreSQL and ROCX_DATABASE_URL. Editing and downloads remain available."
+        );
+    }
+    library
 }
 
 fn handle_connection(mut stream: TcpStream, state: &State) -> io::Result<()> {
@@ -321,25 +343,245 @@ fn route(
         }) {
             return Err(ApiError(415, "Expected UTF-8 JSON."));
         }
-        wire::object(&request.body(reader, MAX_JSON)?)?;
-        return Err(ApiError(503, LIBRARY_UNAVAILABLE));
+        let payload = wire::object(&request.body(reader, MAX_JSON)?)?;
+        return library_action(state, action, &payload);
     }
     match (request.method, path) {
+        ("GET" | "HEAD", "/api/sample") => Ok(Response::json(200, json!(editor_demo::sample()))),
+        ("POST", "/api/open") => {
+            let data = request.body(reader, MAX_DOCX)?;
+            Ok(match editor_demo::open_docx(&data) {
+                Ok(model) => Response::json(200, json!(model)),
+                Err(error) => text_copy_error(error),
+            })
+        }
+        ("POST", "/api/export") => {
+            request.content_type("application/json")?;
+            let bytes = request.body(reader, MAX_JSON)?;
+            let model = export_model(&bytes)?;
+            Ok(match editor_demo::export_docx(&model) {
+                Ok(bytes) => Response::docx(bytes.into(), false),
+                Err(error) => text_copy_error(error),
+            })
+        }
         ("GET" | "HEAD", "/api/rewrite/status") => {
             request.origin(state)?;
-            Err(ApiError(503, "Rewrite is unavailable."))
+            service_call(state, Action::RewriteStatus, b"")
         }
         ("POST", "/api/rewrite") => {
             request.origin(state)?;
-            Err(ApiError(503, "Rewrite is unavailable."))
+            request.content_type("application/json")?;
+            let body = request.body(reader, REWRITE_MAX_BODY)?;
+            let payload = wire::object(&body)?;
+            if wire::fields(&payload, &["text", "instruction"], &[]).is_err() {
+                return Err(ApiError(
+                    400,
+                    "Expected an object with text and instruction.",
+                ));
+            }
+            service_call(state, Action::Rewrite, &body)
         }
         ("POST", "/api/language/check") => {
             request.origin(state)?;
-            Err(ApiError(503, "LanguageTool is unavailable."))
+            request.content_type("application/json")?;
+            no_query(query)?;
+            let body = request.body(reader, PROOFREAD_MAX_BODY)?;
+            let payload = wire::object(&body)?;
+            if wire::fields(&payload, &["text", "language"], &[]).is_err() {
+                return Err(ApiError(400, "Expected text and language."));
+            }
+            let text = payload["text"]
+                .as_str()
+                .filter(|text| !text.trim().is_empty() && !invalid_xml(text))
+                .ok_or(ApiError(400, "Expected nonblank document text."))?;
+            if !matches!(
+                payload["language"].as_str(),
+                Some("en-US" | "en-GB" | "de-DE")
+            ) {
+                return Err(ApiError(400, "Choose a supported proofreading language."));
+            }
+            if text.encode_utf16().count() > 20_000 {
+                return Err(ApiError(
+                    413,
+                    "Check a shorter passage (20,000 UTF-16 units per request).",
+                ));
+            }
+            service_call(state, Action::Proofread, &body)
         }
         ("GET" | "HEAD", _) => asset(&state.assets, path),
         ("POST", _) => Err(ApiError(404, "Not found.")),
         _ => Err(ApiError(501, "Method not implemented.")),
+    }
+}
+
+fn export_model(bytes: &[u8]) -> Result<TextModel> {
+    let parsed: Value =
+        serde_json::from_slice(bytes).map_err(|_| ApiError(400, "Expected valid UTF-8 JSON."))?;
+    let fields = parsed
+        .as_object()
+        .filter(|payload| wire::fields(payload, &["title", "paragraphs"], &[]).is_ok())
+        .ok_or(ApiError(
+            400,
+            "Expected an object with title and paragraphs.",
+        ))?;
+    let bad_types = || {
+        ApiError(
+            400,
+            "Expected a title string and an array of paragraph strings.",
+        )
+    };
+    let title = fields["title"].as_str().ok_or_else(bad_types)?;
+    let paragraphs = fields["paragraphs"].as_array().ok_or_else(bad_types)?;
+    if paragraphs.len() > editor_demo::MAX_PARAGRAPHS {
+        return Err(ApiError(400, "At most 2000 paragraphs are supported."));
+    }
+    let paragraphs = paragraphs
+        .iter()
+        .map(|value| {
+            value.as_str().map(str::to_owned).ok_or(ApiError(
+                400,
+                "Title and paragraphs must contain only valid DOCX text.",
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(TextModel {
+        title: title.to_owned(),
+        paragraphs,
+    })
+}
+
+fn text_copy_error(error: rocx::Error) -> Response {
+    if let rocx::Error::Validation(message) = error {
+        Response::json(400, json!({"error": message}))
+    } else {
+        Response::error(ApiError(400, "Invalid DOCX package."))
+    }
+}
+
+fn invalid_xml(text: &str) -> bool {
+    text.contains(|c| matches!(c, '\0'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}'))
+}
+
+fn library_action(state: &State, action: &str, payload: &wire::Object) -> Result<Response> {
+    let library = state
+        .library
+        .as_ref()
+        .ok_or(ApiError(503, LIBRARY_UNAVAILABLE))?;
+    let invalid = |key: &str| {
+        ApiError(
+            400,
+            match key {
+                "document" => "Invalid document",
+                "base" => "Invalid base revision",
+                "revision" => "Invalid revision",
+                "requestId" => "Invalid requestId",
+                _ => "Invalid document name",
+            },
+        )
+    };
+    let string = |key: &str| {
+        payload
+            .get(key)
+            .and_then(Value::as_str)
+            .ok_or_else(|| invalid(key))
+    };
+    let nullable = |key: &str| {
+        if payload.get(key) == Some(&Value::Null) {
+            Ok(None)
+        } else {
+            string(key).map(Some)
+        }
+    };
+    let response: std::result::Result<Value, LibraryError> = match action {
+        "list" => {
+            if !payload.is_empty() {
+                return Err(ApiError(400, "Expected an empty JSON object."));
+            }
+            library
+                .recent()
+                .map(|documents| json!({"documents": documents}))
+        }
+        "history" => {
+            if wire::fields(payload, &["document"], &[]).is_err() {
+                return Err(ApiError(400, "Expected document."));
+            }
+            library
+                .history(string("document")?)
+                .map(|revisions| json!({"revisions": revisions}))
+        }
+        "restore" => {
+            if wire::fields(payload, &["document", "base", "revision", "requestId"], &[]).is_err() {
+                return Err(ApiError(
+                    400,
+                    "Expected document, base, revision and requestId.",
+                ));
+            }
+            library
+                .restore(
+                    string("document")?,
+                    string("base")?,
+                    string("revision")?,
+                    string("requestId")?,
+                )
+                .map(|saved| json!(saved))
+        }
+        "open" => {
+            wire::fields(payload, &["document"], &[])?;
+            let mut sessions = state.sessions.lock().expect("session lock");
+            match library.load(string("document")?) {
+                Ok((saved, original, current)) => {
+                    let model = sessions.open_pair(original.into(), current.into())?;
+                    Ok(json!({"model": model, "saved": saved}))
+                }
+                Err(error) => Err(error),
+            }
+        }
+        "save" => {
+            let mut sessions = state.sessions.lock().expect("session lock");
+            let (original, data) = sessions.save_bytes(payload)?;
+            // Hold the same lock as edits until the database acknowledges
+            // exactly the validated revision. Transient handles never leave.
+            library
+                .save(Save {
+                    document: nullable("document")?,
+                    base: nullable("base")?,
+                    name: string("name")?,
+                    request_id: string("requestId")?,
+                    original: Some(&original),
+                    data: &data,
+                })
+                .map(|saved| json!(saved))
+        }
+        _ => return Err(ApiError(404, "Not found.")),
+    };
+    Ok(match response {
+        Ok(value) => Response::json(200, value),
+        Err(error) if error.status >= 500 => {
+            Response::error(ApiError(error.status, LIBRARY_UNAVAILABLE))
+        }
+        Err(error) => Response::json(error.status, json!({"error": error.message})),
+    })
+}
+
+fn service_call(state: &State, action: Action, body: &[u8]) -> Result<Response> {
+    let unavailable = match action {
+        Action::Proofread => ApiError(
+            503,
+            "The proofreading service is unavailable. Try again shortly.",
+        ),
+        _ => ApiError(503, "Rewrite is unavailable."),
+    };
+    let services = state
+        .services
+        .as_ref()
+        .ok_or(ApiError(unavailable.0, unavailable.1))?;
+    let is_rewrite = matches!(action, Action::Rewrite);
+    match services.call(action, body) {
+        Ok((status, payload)) => Ok(Response::json(status, payload)),
+        Err(error) if is_rewrite && timeout(&error) => {
+            Err(ApiError(504, "The rewrite provider timed out."))
+        }
+        Err(_) => Err(unavailable),
     }
 }
 
@@ -494,6 +736,7 @@ impl Response {
             405 => "Method Not Allowed",
             408 => "Request Timeout",
             409 => "Conflict",
+            411 => "Length Required",
             413 => "Request Entity Too Large",
             415 => "Unsupported Media Type",
             422 => "Unprocessable Entity",
