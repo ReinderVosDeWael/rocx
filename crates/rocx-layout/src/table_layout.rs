@@ -5,8 +5,8 @@ pub(crate) use rocx::editor::layout_bridge::TableRowSplit;
 use serde::Serialize;
 
 use crate::{
-    FlowAlign, FlowStyle, Glyph, LayoutSession, Line, PageSpec, ParagraphSize, PhysicalSnapshot,
-    Row, SectionPages, Widths,
+    FlowAlign, FlowStyle, Glyph, LayoutSession, LayoutSnapshot, Line, PageSpec, ParagraphSize,
+    PhysicalSnapshot, Row, SectionPages, Widths,
     list_labels::{label_fits, next_label},
 };
 
@@ -65,6 +65,7 @@ pub(crate) struct CellInput {
     pub(crate) numbering: Option<rocx::editor::layout_bridge::DirectListSpec>,
     pub(crate) size: ParagraphSize,
     pub(crate) face_spans: Vec<crate::FaceSpan>,
+    pub(crate) style: FlowStyle,
     // The projection drops empty runs from size spans; keep their size
     // uniformity available to the omitted-row guard.
     pub(crate) has_other_run_sizes: bool,
@@ -424,7 +425,7 @@ impl LayoutSession {
                     };
                     let context =
                         |e| format!("body block {block}, table row {row}, cell {index}: {e}");
-                    let mut style = FlowStyle::default();
+                    let mut style = cell.style;
                     let label = if let Some(spec) = cell.numbering {
                         let text = next_label(&mut counters, spec).map_err(context)?;
                         let indent =
@@ -456,15 +457,19 @@ impl LayoutSession {
                     } else {
                         None
                     };
-                    let (layout, lines) = if !cell.face_spans.is_empty() {
+                    let occupied = |(layout, lines): (LayoutSnapshot, Arc<Vec<Row>>)| {
+                        let end = lines.last().unwrap().bottom;
+                        (layout, lines, end)
+                    };
+                    let (layout, lines, end) = if !cell.face_spans.is_empty() || cell.style != FlowStyle::default() {
                         if policy == TableRowSplit::Explicit || exact.is_some() || row_span != 1 {
                             return Err(format!(
                                 "body block {block}, table row {row}, cell {index}: weighted text requires a content-sized cell with guarded row properties"
                             ));
                         }
-                        self.layout_weighted_cell(text, size, band, &cell.face_spans, splittable)
+                        self.layout_weighted_cell(text, size, band, &cell.face_spans, splittable, style)
                     } else if splittable {
-                        self.layout_split_cell(text, size, band)
+                        self.layout_split_cell(text, size, band).map(occupied)
                     } else {
                         self.layout_story_band(
                             std::slice::from_ref(text),
@@ -472,7 +477,7 @@ impl LayoutSession {
                             std::slice::from_ref(size),
                             band,
                             false,
-                        )
+                        ).map(occupied)
                     }
                     .map_err(|error| {
                         let context = if exact.is_some() {
@@ -485,7 +490,7 @@ impl LayoutSession {
                         )
                     })?;
                     if !splittable {
-                        let cell_height = lines.last().unwrap().bottom + bottom;
+                        let cell_height = end + bottom;
                         if row_span == 1 {
                             deepest = deepest.max(cell_height);
                         } else {
@@ -820,6 +825,7 @@ mod tests {
                         numbering: None,
                         size: size.clone(),
                         face_spans: Vec::new(),
+                        style: FlowStyle::default(),
                         has_other_run_sizes: false,
                         width: 2560,
                         row_span: 1,
@@ -915,6 +921,7 @@ mod tests {
                     numbering: None,
                     size: size.clone(),
                     face_spans: Vec::new(),
+                    style: FlowStyle::default(),
                     has_other_run_sizes: false,
                     width: 2560,
                     row_span: 1,
@@ -924,6 +931,7 @@ mod tests {
                     numbering: None,
                     size,
                     face_spans: Vec::new(),
+                    style: FlowStyle::default(),
                     has_other_run_sizes: false,
                     width: 2560,
                     row_span: 1,
@@ -1029,6 +1037,7 @@ mod tests {
             numbering: None,
             size: ParagraphSize::uniform(768),
             face_spans: Vec::new(),
+            style: FlowStyle::default(),
             has_other_run_sizes: false,
             width: 3000,
             row_span: 1,

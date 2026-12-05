@@ -18,6 +18,13 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-weight-cell-omitted-rows.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-next-page.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-weight-cell-stories.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-spaced-kept.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-english.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-theme.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-header-spacing-plain.docx")
+            .as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-header-spacing-spaced.docx")
+            .as_slice(),
     ];
     let cases: Vec<_> = sources
         .into_iter()
@@ -43,7 +50,8 @@ pub fn report() -> Value {
                     g.page_story(page, kind).map(|story| {
                         let row = &story.rows[0];
                         assert_eq!(g.hit_test(page, row.x, row.top), None);
-                        json!({"partName": story.part_name, "inherited": story.inherited, "probe": [row.x, row.top]})
+                        json!({"partName": story.part_name, "inherited": story.inherited,
+                            "probe": [row.x, row.top], "rows": story.rows})
                     })
                 })).collect::<Vec<_>>(),
                 "first": g.caret_box(TextPoint { paragraph: 0, offset: 2 }, Affinity::Downstream).unwrap(),
@@ -64,5 +72,26 @@ pub fn report() -> Value {
         ))
         .err()
         .unwrap();
-    json!({"cases": cases, "plainError": plain_error, "legacyError": legacy_error, "storyFaceError": story_face_error})
+    let split_spacing_error = session
+        .open_weight_pair_table_pages(include_bytes!(
+            "../../tests/fixtures/physical-weight-cell-spaced-omitted.docx"
+        ))
+        .err()
+        .unwrap();
+    let theme_error = session
+        .open_weight_pair_table_pages(include_bytes!(
+            "../../tests/fixtures/physical-weight-cell-theme-wrong-face.docx"
+        ))
+        .err()
+        .unwrap();
+    let spacing_errors = [
+        include_bytes!("../../tests/fixtures/physical-weight-cell-header-spacing-narrow.docx")
+            .as_slice(),
+        include_bytes!("../../tests/fixtures/physical-weight-cell-header-spacing-footer.docx")
+            .as_slice(),
+    ]
+    .map(|bytes| session.open_weight_pair_table_pages(bytes).err().unwrap());
+    json!({"cases": cases, "plainError": plain_error, "legacyError": legacy_error,
+        "storyFaceError": story_face_error, "splitSpacingError": split_spacing_error,
+        "themeError": theme_error, "headerSpacingErrors": spacing_errors})
 }

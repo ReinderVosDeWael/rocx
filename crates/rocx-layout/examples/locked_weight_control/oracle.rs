@@ -13,6 +13,11 @@ pub fn report() -> Value {
         include_bytes!("../../tests/fixtures/physical-locked-weight-terminal.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-final-text.docx").as_slice(),
         include_bytes!("../../tests/fixtures/physical-locked-weight-tracked-text.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-moved-text.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-spaced-text.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-metadata-text.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-english-text.docx").as_slice(),
+        include_bytes!("../../tests/fixtures/physical-locked-weight-theme-text.docx").as_slice(),
     ];
     let at = |paragraph, offset| TextPoint { paragraph, offset };
     let cases: Vec<_> = sources
@@ -50,7 +55,7 @@ pub fn report() -> Value {
             let edit_paragraph = g.layout.paragraphs.len() - 1;
             let edit = g.caret_box(at(edit_paragraph, 2), Affinity::Downstream).unwrap();
             let selection_end = if index >= 4 { 7 } else { 9 };
-            let revision = (index == 6).then(|| {
+            let revision = (index >= 6).then(|| {
                 let caret = g.caret_box(at(1, 6), Affinity::Downstream).unwrap();
                 json!({
                     "caret": caret,
@@ -81,5 +86,11 @@ pub fn report() -> Value {
     let bad_pair = LayoutSession::with_weight_pair(heavy.to_vec(), book.to_vec())
         .err()
         .unwrap();
-    json!({"cases": cases, "missingFamily": missing_family, "badPair": bad_pair})
+    let wrong_theme = session
+        .open_weight_pair_section_pages(include_bytes!(
+            "../../tests/fixtures/physical-locked-weight-theme-wrong-face.docx"
+        ))
+        .err()
+        .unwrap();
+    json!({"cases": cases, "missingFamily": missing_family, "badPair": bad_pair, "wrongTheme": wrong_theme})
 }

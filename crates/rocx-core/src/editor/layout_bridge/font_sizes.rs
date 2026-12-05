@@ -61,6 +61,23 @@ impl<'a> SizeResolver<'a> {
         Ok(())
     }
 
+    pub(super) fn require_pinned_document_face(
+        &self,
+        family: &str,
+        theme: &super::theme::MinorLatin<'_>,
+        profile: &str,
+    ) -> Result<()> {
+        let defaults = self.document_defaults.font;
+        if defaults.minor_theme_latin {
+            defaults
+                .require_pinned_theme_face(family, theme, profile)
+                .map_err(|message| unsupported("styles", message))?;
+            Ok(())
+        } else {
+            self.require_document_face(family)
+        }
+    }
+
     pub(super) fn sectioned_body_paragraph(
         &mut self,
         paragraph: &'a Node,
@@ -205,6 +222,21 @@ impl<'a> SizeResolver<'a> {
         Ok((sizes, defaults.font, spacing))
     }
 
+    pub(super) fn guarded_inherited_paragraph(
+        &mut self,
+        paragraph: &'a Node,
+        location: &str,
+    ) -> Result<(
+        ResolvedParagraphSizes,
+        InheritedFont<'a>,
+        ResolvedParagraphSpacing,
+    )> {
+        // The caller validates all direct paragraph properties and permits
+        // no direct spacing. Return only the inherited spacing.
+        let (sizes, defaults) = self.paragraph_with_links(paragraph, location, false)?;
+        Ok((sizes, defaults.font, defaults.spacing))
+    }
+
     fn paragraph_with_links(
         &mut self,
         paragraph: &'a Node,
@@ -292,11 +324,32 @@ pub(super) struct InheritedFont<'a> {
     language: Option<LatinLanguage>,
 }
 
+impl InheritedFont<'_> {
+    pub(super) fn require_pinned_theme_face(
+        self,
+        family: &str,
+        theme: &super::theme::MinorLatin<'_>,
+        profile: &str,
+    ) -> Check<()> {
+        if self.latin.is_some() {
+            return Err("unsupported mixed inherited theme and literal font declarations".into());
+        }
+        let selected = theme.face()?;
+        if selected != family {
+            return Err(format!(
+                "theme requests {selected}; {profile} requires the pinned {family} pair"
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 enum InheritedFaces {
     #[default]
     Disallowed,
     LatinOnly,
+    LiteralAscii,
     WithInactiveSlots,
 }
 
@@ -341,9 +394,8 @@ impl<'a> Catalog<'a> {
         profile: Profile,
     ) -> Check<(Self, StyleDefaults<'a>, bool)> {
         let inherited_faces = match profile {
-            Profile::DirectFontFaces | Profile::LockedWeightControl | Profile::WeightedTable => {
-                InheritedFaces::LatinOnly
-            }
+            Profile::DirectFontFaces | Profile::FormatWeight => InheritedFaces::LatinOnly,
+            Profile::LockedWeightControl | Profile::WeightedTable => InheritedFaces::LiteralAscii,
             Profile::SectionedDirectFontFaces => InheritedFaces::WithInactiveSlots,
             _ => InheritedFaces::Disallowed,
         };
@@ -351,7 +403,10 @@ impl<'a> Catalog<'a> {
             inherited_faces,
             allow_spacing: matches!(
                 profile,
-                Profile::SectionedTableFlow | Profile::SectionedDirectFontFaces
+                Profile::SectionedTableFlow
+                    | Profile::SectionedDirectFontFaces
+                    | Profile::LockedWeightControl
+                    | Profile::WeightedTable
             ),
             ..Self::default()
         };
@@ -582,10 +637,14 @@ fn inherited_run_properties(
     // The sectioned named-face caller separately verifies script routing
     // for each effective paragraph (body and all referenced margin stories).
     let named_section = matches!(inherited_faces, InheritedFaces::WithInactiveSlots);
+    // The locked-control profile accepts only printable ASCII and rejects
+    // script-forcing properties in ordinary and stored runs alike.
+    let guarded_latin_metadata =
+        named_section || matches!(inherited_faces, InheritedFaces::LiteralAscii);
     for child in props.elements() {
         match child.name.as_str() {
             "w:sz" => (),
-            "w:szCs" | "w:lang" if named_section => (),
+            "w:szCs" | "w:lang" if guarded_latin_metadata => (),
             "w:rFonts" if !matches!(inherited_faces, InheritedFaces::Disallowed) => (),
             _ => return Err(format!("unsupported inherited run property {}", child.name)),
         }
@@ -593,11 +652,7 @@ fn inherited_run_properties(
     let size = run_size(props)?;
     let language = one(props, "w:lang")?.map(latin_language).transpose()?;
     let mut font = match (one(props, "w:rFonts")?, inherited_faces) {
-        (Some(fonts), InheritedFaces::LatinOnly) => InheritedFont {
-            latin: Some(direct_faces::declaration(fonts)?),
-            ..InheritedFont::default()
-        },
-        (Some(fonts), InheritedFaces::WithInactiveSlots)
+        (Some(fonts), InheritedFaces::WithInactiveSlots | InheritedFaces::LiteralAscii)
             if super::theme::uses_font_slots(fonts) =>
         {
             super::theme::verify_font_slots(fonts)?;
@@ -606,6 +661,10 @@ fn inherited_run_properties(
                 ..InheritedFont::default()
             }
         }
+        (Some(fonts), InheritedFaces::LatinOnly | InheritedFaces::LiteralAscii) => InheritedFont {
+            latin: Some(direct_faces::declaration(fonts)?),
+            ..InheritedFont::default()
+        },
         (Some(fonts), InheritedFaces::WithInactiveSlots) => {
             let (latin, has_inactive_slots) = direct_faces::inherited_with_inactive_slots(fonts)?;
             InheritedFont {

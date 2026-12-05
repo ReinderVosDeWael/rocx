@@ -11,6 +11,112 @@ fn session() -> LayoutSession {
 }
 
 #[test]
+fn weighted_pinned_header_inherits_spacing_without_body_hits_or_footer_authority() {
+    let mut engine = session();
+    let plain = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-header-spacing-plain.docx"
+        ))
+        .unwrap();
+    let spaced = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-header-spacing-spaced.docx"
+        ))
+        .unwrap();
+    let a = plain.geometry().page_story(0, StoryKind::Header).unwrap();
+    let b = spaced.geometry().page_story(0, StoryKind::Header).unwrap();
+    assert_eq!(a.layout.paragraphs, b.layout.paragraphs);
+    assert_eq!(a.rows[0].top, b.rows[0].top);
+    assert!(b.rows[1].top > a.rows[1].top);
+    for row in b.rows.iter() {
+        assert_eq!(spaced.geometry().hit_test(0, row.x, row.top), None);
+    }
+    for (data, reason) in [
+        (
+            include_bytes!("fixtures/physical-weight-cell-header-spacing-narrow.docx").as_slice(),
+            "header paragraph spacing does not fit its margin band",
+        ),
+        (
+            include_bytes!("fixtures/physical-weight-cell-header-spacing-footer.docx").as_slice(),
+            "inherited spacing is only supported in body flow",
+        ),
+    ] {
+        let error = engine.open_weight_pair_table_pages(data).err().unwrap();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn weighted_body_and_cells_use_inherited_english_and_the_verified_theme_family() {
+    let mut engine = session();
+    let literal = include_bytes!("fixtures/physical-weight-cell-english.docx");
+    let theme = include_bytes!("fixtures/physical-weight-cell-theme.docx");
+    engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-spaced-kept.docx"
+        ))
+        .unwrap();
+    let cold = engine.open_weight_pair_table_pages(literal).unwrap();
+    assert_eq!(cold.geometry().layout.reuse.shaped_hits, 0);
+    let themed = engine.open_weight_pair_table_pages(theme).unwrap();
+    assert!(themed.geometry().layout.reuse.shaped_hits > 0);
+    assert_eq!(cold.geometry().rows, themed.geometry().rows);
+    assert_eq!(
+        cold.geometry().page_table_rows(0),
+        themed.geometry().page_table_rows(0)
+    );
+    let wrong = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-theme-wrong-face.docx"
+        ))
+        .err()
+        .unwrap();
+    assert!(
+        wrong.contains(
+            "theme requests Cambria; weighted table requires the pinned DejaVu Sans pair"
+        ),
+        "{wrong}"
+    );
+}
+
+#[test]
+fn kept_weighted_cells_reserve_inherited_spacing_without_stretching_ink() {
+    let mut engine = session();
+    let a = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-inherited-margins.docx"
+        ))
+        .unwrap();
+    let b = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-spaced-kept.docx"
+        ))
+        .unwrap();
+    let a = &a.geometry().page_table_rows(0).unwrap()[0];
+    let b = &b.geometry().page_table_rows(0).unwrap()[0];
+    assert_eq!(a.cells[0].lines, b.cells[0].lines);
+    let a_rows = &a.cells[0].rows;
+    let b_rows = &b.cells[0].rows;
+    assert_eq!(
+        a_rows[0].bottom - a_rows[0].top,
+        b_rows[0].bottom - b_rows[0].top
+    );
+    assert!(b_rows[1].top - b_rows[0].top > a_rows[1].top - a_rows[0].top);
+    assert!(b.bottom - a.bottom > 0);
+    assert!(b.bottom - b_rows[1].bottom >= 640);
+    let error = engine
+        .open_weight_pair_table_pages(include_bytes!(
+            "fixtures/physical-weight-cell-spaced-omitted.docx"
+        ))
+        .err()
+        .unwrap();
+    assert!(
+        error.contains("weighted inherited spacing requires explicit w:cantSplit"),
+        "{error}"
+    );
+}
+
+#[test]
 fn weighted_layout_keeps_variant_stories_in_the_book_face_and_out_of_body_hits() {
     let mut engine = session();
     let opened = engine

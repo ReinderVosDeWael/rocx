@@ -3,8 +3,9 @@
 use std::ops::Range;
 
 use super::{
-    Children, FixedGridTable, ImportedDocument, Node, Profile, SizeResolver, attrs, content, exact,
-    leaf, locked_weight_control, sectioned, size_resolver, tables, verify_document_markup,
+    Children, FixedGridTable, ImportedDocument, LatinLanguage, Node, Profile,
+    ResolvedParagraphSpacing, SizeResolver, TableRowSplit, attrs, content, exact, leaf,
+    locked_weight_control, sectioned, size_resolver, tables, verify_document_markup,
 };
 use crate::{
     Diagnostic, Result, Rule, RunFormat, TableLayout,
@@ -22,6 +23,8 @@ const FAMILY: &str = super::LOCKED_CONTROL_FAMILY;
 pub struct ResolvedWeightedCell {
     pub text: String,
     pub bold_ranges: Vec<Range<u32>>,
+    pub spacing: ResolvedParagraphSpacing,
+    pub language: Option<LatinLanguage>,
 }
 
 #[derive(Debug)]
@@ -30,6 +33,8 @@ pub struct ResolvedWeightedTableFlow {
     pub text: Vec<String>,
     /// Direct centered body paragraphs; table slots are always false.
     pub centered: Vec<bool>,
+    pub spacing: Vec<ResolvedParagraphSpacing>,
+    pub languages: Vec<Option<LatinLanguage>>,
     pub table: FixedGridTable,
     pub cells: Vec<Vec<ResolvedWeightedCell>>,
     pub even_page_stories: bool,
@@ -100,7 +105,8 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut sizes = size_resolver(doc, styles, SIZE, profile)?;
     sizes.verify_default_character_style(styles)?;
-    sizes.require_document_face(FAMILY)?;
+    let theme = super::theme::MinorLatin::new(doc, &doc.main);
+    sizes.require_pinned_document_face(FAMILY, &theme, "weighted table")?;
     let default_margins = if let Some(style) = sizes.default_table_style()? {
         // Reuse the sectioned table authority for an inert TableNormal only.
         tables::verify_inert_table_style(style)
@@ -115,6 +121,8 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
 
     let mut text = Vec::new();
     let mut centered = Vec::new();
+    let mut spacing = Vec::new();
+    let mut languages = Vec::new();
     let mut cells = Vec::new();
     for (index, block) in body
         .elements()
@@ -132,10 +140,17 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
                     return Err(mismatch().into());
                 }
                 centered.push(center);
-                text.push(
-                    resolve_text(&mut sizes, block, &typed.inline_structure, false, &location)?
-                        .text,
-                );
+                let paragraph = resolve_text(
+                    &mut sizes,
+                    block,
+                    &typed.inline_structure,
+                    false,
+                    &location,
+                    &theme,
+                )?;
+                text.push(paragraph.text);
+                spacing.push(paragraph.spacing);
+                languages.push(paragraph.language);
             }
             Some(BodyBlock::Table(typed))
                 if block.name == "w:tbl"
@@ -150,6 +165,8 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
             {
                 text.push(String::new());
                 centered.push(false);
+                spacing.push(ResolvedParagraphSpacing::default());
+                languages.push(None);
                 for (r, (raw_cells, typed_row)) in
                     paragraphs.iter().zip(&typed.children).enumerate()
                 {
@@ -175,13 +192,24 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
                         {
                             return Err(mismatch().into());
                         }
-                        row.push(resolve_text(
+                        let resolved = resolve_text(
                             &mut sizes,
                             raw,
                             typed_cell.inline_structure(0).ok_or_else(mismatch)?,
                             true,
                             &format!("{location} table row {r} cell {c}"),
-                        )?);
+                            &theme,
+                        )?;
+                        if resolved.spacing != ResolvedParagraphSpacing::default()
+                            && table.row_split[r] != TableRowSplit::Keep
+                        {
+                            return Err(unsupported(
+                                &format!("{location} table row {r} cell {c}"),
+                                "weighted inherited spacing requires explicit w:cantSplit",
+                            )
+                            .into());
+                        }
+                        row.push(resolved);
                     }
                     cells.push(row);
                 }
@@ -195,6 +223,8 @@ pub fn resolve_weighted_table_flow(doc: &ImportedDocument) -> Result<ResolvedWei
     Ok(ResolvedWeightedTableFlow {
         text,
         centered,
+        spacing,
+        languages,
         table,
         cells,
         even_page_stories,
@@ -207,15 +237,15 @@ fn resolve_text<'a>(
     typed: &[ImportedInlineNode],
     cell: bool,
     location: &str,
+    theme: &super::theme::MinorLatin<'_>,
 ) -> Result<ResolvedWeightedCell> {
-    let (effective, face) = sizes.paragraph_with_inherited_face(raw, location)?;
-    if effective.default_size != SIZE || effective.language.is_some() || face.latin != Some(FAMILY)
-    {
-        return Err(unsupported(
-            location,
-            "expected 12 pt DejaVu Sans without explicit shaping language",
-        )
-        .into());
+    let (effective, face, spacing) = sizes.guarded_inherited_paragraph(raw, location)?;
+    if face.minor_theme_latin {
+        face.require_pinned_theme_face(FAMILY, theme, "weighted table")
+            .map_err(|message| unsupported(location, message))?;
+    }
+    if effective.default_size != SIZE || (!face.minor_theme_latin && face.latin != Some(FAMILY)) {
+        return Err(unsupported(location, "expected 12 pt DejaVu Sans").into());
     }
     let mut text = String::new();
     let mut bold_ranges: Vec<Range<u32>> = Vec::new();
@@ -247,7 +277,12 @@ fn resolve_text<'a>(
             }
         }
     }
-    Ok(ResolvedWeightedCell { text, bold_ranges })
+    Ok(ResolvedWeightedCell {
+        text,
+        bold_ranges,
+        spacing,
+        language: effective.language,
+    })
 }
 
 fn unsupported(location: &str, message: impl Into<String>) -> Diagnostic {

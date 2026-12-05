@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use super::{
-    Children, IGNORABLE, Profile, ResolvedParagraphSizes, attrs, content, direct_faces, hyperlinks,
-    paragraph, resolve_sizes, size_resolver,
+    Children, IGNORABLE, Profile, ResolvedParagraphSizes, ResolvedParagraphSpacing, attrs, content,
+    direct_faces, hyperlinks, paragraph, resolve_sizes, size_resolver,
     stored_fields::{self, ResolvedStoredInline},
 };
 use crate::{
@@ -148,6 +148,7 @@ pub struct ResolvedStoryParagraph {
     pub alignment: StoryAlignment,
     pub numbering: Option<super::DirectListSpec>,
     pub sizes: ResolvedParagraphSizes,
+    pub spacing: Option<ResolvedParagraphSpacing>,
     /// Raw direct face declarations for the named-face profile's typed join.
     pub run_fonts: Option<Vec<Option<String>>>,
     /// The primary face must also match the exact theme family in its bytes.
@@ -165,7 +166,7 @@ pub fn resolve_story_font_sizes(
     baseline: i32,
 ) -> Result<Vec<ResolvedParagraphSizes>> {
     Ok(
-        resolve_paragraphs(doc, story, baseline, Profile::StoryFontSizes, None)?
+        resolve_paragraphs(doc, story, baseline, Profile::StoryFontSizes, None, false)?
             .into_iter()
             .map(|paragraph| paragraph.sizes)
             .collect(),
@@ -182,7 +183,7 @@ pub fn resolve_story_paragraphs(
     story: &ImportedStory,
     baseline: i32,
 ) -> Result<Vec<ResolvedStoryParagraph>> {
-    resolve_paragraphs(doc, story, baseline, Profile::StoryPaint, None)
+    resolve_paragraphs(doc, story, baseline, Profile::StoryPaint, None, false)
 }
 
 /// Resolve a physical story using the named-face section cascade, but require
@@ -200,6 +201,29 @@ pub fn resolve_primary_face_story_paragraphs(
         baseline,
         Profile::StoryPrimaryFace,
         Some(primary_name),
+        false,
+    )
+}
+
+/// Resolve inherited spacing only for the pinned profile's top-anchored header.
+pub fn resolve_pinned_header_paragraphs(
+    doc: &ImportedDocument,
+    story: &ImportedStory,
+    baseline: i32,
+    primary_name: &str,
+) -> Result<Vec<ResolvedStoryParagraph>> {
+    if story.kind != SectionStoryKind::Header {
+        return Err(
+            unsupported(&story.part_name, "pinned header spacing requires a header").into(),
+        );
+    }
+    resolve_paragraphs(
+        doc,
+        story,
+        baseline,
+        Profile::StoryPrimaryFace,
+        Some(primary_name),
+        true,
     )
 }
 
@@ -209,6 +233,7 @@ fn resolve_paragraphs(
     baseline: i32,
     profile: Profile,
     primary_name: Option<&str>,
+    inherited_header_spacing: bool,
 ) -> Result<Vec<ResolvedStoryParagraph>> {
     let part = &story.part_name;
     let root = story_part(doc, part, story.kind)?;
@@ -267,6 +292,7 @@ fn resolve_paragraphs(
                     primary_name,
                     profile,
                     &theme,
+                    inherited_header_spacing,
                 )?;
                 if let Some(face) = resolved.face {
                     return Err(unsupported(
@@ -279,6 +305,7 @@ fn resolve_paragraphs(
                     alignment,
                     numbering: None,
                     sizes: resolved.sizes,
+                    spacing: resolved.spacing,
                     run_fonts: Some(resolved.run_fonts),
                     theme_face: resolved.theme_face,
                     stored_inlines: Vec::new(),
@@ -356,6 +383,7 @@ fn resolve_paragraphs(
                     alignment,
                     numbering,
                     sizes,
+                    spacing: None,
                     run_fonts: None,
                     theme_face: false,
                     stored_inlines,

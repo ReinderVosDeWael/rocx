@@ -268,7 +268,8 @@ The [pinned weighted-cell controls](../crates/rocx-layout/tests/fixtures/weight-
 qualify direct regular and bold in a read-only table using
 `open_weight_pair_table_pages` (Rust/Python) or `openWeightPairTablePages`
 (JavaScript). The controls also check read-only Book-face margin stories in
-this profile, without admitting either unchanged header catalog. The full
+this profile, including inherited spacing in ordinary top-anchored
+headers, without admitting either unchanged header catalog. The full
 catalog audit still uses the sized sectioned opener.
 The direct footnote fixtures compare a one-row and two-row note band.
 An independent hard-break variant keeps both note rows in one paragraph

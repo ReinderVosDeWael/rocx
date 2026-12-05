@@ -64,9 +64,12 @@ class LibraryHTTPTests(unittest.TestCase):
         return payload
 
     def post(self, port, path, payload, status=200):
+        # Let the database-backed routes reach their own connection and SQL
+        # deadlines before the test client gives up on a busy CI runner.
+        timeout = 15 if path.startswith("library/") else 3
         response = request(port, "POST", f"/api/{path}", json.dumps(payload), {
             "Content-Type": "application/json; charset=UTF-8", "Origin": f"http://127.0.0.1:{port}",
-        })
+        }, timeout=timeout)
         return self.checked(response, status)
 
     def native_open(self, port):

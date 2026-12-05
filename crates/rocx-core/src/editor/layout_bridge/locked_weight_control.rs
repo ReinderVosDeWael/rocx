@@ -12,8 +12,9 @@ use crate::{
 };
 
 use super::{
-    Check, Children, ImportedDocument, Node, Profile, RUN_IDS, attrs, content, inline_controls,
-    sectioned, size_resolver, verify_document_profile,
+    Check, Children, ImportedDocument, LatinLanguage, Node, Profile, RUN_IDS,
+    ResolvedParagraphSpacing, attrs, content, inline_controls, sectioned, size_resolver,
+    verify_document_profile,
 };
 
 pub const LOCKED_CONTROL_FAMILY: &str = "DejaVu Sans";
@@ -24,6 +25,8 @@ pub struct ResolvedLockedWeightFlow {
     pub control_paragraph: usize,
     pub bold_range: Option<Range<u32>>,
     pub revision_paragraphs: Vec<usize>,
+    pub spacing: Vec<ResolvedParagraphSpacing>,
+    pub languages: Vec<Option<LatinLanguage>>,
 }
 
 pub struct ResolvedFormatWeightFlow {
@@ -39,7 +42,7 @@ pub fn resolve_format_weight_flow(doc: &ImportedDocument) -> Result<ResolvedForm
     };
     // Inheritance and document feature limits are the same as for the
     // locked-control opener. Only ordinary runs are accepted below.
-    let profile = Profile::LockedWeightControl;
+    let profile = Profile::FormatWeight;
     let root = doc.package.word(&doc.main)?;
     let body = verify_document_profile(&root, profile)?;
     if body.child("w:sectPr").is_none() {
@@ -143,17 +146,28 @@ pub fn resolve_locked_weight_control_flow(
     let styles = styles.as_ref().map(|(_, root)| root);
     let mut sizes = size_resolver(doc, styles, SIZE, profile)?;
     sizes.verify_default_character_style(styles)?;
-    sizes.require_document_face(LOCKED_CONTROL_FAMILY)?;
+    let theme = super::theme::MinorLatin::new(doc, &doc.main);
+    sizes.require_pinned_document_face(LOCKED_CONTROL_FAMILY, &theme, "locked control")?;
 
     let paragraphs = body.elements().filter(|node| node.name == "w:p");
     let mut text = Vec::new();
     let mut control = None;
     let mut revision_paragraphs = Vec::new();
+    let mut spacing = Vec::new();
+    let mut languages = Vec::new();
+    let mut saw_move = false;
     for (index, raw) in paragraphs.enumerate() {
         let location = format!("body block {index}");
         let error = |message| fail(&location, message);
-        let (effective, face) = sizes.paragraph_with_inherited_face(raw, &location)?;
-        if effective.default_size != SIZE || face.latin != Some(LOCKED_CONTROL_FAMILY) {
+        let (effective, face, inherited_spacing) =
+            sizes.guarded_inherited_paragraph(raw, &location)?;
+        if face.minor_theme_latin {
+            face.require_pinned_theme_face(LOCKED_CONTROL_FAMILY, &theme, "locked control")
+                .map_err(error)?;
+        }
+        if effective.default_size != SIZE
+            || (!face.minor_theme_latin && face.latin != Some(LOCKED_CONTROL_FAMILY))
+        {
             return Err(error("expected effective 12 pt DejaVu Sans".into()).into());
         }
         let Some(BodyBlock::Paragraph(typed)) = doc.body().get(index) else {
@@ -164,6 +178,8 @@ pub fn resolve_locked_weight_control_flow(
         }
         let mut paragraph = String::new();
         let mut has_revision = false;
+        let mut move_from = None;
+        let mut move_to = None;
         for (i, (node, typed)) in raw.elements().zip(&typed.inline_structure).enumerate() {
             let at = |message| error(format!("inline {i}: {message}"));
             if node.name == "w:sdt" {
@@ -197,20 +213,55 @@ pub fn resolve_locked_weight_control_flow(
                         at("expected only one inline control in the document".into()).into(),
                     );
                 }
-            } else if matches!(node.name.as_str(), "w:ins" | "w:del") {
+            } else if matches!(
+                node.name.as_str(),
+                "w:ins" | "w:del" | "w:moveFrom" | "w:moveTo"
+            ) {
                 let ImportedInlineNode::Revision(revision) = typed else {
                     return Err(at("raw and typed revisions differ".into()).into());
                 };
                 project_revision(node, revision, &mut paragraph).map_err(at)?;
                 has_revision = true;
+                let slot = match node.name.as_str() {
+                    "w:moveFrom" => Some(&mut move_from),
+                    "w:moveTo" => Some(&mut move_to),
+                    _ => None,
+                };
+                if let Some(slot) = slot
+                    && slot.replace(&revision.anchor).is_some()
+                {
+                    return Err(
+                        at("expected one source and destination for the move".into()).into(),
+                    );
+                }
+            } else if is_move_marker(node) {
+                if !matches!(typed, ImportedInlineNode::Opaque(name) if name == node.name.as_str())
+                {
+                    return Err(at("raw and typed move markers differ".into()).into());
+                }
             } else {
                 paragraph.push_str(&regular_run(node, typed, "w:t").map_err(at)?);
             }
+        }
+        if move_from.is_some() || move_to.is_some() {
+            let (Some(from), Some(to)) = (move_from, move_to) else {
+                return Err(error("expected a paired move within one paragraph".into()).into());
+            };
+            if saw_move {
+                return Err(
+                    error("expected at most one paired move in the document".into()).into(),
+                );
+            }
+            crate::editor::revisions::verify_layout_move(doc, body, from, to)
+                .map_err(|cause| error(cause.to_string()))?;
+            saw_move = true;
         }
         if has_revision {
             revision_paragraphs.push(index);
         }
         text.push(paragraph);
+        spacing.push(inherited_spacing);
+        languages.push(effective.language);
     }
     if doc.body().len() != text.len() {
         return Err(fail("body", "raw and typed paragraphs differ".into()).into());
@@ -222,6 +273,8 @@ pub fn resolve_locked_weight_control_flow(
         control_paragraph,
         bold_range,
         revision_paragraphs,
+        spacing,
+        languages,
     })
 }
 
@@ -229,26 +282,45 @@ pub(super) fn verify_paragraph(paragraph: &Node) -> Check {
     let mut regular = false;
     let mut control = false;
     let mut revision = false;
-    for child in paragraph.elements() {
+    let mut move_range = false;
+    let mut children = paragraph.elements();
+    while let Some(child) = children.next() {
         match child.name.as_str() {
             "w:r" => regular = true,
-            "w:sdt" if revision => {
+            "w:sdt" if revision || move_range => {
                 return Err(
-                    "text revisions and locked controls require separate paragraphs".into(),
+                    "text revisions, moves and locked controls require separate paragraphs".into(),
                 );
             }
             "w:sdt" if regular && !control => {
                 control = true;
             }
             "w:sdt" => return Err("expected one inline control after regular text".into()),
-            "w:ins" | "w:del" if !control => {
+            "w:ins" | "w:del" if !control && !move_range => {
                 super::final_revisions::verify_shape(child)?;
                 revision = true;
             }
             "w:ins" | "w:del" => {
                 return Err(
-                    "text revisions and locked controls require separate paragraphs".into(),
+                    "text revisions, moves and locked controls require separate paragraphs".into(),
                 );
+            }
+            "w:moveFromRangeStart" | "w:moveToRangeStart" if !control && !revision => {
+                let (wrapper, end) = if child.name == "w:moveFromRangeStart" {
+                    ("w:moveFrom", "w:moveFromRangeEnd")
+                } else {
+                    ("w:moveTo", "w:moveToRangeEnd")
+                };
+                let (Some(leg), Some(last)) = (children.next(), children.next()) else {
+                    return Err("expected contiguous move start, wrapper and end".into());
+                };
+                if leg.name != wrapper || last.name != end {
+                    return Err("expected contiguous move start, wrapper and end".into());
+                }
+                content(child, Children::Empty)?;
+                content(last, Children::Empty)?;
+                super::final_revisions::verify_shape(leg)?;
+                move_range = true;
             }
             name => return Err(format!("unsupported {name} in locked control profile")),
         }
@@ -256,13 +328,26 @@ pub(super) fn verify_paragraph(paragraph: &Node) -> Check {
     Ok(())
 }
 
+fn is_move_marker(node: &Node) -> bool {
+    matches!(
+        node.name.as_str(),
+        "w:moveFromRangeStart" | "w:moveFromRangeEnd" | "w:moveToRangeStart" | "w:moveToRangeEnd"
+    )
+}
+
 fn project_revision(
     node: &Node,
     revision: &ImportedRevision,
     paragraph: &mut String,
 ) -> std::result::Result<(), String> {
-    let deleted = node.name == "w:del";
-    if revision.kind != if deleted { "deletion" } else { "insertion" }
+    let (kind, tag, show) = match node.name.as_str() {
+        "w:ins" => ("insertion", "w:t", true),
+        "w:del" => ("deletion", "w:delText", false),
+        "w:moveFrom" => ("moveSource", "w:t", false),
+        "w:moveTo" => ("moveDestination", "w:t", true),
+        _ => return Err("unsupported final-text revision".into()),
+    };
+    if revision.kind != kind
         || revision.id.as_deref() != node.get("w:id")
         || revision.author.as_deref() != node.get("w:author")
         || revision.date.as_deref() != node.get("w:date")
@@ -270,10 +355,9 @@ fn project_revision(
     {
         return Err("raw and typed text revisions differ".into());
     }
-    let tag = if deleted { "w:delText" } else { "w:t" };
     for (raw, typed) in node.elements().zip(&revision.children) {
         let stored = regular_run(raw, typed, tag)?;
-        if !deleted {
+        if show {
             paragraph.push_str(&stored);
         }
     }
@@ -379,6 +463,120 @@ mod tests {
     fn check(control: &str, flank: &str, styles: &str) -> Result<ResolvedLockedWeightFlow> {
         let body = format!("<w:body><w:p>{flank}{control}{FLANK}</w:p><w:sectPr/></w:body>");
         resolve_locked_weight_control_flow(&hyphenation_document(&body, styles, ""))
+    }
+
+    #[test]
+    fn inherited_english_carries_the_explicit_language_without_authorizing_direct_routing() {
+        let styles = STYLES.replace(
+            "</w:rPr>",
+            "<w:lang w:val='en-US' w:eastAsia='en-US' w:bidi='ar-SA'/></w:rPr>",
+        );
+        let flow = check(CONTROL, FLANK, &styles).unwrap();
+        assert_eq!(flow.languages, [Some(LatinLanguage::EnUs)]);
+        assert!(check(CONTROL, FLANK, &styles.replace("en-US", "de-DE")).is_err());
+        assert!(
+            check(
+                CONTROL,
+                "<w:r><w:rPr><w:rtl/></w:rPr><w:t>Q</w:t></w:r>",
+                &styles
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn inherited_complex_size_cannot_change_the_ascii_cache_or_authorize_a_theme() {
+        let with_complex_size =
+            |value| STYLES.replace("</w:rPr>", &format!("<w:szCs w:val='{value}'/></w:rPr>"));
+        let baseline = check(CONTROL, FLANK, STYLES).unwrap();
+        let styles = with_complex_size(40);
+        let sized = check(CONTROL, FLANK, &styles).unwrap();
+        assert_eq!(sized.text, baseline.text);
+        assert_eq!(sized.bold_range, baseline.bold_range);
+        assert_eq!(sized.spacing, baseline.spacing);
+        assert!(check(CONTROL, FLANK, &with_complex_size(0)).is_err());
+        let theme = styles.replace(
+            "w:ascii=\"DejaVu Sans\" w:hAnsi=\"DejaVu Sans\"",
+            "w:asciiTheme=\"minorHAnsi\" w:hAnsiTheme=\"minorHAnsi\"",
+        );
+        assert!(check(CONTROL, FLANK, &theme).is_err());
+        assert!(
+            check(
+                CONTROL,
+                "<w:r><w:rPr><w:cs/></w:rPr><w:t>Q</w:t></w:r>",
+                &styles
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn locked_spacing_is_inherited_and_does_not_expand_the_format_revision_profile() {
+        let inherited = |rule| {
+            STYLES.replace(
+            "</w:docDefaults>",
+            &format!("<w:pPrDefault><w:pPr><w:spacing w:after='200' w:line='276' w:lineRule='{rule}'/></w:pPr></w:pPrDefault></w:docDefaults>"),
+        )
+        };
+        let styles = inherited("auto");
+        let flow = check(CONTROL, FLANK, &styles).unwrap();
+        assert_eq!(
+            flow.spacing,
+            [ResolvedParagraphSpacing {
+                before_twips: None,
+                after_twips: Some(200),
+                line: Some(super::super::ResolvedLineSpacing::Auto(276)),
+            }]
+        );
+        assert!(check(CONTROL, FLANK, &inherited("exact")).is_err());
+        assert!(
+            check(
+                CONTROL,
+                "<w:pPr><w:spacing w:after='200'/></w:pPr>",
+                &styles
+            )
+            .is_err()
+        );
+        let body = format!(
+            "<w:body><w:p>{FLANK}<w:r><w:rPr><w:b/></w:rPr><w:t>Bold</w:t></w:r>{FLANK}</w:p><w:sectPr/></w:body>"
+        );
+        assert!(resolve_format_weight_flow(&hyphenation_document(&body, STYLES, "")).is_ok());
+        assert!(resolve_format_weight_flow(&hyphenation_document(&body, &styles, "")).is_err());
+    }
+
+    #[test]
+    fn final_view_requires_a_matched_direct_move_and_keeps_only_its_destination() {
+        let date = "2026-11-19T00:00:00Z";
+        let leg = |name, range, id| {
+            format!(
+                "<w:{name}RangeStart w:id='{range}' w:name='Move' w:author='A' w:date='{date}'/>\
+            <w:{name} w:id='{id}' w:author='A' w:date='{date}'><w:r><w:t>moved</w:t></w:r></w:{name}>\
+            <w:{name}RangeEnd w:id='{range}'/>"
+            )
+        };
+        let from = leg("moveFrom", 3, 4);
+        let to = leg("moveTo", 5, 6);
+        let open = |parts| {
+            let body = format!("<w:body><w:p>{FLANK}{CONTROL}</w:p>{parts}<w:sectPr/></w:body>");
+            resolve_locked_weight_control_flow(&hyphenation_document(&body, STYLES, ""))
+        };
+        let flow = open(format!("<w:p>{from}{FLANK}{to}</w:p>")).unwrap();
+        assert_eq!(flow.text, ["QAfi", "Qmoved"]);
+        assert_eq!(flow.revision_paragraphs, [1]);
+        for changed in [
+            to.replace("w:name='Move'", "w:name='Other'"),
+            to.replace(">moved<", ">wrong<"),
+            to.replace("w:id='6'", "w:id='4'"),
+            to.replace("w:moveToRangeEnd", "w:moveFromRangeEnd"),
+            to.replace("w:moveToRangeEnd w:id='5'", "w:moveToRangeEnd w:id='7'"),
+            String::new(),
+        ] {
+            assert!(
+                open(format!("<w:p>{from}{FLANK}{changed}</w:p>")).is_err(),
+                "{changed}"
+            );
+        }
+        assert!(open(format!("<w:p>{from}</w:p><w:p>{to}</w:p>")).is_err());
     }
 
     #[test]

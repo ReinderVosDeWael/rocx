@@ -256,25 +256,7 @@ impl ImportedDocument {
             let s = site(body, target)?;
             let accept = action == TextRevisionAction::Accept;
             if let Some(other) = paired {
-                let d = site(body, other)?;
-                let a = move_leg(body, s)?;
-                let b = move_leg(body, d)?;
-                if a.source == b.source
-                    || a.name != b.name
-                    || a.author != b.author
-                    || a.date != b.date
-                    || a.text != b.text
-                {
-                    return Err(unsupported(
-                        "move legs must have matching name, text, author and date",
-                    ));
-                }
-                check_references(
-                    &self.package,
-                    Some((&a.name, 2)),
-                    &[(a.range, 2), (a.id, 1), (b.range, 2), (b.id, 1)],
-                )?;
-                let mut legs = [a, b];
+                let mut legs = matched_move(&self.package, body, s, site(body, other)?)?;
                 legs.sort_by_key(|leg| std::cmp::Reverse(leg.start));
                 for leg in legs {
                     let keep = leg.source != accept;
@@ -419,6 +401,39 @@ fn unwrap_run(wrapper: &Node, tag: &str) -> Result<Node> {
     let run = wrapper.elements().next().unwrap();
     simple_text(run, tag)?;
     Ok(run.clone())
+}
+
+/// Validate the same paired source markup for display without staging an edit.
+#[cfg(feature = "layout-bridge")]
+pub(super) fn verify_layout_move(
+    doc: &ImportedDocument,
+    body: &Node,
+    from: &InlineAnchor,
+    to: &InlineAnchor,
+) -> Result<()> {
+    matched_move(&doc.package, body, site(body, from)?, site(body, to)?)?;
+    Ok(())
+}
+
+fn matched_move(package: &Package, body: &Node, from: Site, to: Site) -> Result<[Leg; 2]> {
+    let a = move_leg(body, from)?;
+    let b = move_leg(body, to)?;
+    if a.source == b.source
+        || a.name != b.name
+        || a.author != b.author
+        || a.date != b.date
+        || a.text != b.text
+    {
+        return Err(unsupported(
+            "move legs must have matching name, text, author and date",
+        ));
+    }
+    check_references(
+        package,
+        Some((&a.name, 2)),
+        &[(a.range, 2), (a.id, 1), (b.range, 2), (b.id, 1)],
+    )?;
+    Ok([a, b])
 }
 
 struct Leg {

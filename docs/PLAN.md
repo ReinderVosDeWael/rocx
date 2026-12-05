@@ -177,6 +177,23 @@ template metadata. Firefox verified opening after undo without a discard prompt.
 
 ## Forgejo layout merge queue
 
+[#242](http://forgejo.home/reinder/rocx/pulls/242) now qualifies the guarded
+paired-move, inherited locked-flow, weighted-row, and pinned-header slices
+together against the live default branch. The earlier independent gates
+covered smaller pairs; they do not stand in for this aggregate qualification.
+Forgejo already records #243 (`832134a9`), #245 (`1b55dde1`), #247
+(`589dadf6`), and #249 (`5c8fc6d5`) as merged into their original layout
+topics. Verify #244, #246, and #248 in their original targets after the
+aggregate gates pass, then verify all eight proposed tips on `main`. Keep
+the existing profile limits: no general script handling, inherited-footer
+spacing, or admission of the full layout catalog.
+
+Hosted Webapp run 2370 reached the first PostgreSQL save but its HTTP test
+client gave up after three seconds, before the server wrote its successful
+response. The library HTTP tests now allow 15 seconds to observe the bounded
+database-backed operation; runtime connection, statement, and lock limits
+and the save/conflict assertions are unchanged.
+
 **Closed:** [#51](http://forgejo.home/reinder/rocx/issues/51#issuecomment-1431).
 [#210](http://forgejo.home/reinder/rocx/pulls/210), #211 and #212
 reached `main` at `5ab521f5`, `874c0927` and `5e64f544` after all four
@@ -1761,7 +1778,10 @@ repository signature verification failed in run 1899
 ([tracker evidence](http://forgejo.home/reinder/rocx/issues/49#issuecomment-1589)).
 #236 and #237 reached `main` through `b69bb9be` after all four hosted
 gates. #236 passed on its unchanged-pair retry after the runner's apt
-cache ran out of space; #238 is next in the merge queue.
+cache ran out of space. #238 subsequently landed at `2a8f863a` and
+its four integrated worktrees are retired. #239 landed at `b59ddc37`
+and #240 at `87890046` after all four gates on each. Both worktrees
+are retired. #241 is next, followed by #242–#244 on their exact bases.
 Keep the authored numId 60 projection as the end-to-end target:
 qualify bounded punctuation templates and aligned tab, space and no
 separator at nested levels. The effective root replacement uses italic
@@ -1876,6 +1896,122 @@ template's authored font remain guarded. The template still hashes to
 and now rejects `body block 4: unsupported w:moveFromRangeStart in
 locked control profile`. Reuse the editor's pair validation for any
 move projection rather than ignoring markers or accepting lone wrappers.
+The next control in `/tmp/opencode/rocx-locked-move.NoHf1sdM`
+reuses the shared move-range validator for one plain-text pair
+in a separate paragraph. Native bridge checks cover destination-only
+display and reject a wrong marker, reused ID, mismatched name/text,
+or missing leg. Native and installed Python, 125 native/Wasm cases,
+62 demo tests and 335 Firefox SVG/raster pairs passed. No review view
+or cross-paragraph move is admitted. The unchanged template now stops
+at `styles: unsupported w:spacing in w:pPr`, the same first guard
+as the two header catalogs. This is not font or template admission.
+Installed MCP run 2044 found the new layout-only helper unused in a
+build without `layout-bridge`. The helper is now gated by that feature;
+rerun all four hosted checks on the corrected stack.
+
+The template and header catalogs use the same 200-twip after gap and
+276/240 automatic line advance. The locked-body spacing control in
+`/tmp/opencode/rocx-locked-inherited-spacing.6HbcsMeq` introduces that
+default without changing the face, language or text authority. Qualify
+placement separately from the table-cell and story spacing still
+guarded in the header catalog path.
+Native locked-control and format-revision tests, installed Python,
+125 native/Wasm cases, 62 demo tests and 340 Firefox SVG/raster pairs
+passed on the rebased tree. The unchanged
+template now stops at `styles: unsupported inherited run property
+w:szCs`. It authors both 11 pt size slots and minor-theme Cambria;
+admitting inactive complex-script metadata would not authorize rendering
+its Latin glyphs with the Book/Bold pair.
+The first spacing parity run mixed a pre-rebase oracle with newer
+expectations and was discarded. The inactive-size
+control separately checks the inactive `w:szCs` under the existing
+printable-ASCII and literal face guards. Native, schema, installed
+Python, 125 native/Wasm cases, 62 demo tests and 343 Firefox SVG/raster
+pairs passed. The byte-identical template
+then rejects `styles: unsupported inherited run property w:lang`.
+Keep theme font and actual script/size support guarded. Any later
+English-language slice must use the existing shaping language/cache
+path, not discard the declaration.
+The local English-only control in
+`/tmp/opencode/rocx-locked-inherited-language.fbVfA2id` routes the
+exact inherited language triple through normal shaping-cache keys.
+Native bridge, layout and schema checks, installed Python, 125
+native/Wasm cases, 62 demo tests and 346 Firefox SVG/raster pairs
+passed. The unchanged template reaches `styles: unsupported w:rFonts
+attribute w:asciiTheme`. The next theme control must match the exact
+resolved family to the pinned pair, never render Cambria as DejaVu Sans.
+The theme control in `/tmp/opencode/rocx-locked-minor-theme.zOvm1Hco`
+uses the existing main-part relationship resolver and changes only the
+minor Latin family between its accepted and rejected inputs. The named
+family must equal the already verified pair; no OS lookup or fallback.
+Native and schema checks, 125 native/Wasm cases and 62 demo tests
+passed. After the initial Firefox profile creation ran out of disk
+space, the resumed checks passed 349 Firefox SVG/raster pairs and
+installed Python parity on the rebased tree. The unchanged catalog reaches
+`styles: theme requests Cambria; locked control requires the pinned
+DejaVu Sans pair`. A real-template
+qualification requires genuine, authorized Cambria Regular and Bold
+bytes at the authored 11 pt and a separate caller-supplied pair
+authority; font substitution is not an acceptance result.
+For weighted cells, `uniform_bands` currently requires contiguous
+line boxes. An automatic multiplier adds reservation rather than ink
+height. Qualify fragment advances and the last-line/after gap before
+reusing this body change in a split row; do not stretch the hit or
+ink boxes to make the guard pass.
+The kept-row control in `/tmp/opencode/rocx-weighted-kept-spacing.ieVajURu`
+applies inherited spacing to the weighted body and cells only when an
+affected cell's row has explicit `w:cantSplit`. Native bridge, layout,
+default-split, schema, installed Python, 125 native/Wasm cases and
+351 Firefox SVG/raster pairs passed. The extra row reservation stays
+free of ink and body hits; the following body can move to a
+table-free sheet. The omitted-row control rejects.
+The [Writer spacing observations](../crates/rocx-layout/tests/fixtures/weight-pair-cells.md#writer-split-row-spacing-observations)
+show a continuation line back at the top margin and a discontinuous
+change in whether a row splits as page height grows. This is not
+desktop Word evidence or a qualified fragmentation rule.
+Both original header archives retained their recorded SHA-256 and now
+reject `styles: unsupported inherited run property w:szCs` in the
+weighted opener. This first diagnostic does not qualify their omitted
+rows, inherited English, Cambria theme, or rich margin stories.
+The next control in `/tmp/opencode/rocx-weighted-style-authority.ZqiFPW1W`
+reuses the pinned theme and inherited English checks for weighted body
+text and cell text. It keeps script forcing guarded, distinguishes
+English shaping-cache keys, and refuses any theme family other than
+the pinned pair. Split-row spacing and inherited story spacing are
+still separate layout gates.
+Native bridge, both weighted layout suites and schema validation passed.
+The same header archives now stop at `styles: theme requests Cambria;
+weighted table requires the pinned DejaVu Sans pair`. No request fell
+back to another font. [#248](http://forgejo.home/reinder/rocx/pulls/248)
+passed Native/Wasm (125 cases), installed Python
+and 355 Firefox SVG/raster pairs passed. After correcting the
+table-free second-page witness, retries were needed because root
+disk exhaustion prevented Firefox profile creation. The successful
+retry used the rebased tree.
+The previous scratch worktrees, qualification logs, and Word handoff
+bundle no longer exist after the host restart. Published commits and
+tracker evidence remain available. The unchanged #242 pair was
+requeued after packed JavaScript run 2075 was interrupted;
+[all four gates are still required](http://forgejo.home/reinder/rocx/issues/54#issuecomment-1727).
+The next independent control in
+`/tmp/opencode/rocx-story-spacing.2Amrpns4` tests inherited spacing in
+an ordinary pinned header, not bottom-anchored footers or rich
+header content. It keeps the final paragraph reservation inside the
+margin band and never maps header ink to body text. Native
+weighted-table and named-face regression suites (22 tests) and all
+four schema/OPC fixtures passed, along with installed Python, 125
+native/Wasm cases, 62 demo tests, and 358 Firefox SVG/raster pairs.
+The maintainer's demo launch change advanced `main` to `90cb2bec`.
+All layout topics #242–#248 were restacked without executable layout
+or fixture changes. The prior retry (2101–2104) does not qualify the
+new exact pairs. Preserve the separate working-checkout changes.
+`align_bands` can carry leading inside a fragment, but the current
+omitted-row guard deliberately disallows gaps that might cross a
+sheet. Before widening it, qualify a two-page weighted control with
+different cell line counts and measure first-fragment trailing space,
+continuation origin, and last-fragment after space independently.
+Do not infer that carrying `align_bands`' preceding gap to a new page
+matches the authored row.
 The next #50 slice isolates the actual header variants' first
 centered body paragraph while retaining the existing weighted
 table and face guards. The independent fixture changes only that
