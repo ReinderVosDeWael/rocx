@@ -61,11 +61,11 @@ target (`rustup target add wasm32-unknown-unknown`) and the matching CLI
 (`cargo install wasm-bindgen-cli --version 0.2.130 --locked`):
 
 ```sh
-just demo
+just layout-demo
 ```
 
 Open the printed URL (default `http://127.0.0.1:8000/`). Press Ctrl-C to
-stop, or choose another port with `just demo 8080`.
+stop, or choose another port with `just layout-demo 8080`.
 Use `python3 tools/serve_layout_demo.py --check` to build and stage without
 serving. For a manual build equivalent:
 
