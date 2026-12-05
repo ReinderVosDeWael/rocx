@@ -11,6 +11,14 @@ API: [Rust](https://reindervosdewael.github.io/rocx/api/rust/rocx/) ·
 [Python](https://reindervosdewael.github.io/rocx/api/python/) ·
 [JavaScript](https://reindervosdewael.github.io/rocx/javascript/) (Node/browser tarball, not on npm).
 
+## Try the experimental renderer
+
+Run `just demo` from the checkout and open **http://127.0.0.1:8000/**.
+Choose **Open or reset DOCX sample**, click the first paragraph, then use
+**Apply edit** and **Download current DOCX**. See the
+[demo guide](javascript/experimental-layout/demo/README.md#build-and-serve)
+for prerequisites and sample controls.
+
 ## Example
 
 Rust:
