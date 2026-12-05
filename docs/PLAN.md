@@ -188,6 +188,12 @@ aggregate gates pass, then verify all eight proposed tips on `main`. Keep
 the existing profile limits: no general script handling, inherited-footer
 spacing, or admission of the full layout catalog.
 
+Hosted Webapp run 2370 reached the first PostgreSQL save but its HTTP test
+client gave up after three seconds, before the server wrote its successful
+response. The library HTTP tests now allow 15 seconds to observe the bounded
+database-backed operation; runtime connection, statement, and lock limits
+and the save/conflict assertions are unchanged.
+
 **Closed:** [#51](http://forgejo.home/reinder/rocx/issues/51#issuecomment-1431).
 [#210](http://forgejo.home/reinder/rocx/pulls/210), #211 and #212
 reached `main` at `5ab521f5`, `874c0927` and `5e64f544` after all four
