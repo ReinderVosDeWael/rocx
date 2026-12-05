@@ -84,6 +84,8 @@ def _meta(document, revision, name, digest):
 
 
 class Library:
+    _TRANSACTION_TIMEOUTS = "SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '2s'"
+
     def __init__(self, dsn):
         if not isinstance(dsn, str) or not dsn.strip() or "\x00" in dsn:
             raise LibraryError(503, _UNAVAILABLE)
@@ -97,7 +99,7 @@ class Library:
             with psycopg.connect(
                 self._dsn, autocommit=True, connect_timeout=_CONNECT_TIMEOUT_SECONDS
             ) as db, db.transaction():
-                db.execute("SET LOCAL statement_timeout = '5s'; SET LOCAL lock_timeout = '2s'")
+                db.execute(self._TRANSACTION_TIMEOUTS)
                 # Receipt lookup must see any transaction that committed while
                 # this one was waiting for the schema's lock.
                 db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")

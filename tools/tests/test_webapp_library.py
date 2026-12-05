@@ -122,11 +122,34 @@ class LibraryTests(unittest.TestCase):
             self.library.load(created["document"]), (head, first["original"], winner["data"])
         )
 
+    def await_blocked_writers(self, lock, jobs, *, timeout=5):
+        deadline = monotonic() + timeout
+        while True:
+            backends = lock.execute("""
+                SELECT pid FROM pg_stat_activity
+                WHERE datname = current_database()
+                  AND application_name = current_setting('application_name')
+                  AND wait_event_type = 'Lock'
+                  AND pid <> pg_backend_pid()
+                """).fetchall()
+            if len(backends) == len(jobs):
+                return
+            if monotonic() >= deadline or any(job.done() for job in jobs):
+                self.fail(f"Expected {len(jobs)} blocked PostgreSQL writers, found {len(backends)}")
+            # pg_stat_activity is cached for the current transaction.
+            lock.execute("SELECT pg_stat_clear_snapshot()")
+            sleep(0.01)
+
     def concurrent_saves(self, first, second):
         """Observe both independent PostgreSQL backends blocked before release."""
         import psycopg
 
-        stores = (self.new_store(), self.new_store())
+        class ObservedWriter(self.storage.Library):
+            # The test deliberately blocks these connections. Its 5 s watcher
+            # must be able to release the lock before either request times out.
+            _TRANSACTION_TIMEOUTS = "SET LOCAL statement_timeout = '12s'; SET LOCAL lock_timeout = '10s'"
+
+        stores = (ObservedWriter(self.dsn), ObservedWriter(self.dsn))
         barrier = Barrier(2, timeout=5)
 
         def writer(store, payload):
@@ -145,25 +168,38 @@ class LibraryTests(unittest.TestCase):
                     for store, payload in zip(stores, (first, second), strict=True)
                 ]
                 try:
-                    deadline = monotonic() + 5
-                    while True:
-                        backends = lock.execute("""
-                            SELECT pid FROM pg_stat_activity
-                            WHERE datname = current_database()
-                              AND application_name = current_setting('application_name')
-                              AND wait_event_type = 'Lock'
-                              AND pid <> pg_backend_pid()
-                            """).fetchall()
-                        if len(backends) == 2:
-                            break
-                        if monotonic() >= deadline or any(job.done() for job in jobs):
-                            self.fail(f"Expected two blocked PostgreSQL writers, found {len(backends)}")
-                        # pg_stat_activity is cached for the current transaction.
-                        lock.execute("SELECT pg_stat_clear_snapshot()")
-                        sleep(0.01)
+                    self.await_blocked_writers(lock, jobs)
                 finally:
                     lock.execute("ROLLBACK")
             return [job.result(timeout=5) for job in jobs]
+
+    def test_sustained_contention_is_retryable_without_a_duplicate_receipt(self):
+        import psycopg
+
+        with self.library._transaction(write=True) as db:
+            self.assertEqual(db.execute("SHOW statement_timeout").fetchone(), ("5s",))
+            self.assertEqual(db.execute("SHOW lock_timeout").fetchone(), ("2s",))
+
+        payload = self.first_payload()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with psycopg.connect(self.dsn) as holder:
+                holder.execute("LOCK TABLE blobs IN ACCESS EXCLUSIVE MODE")
+                # The holder cannot release until the real product writer
+                # reports a bounded failure. No elapsed sleep drives the test.
+                pending = pool.submit(self.library.save, **payload)
+                self.await_blocked_writers(holder, [pending])
+                with self.assertRaises(self.storage.LibraryError) as failure:
+                    pending.result(timeout=5)
+                self.assertEqual((failure.exception.status, str(failure.exception)),
+                                 (503, "Document library is unavailable"))
+
+        reopened = self.new_store()
+        self.assertEqual(reopened.recent(), {"documents": []})
+        receipt = reopened.save(**payload)
+        self.assertEqual(self.library.save(**payload), receipt)
+        self.assertEqual(reopened.recent(), {"documents": [receipt]})
+        self.assertEqual(reopened.load(receipt["document"]),
+                         (receipt, payload["original"], payload["data"]))
 
     def test_two_simultaneous_writers_can_advance_the_same_parent_only_once(self):
         first = self.first_payload()
