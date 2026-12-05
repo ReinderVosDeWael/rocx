@@ -11,6 +11,10 @@ upload envelope and direct-leading-Title check plus an exact ZIP-payload
 comparison for no-op layout edits. See the
 [Python DOCX audit](NATIVE-EDITOR-DOCX-AUDIT.md) for the handoff and the
 remaining formatting and integration checks.
+Local qualification matched the entire fresh DOCX across native Rust,
+installed Python and packed Node/Wasm, including independent python-docx
+readback. Installed Chromium matched the Node bytes. The native HTTP cutover
+and exact hosted gates are still separate in #262 and #260.
 
 **Product milestone: saved version history and restore.** The Recent saved
 documents panel lists durable PostgreSQL revisions newest first, with the

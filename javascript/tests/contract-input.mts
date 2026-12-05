@@ -1,4 +1,14 @@
 import type { Block, DocumentDeclaration, GenerateOptions, Inline, Run, TableCell } from "rocx-docx";
+import { editorDemo, type EditorTextModel } from "rocx-docx";
+
+export async function textCopyContract(bytes: Uint8Array) {
+  const model: EditorTextModel = await editorDemo.openDocx(bytes);
+  const sample: EditorTextModel = await editorDemo.sample();
+  const output: Uint8Array = await editorDemo.exportDocx({ ...model, title: sample.title });
+  const leading: boolean = await editorDemo.preservingLeadingTitle(output);
+  const same: boolean = await editorDemo.samePackagePayloads(bytes, output);
+  return { output, leading, same };
+}
 
 // Unlike a normal example, cover every field (even optional ones) and every
 // discriminated variant. Adding either to the public types requires a sample.

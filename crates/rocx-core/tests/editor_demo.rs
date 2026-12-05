@@ -1,6 +1,6 @@
 use rocx::editor_demo::*;
-use std::io::{Cursor, Write};
-use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+use std::io::{Cursor, Read, Write};
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const REL: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -46,6 +46,28 @@ fn sample_and_new_document_are_deterministic_and_round_trip() {
     assert_eq!(export_docx(&model).unwrap(), first);
     assert_eq!(open_docx(&first).unwrap(), model);
     assert!(preserving_leading_title(&first).unwrap());
+    let mut xml = String::new();
+    ZipArchive::new(Cursor::new(&first))
+        .unwrap()
+        .by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut xml)
+        .unwrap();
+    let doc = roxmltree::Document::parse(&xml).unwrap();
+    let size = doc
+        .descendants()
+        .find(|n| n.has_tag_name((W, "pgSz")))
+        .unwrap();
+    assert_eq!(
+        (size.attribute((W, "w")), size.attribute((W, "h"))),
+        (Some("12240"), Some("15840"))
+    );
+    let margins = doc
+        .descendants()
+        .find(|n| n.has_tag_name((W, "pgMar")))
+        .unwrap();
+    assert_eq!(margins.attribute((W, "top")), Some("1296"));
+    assert_eq!(margins.attribute((W, "left")), Some("1440"));
 
     let model = TextModel {
         title: String::new(),
@@ -250,4 +272,36 @@ fn compare_payloads_not_container_bytes() {
     assert!(same_package_payloads(&a, &b).unwrap());
     assert!(!same_package_payloads(&a, &c).unwrap());
     assert!(same_package_payloads(&a, b"not a ZIP").is_err());
+}
+
+#[test]
+fn only_internal_main_parts_are_imported_and_preserving_has_stricter_limits() {
+    let main = format!("<w:document xmlns:w='{W}'><w:body/></w:document>");
+    let internal = relationship("word/document.xml");
+    let external = internal.replace(" Target=", " TargetMode='External' Target=");
+    for rels in [
+        external,
+        internal.replace(
+            "</Relationships>",
+            &format!("<Relationship Id='other' Type='{OFFICE_DOCUMENT}' Target='word/document.xml'/></Relationships>"),
+        ),
+        relationship("../word/document.xml"),
+    ] {
+        let bytes = zip(
+            &[("_rels/.rels", rels.as_bytes()), ("word/document.xml", main.as_bytes())],
+            CompressionMethod::Stored,
+        );
+        assert!(open_docx(&bytes).is_err());
+        assert!(preserving_leading_title(&bytes).is_err());
+    }
+
+    let names: Vec<_> = (0..MAX_PARTS).map(|i| format!("blank/{i}")).collect();
+    let mut entries = vec![
+        ("_rels/.rels", internal.as_bytes()),
+        ("word/document.xml", main.as_bytes()),
+    ];
+    entries.extend(names.iter().map(|name| (name.as_str(), b"".as_slice())));
+    let bytes = zip(&entries, CompressionMethod::Stored);
+    assert!(open_docx(&bytes).is_ok());
+    assert!(preserving_leading_title(&bytes).is_err());
 }

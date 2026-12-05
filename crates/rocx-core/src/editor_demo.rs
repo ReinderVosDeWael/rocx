@@ -119,20 +119,23 @@ pub fn export_docx(model: &TextModel) -> Result<Vec<u8>> {
             .into_iter()
             .map(|text| Paragraph::new(text).into()),
     );
+    // Unlike the stored w:pgSz/w:pgMar attributes, the public authoring
+    // dimensions are in EMUs.
+    const INCH: i64 = 914_400;
     let document = Document::new(vec![
         Section::new(blocks)
             .with_properties(Some(SectionProperties {
                 page_size: Some(PageSize {
-                    width: Some(12240),
-                    height: Some(15840),
+                    width: Some(17 * INCH / 2),
+                    height: Some(11 * INCH),
                 }),
                 page_margins: Some(PageMargins {
-                    top: Some(1296),
-                    bottom: Some(1296),
-                    left: Some(1440),
-                    right: Some(1440),
-                    header: Some(720),
-                    footer: Some(720),
+                    top: Some(9 * INCH / 10),
+                    bottom: Some(9 * INCH / 10),
+                    left: Some(INCH),
+                    right: Some(INCH),
+                    header: Some(INCH / 2),
+                    footer: Some(INCH / 2),
                 }),
                 ..Default::default()
             }))
@@ -164,9 +167,7 @@ pub fn export_docx(model: &TextModel) -> Result<Vec<u8>> {
         .resolve()
         .now_or_never()
         .ok_or_else(|| invalid("The text-copy document was not immediately ready."))??;
-    let bytes = resolved.to_docx()?;
-    archive(&bytes, false)?;
-    Ok(bytes)
+    resolved.to_docx()
 }
 
 type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
@@ -217,10 +218,20 @@ fn read_part(zip: &mut Archive<'_>, name: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn decode_part(bytes: &[u8]) -> Result<std::borrow::Cow<'_, str>> {
+    xml::decode(bytes).map_err(|_| invalid(INVALID_PACKAGE))
+}
+
+fn parse_part(text: &str) -> Result<roxmltree::Document<'_>> {
+    // Parser diagnostics can contain unusually long caller-provided names.
+    // Do not echo those through the public web-editor import error.
+    xml::parse_with_read_budget(text).map_err(|_| invalid(INVALID_PACKAGE))
+}
+
 fn main_part(zip: &mut Archive<'_>, preserving: bool) -> Result<Vec<u8>> {
     let rels = read_part(zip, ROOT_RELS)?;
-    let text = xml::decode(&rels)?;
-    let doc = xml::parse_with_read_budget(&text)?;
+    let text = decode_part(&rels)?;
+    let doc = parse_part(&text)?;
     let rels = doc.root_element();
     if !rels.has_tag_name((REL, "Relationships")) {
         return Err(invalid(MISSING_BODY));
@@ -293,8 +304,8 @@ fn title(paragraph: Node<'_, '_>) -> bool {
 /// must still open the exact source with [`crate::editor::ImportedDocument`].
 pub fn preserving_leading_title(bytes: &[u8]) -> Result<bool> {
     let main = main_part(&mut archive(bytes, true)?, true)?;
-    let text = xml::decode(&main)?;
-    let doc = xml::parse_with_read_budget(&text)?;
+    let text = decode_part(&main)?;
+    let doc = parse_part(&text)?;
     Ok(body(&doc, true)?
         .children()
         .find(|node| node.is_element() && !node.has_tag_name((W, "sectPr")))
@@ -382,8 +393,8 @@ fn flatten(
 /// source anchors are not included. The source bytes are not modified.
 pub fn open_docx(bytes: &[u8]) -> Result<TextModel> {
     let main = main_part(&mut archive(bytes, false)?, false)?;
-    let text = xml::decode(&main)?;
-    let doc = xml::parse_with_read_budget(&text)?;
+    let text = decode_part(&main)?;
+    let doc = parse_part(&text)?;
     let mut model = TextModel {
         title: String::new(),
         paragraphs: Vec::new(),

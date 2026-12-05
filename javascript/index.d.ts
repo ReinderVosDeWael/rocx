@@ -79,6 +79,21 @@ export interface GenerateDocxError extends Error {
 }
 
 /** Generate a complete DOCX package. Rejects with an Error on failure. */
+/** Editable text model; it does not contain source anchors or formatting. */
+export interface EditorTextModel {
+  title: string;
+  paragraphs: string[];
+}
+
+/** Bounded local-editor text copies, separate from preserve-in-place edits. */
+export const editorDemo: Readonly<{
+  sample(): Promise<EditorTextModel>;
+  openDocx(bytes: Uint8Array): Promise<EditorTextModel>;
+  exportDocx(model: EditorTextModel): Promise<Uint8Array>;
+  preservingLeadingTitle(bytes: Uint8Array): Promise<boolean>;
+  samePackagePayloads(left: Uint8Array, right: Uint8Array): Promise<boolean>;
+}>;
+
 export function generateDocx(
   declaration: DocumentDeclaration,
   options?: GenerateOptions,
