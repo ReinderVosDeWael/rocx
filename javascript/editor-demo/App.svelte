@@ -1,13 +1,15 @@
 <script>
   import { onMount, tick } from 'svelte';
-  import PreserveReview from './PreserveReview.svelte';
+  import PreserveReview, { validateSnapshot } from './PreserveReview.svelte';
+  import SavedDocuments, { isSavedDocument, libraryPost } from './SavedDocuments.svelte';
   import WorkspaceTools from './WorkspaceTools.svelte';
   import TextEditingTools from './TextEditingTools.svelte';
   import Proofread from './Proofread.svelte';
   let page = $state(), picker;
   let instructionField = $state();
   let openedOriginal = $state.raw(null);
-  let formattingFile = $state.raw(null);
+  let nativeWorkspace = $state.raw(null);
+  let preserveReview = $state(), library;
   let preserving = $state(false), preserveStart = $state();
   let title = $state(''), text = $state(''), ready = $state(false);
   let busy = $state(false), dirty = $state(false), status = $state('Opening sample…');
@@ -204,15 +206,16 @@
   });
   async function openFile() {
     const file = picker.files[0]; picker.value = '';
-    if (!file) return;
+    if (!file || busy) return;
     draftChanged();
     busy = true;
     try {
       const model = await (await checked(await fetch('/api/open', {method:'POST', body:file,
         headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}}))).json();
       if (dirty && !confirm('Replace the current unsaved edits?')) return;
+      if (preserveReview && !preserveReview.confirmReplace()) return;
       preserving = false;
-      formattingFile = null;
+      nativeWorkspace = null;
       display({...model, title: model.title || file.name.replace(/\.docx$/i, '')});
       openedOriginal = file;
       status = 'Opened as text · original available separately';
@@ -228,12 +231,34 @@
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
   function downloadOriginal() {
-    if (openedOriginal) downloadBlob(openedOriginal, openedOriginal.name);
+    if (preserving) preserveReview?.downloadOriginal();
+    else if (openedOriginal) downloadBlob(openedOriginal, openedOriginal.name);
+  }
+  async function openSavedDocument(document) {
+    if (busy) return false;
+    busy = true;
+    try {
+      const {model, saved} = await libraryPost('open', {document});
+      if (!isSavedDocument(saved) || saved.document !== document ||
+          saved.sha256 !== model?.sourceSha256 || !model.originalRevision) {
+        throw new Error('The library returned an invalid saved document.');
+      }
+      validateSnapshot(model);
+      if (preserveReview && !preserveReview.confirmReplace()) return false;
+      // The hidden text-copy workspace (including unsaved edits) stays intact.
+      editorSelection = null;
+      nativeWorkspace = {model, saved};
+      preserving = true;
+      return true;
+    } finally {
+      busy = false;
+    }
   }
   async function newDocument() {
     if (busy || (dirty && !confirm('Start a new document and discard the unsaved text-copy edits?'))) return;
+    if (preserveReview && !preserveReview.confirmReplace()) return;
     preserving = false;
-    formattingFile = null;
+    nativeWorkspace = null;
     openedOriginal = null;
     display({title: 'Untitled document', paragraphs: ['']});
     await tick();
@@ -245,8 +270,8 @@
     clearRewrite();
     busy = true;
     try {
-      if (!formattingFile) {
-        if (openedOriginal) formattingFile = openedOriginal;
+      if (!nativeWorkspace) {
+        if (openedOriginal) nativeWorkspace = {file: openedOriginal};
         else {
           // Materialize the starter document once. Returning to the formatting
           // workspace resumes its native revision, not a new flattened copy.
@@ -254,7 +279,7 @@
           const response = await checked(await fetch('/api/export', {method:'POST',
             headers:{'Content-Type':'application/json'},
             body:JSON.stringify({title:name, paragraphs:page.innerText.split('\n')})}));
-          formattingFile = new File([await response.blob()], `${name}.docx`);
+          nativeWorkspace = {file: new File([await response.blob()], `${name}.docx`)};
         }
       }
       preserving = true;
@@ -287,20 +312,25 @@
 
 <header class="app-bar"><div class="app-bar-inner">
   <div class="brand"><span class="brand-icon">▤</span> rocx <span class="brand-secondary">Writer</span></div>
-  <div class="document-name"><label for="title">Document name</label>
+  <div class="document-name"><label for="title">{preserving ? 'Text copy name' : 'Document name'}</label>
     <input id="title" value={title} oninput={(e) => { draftChanged(); title = e.currentTarget.value; changed(); }} disabled={!ready || preserving} />
   </div>
   <div class="actions">
     <button disabled={busy} onclick={() => picker.click()}>Open DOCX</button>
     <input hidden type="file" accept=".docx" bind:this={picker} onchange={openFile} />
-    <button id="download-original" disabled={!openedOriginal || busy} onclick={downloadOriginal}>Download original</button>
+    <button id="download-original" disabled={busy || !(preserving ? preserveReview : openedOriginal)}
+      onclick={downloadOriginal}>Download original</button>
     <button class="primary" id="download" disabled={!ready || busy || preserving} onclick={download}>Download text copy</button>
   </div>
 </div></header>
+<SavedDocuments bind:this={library} disabled={busy} onopen={openSavedDocument} />
 <WorkspaceTools {preserving} {title} />
-{#if formattingFile}
+{#if nativeWorkspace}
   <div hidden={!preserving}>
-    <PreserveReview file={formattingFile} onclose={closePreserveReview} {downloadBlob} />
+    {#key nativeWorkspace}
+      <PreserveReview {...nativeWorkspace} bind:this={preserveReview} onclose={closePreserveReview}
+        onsaved={() => library.refresh()} {downloadBlob} />
+    {/key}
   </div>
 {/if}
 <main class="workspace" hidden={preserving}>
@@ -312,7 +342,7 @@
       <button id="rewrite-start" disabled={!ready || busy} onmousedown={(e) => e.preventDefault()}
         onclick={startRewrite}>Rewrite selection</button>
       <button id="core-open" bind:this={preserveStart} disabled={!ready || busy}
-        onclick={startPreserveReview}>{formattingFile ? 'Resume DOCX formatting' : 'Format & review DOCX'}</button>
+        onclick={startPreserveReview}>{nativeWorkspace ? 'Resume DOCX formatting' : 'Format & review DOCX'}</button>
     </div>
   </div>
   <TextEditingTools {page} {ready} {busy} {title} onnew={newDocument} />

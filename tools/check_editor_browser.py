@@ -81,7 +81,8 @@ def main():
                "smoke_text_editing_tools.py", "smoke_language_editor.py"]
     if args.core:
         from rocx.editor import ImportedDocument  # noqa: F401 (fail before starting processes)
-        scripts.extend(["smoke_core_review.py", "smoke_format_editor.py", "smoke_paragraph_editor.py"])
+        scripts.extend(["smoke_core_review.py", "smoke_format_editor.py", "smoke_paragraph_editor.py",
+                        "smoke_library_editor.py", "smoke_library_conflict.py"])
     if args.only:
         for script in args.only:
             if script not in scripts:

@@ -18,6 +18,10 @@ that service; its runtime and dictionaries are not served as web assets.
 /api/core optionally exposes immutable openings, reviewed replacement,
 formatting, undo, history, restore, and revision-exact downloads through the
 native editor.
+
+POST /api/library/{list,save,open} optionally uses a local document library.
+Library metadata never includes package bytes; those are available via the
+native download route with a fresh opening and revision handle.
 """
 
 import argparse
@@ -32,6 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import import_module
 from io import BytesIO
 from pathlib import Path
+from sqlite3 import Error as SQLiteError
 from urllib.parse import parse_qsl, unquote
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zlib import error as ZlibError
@@ -77,6 +82,8 @@ CORE_JSON_ACTIONS = {
     "/api/core/history": "history",
     "/api/core/restore": "restore",
 }
+LIBRARY_PATHS = {"/api/library/list", "/api/library/save", "/api/library/open"}
+LIBRARY_UNAVAILABLE = "The local document library is unavailable."
 SAMPLE = {
     "title": "A Seed Library for Maple Branch",
     "paragraphs": [
@@ -257,9 +264,12 @@ def core_download_query(query):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def __init__(self, *args, assets, sample, rewrite_service, core_edits, core_error):
+    def __init__(self, *args, assets, sample, rewrite_service, core_edits, core_error,
+                 library, library_error, library_enabled):
         self.assets, self.sample, self.rewrite_service = assets, sample, rewrite_service
         self.core_edits, self.core_error = core_edits, core_error
+        self.library, self.library_error = library, library_error
+        self.library_enabled = library_enabled
         super().__init__(*args)
 
     def setup(self):
@@ -292,8 +302,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         self.do_GET()
 
+    def send_error(self, code, message=None, explain=None):
+        # The base class otherwise sends HTML for methods it cannot dispatch.
+        if code == HTTPStatus.NOT_IMPLEMENTED and self.path.partition("?")[0].startswith("/api/library/"):
+            self.handle_library()
+        else:
+            super().send_error(code, message, explain)
+
     def do_GET(self):
         path = self.path.partition("?")[0]
+        if path.startswith("/api/library/"):
+            self.handle_library()
+            return
         if path.startswith("/api/core/"):
             self.handle_core()
             return
@@ -393,6 +413,40 @@ class Handler(BaseHTTPRequestHandler):
         except (RequestError, self.core_error) as exc:
             self.json_reply(exc.status, {"error": str(exc)})
 
+    def handle_library(self):
+        path, separator, _ = self.path.partition("?")
+        try:
+            self.require_local_origin()
+            if path not in LIBRARY_PATHS or not self.library_enabled:
+                raise RequestError(HTTPStatus.NOT_FOUND, "Not found.")
+            if self.command != "POST":
+                self.json_reply(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Method not allowed."}, allow="POST")
+                return
+            if separator:
+                raise RequestError(HTTPStatus.BAD_REQUEST, "POST endpoints do not accept a query string.")
+            self.require_content_type("application/json")
+            if self.headers.get_content_charset("utf-8") != "utf-8":
+                raise RequestError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Expected UTF-8 JSON.")
+            payload = core_json(self.read_body(MAX_JSON))
+            if self.library is None:
+                raise RequestError(HTTPStatus.SERVICE_UNAVAILABLE, LIBRARY_UNAVAILABLE)
+            if path == "/api/library/list":
+                if payload:
+                    raise RequestError(HTTPStatus.BAD_REQUEST, "Expected an empty JSON object.")
+                result = self.library.recent()
+            elif self.core_edits is None:
+                raise RequestError(HTTPStatus.SERVICE_UNAVAILABLE, "Native DOCX editing is unavailable.")
+            elif path == "/api/library/save":
+                result = self.core_edits.save_to_library(self.library, payload)
+            else:
+                result = self.core_edits.open_from_library(self.library, payload)
+        except (RequestError, self.core_error, self.library_error) as exc:
+            self.json_reply(exc.status, {"error": str(exc)})
+        except (OSError, SQLiteError):
+            self.json_reply(HTTPStatus.SERVICE_UNAVAILABLE, {"error": LIBRARY_UNAVAILABLE})
+        else:
+            self.json_reply(HTTPStatus.OK, result)
+
     def post_rewrite(self):
         self.require_local_origin()
         self.require_content_type("application/json")
@@ -407,6 +461,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.partition("?")[0]
+        if path.startswith("/api/library/"):
+            self.handle_library()
+            return
         if path.startswith("/api/core/"):
             self.handle_core()
             return
@@ -450,24 +507,51 @@ class Handler(BaseHTTPRequestHandler):
             self.json_reply(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
 
 
-def make_server(port):
+def make_server(port, *, library_path=None):
     rewrite_service = editor_rewrite.RewriteService.from_env(os.environ)
     core_edits, core_error = load_core_edits()
     sample = open_docx(export_docx(SAMPLE))
-    handler = partial(Handler, assets=ASSETS.resolve(), sample=sample, rewrite_service=rewrite_service,
-                      core_edits=core_edits, core_error=core_error)
+    assets = ASSETS.resolve()
+    library, library_error = None, RequestError
+    if library_path is not None:
+        name = ".webapp_library" if __package__ else "webapp_library"
+        storage = import_module(name, __package__)
+        library_error = storage.LibraryError
+        try:
+            path = Path(library_path).expanduser().resolve()
+            # Never place the database or its SQLite sidecars among served assets.
+            if path.is_relative_to(assets):
+                raise RequestError(HTTPStatus.BAD_REQUEST, "Place the library outside the served assets directory.")
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            library = storage.Library(path)
+        except (storage.LibraryError, OSError, SQLiteError, RuntimeError, ValueError):
+            pass  # Keep both editor modes usable; only library requests return 503.
+    handler = partial(Handler, assets=assets, sample=sample, rewrite_service=rewrite_service,
+                      core_edits=core_edits, core_error=core_error, library=library, library_error=library_error,
+                      library_enabled=library_path is not None)
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
+
+
+def default_library_path():
+    data_home = Path(os.environ.get("XDG_DATA_HOME", ""))
+    if not data_home.is_absolute():
+        data_home = Path.home() / ".local" / "share"
+    return data_home / "rocx" / "library.sqlite3"
 
 
 def main():
     parser = argparse.ArgumentParser(description="Serve the local DOCX editor demo.")
     parser.add_argument("--port", type=int, default=8000, help="HTTP port (default: 8000)")
+    parser.add_argument("--library", type=Path,
+                        help="Database path (default: ROCX_LIBRARY_PATH or $XDG_DATA_HOME/rocx/library.sqlite3; "
+                             "XDG_DATA_HOME defaults to ~/.local/share)")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
     try:
-        server = make_server(args.port)
-    except editor_rewrite.ConfigurationError as exc:
+        path = args.library or os.environ.get("ROCX_LIBRARY_PATH") or default_library_path()
+        server = make_server(args.port, library_path=path)
+    except (editor_rewrite.ConfigurationError, RequestError) as exc:
         parser.error(str(exc))
     with server:
         print(f"Open http://127.0.0.1:{server.server_port}/ (Ctrl-C to stop)", flush=True)

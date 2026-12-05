@@ -77,9 +77,20 @@ replacement, accept it, then download that revision. The text-copy workspace
 and the preserving review have independent drafts; changes typed into the
 text copy do not alter the uploaded file.
 
-Download accepted work before closing the session. The local server keeps
-review state in memory, with openings expiring after 30 minutes; this is
-not a persistent document library.
+**Save and reopen.** In the DOCX formatting workspace, save the current
+revision to the local document library. Later, choose it from saved documents
+to resume with the same DOCX bytes, even after restarting the server. The
+uploaded original remains available separately. Saving does not include
+unaccepted suggestions or changes in the separate text-copy workspace.
+If another tab saves a newer revision first, keep or download your current
+work before reopening the newest version; the editor does not merge the two.
+
+The library lives on the machine running the editor. Set `ROCX_LIBRARY_PATH`
+to choose a SQLite database file, for example:
+
+```sh
+ROCX_LIBRARY_PATH="$HOME/rocx-documents/library.sqlite3" just demo-core
+```
 
 With Firefox and geckodriver installed, `just check-editor` runs the browser
 journeys and checks the downloaded files independently with python-docx.

@@ -2,6 +2,26 @@
 
 ## Webapp first, backed by rocx-core
 
+**Next product milestone: save and reopen a native DOCX revision.** Keep the
+local single-user library on disk, independent of the expiring edit session.
+Store the uploaded original and exact accepted DOCX, not reconstructed
+text. Save explicitly; never imply an unstaged edit or preview was saved.
+Reject a competing tab's stale head, and make an identical save retry
+idempotent if the first response was lost. Qualify reopening from the
+recent-documents UI after an actual server restart, including original
+download, header preservation and exact digest of the recovered revision.
+Develop this slice on `feat/webapp-saved-documents`, stacked on
+[the toolbar and preserving-editor PR](http://forgejo.home/reinder/rocx/pulls/250).
+Keep saved revisions separate from transient undo history: accepting a
+proposal or toggling bold changes the working revision; only an acknowledged
+library save promises recovery after restart.
+
+Local qualification passed: Firefox saved a reviewed edit, restarted the
+editor process, and recovered both the edited DOCX and its original
+byte-for-byte. A separate two-tab test verified that the losing save reports
+a conflict, leaves the winning revision intact, and still lets the user
+download their local changes. Run `just check-editor` for both journeys.
+
 The first product is the webapp; `crates/rocx-core` is the programmatic
 document-editing product. Prioritize core and renderer slices by the user
 workflows they unblock. Keep the existing layout qualification gates for
