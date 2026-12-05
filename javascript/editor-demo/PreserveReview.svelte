@@ -284,9 +284,12 @@
   }
 
   function focusRow(event, index) {
-    if (readSourceRange(liveRange())?.index === index || mutating || paragraphEdit) return;
-    const element = event.currentTarget;
-    document.getSelection().collapse(element, 0);
+    if (mutating || paragraphEdit) return;
+    // A browser can already have a valid DOM range when focus lands on the
+    // row. Keep it, but sync the toolbar even if no selectionchange arrives.
+    if (readSourceRange(liveRange())?.index !== index) {
+      document.getSelection().collapse(event.currentTarget, 0);
+    }
     selectionChanged();
   }
 

@@ -60,13 +60,26 @@ def draft_text(browser):
     """)
 
 
-def begin_draft(browser, text):
-    assert browser.evaluate(f"""
-        const row = document.querySelector({TARGET_ROW!r});
-        row?.focus();
-        return row && document.activeElement === row;
-    """), "Could not focus the eligible paragraph"
-    wait_for_control(browser, "#paragraph-edit")
+def begin_draft(browser, text, *, existing_selection=False):
+    try:
+        assert browser.evaluate(f"""
+            const row = document.querySelector({TARGET_ROW!r});
+            if ({str(existing_selection).lower()}) {{
+                // Exercise focus before the asynchronous selection event.
+                window.holdSelectionChange = event => event.stopImmediatePropagation();
+                document.addEventListener('selectionchange', window.holdSelectionChange, true);
+                document.getSelection().setBaseAndExtent(row.firstChild, 2, row.firstChild, 7);
+            }}
+            row?.focus();
+            return row && document.activeElement === row;
+        """), "Could not focus the eligible paragraph"
+        wait_for_control(browser, "#paragraph-edit")
+    finally:
+        if existing_selection:
+            browser.evaluate("""
+                document.removeEventListener('selectionchange', window.holdSelectionChange, true);
+                delete window.holdSelectionChange;
+            """)
     browser.click("#paragraph-edit")
     wait_for(
         lambda: draft_text(browser) == text and browser.evaluate(
@@ -74,6 +87,11 @@ def begin_draft(browser, text):
         ),
         f"focused draft starts with {text!r}",
     )
+    if existing_selection:
+        assert browser.evaluate("""
+            const draft = document.querySelector('#paragraph-draft');
+            return [draft.selectionStart, draft.selectionEnd];
+        """) == [2, 7], "Draft lost the native selection after the astral character"
     browser.keys(END, CONTROL)
 
 
@@ -136,7 +154,7 @@ def check_first_edit_undo(browser, source, downloads, document, original):
 
 
 def check_blank_row_refill(browser, source, downloads, document):
-    begin_draft(browser, OLD)
+    begin_draft(browser, OLD, existing_selection=True)
     browser.keys("a", CONTROL)
     browser.keys(BACKSPACE)
     wait_for(lambda: draft_text(browser) == "", "Ctrl+A and Backspace empty the draft")

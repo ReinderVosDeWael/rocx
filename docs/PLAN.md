@@ -528,8 +528,9 @@ hosted parallelism. Selector replay narrowed 2115/2116 from 10 to 8 suites,
 with 2137/2204 unchanged. The headless-only PR browser install removes an
 unused download, not the whole 59–195 s historical acquisition interval.
 The first [#255](http://forgejo.home/reinder/rocx/pulls/255) run exercised
-the isolated probe base; the PR now targets `main` with only the proofreading
-regression test. [#256](http://forgejo.home/reinder/rocx/pulls/256) passed
+the isolated probe base. The single proofreading regression then passed
+the exact `main` pair (2276–2280) and landed at `352ed733`.
+[#256](http://forgejo.home/reinder/rocx/pulls/256) passed
 all four exact-pair gates (2259–2262) and reached `main` at `47e2223e`.
 On [#257](http://forgejo.home/reinder/rocx/pulls/257), packed run 2265
 stopped at schema acquisition with `Network is unreachable`; it never
@@ -537,6 +538,11 @@ started the package build. The schema fetch now has bounded transport
 retries and still requires the pinned digests. The local retry and full
 catalog-validation tests passed; require the hosted packed and editor gates
 on the integration pair before claiming savings.
+Web run 2295 exposed a second-opening focus failure: focusing a writable
+row with an existing native selection could leave Edit paragraph disabled.
+The Firefox smoke now verifies that focus enables it before any
+`selectionchange` notification, preserves the selection after an astral
+character, and round-trips the paragraph back to DOCX.
 
 Support CPython 3.15 only (CI pins 3.15.2) and Node 26.13.1 only. Keep the
 support declarations, ABI floor and runner pins in sync. Run one Python
