@@ -19,6 +19,7 @@ import tempfile
 import time
 from http.client import HTTPException
 from pathlib import Path, PurePosixPath
+from urllib.error import URLError
 from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZipFile
 
@@ -67,10 +68,12 @@ def _copy_verified(source, target, deadline=None):
             size += len(chunk)
             if size > ARCHIVE_SIZE:
                 break
-            if deadline is not None and time.monotonic() > deadline:
+            if deadline is not None and time.monotonic() >= deadline:
                 raise LanguageToolError("LanguageTool download timed out.")
             digest.update(chunk)
             dest.write(chunk)
+    if deadline is not None and time.monotonic() >= deadline:
+        raise LanguageToolError("LanguageTool download timed out.")
     if size != ARCHIVE_SIZE or digest.hexdigest() != ARCHIVE_SHA256:
         raise LanguageToolError("LanguageTool ZIP failed pinned size/SHA-256 verification.")
 
@@ -88,15 +91,27 @@ def _stage_archive(target, archive=None, offline=False):
         raise LanguageToolError("No cached LanguageTool or offline ZIP; supply --archive ZIP.")
     request = Request(DOWNLOAD_URL, headers={"User-Agent": "Mozilla/5.0 (compatible; rocx)"})
     deadline = time.monotonic() + DOWNLOAD_TIMEOUT
-    try:
-        with urlopen(request, timeout=30) as response:
-            if response.status != 200 or not response.geturl().startswith("https://"):
-                raise LanguageToolError("Expected a complete LanguageTool ZIP over HTTPS.")
-            _copy_verified(response, target, deadline)
-    except (OSError, HTTPException) as error:
-        raise LanguageToolError(
-            f"Cannot download LanguageTool {VERSION}: {error}. Supply --archive ZIP to install offline."
-        ) from None
+    for retry_available in (True, False):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise LanguageToolError("LanguageTool download timed out.")
+        try:
+            with urlopen(request, timeout=min(30, remaining)) as response:
+                if response.status != 200 or not response.geturl().startswith("https://"):
+                    raise LanguageToolError("Expected a complete LanguageTool ZIP over HTTPS.")
+                _copy_verified(response, target, deadline)
+            return
+        except (OSError, HTTPException) as error:
+            cause = error.reason if isinstance(error, URLError) else error
+            if retry_available and isinstance(cause, TimeoutError) and time.monotonic() < deadline:
+                # target is inside prepare's private staging directory. Never
+                # resume a partial stream or give the retry a new deadline.
+                target.unlink(missing_ok=True)
+                print(f"LanguageTool {VERSION} download timed out; retrying once.", file=sys.stderr)
+                continue
+            raise LanguageToolError(
+                f"Cannot download LanguageTool {VERSION}: {error}. Supply --archive ZIP to install offline."
+            ) from None
 
 
 def _complete(dist):

@@ -569,6 +569,14 @@ the then-current direct-writing base `7d8358bb`. After #254 landed at
 editor, direct-write smoke and library unchanged. Qualify that exact
 pair separately and keep timing claims tied to matched samples.
 
+The final hook-only [#253](http://forgejo.home/reinder/rocx/pulls/253)
+qualification exposed a LanguageTool download read timeout in web run 2385.
+The PR also repairs that provisioning failure: one timeout-only retry within
+the original total deadline, with partial staging discarded and the pinned
+HTTPS, archive size and SHA-256 requirements unchanged. The existing web
+unit gate exercises the retry and the full Firefox gate still uses real
+LanguageTool.
+
 Support CPython 3.15 only (CI pins 3.15.2) and Node 26.13.1 only. Keep the
 support declarations, ABI floor and runner pins in sync. Run one Python
 suite with required schemas instead of a matrix and a duplicate standards
