@@ -507,6 +507,30 @@ once the CI changes below are on `main`.
 
 ## Forgejo verification runtime and cost
 
+Use the [hosted PR feedback baseline](CI-FEEDBACK.md) before claiming a CI
+speedup. The December sample observed 9 started jobs for docs-only, 14 for
+the layout stack and 15 per completed web wave. Stacked #249 took 42:09,
+including 17:58 before the first runner; with prompt dispatch, Packed JS
+still took 12:25–16:44 on #250. Prioritize exact-diff ownership and runner
+dispatch separately from toolchain/browser provisioning, then profile Python
+and installed MCP execution. Keep installed, byte-parity and browser gates.
+The tool-only sample was still queued; collect its completed run and
+higher-attempt metadata before comparing that class or claiming a retry rate.
+
+Local CI changes retained 841 native tests: omitting debug symbols changed
+cold compile time from 46.57 to 36.41 s, full command time from 205.34 to
+195.67 s, and target size from 23 to 3.1 GiB. Packed catalog qualification
+now validates 15 distinct byte streams instead of 75 copies while keeping
+all 60 byte comparisons; combined semantic opens fell from 72 to 36.
+Ten local Firefox scenarios took 87.65 s serial versus 55.09 and 42.36 s
+paired. Keep hosted Firefox serial; local results do not establish safe
+hosted parallelism. Selector replay narrowed 2115/2116 from 10 to 8 suites,
+with 2137/2204 unchanged. The headless-only PR browser install removes an
+unused download, not the whole 59–195 s historical acquisition interval.
+[#255](http://forgejo.home/reinder/rocx/pulls/255) is pending; verify projected
+scope and qualification on the integrated candidate and a follow-up PR before
+claiming hosted savings.
+
 Support CPython 3.15 only (CI pins 3.15.2) and Node 26.13.1 only. Keep the
 support declarations, ABI floor and runner pins in sync. Run one Python
 suite with required schemas instead of a matrix and a duplicate standards
