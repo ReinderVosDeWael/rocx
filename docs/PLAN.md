@@ -1,5 +1,104 @@
 # Active plan — editing existing DOCX files
 
+## Webapp first, backed by rocx-core
+
+The first product is the webapp; `crates/rocx-core` is the programmatic
+document-editing product. Prioritize core and renderer slices by the user
+workflows they unblock. Keep the existing layout qualification gates for
+claims about pagination. The [web editor plan](WEB-EDITOR-PLAN.md) defines
+the broader pilot; start with a local workflow people can exercise today.
+
+1. **Review a passage rewrite locally** ([#178](https://github.com/ReinderVosDeWael/rocx/issues/178)).
+   Select, ask, inspect before/after, accept or reject, undo, download and
+   reopen. Prove that generating a proposal never edits the page and an old
+   proposal cannot replace new text. Record deterministic browser evidence
+   separately from live-provider evaluation.
+2. **Keep the DOCX when accepting.** First prove a digest-bound replacement
+   in `rocx-core` against an independent fixture with unrelated formatting
+   and a header. Next, drive the same operation from the webapp on an
+   immutable opening; accepted preview bytes must be the bytes downloaded.
+   The current plain-text-copy export cannot qualify this preservation gate.
+3. **Qualify a writing task with users.** Use a recurring report and an
+   account brief to measure open → review → export completion. Record the
+   first blocker per file, unsupported content, task time and stale-edit
+   outcomes. Verify save/reload and two-tab conflict handling before calling
+   the webapp a durable workspace. Pilot users and corpus still need selection.
+
+The [five-file text-copy baseline](WEBAPP-CORPUS-BASELINE.md) found that
+readable exports lost headers, sections, tables, bold runs and a Writer
+drawing. Keep an exact original download alongside the edited text copy;
+qualify them separately from a future core-preserving edited export.
+
+Local review checkpoint: the compiled Svelte app and loopback server passed
+`python tools/check_editor_browser.py` in Firefox. This verified example-mode
+generation, rejection, exact selection replacement, undo/redo, stale proposal
+invalidation, edited DOCX readback, and byte-identical original download.
+Provider transport passed tests against a local mock endpoint; no live model
+quality, latency or cost result is claimed.
+
+Core checkpoint: the [reviewed replacement example](../crates/rocx-core/examples/reviewed_replacement.rs)
+passed four independent fixture tests for preservation, stale source, bad
+target and no-clobber behavior, plus the 67-test imported-editor suite. Run
+`python -m unittest tools.tests.test_reviewed_replacement` with python-docx
+installed to reproduce the fixture checks. Web integration still needs
+an authoritative mapping from a displayed selection to its original block;
+the current flat paragraph list is not such a mapping. The
+[web-to-core contract](WEBAPP-CORE-EDIT-CONTRACT.md) specifies an immutable
+opening, row-scoped selections and an accepted preview download. The local
+implementation uses a separate direct-body review view; flattened text-copy
+paragraphs cannot be submitted to it as native targets.
+
+Preserving browser checkpoint: `just check-editor` passed three Firefox
+journeys against the integrated server and checkout-built native binding.
+A manual edit after an astral character and an offline-generated edit in a
+second paragraph both downloaded with the reviewed SHA-256. Independent
+readback verified the two intended changes, original bytes, untouched table,
+bold run, header and non-main package payloads. The core API is local and
+in-memory: this does not qualify durable save, cross-user access, or general
+formatting support.
+
+**Current priority: the DOCX formatting toolbar.** Before durable save,
+advance all non-AI groups in the [toolbar inventory](WEBAPP-TOOLBAR.md) in
+parallel, integrating independently verified commands rather than waiting
+for every group to finish. Keep outstanding features visible in the inventory.
+For the core formatting controls,
+support Bold and Italic on a selected passage, and Normal / Heading 1–3 on
+the active paragraph. Both the starter proposal and a supported uploaded
+DOCX should expose the formatting workspace. Show what is applied to the
+selection, support keyboard shortcuts and undo, and verify the downloaded
+Word style and exact formatted range with python-docx. Retain unrelated
+content and reject edits that cannot be made safely through the core.
+Include a document's custom paragraph styles and the ability to create and
+apply a named paragraph style. Expose before/after paragraph spacing (points)
+and line spacing (multiples), and distinguish explicit values from inherited
+style settings. For reviewed text replacements, offer attributed Word Track
+Changes: test the actual inserted/deleted markup and author in the exported
+package. This is separate from tracking formatting revisions or providing a
+global editing mode. Follow-on toolbar coverage includes alignment, indents
+and lists, with exported OOXML and preservation checks per feature.
+Resume reload recovery and two-tab conflict handling after this milestone.
+
+Run the pinned LanguageTool distribution as its own independently deployable
+HTTP microservice. Neither the browser nor the editor process/package includes
+the runtime or dictionaries. `just demo` starts the editor alone;
+`just dev-stack` is the local two-service convenience launcher. Support
+an external service URL with no JVM on the editor host. Verify
+the distribution before it runs,
+and check spelling/grammar without forwarding document text to a hosted
+service. Qualify suggestions and UTF-16 offsets against the bundled engine
+and verify stale-result rejection and native undo in the text-copy editor.
+
+Verified the independent LanguageTool 6.6 Docker image, `/v2/languages`
+readiness, and a real check from the unpacked editor with no Java on its
+PATH. The editor artifact contains no grammar distribution or service
+launcher; editing still works when the service is down. All 133 local Python
+tests passed, as did the integrated Firefox journeys, including grammar
+correction in the text copy and native correction preview/accept/undo.
+
+Active implementation worktree: `/tmp/opencode/rocx-webapp-ai-review`.
+Remove after integration and verification, once its development sessions
+are finished.
+
 ## Browser writing demo (#173)
 
 `just demo` starts the Svelte 5 editor with a directly editable proposal and
@@ -189,8 +288,8 @@ decimal-tab locale witness. It does not close the associated coverage issues.
 
 Resolve all open Forgejo layout and renderer issues against their acceptance
 criteria and the [layout completion gates](LAYOUT-PLAN.md#completion-gates).
-The [reviewed AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md) is separate
-and does not authorize implementation or deployment.
+The webapp-first product milestones above now authorize local implementation
+of the [reviewed AI-first DOCX web editor plan](WEB-EDITOR-PLAN.md).
 
 For [rich table cells (#50)](http://forgejo.home/reinder/rocx/issues/50),
 [#168](http://forgejo.home/reinder/rocx/pulls/168) records a Writer
