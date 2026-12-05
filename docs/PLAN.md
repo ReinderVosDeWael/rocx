@@ -15,12 +15,35 @@ The single-user web library is independent of the expiring edit session.
 PostgreSQL replaces the earlier local-file backend; only the separate offline
 importer reads old SQLite libraries.
 
+Use PostgreSQL 19 in Compose and hosted verification. Qualify the official
+image's major-version-specific data directory under `/var/lib/postgresql`,
+new installations, and a logical upgrade from a 16 database without
+modifying its old volume. Keep advancing the merge queue and the next
+product slice concurrently. Direct native paragraph writing is in progress
+in `/tmp/opencode/rocx-direct-paragraph-writing`; qualify typing, cancel,
+apply, stale-base rejection, undo, and downloaded DOCX readback before
+landing it. Retire the worktree after integration and verification.
+
+
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the
 offline migration. Firefox recovered the exact original and edited DOCX
 after restarting the editor and exercised a two-tab conflict. A separate
 Compose run removed and recreated the database container while keeping its
 volume; the non-superuser application role reopened both byte streams.
+PostgreSQL 19.0 also passed all 24 storage, HTTP and migration tests on a
+dedicated database, and both Firefox restart and conflicting-save journeys.
+Store the uploaded original and exact accepted DOCX, not reconstructed
+text. Save explicitly; never imply an unstaged edit or preview was saved.
+Reject a competing tab's stale head, and make an identical save retry
+idempotent if the first response was lost. Qualify reopening from the
+recent-documents UI after an actual server restart, including original
+download, header preservation and exact digest of the recovered revision.
+Develop this slice on `feat/webapp-saved-documents`, stacked on
+[the toolbar and preserving-editor PR](http://forgejo.home/reinder/rocx/pulls/250).
+Keep saved revisions separate from transient undo history: accepting a
+proposal or toggling bold changes the working revision; only an acknowledged
+library save promises recovery after restart.
 
 Version-history qualification: Firefox listed two saves after an editor
 restart, restored the older one, then reopened and independently read back
