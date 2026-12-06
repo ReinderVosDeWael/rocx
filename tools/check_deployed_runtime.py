@@ -17,6 +17,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
+from xml.etree import ElementTree
 from zipfile import ZipFile
 
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -26,6 +27,7 @@ RUNTIME_NAME = re.compile(
     re.IGNORECASE,
 )
 NATIVE_SYMBOL = re.compile(r"\b(?:Py[A-Z_]\w*|_Py\w+)(?:@|\s|$)|4pyo3(?:_|\d)")
+WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
 def require(condition, message):
@@ -107,6 +109,7 @@ def audit_editor_elf(binary):
     require("libpython" not in elf.lower() and not NATIVE_SYMBOL.search(elf),
             f"Python or PyO3 linkage in {binary}")
     print("Editor ELF dependencies:", ", ".join(re.findall(r"Shared library: \[(.+?)\]", elf)), flush=True)
+    print(f"Editor binary SHA-256: {sha256(binary.read_bytes()).hexdigest()}", flush=True)
 
 
 def request(url, payload=None, content_type="application/json", status=200):
@@ -143,6 +146,7 @@ def wait_editor(container, timeout=30):
 def language_service(image):
     with created(image, options=["--publish", "127.0.0.1::8081"]) as container:
         audit_runtime(container)
+        image_id = docker("inspect", "--format", "{{.Image}}", container)
         docker("start", container)
         address = docker("port", container, "8081/tcp")
         require(re.fullmatch(r"127\.0\.0\.1:[1-9][0-9]{0,4}", address), f"unusable LanguageTool address: {address}")
@@ -152,7 +156,7 @@ def language_service(image):
             try:
                 languages = json.loads(request(f"{base}/v2/languages"))
                 require(any(lang["longCode"] == "en-US" for lang in languages), "LanguageTool lacks en-US")
-                print(f"PASS: actual LanguageTool entrypoint is ready at {base} without Python", flush=True)
+                print(f"PASS: actual LanguageTool entrypoint ({image_id}) is ready at {base} without Python", flush=True)
                 break
             except OSError:
                 if docker("inspect", "--format", "{{.State.Running}}", container) != "true":
@@ -215,6 +219,36 @@ def download_editor(base, model, *, original=False):
     return request(f"{base}/api/core/download?{query}")
 
 
+def check_toolbar(base, source, before):
+    # Representative deployed toolbar witness, separate from the full native
+    # toolbar suite. Read the exact changed range from OOXML, not UI state.
+    opened = json.loads(request(f"{base}/api/core/open", source, DOCX))
+    rows = [row for row in opened["rows"] if row["text"] == before and row.get("formatCandidate")]
+    require(len(rows) == 1 and len(before) > 1, "toolbar fixture needs one format-capable plain paragraph")
+    payload = {field: opened[field] for field in ("opening", "revision", "sourceSha256")}
+    payload |= {"row": rows[0]["id"], "start": 0, "end": 1, "kind": "bold", "value": True}
+    formatted = json.loads(request(f"{base}/api/core/format", payload))
+    request(f"{base}/api/core/format", payload, status=409)
+    before_parts, after_parts = package(source), package(download_editor(base, formatted))
+    before_parts.pop("word/document.xml")
+    document = ElementTree.fromstring(after_parts.pop("word/document.xml"))
+    require(before_parts == after_parts, "toolbar edit changed an unrelated DOCX part")
+    paragraphs = document.findall(f"{WORD}body/{WORD}p")
+    selected = [paragraph for paragraph in paragraphs
+                if "".join(node.text or "" for node in paragraph.iter(f"{WORD}t")) == before]
+    require(len(selected) == 1, "toolbar changed the selected paragraph text")
+    runs = []
+    for run in selected[0].findall(f"{WORD}r"):
+        text = "".join(node.text or "" for node in run.findall(f"{WORD}t"))
+        bold = run.find(f"{WORD}rPr/{WORD}b")
+        if text:
+            runs.append((text, bold is not None and bold.get(f"{WORD}val", "true") in {"true", "1", "on"}))
+    require(runs == [(before[0], True), (before[1:], False)], f"incorrect Bold scope in shipped output: {runs!r}")
+    undo_key = {field: formatted[field] for field in ("opening", "revision")}
+    undone = json.loads(request(f"{base}/api/core/undo", undo_key))
+    require(download_editor(base, undone) == source, "toolbar undo did not restore exact original bytes")
+
+
 def restart_editor(container):
     docker("stop", "--time", "5", container)
     docker("start", container)
@@ -229,10 +263,13 @@ def verify_library(container, first, head, source, edited):
     require(download_editor(base, opened["model"]) == edited, "restarted service changed the edited bytes")
     require(download_editor(base, opened["model"], original=True) == source, "restarted service changed the original bytes")
     restore = {**doc, "base": head["revision"], "revision": first["revision"], "requestId": str(uuid4())}
+    request(f"{base}/api/library/restore", {**restore, "base": first["revision"]}, status=409)
     restored = json.loads(request(f"{base}/api/library/restore", restore))
     require(restored["sha256"] == first["sha256"] and restored["revision"] not in {first["revision"], head["revision"]},
             "restore did not append a new durable head with the selected bytes")
     base = restart_editor(container)
+    require(json.loads(request(f"{base}/api/library/restore", restore)) == restored,
+            "exact restore retry did not replay its durable receipt")
     opened = json.loads(request(f"{base}/api/library/open", doc))
     history = json.loads(request(f"{base}/api/library/history", doc))
     require(opened["saved"] == restored and history["revisions"] == [restored, head, first],
@@ -276,12 +313,17 @@ def check_editor(archive, image, source, before, language_url, durable):
             base = wait_editor(container)
             require(b"<html" in request(f"{base}/").lower(), "shipped editor did not serve its compiled UI")
             first, head, edited = preserving_edit(base, source, before, durable=durable)
-            reply = request(f"{base}/api/language/check", {"text": "I definately agree.", "language": "en-US"},
+            check_toolbar(base, source, before)
+            prefix = "🌱 I "
+            reply = request(f"{base}/api/language/check", {"text": f"{prefix}definately agree.", "language": "en-US"},
                             status=200 if language_url else 503)
             if language_url:
-                require(any("definitely" in match["replacements"] for match in json.loads(reply)["matches"]),
-                        "the private proofreading service did not return the expected correction")
-            print("PASS: shipped editor starts, edits, reopens, undoes and exports without Python", flush=True)
+                offset = len(prefix.encode("utf-16-le")) // 2
+                require(any("definitely" in match["replacements"] and match["offset"] == offset
+                            and match["length"] == len("definately") for match in json.loads(reply)["matches"]),
+                        "the live proofreading correction did not match the expected UTF-16 range")
+            print("PASS: shipped editor starts, edits, applies scoped Bold, reopens, undoes and exports without Python",
+                  flush=True)
             if durable:
                 verify_library(container, first, head, source, edited)
 
@@ -309,6 +351,7 @@ def check_demo(checkout, image, source, before):
             base = wait_editor(container, timeout=360)
             require(b"<html" in request(f"{base}/").lower(), "just demo did not serve its compiled UI")
             preserving_edit(base, source, before)
+            check_toolbar(base, source, before)
             # Check again after an npm/cargo/Just build in the dev image.
             audit_runtime(container)
             paths = docker("exec", container, "sh", "-c",
