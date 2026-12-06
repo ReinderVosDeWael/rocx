@@ -26,11 +26,11 @@ same native candidate without making that PR depend on the migration.
 | --- | --- | --- |
 | `bold`, `italic`, `style` | Bold/italic ranges, Normal or Heading 1–3 | HTTP and existing Firefox checks pass, including partial-run formatting, unchanged package parts, stale head, keyboard toggles and exact undo. Guard parity against unusual source formatting still needs a differential check. |
 | `paragraphStyle`, `createStyle`, `spacing` | Stored style, definition only (name/base/size/color), direct before/after and line multiples | HTTP and existing Firefox checks pass, including custom style and spacing readback. |
-| `textTools` | `fontFamily`, `fontSize`, `underline`, `strike`, `color`, `script`, `changeCase`, `clear` | Wired through native range/run actions. Compare uncovered edge cases against the existing text tools tests. |
+| `textTools` | `fontFamily`, `fontSize`, `underline`, `strike`, `color`, `script`, `changeCase`, `clear` | Native range/run actions, including mixed-run splits, clear, explicit baseline, scalar case changes and character-style preservation. |
 | `listTools` | `alignment`, `indents`, `setTab`, `removeTab`, `startList`, `continueList`, `listLevel`, `restartList`, `removeList` | Native HTTP witness covers direct values, separate numbering instances on restart and preserved unrelated parts. |
-| `insertTools` | `link`, `bookmarkLink`, `bookmark`, `symbol`, `lineBreak`, `pageBreak`, `columnBreak`, `footnote`, `endnote`, `keepRules`, `pageSetup`, `columns`, `sectionBreak`, `header`, `footer`, `pageNumbering` | Native adapter delegates to core link, range, note, section/story and inline editors. Require matching admission, projected metadata and package witnesses before claiming parity. |
-| `reviewTools` | `accept`, `reject`, `acceptAll`, `rejectAll`; direct-body revision and comment inspection | Remaining adapter work. Bulk review must stage privately, cap the batch and reopen between consumed native anchors. No comment-definition creation or nested/unrelated-story disposition. |
-| `objectTools` | `appendTableRow`, `appendTableColumn`, `removeEmptyTableRow`, `removeEmptyTableColumn`, `setTableLayout`, `setImageAltText`, `setLinkTooltip` | Remaining adapter work. Objects target body slots, including table placeholders, not text ranges. Retain the bounded native eligibility probes and destructive-removal guards. |
+| `insertTools` | `link`, `bookmarkLink`, `bookmark`, `symbol`, `lineBreak`, `pageBreak`, `columnBreak`, `footnote`, `endnote`, `keepRules`, `pageSetup`, `columns`, `sectionBreak`, `header`, `footer`, `pageNumbering` | Core link, range, note, section/story and inline editors. HTTP witnesses check physical section ownership, notes and story relationships, and preserved neighboring parts. |
+| `reviewTools` | `accept`, `reject`, `acceptAll`, `rejectAll`; direct-body revision and comment inspection | Bulk review stages privately, caps the batch and reopens between consumed native anchors. No comment-definition creation or nested/unrelated-story disposition. |
+| `objectTools` | `appendTableRow`, `appendTableColumn`, `removeEmptyTableRow`, `removeEmptyTableColumn`, `setTableLayout`, `setImageAltText`, `setLinkTooltip` | Objects target body slots, including table placeholders, not text ranges. Bounded native eligibility probes and empty-cell removal guards. HTTP tests verify unchanged media and header payloads. |
 
 ## Core boundaries and next checks
 
@@ -43,6 +43,23 @@ guarded core inspection/staging API if the existing Rust view cannot prove
 equivalence. Do not infer edit eligibility from visible text or a partially
 decoded property group. In the meantime unsupported shapes must fail closed
 without a new revision.
+
+For the optional independent toolbar witnesses, run:
+
+```sh
+cargo build -p rocx-web
+PYTHONPATH=. python crates/rocx-web/tests/qualify_toolbar_http.py
+```
+
+The driver uses the existing python-docx and package-level assertions with
+requests against the native binary. It is test tooling, not a dependency of
+the native process or deployable archive. Separate live HTTP tests:
+
+```sh
+ROCX_TEST_DATABASE_URL='postgresql://…/disposable_db' \
+ROCX_TEST_LANGUAGETOOL_URL='http://127.0.0.1:8081' \
+cargo test -p rocx-web -- --include-ignored
+```
 
 The initial seven existing Firefox scenarios passed against the native
 host (plain open/export and writing, example rewrite, preserving review and

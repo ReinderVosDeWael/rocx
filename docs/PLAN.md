@@ -72,8 +72,10 @@ LanguageTool 6.6 (UTF-16 correction, deterministic rewrite without model
 credentials, and editing while the bridge is unavailable). The deployed
 runtime smoke and unchanged Svelte journeys remain separate gates. The
 [HTTP and toolbar parity inventory](NATIVE-EDITOR-HTTP-PARITY.md) records
-the route coverage, the list and insert/layout adapters, and the remaining
-review and object toolbar work. Leave the existing launcher in place.
+the route coverage, the native toolbar adapters and the compatibility
+checks. The #274 Writer tab witness passed independently against the native
+host. Leave the existing launcher in place until the packaged full candidate
+is qualified.
 
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the

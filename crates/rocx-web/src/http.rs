@@ -372,13 +372,7 @@ fn route(
             request.origin(state)?;
             request.content_type("application/json")?;
             let body = request.body(reader, REWRITE_MAX_BODY)?;
-            let payload = wire::object(&body)?;
-            if wire::fields(&payload, &["text", "instruction"], &[]).is_err() {
-                return Err(ApiError(
-                    400,
-                    "Expected an object with text and instruction.",
-                ));
-            }
+            validate_rewrite(&body)?;
             service_call(state, Action::Rewrite, &body)
         }
         ("POST", "/api/language/check") => {
@@ -412,6 +406,37 @@ fn route(
         ("POST", _) => Err(ApiError(404, "Not found.")),
         _ => Err(ApiError(501, "Method not implemented.")),
     }
+}
+
+fn validate_rewrite(body: &[u8]) -> Result<()> {
+    const FIELDS: &str = "Expected an object with text and instruction.";
+    let payload = wire::object(body).map_err(|error| {
+        if error.1 == "Expected a JSON object." {
+            ApiError(400, FIELDS)
+        } else {
+            error
+        }
+    })?;
+    if wire::fields(&payload, &["text", "instruction"], &[]).is_err() {
+        return Err(ApiError(400, FIELDS));
+    }
+    let checked = |name: &str, limit| {
+        payload[name].as_str().filter(|text| {
+            !text.trim().is_empty() && text.chars().count() <= limit && !invalid_xml(text)
+        })
+    };
+    let text = checked("text", 8_000).ok_or(ApiError(
+        400,
+        "text must be nonblank plain text of at most 8000 characters.",
+    ))?;
+    checked("instruction", 1_000).ok_or(ApiError(
+        400,
+        "instruction must be nonblank plain text of at most 1000 characters.",
+    ))?;
+    if text.contains(['\r', '\n', '\u{2028}', '\u{2029}']) {
+        return Err(ApiError(400, "Select text within one paragraph."));
+    }
+    Ok(())
 }
 
 fn export_model(bytes: &[u8]) -> Result<TextModel> {

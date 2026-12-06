@@ -5,6 +5,7 @@ use crate::{
     insert_tools::Inserts,
     json::{self as wire, Object},
     list_tools::Lists,
+    object_tools, review_tools,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::{RngCore, rngs::OsRng};
@@ -546,8 +547,11 @@ impl Sessions {
             return Err(stale());
         }
         if !(row.editable
-            || matches!(kind, "textTools" | "listTools" | "insertTools")
-                && row.scalar_len.is_some())
+            || kind == "objectTools"
+            || matches!(
+                kind,
+                "textTools" | "listTools" | "insertTools" | "reviewTools"
+            ) && row.scalar_len.is_some())
             || end > row.scalar_len.unwrap_or_default()
             || matches!(kind, "bold" | "italic" | "style")
                 && row.formatting.get("formatCandidate") != Some(&Value::Bool(true))
@@ -568,11 +572,14 @@ impl Sessions {
             kind,
             value: &payload["value"],
         };
-        let paragraph = paragraph(&doc, row.index)?;
         let output = match kind {
-            "listTools" => Lists::read(&doc).apply(paragraph, row.index, target.value)?,
-            "insertTools" => Inserts::read(&doc).apply(paragraph, target)?,
-            _ => formatting::apply(&doc, &source.bytes, paragraph, target)?,
+            "objectTools" => object_tools::apply(&doc, row.index, start, end, target.value)?,
+            "reviewTools" => review_tools::apply(&doc, row.index, target.value)?,
+            "listTools" => {
+                Lists::read(&doc).apply(paragraph(&doc, row.index)?, row.index, target.value)?
+            }
+            "insertTools" => Inserts::read(&doc).apply(paragraph(&doc, row.index)?, target)?,
+            _ => formatting::apply(&doc, &source.bytes, paragraph(&doc, row.index)?, target)?,
         };
         opening.check_live()?;
         if let Some(data) = output {
@@ -703,6 +710,7 @@ fn project(bytes: &[u8]) -> Result<Projection> {
     let styles = formatting::Styles::read(&doc, bytes);
     let lists = Lists::read(&doc);
     let inserts = Inserts::read(&doc);
+    let mut object_budget = object_tools::PROBE_LIMIT;
     for (row, block) in rows.iter_mut().zip(doc.body()) {
         if let BodyBlock::Paragraph(paragraph) = block {
             row.formatting = styles.row(paragraph, row.editable, row.writable);
@@ -711,12 +719,20 @@ fn project(bytes: &[u8]) -> Result<Projection> {
             if let Some(model) = inserts.row(paragraph, row.index) {
                 row.formatting.insert("insertTools".into(), model);
             }
+            row.formatting.insert(
+                "reviewTools".into(),
+                review_tools::row(paragraph, row.index),
+            );
             row.writable &= row.editable && !title_style(paragraph);
+        }
+        if let Some(model) = object_tools::row(&doc, block, &mut object_budget) {
+            row.formatting.insert("objectTools".into(), model);
         }
     }
     let mut catalog = styles.catalog();
     catalog["listTools"] = lists.catalog();
     catalog["insertTools"] = inserts.catalog();
+    catalog["reviewTools"] = review_tools::catalog(&doc);
     Ok(Projection { rows, catalog })
 }
 

@@ -36,6 +36,8 @@ pub(crate) fn supported(kind: &str) -> bool {
             | "textTools"
             | "listTools"
             | "insertTools"
+            | "reviewTools"
+            | "objectTools"
     )
 }
 
@@ -431,6 +433,7 @@ fn plain_runs(paragraph: &ImportedParagraph) -> Option<Vec<(&ImportedRun, &str)>
         if run.has_opaque_formatting
             || run.property_revision.is_some()
             || run.hidden.is_some()
+            || !legacy_direct(&run.format)
             || text.is_empty()
             || invalid_single_line(text)
         {
@@ -440,6 +443,23 @@ fn plain_runs(paragraph: &ImportedParagraph) -> Option<Vec<(&ImportedRun, &str)>
         runs.push((run, text.as_str()));
     }
     source.is_empty().then_some(runs)
+}
+
+fn legacy_direct(format: &RunFormat) -> bool {
+    // Core models more run properties than this preserving toolbar exposes.
+    // Do not broaden the visible edit profile merely because core could
+    // encode a property: the legacy proof admits only these direct slots.
+    matches!(format.color, None | Some(Color::Rgb(_)))
+        && format.font_east_asia.is_none()
+        && format.font_complex_script.is_none()
+        && format.snap_to_grid.is_none()
+        && format.language.is_none()
+        && format.rtl.is_none()
+        && format.complex_script.is_none()
+        && [format.size, format.size_complex_script]
+            .into_iter()
+            .flatten()
+            .all(|size| (0.5..=4999.5).contains(&size))
 }
 
 fn effective_spans(runs: &[StyledRun<'_>]) -> Vec<Value> {
@@ -620,15 +640,13 @@ pub(crate) fn apply_layout(
             LayoutEdit::Paragraph(paragraph.anchor.clone(), *field, value.clone())
         })
         .collect::<Vec<_>>();
-    let preview = doc.preview_layout(&edits).map_err(|_| unsupported())?;
-    if fields
-        .iter()
-        .all(|(field, value)| paragraph.layout.get(field) == value.as_ref())
-    {
-        Ok(None)
-    } else {
-        preview.to_docx().map(Some).map_err(|_| unsupported())
-    }
+    // The direct view omits unrecognized stored properties. Comparing that
+    // view alone would misclassify clearing one as a no-op. The session
+    // compares complete package payloads after the native preview.
+    doc.preview_layout(&edits)
+        .and_then(|preview| preview.to_docx())
+        .map(Some)
+        .map_err(|_| unsupported())
 }
 
 pub(crate) fn measurement(value: &Value, minimum: f64) -> Option<i32> {

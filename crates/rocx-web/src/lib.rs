@@ -6,6 +6,8 @@ mod http;
 mod insert_tools;
 mod json;
 mod list_tools;
+mod object_tools;
+mod review_tools;
 mod session;
 
 pub use http::serve;

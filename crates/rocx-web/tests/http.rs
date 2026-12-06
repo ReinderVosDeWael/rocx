@@ -626,6 +626,129 @@ fn insert_tools_bind_bookmark_links_and_section_edits_without_changing_the_heade
 }
 
 #[test]
+fn object_tools_use_physical_slots_and_preserve_the_existing_media() {
+    const IMAGE_SOURCE: &[u8] = include_bytes!("fixtures/objects.docx");
+    let server = Server::start();
+    let object = |model: &Value, text, value: Value| {
+        server.core("format", format(model, text, 0, 0, "objectTools", value))
+    };
+    let original = server.open();
+    let table = "[Table — read-only]";
+    assert_eq!(row(&original, table)["candidate"], false);
+    assert!(
+        row(&original, table)["objectTools"][0]["commands"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("appendTableRow"))
+    );
+    object(&original, table, json!({"command":"removeEmptyTableRow"})).json(422);
+    let more_rows = object(&original, table, json!({"command":"appendTableRow"})).json(200);
+    let more_cols = object(&more_rows, table, json!({"command":"appendTableColumn"})).json(200);
+    assert_eq!(row(&more_cols, table)["objectTools"][0]["rows"], 2);
+    assert_eq!(row(&more_cols, table)["objectTools"][0]["columns"], 2);
+    let fixed = object(
+        &more_cols,
+        table,
+        json!({"command":"setTableLayout","layout":"fixed"}),
+    )
+    .json(200);
+    assert_eq!(row(&fixed, table)["objectTools"][0]["layout"], "fixed");
+    let cut_row = object(&fixed, table, json!({"command":"removeEmptyTableRow"})).json(200);
+    let cut_col = object(&cut_row, table, json!({"command":"removeEmptyTableColumn"})).json(200);
+    assert_eq!(row(&cut_col, table)["objectTools"][0]["columns"], 1);
+    let part = server.download("GET", &cut_col["opening"], &cut_col["revision"]);
+    assert_eq!(
+        package(&part.bytes)["word/header1.xml"],
+        package(SOURCE)["word/header1.xml"]
+    );
+
+    let image = server
+        .request("POST", "/api/core/open", DOCX, IMAGE_SOURCE)
+        .json(200);
+    let target = row(&image, "")["objectTools"][0]["target"].clone();
+    assert!(target.is_number());
+    let described = object(
+        &image,
+        "",
+        json!({"command":"setImageAltText","target":target,"text":"Tiny sample"}),
+    )
+    .json(200);
+    assert_eq!(
+        row(&described, "")["objectTools"][0]["altText"],
+        "Tiny sample"
+    );
+    let part = server.download("GET", &described["opening"], &described["revision"]);
+    let mut after = package(&part.bytes);
+    let main = String::from_utf8(after.remove("word/document.xml").unwrap()).unwrap();
+    assert!(main.contains("descr=\"Tiny sample\""));
+    let mut before = package(IMAGE_SOURCE);
+    before.remove("word/document.xml");
+    assert_eq!(before, after);
+}
+
+#[test]
+fn revision_disposition_rebinds_each_private_preview_and_preserves_original() {
+    let server = Server::start();
+    let original = server.open();
+    let selection = server.core("selection", json!({
+        "opening": original["opening"], "revision": original["revision"], "sourceSha256": original["sourceSha256"],
+        "row": row(&original, "Patch me")["id"], "start": 0, "end": 8, "expectedOld": "Patch me",
+    })).json(200);
+    let preview = server.core("preview", json!({
+        "selection": selection["selection"], "replacement": "Replacement 🌱", "trackedAuthor":"Reviewer",
+    })).json(200);
+    let reviewed = server.core("accept", json!({
+        "opening": original["opening"], "revision": original["revision"], "preview": preview["preview"],
+        "outputSha256": preview["outputSha256"],
+    })).json(200);
+    assert_eq!(reviewed["catalog"]["reviewTools"]["reviewableCount"], 2);
+    assert_eq!(
+        reviewed["rows"][0]["reviewTools"]["revisions"][0]["author"],
+        "Reviewer"
+    );
+    let single = |model: &Value, command: &str, index: usize| {
+        let row = &model["rows"][0];
+        format(
+            model,
+            row["text"].as_str().unwrap(),
+            0,
+            0,
+            "reviewTools",
+            json!({"command": command, "target": row["reviewTools"]["revisions"][index]["target"]}),
+        )
+    };
+    let accepted = server
+        .core("format", single(&reviewed, "accept", 1))
+        .json(200);
+    assert_eq!(accepted["catalog"]["reviewTools"]["reviewableCount"], 1);
+    server
+        .core("format", single(&reviewed, "accept", 0))
+        .json(409);
+    let undo = server.core("undo", key(&accepted)).json(200);
+    let reverted = server
+        .core(
+            "format",
+            format(
+                &undo,
+                undo["rows"][0]["text"].as_str().unwrap(),
+                0,
+                0,
+                "reviewTools",
+                json!({"command":"rejectAll"}),
+            ),
+        )
+        .json(200);
+    assert_eq!(reverted["catalog"]["reviewTools"]["reviewableCount"], 0);
+    assert_eq!(reverted["rows"][0]["text"], "Patch me");
+    assert_eq!(
+        server
+            .download("GET", &reverted["opening"], &reverted["originalRevision"])
+            .bytes,
+        SOURCE
+    );
+}
+
+#[test]
 #[ignore = "requires Node and real LanguageTool via ROCX_TEST_LANGUAGETOOL_URL"]
 fn configured_bridge_preserves_example_mode_and_utf16_offsets() {
     const TOKEN: &str = "fixture-token-for-http-test-only-123456789";
