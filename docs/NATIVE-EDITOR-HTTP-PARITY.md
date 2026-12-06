@@ -42,7 +42,11 @@ defaults, inherited toggle parity, and exact run fragments, prefer a
 guarded core inspection/staging API if the existing Rust view cannot prove
 equivalence. Do not infer edit eligibility from visible text or a partially
 decoded property group. In the meantime unsupported shapes must fail closed
-without a new revision.
+without a new revision. A core follow-up would specifically own the strict
+paragraph/run property-group profile, document/paragraph/character style
+toggle resolution, and scalar-range run splitting that retains exact
+supported direct properties. The web boundary should only translate the
+result into `formatCandidate`/spans and bind the command to its revision.
 
 For the optional independent toolbar witnesses, run:
 
@@ -53,7 +57,12 @@ PYTHONPATH=. python crates/rocx-web/tests/qualify_toolbar_http.py
 
 The driver uses the existing python-docx and package-level assertions with
 requests against the native binary. It is test tooling, not a dependency of
-the native process or deployable archive. Separate live HTTP tests:
+the native process or deployable archive. All 33 witnesses passed on the
+`57c03f25` candidate, including rejected themed/inherited formatting, real
+Word revision and comment fixture inspection, paired bookmark and note
+relationships, object edits, and preserved package payloads.
+
+Separate live HTTP tests:
 
 ```sh
 ROCX_TEST_DATABASE_URL='postgresql://…/disposable_db' \
@@ -61,10 +70,13 @@ ROCX_TEST_LANGUAGETOOL_URL='http://127.0.0.1:8081' \
 cargo test -p rocx-web -- --include-ignored
 ```
 
-The initial seven existing Firefox scenarios passed against the native
-host (plain open/export and writing, example rewrite, preserving review and
-history, basic formatting, paragraph styles/spacing and attributed tracking,
-direct writing, and real proofreading); this is not the full toolbar gate.
+The existing Firefox scenarios passed against the native host for plain
+open/export and writing, example rewrite, preserving review and history,
+basic formatting, paragraph styles/spacing and attributed tracking, direct
+writing, real proofreading, workspace controls and text-copy tools. The
+existing PostgreSQL 19.0 Firefox journeys also passed through the native
+host: restore/restart recovered the exact saved and original DOCX, and
+competing tabs rejected stale save and restore without losing local edits.
 The separate production build from #274 at `1426ed2e` passed its 390-pixel
 Firefox witness against the native host: keyboard tabs, exact Undo of
 selection-limited DOCX Bold, and retained draft state. The #265/#266 shipped

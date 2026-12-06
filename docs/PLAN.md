@@ -74,8 +74,11 @@ runtime smoke and unchanged Svelte journeys remain separate gates. The
 [HTTP and toolbar parity inventory](NATIVE-EDITOR-HTTP-PARITY.md) records
 the route coverage, the native toolbar adapters and the compatibility
 checks. The #274 Writer tab witness passed independently against the native
-host. Leave the existing launcher in place until the packaged full candidate
-is qualified.
+host, and both PostgreSQL 19 Firefox save/restore/recovery and two-tab
+conflict journeys passed. Leave the existing launcher in place until the
+packaged full candidate `57c03f25` is qualified. Keep
+`/tmp/opencode/rocx-no-python-262` until the parent has integrated the branch
+and the packaged verification is finished; its build outputs are disposable.
 
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the
