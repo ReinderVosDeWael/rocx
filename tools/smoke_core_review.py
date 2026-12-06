@@ -220,13 +220,7 @@ def check_session_history(browser, downloads, current_digest, earlier_digest, or
     """), "canceling session history returns focus to File")
     assert review_rows(browser) == before
 
-    assert browser.evaluate("""
-        const row = [...document.querySelectorAll('#core-rows [data-core-row]')]
-            .find(element => element.textContent === '🌱 new');
-        row?.focus();
-        return document.activeElement === row;
-    """)
-    assert select_target(browser, "🌱 new", "new") == "new"
+    focus_source_row(browser, UPDATED, "new")
     file_action(browser, "#file-session-history")
     browser.click(summary)
     wait_for_control(browser, restore)
@@ -249,7 +243,114 @@ def check_session_history(browser, downloads, current_digest, earlier_digest, or
     file_action(browser, "#core-download")
     restored = wait_for(lambda: downloaded_docx(downloads), "restored working DOCX download")
     assert restored.read_bytes() == earlier_bytes, "Restored working DOCX differs from earlier revision bytes"
+    restored.unlink()
+
+    # The generated revision replaces the active paragraph's selected text.
+    # The row remains the best focus target, but must not reuse old offsets.
+    focus_source_row(browser, CONCISE_TARGET, "in order to")
+    restore_working_digest(browser, current_digest)
+    assert_fresh_caret(browser, CONCISE_UPDATED)
+    file_action(browser, "#core-download")
+    restored = wait_for(lambda: downloaded_docx(downloads), "restored generated DOCX download")
+    assert sha256(restored.read_bytes()).hexdigest() == current_digest
+    restored.unlink()
     print("PASS: File history failure and cancel retain the document; successful restore returns to the editor and exports exact bytes")
+
+
+def focus_source_row(browser, text, selection):
+    browser.command("/window", "POST", {"handle": browser.command("/window")})
+    assert browser.command("/execute/sync", "POST", {"args": [text], "script": """
+        const row = [...document.querySelectorAll('#core-rows [data-core-row]')]
+            .find(row => row.textContent === arguments[0]);
+        row?.focus();
+        return row === document.activeElement;
+    """})
+    assert select_target(browser, text, selection) == selection
+
+
+def restore_working_digest(browser, digest):
+    panel = "#native-file-dialog[open] details.rewrite-panel"
+    file_action(browser, "#file-session-history")
+    browser.click(f"{panel} > summary")
+    group = wait_for(lambda: browser.command("/execute/sync", "POST", {"args": [digest], "script": """
+        const entries = [...document.querySelectorAll('#native-file-dialog[open] details[open] li')];
+        const entry = entries.find(item => item.querySelector('.core-digest code')?.textContent === arguments[0]);
+        return entry?.querySelector('[role=group]')?.getAttribute('aria-label');
+    """}), "working revision listed by exact digest")
+    browser.click(f'{panel} [role="group"][aria-label="{group}"] > button:last-of-type')
+
+
+def assert_fresh_caret(browser, text):
+    wait_for(lambda: browser.command("/execute/sync", "POST", {"args": [text], "script": """
+        const row = document.activeElement;
+        const selection = getSelection();
+        return !document.querySelector('#native-file-dialog').open &&
+            row.matches('#core-rows [data-core-row]') && row.textContent === arguments[0] &&
+            selection.isCollapsed && selection.anchorNode === row && selection.anchorOffset === 0;
+    """}), f"restore focuses {text!r} with a fresh caret")
+
+
+def check_changed_row_count(browser, base, source, downloads, document):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    fixture = document()
+    inserted = fixture.add_paragraph()
+
+    def insert_mark(parent, id):
+        mark = OxmlElement("w:ins")
+        mark.set(qn("w:id"), str(id))
+        mark.set(qn("w:author"), "Reviewer")
+        parent.append(mark)
+        return mark
+
+    props = inserted._p.get_or_add_pPr()
+    run_props = OxmlElement("w:rPr")
+    props.append(run_props)
+    insert_mark(run_props, 1)
+    insertion = insert_mark(inserted._p, 2)
+    run = OxmlElement("w:r")
+    text = OxmlElement("w:t")
+    text.text = "Tracked paragraph"
+    run.append(text)
+    insertion.append(run)
+    survivor = "Last surviving paragraph"
+    fixture.add_paragraph(survivor)
+    fixture.save(source)
+
+    browser.command("/url", "POST", {"url": f"{base}/"})
+    wait_for_control(browser, "#core-open")
+    picker = browser.command("/element", "POST", {"using": "css selector", "value": "input[type=file]"})
+    browser.command(f"/element/{picker[ELEMENT]}/value", "POST", {"text": str(source)})
+    wait_for(lambda: survivor in browser.evaluate("return document.querySelector('#page').innerText;"), "structural fixture loaded")
+    browser.click("#core-open")
+    wait_for(lambda: len(review_rows(browser)) == 2, "two working rows before tracked paragraph rejection")
+    browser.evaluate("document.querySelector('[data-core-index=\"0\"]').focus();")
+    browser.click("#docx-review-tab")
+    writer_group(browser, "#docx-review-panel", "Comments & changes")
+    details = '#docx-review-panel [role="group"][aria-label="Comments & changes"] details'
+    browser.click(f"{details} > summary")
+    reject = f"{details} li button:nth-of-type(2)"
+    wait_for_control(browser, reject)
+    assert browser.evaluate(f"return document.querySelector('{reject}').textContent.trim();") == "Reject change"
+    browser.click(reject)
+    wait_for(lambda: review_rows(browser) == [survivor], "real paragraph-mark rejection removes one row")
+    file_action(browser, "#core-download")
+    reduced = wait_for(lambda: downloaded_docx(downloads), "one-row working DOCX")
+    reduced_bytes = reduced.read_bytes()
+    reduced.unlink()
+    browser.command("/window", "POST", {"handle": browser.command("/window")})
+
+    restore_working_digest(browser, sha256(source.read_bytes()).hexdigest())
+    wait_for(lambda: len(review_rows(browser)) == 2, "restored original two-row working projection")
+    focus_source_row(browser, survivor, "surviving")
+    restore_working_digest(browser, sha256(reduced_bytes).hexdigest())
+    assert_fresh_caret(browser, survivor)
+    assert review_rows(browser) == [survivor]
+    file_action(browser, "#core-download")
+    restored = wait_for(lambda: downloaded_docx(downloads), "restored one-row working DOCX")
+    assert restored.read_bytes() == reduced_bytes
+    print("PASS: row-count restore focuses the closest surviving index and exports exact bytes")
 
 
 def smoke(browser, base, source, downloads, document):
@@ -297,6 +398,7 @@ def smoke(browser, base, source, downloads, document):
     print("PASS: manual and offline-generated DOCX revisions match preview digests; package and original verified")
     original_download.unlink()
     check_session_history(browser, downloads, generated_digest, manual_digest, sha256(original).hexdigest())
+    check_changed_row_count(browser, base, source.with_name("Tracked paragraph fixture.docx"), downloads, document)
 
 
 def main():

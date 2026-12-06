@@ -45,7 +45,7 @@
   import { isSavedDocument, libraryPost } from './SavedDocuments.svelte';
 
   let { file = null, model = null, saved = null, onclose, onsaved, downloadBlob, view, onwriterchange } = $props();
-  let heading, workspace;
+  let heading, workspace, documentSurface;
   let rowsElement = $state(), replacementField = $state(), replacementGroup = $state();
   let fileDialog, returnToFile;
   let fileClose;
@@ -396,8 +396,8 @@
     focusParagraph(bookmark.index);
   }
 
-  function focusParagraph(index) {
-    rowsElement?.children[index]?.querySelector('[data-core-row]')?.focus({preventScroll: true});
+  function focusParagraph(index, preventScroll = true) {
+    rowsElement?.children[index]?.querySelector('[data-core-row]')?.focus({preventScroll});
   }
 
   async function applyParagraphEdit() {
@@ -766,12 +766,17 @@
     // Unlike cancel, a confirmed working restore continues in the editor.
     returnToFile = null;
     fileDialog.close();
-    if (bookmark && base.rows.length === restored.rows.length &&
-        restored.rows[bookmark.index]?.text === bookmark.row.text) {
-      focusParagraph(bookmark.index);
-      restoreSourceRange(bookmark, base, restored);
+    const index = Math.min(bookmark?.index ?? 0, restored.rows.length - 1);
+    // Matching text at the bookmarked index in the same-sized projection
+    // can reuse the offsets. A changed shape gets a fresh caret, never a guess.
+    const unchanged = bookmark && base.rows.length === restored.rows.length &&
+      restored.rows[index]?.text === bookmark.row.text;
+    if (!unchanged) document.getSelection().removeAllRanges();
+    if (index >= 0) {
+      focusParagraph(index, false);
+      if (unchanged) restoreSourceRange(bookmark, base, restored);
     } else {
-      heading.focus({preventScroll: true});
+      documentSurface.focus({preventScroll: true});
     }
   }
 
@@ -826,7 +831,7 @@
     if (visible() && fileAction === action && !fileDialog.open) {
       // Make native dialog dismissal restore to the editor first. Cancel
       // explicitly returns to File; a successful restore does not.
-      if (action === 'history') heading.focus({preventScroll: true});
+      if (action === 'history') documentSurface.focus({preventScroll: true});
       fileDialog.showModal();
     }
   }
@@ -1092,7 +1097,7 @@
       {id: 'view', label: 'View', content: viewPanel},
     ]} />
   {/if}
-  <main class="workspace" aria-labelledby="core-heading">
+  <main class="workspace" aria-labelledby="core-heading" bind:this={documentSurface} tabindex="-1">
     <p id="core-status" class="writer-hint" role="status">{status}</p>
     {#if snapshot}
       <section class="rewrite-panel source-sheet sheet" aria-labelledby="core-body-heading">
@@ -1110,14 +1115,14 @@
                 <!-- svelte-ignore a11y_no_noninteractive_tabindex (Focus selects the paragraph for keyboard formatting.) -->
                 <p data-core-row={row.id ?? ''} data-core-index={index} data-candidate={row.candidate}
                   data-write-candidate={writable(row)}
-                  data-format-candidate={row.formatCandidate === true} tabindex={canFocusRow(row) ? 0 : undefined}
+                   data-format-candidate={row.formatCandidate === true} tabindex={canFocusRow(row) ? 0 : -1}
                   onfocus={(event) => focusRow(event, index)} ondblclick={() => startParagraphEdit(index)}>{row.text}</p>
               {:else}
                 <!-- svelte-ignore a11y_no_static_element_interactions (Edit paragraph provides the equivalent keyboard action.) -->
                 <svelte:element this={headingTag(row) ?? 'p'}
                   data-core-row={row.id ?? ''} data-core-index={index} data-candidate={row.candidate}
                   data-write-candidate={writable(row)}
-                  data-format-candidate={row.formatCandidate === true} tabindex={canFocusRow(row) ? 0 : undefined}
+                   data-format-candidate={row.formatCandidate === true} tabindex={canFocusRow(row) ? 0 : -1}
                   onfocus={(event) => focusRow(event, index)} ondblclick={() => startParagraphEdit(index)}>{#each textSegments(row) as segment}
                     {#if segment.bold && segment.italic}<strong><em>{segment.text}</em></strong>
                     {:else if segment.bold}<strong>{segment.text}</strong>
