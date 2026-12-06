@@ -70,7 +70,11 @@ Desktop and narrow Firefox comparisons accompany the PR. The toolbar smoke
 checks keyboard navigation, selection and draft retention, and exact DOCX
 bytes after undo; run it on the native `rocx-web` host after #275. Keep the
 existing browser journeys for editing, review, proofreading, library restore
-and export. Retain `/tmp/opencode/rocx-writer-toolbar` until hosted
+and export. Run 2450 reached the new witness but Firefox ESR did not deliver
+keyboard Undo after the edited-file download. ESR 153.8 reproduced the
+timeout locally; reactivating the existing WebDriver window and frame
+before Undo passed with both export assertions intact.
+Retain `/tmp/opencode/rocx-writer-toolbar` until hosted
 qualification and integration, then clean it up after the active session ends.
 
 **Product milestone: saved version history and restore.** The Recent saved

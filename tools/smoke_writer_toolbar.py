@@ -105,7 +105,13 @@ def smoke(browser, base, source, downloads, document):
     assert edited.paragraphs[1].text == "Untouched paragraph."
     assert edited.sections[0].header.paragraphs[0].text == "Original header"
     output.unlink()
+    # Downloading can take focus out of the document in headless ESR.
+    # Reactivate the existing window and return to the same frame.
+    browser.command("/window", "POST", {"handle": browser.command("/window")})
+    browser.command("/frame", "POST", {"id": frame})
+    wait_for_control(browser, "#fmt-undo")
     browser.evaluate("document.querySelector('#fmt-undo').focus();")
+    assert browser.evaluate("return document.activeElement.id") == "fmt-undo"
     browser.keys(" ")
     wait_for(lambda: browser.evaluate("""
         return document.querySelector('#fmt-undo').disabled && !document.querySelector('#core-rows strong');
