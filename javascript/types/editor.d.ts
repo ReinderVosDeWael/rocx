@@ -10,6 +10,27 @@ export interface ParagraphAlignmentEdit {
   readonly alignment: Alignment;
 }
 
+export interface GuardedFormatRun {
+  readonly text: string;
+  readonly direct: RunFormat;
+  readonly underlineToken: string | null;
+  readonly bold: boolean;
+  readonly italic: boolean;
+}
+
+export interface GuardedFormatParagraph {
+  readonly styleId: string | null;
+  readonly runs: readonly GuardedFormatRun[];
+}
+
+export type GuardedFormatEdit = {
+  readonly target: ParagraphAnchor;
+  /** Unicode scalar offsets, not UTF-16 offsets. */
+  readonly start: number;
+  readonly end: number;
+} & ({ readonly kind: "bold" | "italic"; readonly value: boolean } |
+     { readonly kind: "style"; readonly value: "Normal" | "Heading1" | "Heading2" | "Heading3" });
+
 export interface TableInsertion {
   /** Insert immediately after this original body paragraph. */
   readonly target: ParagraphAnchor;
@@ -253,6 +274,8 @@ export interface HeaderImagePreview {
 declare module "./inspection.js" {
   interface ImportedDocument {
     previewLayout(edits: readonly LayoutEdit[]): EditPreview;
+    guardedFormatting(target: ParagraphAnchor): GuardedFormatParagraph | null;
+    previewGuardedFormatting(edit: GuardedFormatEdit): Uint8Array | null;
     styleAnchor(id: string): StyleAnchor;
     previewWrapControl(edit: {readonly target: import("./inspection.js").ControlSiteAnchor; readonly tag: string}): EditPreview;
     previewUnwrapControl(target: ControlAnchor): EditPreview;

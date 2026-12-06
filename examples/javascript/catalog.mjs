@@ -64,6 +64,16 @@ export async function generateTextCopy(source) {
   return editorDemo.exportDocx(await editorDemo.openDocx(source));
 }
 
+// Companion preserving fixture: a guarded Bold edit crossing two runs.
+export async function generateGuardedBold(source) {
+  const document = await openDocx(source);
+  const [paragraph] = document.body();
+  assert(paragraph?.kind === "paragraph", "expected guarded formatting fixture");
+  return document.previewGuardedFormatting({
+    target: paragraph.anchor, start: 1, end: 5, kind: "bold", value: true,
+  });
+}
+
 function checkText(items, expected) {
   assert(items.length === expected.length &&
     items.every((item, i) => item.kind === "text" && item.text === expected[i]), "typed text items differ");

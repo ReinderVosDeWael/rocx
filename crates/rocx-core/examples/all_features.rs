@@ -62,6 +62,24 @@ mod showcase;
 fn main() -> rocx::Result<()> {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
+    if first.as_deref() == Some(std::ffi::OsStr::new("--guarded-bold")) {
+        use rocx::editor::{BodyBlock, GuardedFormatEdit, ImportedDocument};
+        let source = args.next().expect("--guarded-bold INPUT.docx OUTPUT.docx");
+        let output = args.next().expect("--guarded-bold INPUT.docx OUTPUT.docx");
+        let document = ImportedDocument::open(&std::fs::read(source)?)?;
+        let Some(BodyBlock::Paragraph(paragraph)) = document.body().first() else {
+            return Err(rocx::Error::Validation(
+                "expected guarded formatting fixture".into(),
+            ));
+        };
+        let guard = document.guarded_formatting()?;
+        if let Some(bytes) =
+            guard.preview(&paragraph.anchor, 1, 5, GuardedFormatEdit::Bold(true))?
+        {
+            std::fs::write(output, bytes)?;
+        }
+        return Ok(());
+    }
     if first.as_deref() == Some(std::ffi::OsStr::new("--text-copy")) {
         // Companion sample: deliberately rebuild a new DOCX without anchors.
         let source = args.next().expect("--text-copy INPUT.docx OUTPUT.docx");

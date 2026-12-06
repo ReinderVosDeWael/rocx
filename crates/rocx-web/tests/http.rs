@@ -446,6 +446,110 @@ fn native_formatting_splits_only_selected_run_and_keeps_direct_layout() {
 }
 
 #[test]
+fn guarded_bold_preserves_stored_underline_and_rejects_unproved_edits_atomically() {
+    const GUARDED_SOURCE: &[u8] = include_bytes!("fixtures/guarded-format.docx");
+    const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    let server = Server::start();
+    let original = server
+        .request("POST", "/api/core/open", DOCX, GUARDED_SOURCE)
+        .json(200);
+    let rich = row(&original, "a🌱bc");
+    assert_eq!(rich["formatCandidate"], true);
+    assert_eq!(rich["textTools"]["spans"][0]["underline"], "thick");
+    assert_eq!(
+        rich["spans"],
+        json!([{"start":0,"end":4,"bold":false,"italic":false}])
+    );
+    let mirror = row(&original, "Mirror indents");
+    assert_eq!(
+        mirror["writeCandidate"], true,
+        "writing uses a separate native guard"
+    );
+    assert_eq!(mirror["formatCandidate"], false);
+    assert!(mirror.get("textTools").is_none());
+
+    let history = server.core("history", key(&original)).json(200);
+    assert_eq!(history["entries"].as_array().unwrap().len(), 1);
+    let download = |revision: &Value| {
+        let reply = server.download("GET", &revision["opening"], &revision["revision"]);
+        assert_eq!(reply.status, 200);
+        reply.bytes
+    };
+    for (text, start, end) in [("a🌱bc", 1, 2), ("Mirror indents", 0, 14)] {
+        server
+            .core(
+                "format",
+                format(&original, text, start, end, "bold", json!(true)),
+            )
+            .json(422);
+        assert_eq!(server.core("history", key(&original)).json(200), history);
+        assert_eq!(download(&original), GUARDED_SOURCE);
+    }
+    assert_eq!(server.core("undo", key(&original)).json(200), original);
+
+    let edited = server
+        .core(
+            "format",
+            format(&original, "a🌱bc", 0, 4, "bold", json!(true)),
+        )
+        .json(200);
+    assert_ne!(edited["revision"], original["revision"]);
+    assert_eq!(edited["canUndo"], true);
+    assert_eq!(
+        row(&edited, "a🌱bc")["spans"],
+        json!([{"start":0,"end":4,"bold":true,"italic":false}])
+    );
+    assert_eq!(
+        row(&edited, "a🌱bc")["textTools"]["spans"][0]["underline"],
+        "thick"
+    );
+    let committed = server.core("history", key(&edited)).json(200);
+    assert_eq!(committed["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(committed["entries"][0]["revision"], edited["revision"]);
+    server
+        .core(
+            "format",
+            format(&original, "a🌱bc", 0, 4, "bold", json!(true)),
+        )
+        .json(409);
+    let bytes = download(&edited);
+    assert_eq!(
+        edited["sourceSha256"],
+        format!("{:x}", Sha256::digest(&bytes))
+    );
+    let mut after = package(&bytes);
+    let main = String::from_utf8(after.remove("word/document.xml").unwrap()).unwrap();
+    let xml = roxmltree::Document::parse(&main).unwrap();
+    let run = xml
+        .descendants()
+        .find(|node| node.has_tag_name((WORD, "t")) && node.text() == Some("a🌱bc"))
+        .unwrap()
+        .parent()
+        .unwrap();
+    let props = run
+        .children()
+        .find(|node| node.has_tag_name((WORD, "rPr")))
+        .unwrap();
+    assert!(props.children().any(|node| node.has_tag_name((WORD, "b"))));
+    assert!(props.children().any(
+        |node| node.has_tag_name((WORD, "u")) && node.attribute((WORD, "val")) == Some("thick")
+    ));
+    assert!(
+        xml.descendants()
+            .any(|node| node.has_tag_name((WORD, "mirrorIndents")))
+    );
+    let mut before = package(GUARDED_SOURCE);
+    before.remove("word/document.xml");
+    assert_eq!(before, after);
+
+    let undone = server.core("undo", key(&edited)).json(200);
+    assert_ne!(undone["revision"], edited["revision"]);
+    assert_eq!(undone["canUndo"], false);
+    assert_eq!(undone["sourceSha256"], original["sourceSha256"]);
+    assert_eq!(download(&undone), GUARDED_SOURCE);
+}
+
+#[test]
 fn text_services_are_unavailable_without_configuration_but_editing_works() {
     let server = Server::start();
     server

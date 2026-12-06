@@ -134,6 +134,11 @@ const DOCUMENT_METHODS: &[(&str, &str)] = &[
     ("previewRevision", "importedPreviewRevision"),
     ("preview", "importedPreview"),
     ("previewLayout", "importedPreviewLayout"),
+    ("guardedFormatting", "importedGuardedFormatting"),
+    (
+        "previewGuardedFormatting",
+        "importedPreviewGuardedFormatting",
+    ),
     ("previewHeaderImage", "importedPreviewHeaderImage"),
 ];
 

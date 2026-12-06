@@ -2,6 +2,15 @@
 
 ## Webapp first, backed by rocx-core
 
+**Guarded formatting cutover gate ([#277](http://forgejo.home/reinder/rocx/issues/277)).**
+The native host now uses the
+[core guarded formatting proof](NATIVE-EDITOR-GUARDED-FORMAT.md) rather than
+inferring edit eligibility from the direct-write probe and decoded run
+properties. The real HTTP witness admits whole-run Bold over `thick`,
+preserves that underline, rejects a split and direct `mirrorIndents` without
+creating a revision, and confirms exact-byte Undo. Keep Python as the
+default until the shipped #275 candidate passes the same witness.
+
 **Native editor migration ([#261](http://forgejo.home/reinder/rocx/issues/261)).**
 The `rocx::editor_demo` text-copy path owns the built-in proposal, bounded
 main-story extraction in XML order (including table cells), and fresh
@@ -107,8 +116,8 @@ runtime smoke and unchanged Svelte journeys remain separate gates. The
 the route coverage, the native toolbar adapters and the compatibility
 checks. The #274 Writer tab witness passed independently against the native
 host, and both PostgreSQL 19 Firefox save/restore/recovery and two-tab
-conflict journeys passed. Leave the existing launcher in place until the
-packaged full candidate `57c03f25` is qualified. Keep
+conflict journeys passed. That toolbar checkpoint was `57c03f25`;
+the packaged candidate must also include the #277 fix above. Keep
 `/tmp/opencode/rocx-no-python-262` until the parent has integrated the branch
 and the packaged verification is finished; its build outputs are disposable.
 

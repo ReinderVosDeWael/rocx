@@ -10,7 +10,7 @@ export const editorSources = [
   "base", "unsafe", "ambiguous", "drawing", "relocated", "range-source", "control-source", "layout-source",
   "styles-source", "styles-edge", "styles-missing", "styles-invalid", "table-layout", "physical-table-source",
   "control-choice-source", "paired-source", "format-owners-source", "rich-control-source", "field-batch-source",
-  "physical-resources-source", "text-copy-source",
+  "physical-resources-source", "text-copy-source", "guarded-format-source",
   "numbering-linked", "numbering-dangling", "numbering-opaque", "linked-mixed-source",
 ] as const;
 export type Fixtures = Record<typeof editorSources[number] | "image", Uint8Array>;
@@ -63,6 +63,32 @@ async function rejectedTextCopy(action: () => Promise<unknown>, message: RegExp)
     return;
   }
   throw new Error(`expected ${message}`);
+}
+
+async function guardedFormatFixtures(source: Uint8Array) {
+  const doc = await openDocx(source);
+  const target = paragraph(doc, 0).anchor;
+  const thick = paragraph(doc, 1).anchor;
+  const proof = doc.guardedFormatting(target);
+  check(proof?.styleId === "GuardedHeading", "guarded paragraph style");
+  same(proof.runs.map((r) => [r.bold, r.italic]), [[false, false], [false, true]], "inherited toggles");
+  same(doc.guardedFormatting(thick)?.runs[0].underlineToken, "thick", "legacy underline token");
+  for (const slot of [2, 3]) {
+    const anchor = paragraph(doc, slot).anchor;
+    same(doc.guardedFormatting(anchor), null, "unsupported shapes must not be candidates");
+    rejects(() => doc.previewGuardedFormatting({ target: anchor, start: 0, end: 1, kind: "bold", value: true }),
+      /unsupported guarded paragraph formatting shape/);
+  }
+  rejects(() => doc.previewGuardedFormatting({ target: thick, start: 6, end: 7, kind: "bold", value: true }),
+    /underline cannot be authored/);
+  const other = await openDocx(source);
+  rejects(() => other.guardedFormatting(target), /different document snapshot/);
+  same(doc.previewGuardedFormatting({ target, start: 0, end: 7, kind: "bold", value: false }), null,
+    "effective no-op does not manufacture a revision");
+  const guardedFormat = doc.previewGuardedFormatting({ target, start: 1, end: 5, kind: "bold", value: true });
+  const guardedWhole = doc.previewGuardedFormatting({ target: thick, start: 0, end: 13, kind: "bold", value: true });
+  check(guardedFormat && guardedWhole, "both supported formatting edits must stage bytes");
+  return { guardedFormat, guardedWhole };
 }
 
 export async function textCopyFixture(source: Uint8Array) {
@@ -1096,6 +1122,7 @@ export async function run(fixtures: Fixtures) {
   return {
     tracked, reviewed, moved, moveAccepted, combined, styleEdits, styleCreate, styleRetarget,
     textCopy: await textCopyFixture(fixtures["text-copy-source"]),
+    ...await guardedFormatFixtures(fixtures["guarded-format-source"]),
     runFormatting, numberingEdits, styleOwnedList, ...linked, tableNodes, physicalTables, layout,
     sectionSplit, sectionMerge, storyShared, structuralResources, physicalResources, inline: inline.toDocx(),
     boldChange, boldAccepted, boldRejected,

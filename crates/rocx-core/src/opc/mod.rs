@@ -34,6 +34,11 @@ struct CachedXml {
 impl Package {
     pub fn load_with_limits(bytes: &[u8], limits: ReadLimits) -> Result<Self> {
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes))?;
+        // ZipArchive's name index can coalesce equal central-directory names
+        // before by_index sees them. Reject ambiguity before opening parts.
+        if zip.has_duplicate_names() {
+            return Err(Error::Validation("duplicate DOCX package part".into()));
+        }
         if zip.len() > limits.max_parts {
             return Err(crate::Diagnostic::new(
                 crate::Rule::InvalidPackage,
