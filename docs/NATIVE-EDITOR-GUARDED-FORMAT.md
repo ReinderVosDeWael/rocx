@@ -50,3 +50,12 @@ The split archive matched all 36,071 legacy bytes and the whole-run underline
 archive all 36,058. The legacy check uses the old Python adapter, not the new
 binding; the installed binding fixture separately checks readback and
 cross-host byte equality.
+
+Local qualification: Rust 1.88 passed the three focused profile tests;
+stable passed those and 18 library tests. The installed Python 3.15 wheel,
+packed Node 26.3.1/Wasm and Chromium 159 matched both archives, including
+python-docx and XML/ZIP readback. The complete installed editor replay
+matched 59 native archives, including the two new witnesses. Strict
+NodeNext/bundler declarations and Python-enabled Rust/Wasm Clippy passed.
+This is not hosted qualification on pinned Node 26.13.1 or the native HTTP
+adapter after integration.
