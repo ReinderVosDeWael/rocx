@@ -1,12 +1,6 @@
 #workspace-tools {
-  padding: .55rem max(1rem, calc((100% - 90rem) / 2));
-  border-bottom: 1px solid var(--rule);
-  background: #fff;
   font-size: .85rem;
 }
-
-/* Keep both bars in flow so neither can cover the editor or its controls. */
-#workspace-tools ~ .status-bar { position: static; }
 
 .workspace-tool-controls,
 #workspace-tools .actions {
@@ -64,9 +58,8 @@
   :root, body { background: #fff; color: #000; }
   #app { display: block; min-height: 0; }
   #app > :not(.workspace, :has(.workspace)),
-  .workspace[hidden], #app > [hidden],
+  [hidden], .writer-ribbon, .writer-quick, .status-bar, #core-status,
   .workspace:has(#page) > :not(.sheet),
-  .core-review > :not(:has(#core-rows)),
   .core-review section:has(#core-rows) > :not(#core-rows),
   #core-rows .core-row-label {
     display: none !important;

@@ -87,6 +87,12 @@ class WebappScopeTests(unittest.TestCase):
             "smoke_core_review.py smoke_format_editor.py smoke_paragraph_editor.py smoke_direct_write.py",
         )
 
+    def test_shared_writer_tabs_keep_all_browser_journeys(self):
+        plan = plan_for("javascript/editor-demo/WriterTabs.svelte")
+        self.check_flags(plan, "needed", "postgres", "build", "python", "native", "java", "browser", "bundle")
+        self.assertIn("smoke_writer_toolbar.py", plan["smokes"].split())
+        self.assertEqual(len(plan["smokes"].split()), len(impact.SMOKES))
+
     def test_service_only_change_gets_production_build_bundle_and_relevant_units(self):
         plan = plan_for("tools/webapp_history.py")
         self.check_flags(plan, "needed", "build", "python", "native", "bundle")

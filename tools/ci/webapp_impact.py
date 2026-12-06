@@ -13,7 +13,7 @@ PREFIX = "javascript/editor-demo/"
 SMOKES = (
     "editor_demo", "rewrite_demo", "workspace_tools", "text_editing_tools",
     "language_editor", "core_review", "format_editor", "paragraph_editor",
-    "direct_write", "library_editor", "library_conflict",
+    "direct_write", "writer_toolbar", "library_editor", "library_conflict",
 )
 # The workspace and language witnesses exercise native editing even though
 # the harness also enables them without --core.
@@ -44,6 +44,7 @@ FRONTEND = {
     # actions. None of these journeys claims to interact with the history panel.
     "RevisionHistory.svelte": checks(smokes=REVISION_UI_SMOKES),
     "WorkspaceTools.svelte": checks(smokes=("workspace_tools",)),
+    "WriterTabs.svelte": checks(smokes=SMOKES),
     "workspace-tools.css": checks(smokes=("workspace_tools",)),
     "TextEditingTools.svelte": checks(smokes=("text_editing_tools",)),
     "ParagraphOptions.svelte": checks(smokes=("paragraph_editor", "direct_write")),

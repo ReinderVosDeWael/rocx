@@ -32,13 +32,18 @@
 
 <script>
   import { onMount, tick } from 'svelte';
-  import MoreDocumentTools from './MoreDocumentTools.svelte';
+  import WriterTabs from './WriterTabs.svelte';
   import ParagraphOptions from './ParagraphOptions.svelte';
+  import TextTools from './TextTools.svelte';
+  import ListTools from './ListTools.svelte';
+  import InsertTools from './InsertTools.svelte';
+  import ObjectTools from './ObjectTools.svelte';
+  import ReviewTools from './ReviewTools.svelte';
   import Proofread from './Proofread.svelte';
   import RevisionHistory from './RevisionHistory.svelte';
   import { isSavedDocument, libraryPost } from './SavedDocuments.svelte';
 
-  let { file = null, model = null, saved = null, onclose, onsaved, downloadBlob } = $props();
+  let { file = null, model = null, saved = null, onclose, onsaved, downloadBlob, view } = $props();
   let heading, workspace;
   let rowsElement = $state(), replacementField = $state();
   let snapshot = $state.raw(null), committed = $state(false), stale = $state(false);
@@ -156,11 +161,7 @@
       if (!current()) return;
       original = {opening: opened.opening, revision: opened.originalRevision ?? opened.revision};
       snapshot = opened;
-      status = opened.rows.some(row => row.formatCandidate || row.spacing)
-        ? 'Select text to format or rewrite it, or place the caret in a paragraph to change its style.'
-        : opened.rows.some(row => row.candidate)
-        ? 'Select text in one candidate paragraph, then validate the selection.'
-        : 'No rewrite candidates. Focus a row to see available document tools.';
+      status = opened.rows.length ? '' : 'This DOCX has no body text to edit here.';
     });
     const modeRequest = new AbortController();
     fetch('/api/rewrite/status', {signal: modeRequest.signal, cache: 'no-store'})
@@ -774,45 +775,41 @@
 
 <svelte:document onselectionchange={selectionChanged} onkeydown={shortcuts} />
 
-<main class="workspace core-review" aria-labelledby="core-heading" bind:this={workspace}>
-  <div class="workspace-header">
-    <div>
-      <p class="eyebrow">Source-preserving review</p>
-      <h1 id="core-heading" bind:this={heading} tabindex="-1">Review original DOCX</h1>
-    </div>
-    <div class="actions">
+<div class="core-review" bind:this={workspace}>
+  <div class="writer-quick">
+    <h1 id="core-heading" class="visually-hidden" bind:this={heading} tabindex="-1">Preserving DOCX workspace</h1>
+    <div class="actions" role="group" aria-label="DOCX actions">
       <button id="core-close" disabled={mutating} onclick={onclose}>Back to text copy</button>
-      <button class="primary" id="core-download" disabled={!canDownload}
-        onclick={download}>Download reviewed DOCX</button>
-    </div>
-  </div>
-  {#if saved}
-    <p>Opened from saved documents: <strong>{saved.name}</strong>. The separate text copy is unchanged.</p>
-  {:else}
-    <p>Opened from <strong>{file.name}</strong>, independently of any unsaved text-copy edits.
-      Accepting here does not update the text copy or overwrite the upload.</p>
-  {/if}
-  <p id="core-status" role="status">{status}</p>
-  {#if snapshot}
-    <section class="rewrite-panel" aria-labelledby="library-save-heading">
-      <h2 id="library-save-heading">Document library</h2>
-      <p>Save the current DOCX revision on this server. This does not save text-copy edits, paragraph drafts, or pending previews.</p>
-      <form class="actions" onsubmit={(event) => { event.preventDefault(); saveRevision(); }}>
-        <label for="library-name">Saved document name</label>
-        <input id="library-name" type="text" bind:value={libraryName} readonly={saving || !!saveAttempt} />
-        <button type="submit" id="library-save" aria-keyshortcuts="Control+S Meta+S" disabled={stale || !!pending || conflict || !!paragraphEdit ||
+      <button id="fmt-undo" aria-label="Undo last document edit" aria-keyshortcuts="Control+Z Meta+Z"
+        disabled={!snapshot?.canUndo || stale || !!pending || editBlocked}
+        onmousedown={(event) => event.preventDefault()} onclick={undo}>Undo</button>
+      <button type="submit" form="library-save-form" class="primary" id="library-save"
+        aria-keyshortcuts="Control+S Meta+S" disabled={!snapshot || stale || !!pending || conflict || !!paragraphEdit ||
           (!saveAttempt && (!libraryDirty || !libraryName.trim()))}>{saveAttempt && !saving ? 'Retry save' : 'Save revision'}</button>
-      </form>
-      <p id="library-status" role="status">{#if saving}Saving…{:else if libraryError}{libraryError}
+      <button id="core-download" disabled={!canDownload} aria-label="Download DOCX working revision"
+        onclick={download}>Download DOCX</button>
+    </div>
+    {#if snapshot}
+      <p id="library-status" class="writer-hint" role="status">{#if saving}Saving…{:else if libraryError}{libraryError}
         {:else if !savedVersion}Not saved to the library.
         {:else if libraryDirty}Current revision or name not saved. The previous save is still in the library.
         {:else}Saved to the document library.{/if}</p>
-    </section>
-    <section class="rewrite-panel" aria-labelledby="core-body-heading">
-      <h2 id="core-body-heading">Document text</h2>
-      <p id="core-selection-help">Select text in one paragraph to format or validate it for a rewrite.
-        Focus a row to target it with paragraph or object tools. To type directly, focus a supported
-        paragraph and choose Edit paragraph, or double-click its text.</p>
+      <details>
+        <summary>Save options</summary>
+        <form id="library-save-form" class="actions" onsubmit={(event) => { event.preventDefault(); saveRevision(); }}>
+          <label for="library-name">Saved document name</label>
+          <input id="library-name" type="text" bind:value={libraryName} readonly={saving || !!saveAttempt} />
+        </form>
+        <p class="writer-hint">Save stores the current DOCX revision on this server, not text-copy edits, paragraph drafts, or pending previews.</p>
+      </details>
+    {/if}
+  </div>
+
+  {#if snapshot}
+    {@const disabled = !activeRow || stale || !!pending || editBlocked}
+    {#snippet home()}
+      <p class="writer-hint">{paragraphEdit ? 'Apply or cancel the open paragraph draft before formatting.' :
+        'Focus a paragraph for paragraph tools, or select text for Bold and Italic.'}</p>
       <div class="actions core-format" role="group" aria-label="Document formatting">
         <button id="paragraph-edit" disabled={!writable(activeRow) || stale || !!pending || editBlocked}
           onmousedown={(event) => event.preventDefault()}
@@ -832,16 +829,66 @@
             {/each}
           </select>
         </label>
-        <button id="fmt-undo" aria-label="Undo last document edit" aria-keyshortcuts="Control+Z Meta+Z"
-          disabled={!snapshot.canUndo || stale || !!pending || editBlocked}
-          onmousedown={(event) => event.preventDefault()} onclick={undo}>Undo</button>
       </div>
-      {#if Array.isArray(snapshot.catalog?.paragraphStyles)}
-        <ParagraphOptions catalog={snapshot.catalog} row={activeRow}
-          disabled={!activeRow?.spacing || stale || !!pending || editBlocked} onformat={changeFormatting} />
+      <div class="writer-disclosures">
+        <details><summary>Text</summary>
+          <TextTools catalog={snapshot.catalog} row={activeRow} {disabled} onformat={changeFormatting} />
+        </details>
+        <details><summary>Paragraph &amp; lists</summary>
+          {#if Array.isArray(snapshot.catalog?.paragraphStyles)}
+            <ParagraphOptions catalog={snapshot.catalog} row={activeRow}
+              disabled={!activeRow?.spacing || stale || !!pending || editBlocked} onformat={changeFormatting} />
+          {/if}
+          <ListTools catalog={snapshot.catalog} row={activeRow} {disabled} onformat={changeFormatting} />
+        </details>
+      </div>
+    {/snippet}
+    {#snippet insert()}
+      <p class="writer-hint">Focus a supported paragraph or select text for the command you want to use.</p>
+      <InsertTools catalog={snapshot.catalog} row={activeRow} {disabled} onformat={changeFormatting} />
+      {#if activeRow?.objectTools?.length}
+        <details><summary>Selected objects</summary>
+          <ObjectTools row={activeRow} {disabled} onformat={changeFormatting} />
+        </details>
       {/if}
-      <MoreDocumentTools catalog={snapshot.catalog} row={activeRow}
-        disabled={!activeRow || stale || !!pending || editBlocked} onformat={changeFormatting} />
+    {/snippet}
+    {#snippet viewPanel()}
+      {#if view}{@render view()}{/if}
+    {/snippet}
+    {#snippet review()}
+      <p class="writer-hint">Validate text within one candidate paragraph to preview or track a replacement in Word.</p>
+      <div class="actions">
+        <button id="core-stage" disabled={stale || mutating || !!paragraphEdit || pending === 'download' ||
+            !snapshot.rows.some(row => row.candidate)}
+          onmousedown={(event) => event.preventDefault()} onclick={stageSelection}>Validate selection</button>
+      </div>
+      {#if activeRow?.candidate && !stale}
+        {#key `${snapshot.revision}:${activeRow.id}`}
+          <div inert={!!paragraphEdit}>
+            <Proofread text={activeRow.text} onreplace={proofreadReplacement(snapshot, activeRow)} />
+          </div>
+        {/key}
+      {/if}
+      <details><summary>Comments and tracked changes</summary>
+        <ReviewTools catalog={snapshot.catalog} row={activeRow} {disabled} onformat={changeFormatting} />
+      </details>
+      <RevisionHistory model={snapshot} disabled={stale || !!pending || editBlocked} onrestore={restoreRevision} />
+      {@render replacementPanel()}
+    {/snippet}
+    <WriterTabs id="docx" tabs={[
+      {id: 'home', label: 'Home', content: home},
+      ...(snapshot.catalog?.insertTools ? [{id: 'insert', label: 'Insert', content: insert}] : []),
+      {id: 'review', label: 'Review', content: review},
+      {id: 'view', label: 'View', content: viewPanel},
+    ]} />
+  {/if}
+  <main class="workspace" aria-labelledby="core-heading">
+    <p id="core-status" class="writer-hint" role="status">{status}</p>
+    {#if snapshot}
+      <section class="rewrite-panel source-sheet sheet" aria-labelledby="core-body-heading">
+        <h2 id="core-body-heading" class="visually-hidden">Document text</h2>
+        <p id="core-selection-help" class="visually-hidden">Focus a supported paragraph, then choose Edit paragraph on Home or double-click the text.
+          Changes here do not overwrite the upload or update the separate text copy.</p>
       {#key snapshot.revision}
         <div id="core-rows" bind:this={rowsElement} aria-describedby="core-selection-help">
           {#each snapshot.rows as row, index}
@@ -892,20 +939,11 @@
           {/each}
         </div>
       {/key}
-      <div class="actions">
-        <button id="core-stage" disabled={stale || mutating || !!paragraphEdit || pending === 'download' ||
-            !snapshot.rows.some(row => row.candidate)}
-          onmousedown={(event) => event.preventDefault()} onclick={stageSelection}>Validate selection</button>
-      </div>
-      {#if activeRow?.candidate && !stale}
-        {#key `${snapshot.revision}:${activeRow.id}`}
-          <div inert={!!paragraphEdit}>
-            <Proofread text={activeRow.text} onreplace={proofreadReplacement(snapshot, activeRow)} />
-          </div>
-        {/key}
-      {/if}
-    </section>
-  {/if}
+      </section>
+    {/if}
+  </main>
+</div>
+{#snippet replacementPanel()}
   {#if selectionId}
     <section class="rewrite-panel" aria-labelledby="core-preview-heading" inert={!!paragraphEdit}>
       <h2 id="core-preview-heading" tabindex="-1">Prepare a replacement</h2>
@@ -966,7 +1004,4 @@
       </div>
     </section>
   {/if}
-  {#if snapshot}
-    <RevisionHistory model={snapshot} disabled={stale || !!pending || editBlocked} onrestore={restoreRevision} />
-  {/if}
-</main>
+{/snippet}

@@ -71,6 +71,7 @@ def smoke(browser, base):
     browser.keys("alpha")
     baseline = "x alpha ALPHA alpha\nalpha"
     assert text() == baseline
+    browser.click("#text-editing-tools details > summary")
 
     set_field("#text-find-query", "alpha")
     set_field("#text-replacement", "beta")
@@ -168,7 +169,7 @@ def smoke(browser, base):
     handle_discard(True)
     wait_for(lambda: text() == "", "blank new text copy after confirmation")
     assert browser.evaluate('return document.querySelector("#title").value') == "Untitled document"
-    assert browser.evaluate('return document.querySelector("#download-original").disabled')
+    assert browser.evaluate('return !document.querySelector("#download-original")?.getClientRects().length')
     browser.keys("z", CONTROL)
     assert text() == "", "Undo reached edits from the discarded document"
     browser.keys("New draft")

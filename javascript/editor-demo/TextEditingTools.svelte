@@ -1,10 +1,10 @@
 <script>
-  let { page, ready, busy, title, onnew } = $props();
+  let { page, ready, busy, title } = $props();
   let query = $state(''), replacement = $state(''), message = $state('');
-  let spellcheck = $state(true), readingClipboard = $state(false), creating = $state(false);
+  let spellcheck = $state(true), readingClipboard = $state(false);
   let pasteButton = $state();
   let match, caret, observer, clipboardRequest;
-  const disabled = $derived(!ready || busy || creating);
+  const disabled = $derived(!ready || busy);
 
   function invalidate() {
     match = caret = null;
@@ -285,32 +285,18 @@
     }
   }
 
-  async function newDocument() {
-    if (busy || creating) return;
-    invalidate();
-    creating = true;
-    message = '';
-    try {
-      await onnew();
-    } catch {
-      message = 'Could not start a new document.';
-    } finally {
-      creating = false;
-    }
-  }
 </script>
 
 <svelte:document onselectionchange={selectionChanged} onfocusin={focusChanged} />
 
-<section class="rewrite-panel" id="text-editing-tools" aria-labelledby="text-tools-heading">
-  <h2 id="text-tools-heading">Text-copy editing tools</h2>
-  <p>These tools apply only to the text-copy workspace, not the original DOCX.</p>
-  <div class="actions">
-    <button id="text-new" type="button" disabled={busy || creating} onclick={newDocument}>New document</button>
+<section id="text-editing-tools" aria-label="Text-copy editing tools">
+  <div class="actions text-tools">
     <button id="text-paste-plain" type="button" bind:this={pasteButton} {disabled}
       aria-disabled={readingClipboard} onclick={pastePlainText}>Paste as plain text</button>
     <label><input id="text-spellcheck" type="checkbox" bind:checked={spellcheck} {disabled} /> Browser spellcheck</label>
   </div>
+  <details>
+  <summary>Find &amp; replace</summary>
   <form onsubmit={(event) => { event.preventDefault(); findNext(); }}>
     <fieldset {disabled}>
       <legend>Find &amp; replace</legend>
@@ -330,11 +316,15 @@
       </div>
     </fieldset>
   </form>
+  </details>
   <p id="text-tools-status" role="status">{message}</p>
 </section>
 
 <style>
   form { margin-top: .75rem; }
+  .text-tools { align-items: center; flex-wrap: wrap; }
+  details { margin-top: .4rem; }
+  summary { width: fit-content; cursor: pointer; }
   fieldset { border: 1px solid var(--rule); border-radius: .35rem; padding: .65rem; }
   legend { font-weight: 650; }
   .fields { display: flex; flex-wrap: wrap; gap: .5rem; }

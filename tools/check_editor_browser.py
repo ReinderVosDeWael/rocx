@@ -32,7 +32,7 @@ LIBRARY_SMOKES = ("smoke_library_editor.py", "smoke_library_conflict.py")
 TEXT_SMOKES = ("smoke_editor_demo.py", "smoke_rewrite_demo.py", "smoke_workspace_tools.py",
                "smoke_text_editing_tools.py", LANGUAGE_SMOKE)
 CORE_SMOKES = ("smoke_core_review.py", "smoke_format_editor.py", "smoke_paragraph_editor.py",
-               "smoke_direct_write.py", *LIBRARY_SMOKES)
+               "smoke_direct_write.py", "smoke_writer_toolbar.py", *LIBRARY_SMOKES)
 
 
 class StopRequest:

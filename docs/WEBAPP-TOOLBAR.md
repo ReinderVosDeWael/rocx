@@ -49,3 +49,26 @@ spacing, and attributed insertion/deletion markup. Native tests also cover
 guarded character properties, list counters and levels, table growth and
 layout, picture alt text, stored link tips, notes, and section edits. Those
 adapter tests do not certify every corresponding browser command.
+
+## Writer workspace ([#270](http://forgejo.home/reinder/rocx/issues/270))
+
+The file header identifies the active document and mode, and keeps open,
+recent files, download, and the applicable save and undo actions above the
+tool tabs. Text-copy **Home** has clipboard, browser spelling and
+find/replace; DOCX **Home** has direct paragraph editing and formatting.
+DOCX **Insert** contains supported insert and page-layout actions plus object
+tools for eligible rows. **Review** contains proofreading and reviewed
+replacement in both modes, with Word tracking and session history only in
+preserving mode. **View** keeps find, zoom, marks, outline and browser print.
+Saved library history and restore stay under Recent saved documents.
+
+Use Left/Right to select neighboring tabs (wrapping), Home/End to jump to
+the first/last, and Tab to enter the selected panel. Inactive panels are
+hidden without discarding their local state. The ribbon and document are in
+normal scroll flow; zoom and print do not certify DOCX page geometry.
+
+Run `python tools/check_editor_browser.py --core --only smoke_writer_toolbar.py`
+against the built app with the native bindings and Firefox available. The
+390 CSS-pixel witness checks tab semantics, narrow non-overlapping layout,
+keyboard formatting of a selection carried across tabs, exact original DOCX
+bytes after undo, and an uncommitted paragraph draft carried across tabs.

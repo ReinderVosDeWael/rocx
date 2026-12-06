@@ -141,11 +141,13 @@
   }
 </script>
 
-<section class="workspace library" aria-label="Document library">
-  <button id="library-list" type="button" bind:this={listButton} aria-expanded={expanded} aria-controls="library-recent"
-    disabled={unavailable} onclick={() => { expanded = true; refresh(); }}>
-    Recent saved documents
-  </button>
+<section class="library" class:expanded aria-label="Document library">
+  <div class="actions">
+    <button id="library-list" type="button" bind:this={listButton} aria-expanded={expanded} aria-controls="library-recent"
+      disabled={unavailable} onclick={() => { expanded = true; refresh(); }}>
+      Recent saved documents
+    </button>
+  </div>
   <div id="library-recent" class="rewrite-panel" hidden={!expanded}>
     <div class="actions">
       <button type="button" disabled={unavailable}
@@ -190,6 +192,7 @@
 </section>
 
 <style>
-  .library { flex: none; padding-block: .65rem 0; }
+  .library { min-width: 0; }
+  .library.expanded { flex-basis: 100%; }
   #library-recent { margin-block-start: .5rem; }
 </style>

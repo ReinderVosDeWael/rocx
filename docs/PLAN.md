@@ -62,6 +62,21 @@ Rust, Python, docs and Firefox passed; the packed consumer found a missing
 fixture, keep the schema and package checks, requalify the resulting head
 and coordinate landing with #271–274 and #276.
 
+**Writer toolbar ([#270](http://forgejo.home/reinder/rocx/issues/270),
+[PR #274](http://forgejo.home/reinder/rocx/pulls/274)).**
+`feat/writer-tabbed-toolbar` organizes the existing text-copy and preserving
+commands above the writing area without changing HTTP, storage, or page layout.
+Desktop and narrow Firefox comparisons accompany the PR. The toolbar smoke
+checks keyboard navigation, selection and draft retention, and exact DOCX
+bytes after undo; run it on the native `rocx-web` host after #275. Keep the
+existing browser journeys for editing, review, proofreading, library restore
+and export. Run 2450 reached the new witness but Firefox ESR did not deliver
+keyboard Undo after the edited-file download. ESR 153.8 reproduced the
+timeout locally; reactivating the existing WebDriver window and frame
+before Undo passed with both export assertions intact.
+Retain `/tmp/opencode/rocx-writer-toolbar` until hosted
+qualification and integration, then clean it up after the active session ends.
+
 **Product milestone: saved version history and restore.** The Recent saved
 documents panel lists durable PostgreSQL revisions newest first, with the
 current saved version marked. Restoring an older version appends a new head

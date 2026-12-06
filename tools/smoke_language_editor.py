@@ -15,7 +15,7 @@ from smoke_core_review import review_rows, wait_for_control
 from smoke_editor_demo import CONTROL, ELEMENT, END, ENTER, Firefox, wait_for
 
 
-PANEL = "main [data-proofread]"
+PANEL = "#text-review-panel [data-proofread]"
 CORE_PANEL = ".core-review [data-proofread]"
 CHECK = f"{PANEL} [data-proofread-check]"
 STATUS = f"{PANEL} [data-proofread-status]"
@@ -53,6 +53,7 @@ def smoke(browser, base):
 
     wait_for(lambda: browser.evaluate("return document.querySelector('#page')?.isContentEditable"),
              "sample ready for editing")
+    browser.click("#text-review-tab")
     browser.click(f"{PANEL} summary")
     browser.click("#page")
     browser.keys("a", CONTROL)
@@ -159,6 +160,7 @@ def smoke_preserving(browser, base, folder):
     browser.click("#core-open")
     wait_for(lambda: review_rows(browser) == [SECOND, SECOND], "two identical preserving rows")
     browser.click("#core-rows [data-core-index='1']")
+    browser.click("#docx-review-tab")
     browser.click(f"{CORE_PANEL} summary")
     browser.click(f"{CORE_PANEL} [data-proofread-check]")
     choice = f"{CORE_PANEL} [data-proofread-results] button"
