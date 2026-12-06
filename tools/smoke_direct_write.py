@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Smoke-test direct paragraph writing in headless Firefox.
 
-Start the compiled editor with the native rocx Python binding and geckodriver
+Start the compiled native editor and geckodriver
 on port 4444. Then run:
     .venv/bin/python tools/smoke_direct_write.py http://127.0.0.1:8000
 
@@ -13,7 +13,7 @@ from pathlib import Path
 import tempfile
 
 from smoke_core_review import review_rows, wait_for_control
-from smoke_editor_demo import CONTROL, ELEMENT, END, Firefox, wait_for
+from smoke_editor_demo import CONTROL, ELEMENT, END, Firefox, wait_for, writer_group
 from smoke_paragraph_editor import NS, assert_main_matches, download, main_parts
 
 
@@ -61,25 +61,47 @@ def draft_text(browser):
 
 
 def begin_draft(browser, text, *, existing_selection=False):
+    # ESR can update activeElement in a background window without dispatching
+    # focus to the row. The focus-before-selectionchange witness requires a
+    # foreground window, not merely a WebDriver browsing context.
+    if not browser.evaluate("return document.hasFocus();"):
+        browser.command("/window", "POST", {"handle": browser.command("/window")})
+        wait_for(lambda: browser.evaluate("return document.hasFocus();"), "native editor window receives focus")
     try:
-        assert browser.evaluate(f"""
+        focus = browser.evaluate(f"""
             const row = document.querySelector({TARGET_ROW!r});
+            const wasDisabled = document.querySelector('#paragraph-edit').disabled;
+            let rangeAtFocus = false;
             if ({str(existing_selection).lower()}) {{
                 // Exercise focus before the asynchronous selection event.
                 window.holdSelectionChange = event => event.stopImmediatePropagation();
                 document.addEventListener('selectionchange', window.holdSelectionChange, true);
+                row.addEventListener('focus', () => {{
+                    const selection = document.getSelection();
+                    rangeAtFocus = selection.anchorNode === row.firstChild && selection.anchorOffset === 2 &&
+                        selection.focusNode === row.firstChild && selection.focusOffset === 7;
+                }}, {{once: true}});
                 document.getSelection().setBaseAndExtent(row.firstChild, 2, row.firstChild, 7);
             }}
             row?.focus();
-            return row && document.activeElement === row;
-        """), "Could not focus the eligible paragraph"
-        wait_for_control(browser, "#paragraph-edit")
+            return {{windowFocused: document.hasFocus(), rowFocused: document.activeElement === row,
+                wasDisabled, rangeAtFocus}};
+        """)
+        assert focus["windowFocused"] and focus["rowFocused"], f"Could not focus the eligible paragraph: {focus}"
+        if existing_selection:
+            assert focus["wasDisabled"] and focus["rangeAtFocus"], (
+                f"Expected a disabled command and a row focus event with the existing range: {focus}"
+            )
+        wait_for(lambda: browser.evaluate("return !document.querySelector('#paragraph-edit').disabled;"),
+                 "row focus enables Edit paragraph before any blocked selectionchange is released")
     finally:
         if existing_selection:
             browser.evaluate("""
                 document.removeEventListener('selectionchange', window.holdSelectionChange, true);
                 delete window.holdSelectionChange;
             """)
+    writer_group(browser, "#docx-home-panel", "Paragraph")
+    wait_for_control(browser, "#paragraph-edit")
     browser.click("#paragraph-edit")
     wait_for(
         lambda: draft_text(browser) == text and browser.evaluate(
