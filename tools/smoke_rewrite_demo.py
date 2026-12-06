@@ -15,6 +15,9 @@ from pathlib import Path
 from smoke_editor_demo import CONTROL, Firefox, downloaded_docx, file_action, request_json, wait_for, writer_group
 
 
+ESCAPE = "\ue00c"
+
+
 def control_available(browser, selector):
     return browser.evaluate(f"""
         const control = document.querySelector({json.dumps(selector)});
@@ -76,9 +79,11 @@ def smoke(browser, base, downloads, open_docx):
         """) == [expected_title, expected], label)
 
     def propose(selection, expected):
+        # Select in the document first; moving focus back to the page after
+        # opening Rewrite correctly dismisses the flyout.
+        select_passage(browser, selection)
         browser.click("#text-review-tab")
         writer_group(browser, "#text-review-panel", "Rewrite")
-        select_passage(browser, selection)
         wait_for(lambda: control_available(browser, "#rewrite-start"), "capture control enabled")
         browser.click("#rewrite-start")
         browser.click("#rewrite-instruction")
@@ -94,9 +99,13 @@ def smoke(browser, base, downloads, open_docx):
         return after
 
     expect_document(original, "sample loaded")
-    propose(passage, original)
+    first_proposal = propose(passage, original)
+    browser.keys(ESCAPE)
+    wait_for(lambda: not control_available(browser, "#rewrite-accept"), "Escape closes Rewrite")
+    writer_group(browser, "#text-review-panel", "Rewrite")
+    assert preview(browser) == [passage, first_proposal], "Closing Rewrite lost the pending proposal"
     browser.click("#rewrite-reject")
-    wait_for(lambda: not control_available(browser, "#rewrite-accept"), "reject dismisses proposal")
+    wait_for(lambda: preview(browser) is None, "reject discards proposal, not just the flyout")
     expect_document(original, "reject leaves original document")
 
     replacement = propose(passage, original)
@@ -138,7 +147,7 @@ def smoke(browser, base, downloads, open_docx):
     typed = " Keep this human edit."
     browser.keys(typed)
     expect_document(accepted + typed, "typed edit leaves the proposed passage unchanged")
-    wait_for(lambda: not control_available(browser, "#rewrite-accept"), "edit invalidates proposal")
+    wait_for(lambda: preview(browser) is None, "edit invalidates proposal, not just the flyout")
     expect_document(accepted + typed, "stale proposal does not overwrite the human edit")
 
     # Editing the title doesn't move the body caret, so this time native

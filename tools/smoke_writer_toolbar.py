@@ -5,17 +5,17 @@ from base64 import b64decode
 from pathlib import Path
 import tempfile
 
-from smoke_core_review import select_target, wait_for_control
+from smoke_core_review import wait_for_control
 from smoke_editor_demo import (
     CONTROL, ELEMENT, ENTER, Firefox, downloaded_docx, file_action, wait_for, wait_for_file_action,
 )
 
 
-TAB, ESCAPE, HOME, END, LEFT, RIGHT, DOWN, META = (
-    "\ue004", "\ue00c", "\ue011", "\ue010", "\ue012", "\ue014", "\ue015", "\ue03d",
+TAB, ESCAPE, HOME, END, LEFT, RIGHT, DOWN, META, SHIFT = (
+    "\ue004", "\ue00c", "\ue011", "\ue010", "\ue012", "\ue014", "\ue015", "\ue03d", "\ue008",
 )
-SELECTED = "selected words"
-PARAGRAPH = f"Writer {SELECTED} in one supported paragraph."
+SELECTED = "Writer selected words"
+PARAGRAPH = f"{SELECTED} in one supported paragraph."
 MIXED = "Bold and plain."
 
 
@@ -143,7 +143,8 @@ def bold_state(browser, expected):
 def narrow_group(browser, mode, tab, label, origin):
     # Enter an actually collapsed group from the selected tab with native
     # keys. Focus the group trigger by tabbing, not by invoking app state.
-    tab_focus(browser, mode, tab)
+    if browser.evaluate("return document.activeElement.id") != f"{mode}-{tab}-tab":
+        tab_focus(browser, mode, tab)
     for _ in range(24):
         if browser.evaluate(f"""
             const active = document.activeElement;
@@ -165,6 +166,15 @@ def narrow_group(browser, mode, tab, label, origin):
     assert group == ["true", "group", label, True], group
     assert_stationary(browser, origin)
     assert_narrow(browser)
+
+
+def tab_to(browser, selector, reverse=False):
+    focused = f"return document.activeElement.matches({selector!r});"
+    for _ in range(24):
+        if browser.evaluate(focused):
+            return
+        browser.keys(TAB, SHIFT if reverse else None)
+    raise AssertionError(f"{selector} not reached with {'Shift+Tab' if reverse else 'Tab'}")
 
 
 def disabled_bold_reason(browser, expected):
@@ -330,14 +340,19 @@ def smoke(browser, base, source, downloads, document, evidence=None):
     narrow_group(browser, "docx", "home", "Font", origin)
     disabled_bold_reason(browser, "select|focus")
     browser.keys(ESCAPE)
-    browser.evaluate("document.querySelector('[data-core-index=\"0\"]').focus({preventScroll: true});")
+    tab_to(browser, '[data-core-index="0"]')
+    tab_to(browser, "#docx-home-tab", reverse=True)
     narrow_group(browser, "docx", "home", "Font", origin)
     disabled_bold_reason(browser, "caret")
     browser.keys(ESCAPE)
-    assert select_target(browser, PARAGRAPH, SELECTED) == SELECTED
-    # Enter the toolbar without changing the DOCX selection. Subsequent tab
-    # movement, formatting and undo use trusted WebDriver key events only.
-    tab_focus(browser, "docx", "home")
+    tab_to(browser, '[data-core-index="0"]')
+    # Gecko can extend a selection from the focused paragraph without
+    # enabling browser-wide caret browsing. All selection and navigation here
+    # use trusted keyboard events, not a range installed by the harness.
+    browser.keys(RIGHT * len(SELECTED), SHIFT)
+    typed_selection = browser.evaluate("return getSelection().toString();")
+    assert typed_selection == SELECTED, typed_selection
+    tab_to(browser, "#docx-home-tab", reverse=True)
     browser.keys(RIGHT)
     tab_state(browser, "docx", "Insert", labels)
     assert_narrow(browser)
@@ -350,9 +365,7 @@ def smoke(browser, base, source, downloads, document, evidence=None):
     tab_state(browser, "docx", "Review", labels)
     assert_narrow(browser)
     assert_stationary(browser, origin)
-    file_menu(browser, "docx", "Review", labels, origin, None, frame)
     assert browser.evaluate("return getSelection().toString()") == SELECTED
-    tab_focus(browser, "docx", "review")
     browser.keys(END)
     tab_state(browser, "docx", "View", labels)
     assert header(browser, "docx") == native_header
@@ -365,23 +378,32 @@ def smoke(browser, base, source, downloads, document, evidence=None):
     narrow_group(browser, "docx", "home", "Font", origin)
     # Walk the actual ribbon, without assuming a fixed count of focusable
     # controls before Bold when supported commands change by context.
-    for _ in range(30):
-        if browser.evaluate("return document.activeElement.id") == "fmt-bold":
-            break
-        browser.keys(TAB)
-    assert browser.evaluate("return document.activeElement.id") == "fmt-bold"
+    tab_to(browser, "#fmt-bold")
     bold_state(browser, "false")
     browser.keys(" ")
     wait_for(lambda: browser.evaluate("return document.querySelector('#core-rows strong')?.textContent;") ==
              SELECTED, "selected words bolded from keyboard")
     bold_state(browser, "true")
     wait_for(lambda: browser.evaluate("return document.activeElement.dataset.coreIndex === '0';"),
-             "focus returns to the edited paragraph")
+              "focus returns to the edited paragraph")
+    assert browser.evaluate("""
+        const font = document.querySelector('#fmt-bold').closest('.writer-group');
+        const trigger = font.querySelector('.writer-group-trigger');
+        return trigger.getAttribute('aria-expanded') === 'false' &&
+            !document.getElementById(trigger.getAttribute('aria-controls')).getClientRects().length;
+    """), "Font flyout closes when Bold returns focus to the paragraph"
+    browser.keys(ESCAPE)
+    assert browser.evaluate("""
+        return document.activeElement.dataset.coreIndex === '0' && getSelection().toString() ===
+            document.querySelector('[data-core-index="0"] strong').textContent;
+    """), "Escape must not take focus or selection back from the edited paragraph"
+    file_menu(browser, "docx", "Home", labels, sheet_origin(browser), None, frame)
+    assert browser.evaluate("return getSelection().toString()") == SELECTED
     file_action(browser, "#core-download")
     output = wait_for(lambda: downloaded_docx(downloads), "formatted DOCX")
     edited = document(output)
     assert [(run.text, bool(run.bold)) for run in edited.paragraphs[0].runs] == [
-        ("Writer ", False), (SELECTED, True), (" in one supported paragraph.", False),
+        (SELECTED, True), (" in one supported paragraph.", False),
     ]
     assert edited.paragraphs[1].text == "Untouched paragraph."
     assert edited.sections[0].header.paragraphs[0].text == "Original header"

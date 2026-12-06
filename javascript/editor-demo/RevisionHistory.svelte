@@ -107,7 +107,8 @@
                 Download DOCX
               </button>
               {#if !entry.current}
-                <button type="button" disabled={disabled || downloading} onclick={() => onrestore(entry.revision)}>
+                 <button type="button" disabled={disabled || downloading}
+                   onclick={() => onrestore(entry.revision, entry.sourceSha256)}>
                   Restore as current
                 </button>
               {/if}

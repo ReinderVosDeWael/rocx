@@ -175,8 +175,81 @@ def check_session_history(browser, downloads, current_digest, earlier_digest, or
     assert browser.evaluate(f"return document.querySelector({download!r}).textContent.trim();") == "Download DOCX"
     browser.click(download)
     output = wait_for(lambda: downloaded_docx(downloads), "earlier DOCX downloaded from session history")
-    assert sha256(output.read_bytes()).hexdigest() == earlier_digest, "History download differs from manual revision"
-    print("PASS: session history lists current, earlier and original digests; earlier download matches")
+    earlier_bytes = output.read_bytes()
+    output.unlink()
+    assert sha256(earlier_bytes).hexdigest() == earlier_digest, "History download differs from manual revision"
+
+    restore = f'{panel} [role="group"][aria-label^="Earlier revision "] > button:last-of-type'
+    before = review_rows(browser)
+    browser.command("/window", "POST", {"handle": browser.command("/window")})
+    # Request a nonexistent revision once, using the actual restore endpoint.
+    # Hold its response long enough to verify Escape cannot abandon a request
+    # that might already have changed the working head.
+    browser.evaluate("""
+        const fetchLive = window.fetch;
+        window.fetch = (url, options) => {
+            if (url !== '/api/core/restore') return fetchLive(url, options);
+            window.fetch = fetchLive;
+            const payload = JSON.parse(options.body);
+            payload.target = (payload.target[0] === '0' ? '1' : '0') + payload.target.slice(1);
+            const rejected = fetchLive(url, {...options, body: JSON.stringify(payload)});
+            return new Promise((resolve, reject) => {
+                window.releaseRestoreFailure = () => rejected.then(resolve, reject);
+            });
+        };
+    """)
+    browser.click(restore)
+    wait_for(lambda: browser.evaluate("""
+        return document.querySelector('#close-native-file')?.disabled &&
+            document.querySelector('#history-restore-status')?.textContent.includes('Restoring');
+    """), "pending working revision restore")
+    browser.keys("\ue00c")  # Escape
+    assert browser.evaluate("return document.querySelector('#native-file-dialog').open;")
+    browser.evaluate("releaseRestoreFailure();")
+    wait_for(lambda: browser.evaluate("""
+        const dialog = document.querySelector('#native-file-dialog');
+        return dialog.open && dialog.contains(document.activeElement) &&
+            dialog.querySelector('[role=status]#history-restore-status').textContent.includes('revision is unavailable');
+    """), "restore failure announced inside the open history dialog")
+    assert review_rows(browser) == before, "Failed restore changed the open document"
+
+    browser.keys("\ue00c")
+    wait_for(lambda: browser.evaluate("""
+        return !document.querySelector('#native-file-dialog').open &&
+            document.activeElement.id === 'writer-file';
+    """), "canceling session history returns focus to File")
+    assert review_rows(browser) == before
+
+    assert browser.evaluate("""
+        const row = [...document.querySelectorAll('#core-rows [data-core-row]')]
+            .find(element => element.textContent === '🌱 new');
+        row?.focus();
+        return document.activeElement === row;
+    """)
+    assert select_target(browser, "🌱 new", "new") == "new"
+    file_action(browser, "#file-session-history")
+    browser.click(summary)
+    wait_for_control(browser, restore)
+    browser.evaluate("""
+        window.fileFocusedDuringRestore = false;
+        document.querySelector('#writer-file').addEventListener('focus', () => {
+            window.fileFocusedDuringRestore = true;
+        }, {once: true});
+    """)
+    browser.click(restore)
+    wait_for(lambda: browser.evaluate("""
+        return !document.querySelector('#native-file-dialog').open &&
+            document.activeElement.matches('#core-rows [data-core-row]') &&
+            document.activeElement.textContent === '🌱 new' &&
+            getSelection().toString() === 'new' &&
+            document.querySelector('#docx-review-tab').getAttribute('aria-selected') === 'true' &&
+            !window.fileFocusedDuringRestore;
+    """), "working restore closes history and returns to the document without focusing File")
+    assert CONCISE_TARGET in review_rows(browser), "Earlier working revision not restored"
+    file_action(browser, "#core-download")
+    restored = wait_for(lambda: downloaded_docx(downloads), "restored working DOCX download")
+    assert restored.read_bytes() == earlier_bytes, "Restored working DOCX differs from earlier revision bytes"
+    print("PASS: File history failure and cancel retain the document; successful restore returns to the editor and exports exact bytes")
 
 
 def smoke(browser, base, source, downloads, document):

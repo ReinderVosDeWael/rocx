@@ -50,6 +50,7 @@
   let fileDialog, returnToFile;
   let fileClose;
   let fileAction = $state(null);
+  let historyRestoreError = $state('');
   let snapshot = $state.raw(null), committed = $state(false), stale = $state(false);
   let selection = $state.raw(null), selectionId = $state(null), preview = $state.raw(null);
   let sourceRange = $state.raw(null);
@@ -738,23 +739,40 @@
     });
   }
 
-  async function restoreRevision(target) {
+  async function restoreRevision(target, expectedDigest) {
     const base = snapshot;
-    if (!base || stale || editBlocked || (typeof target === 'string' && pending)) return;
+    if (!base || stale || editBlocked || pending) return;
     const {opening, revision} = base;
-    const bookmark = currentSourceRange();
-    await run('restore', 'Restoring a document revision…', async (signal, current) => {
-      const model = validateSnapshot(typeof target === 'string'
-        ? await post('/api/core/restore', {opening, revision, target}, signal) : target);
+    const bookmark = sourceRange;
+    historyRestoreError = '';
+    const restored = await run('restore', 'Restoring a document revision…', async (signal, current) => {
+      const model = validateSnapshot(await post('/api/core/restore', {opening, revision, target}, signal));
       if (!current()) return;
-      if (model.opening !== opening || model.revision === revision) {
+      if (model.opening !== opening || model.revision === revision || model.sourceSha256 !== expectedDigest) {
         stale = true;
         clearSelection('Restore did not confirm a new document revision. Close this review and reopen the original.');
         return;
       }
-      const unchanged = bookmark && model.rows[bookmark.index]?.text === bookmark.row.text;
-      await installModel(base, model, unchanged ? bookmark : null, 'Document revision restored.');
+      await installModel(base, model, null, 'Document revision restored.');
+      return model;
     });
+    if (!visible() || fileAction !== 'history' || !fileDialog.open) return;
+    if (!restored) {
+      historyRestoreError = status;
+      if (!fileDialog.contains(document.activeElement)) fileClose.focus({preventScroll: true});
+      return;
+    }
+
+    // Unlike cancel, a confirmed working restore continues in the editor.
+    returnToFile = null;
+    fileDialog.close();
+    if (bookmark && base.rows.length === restored.rows.length &&
+        restored.rows[bookmark.index]?.text === bookmark.row.text) {
+      focusParagraph(bookmark.index);
+      restoreSourceRange(bookmark, base, restored);
+    } else {
+      heading.focus({preventScroll: true});
+    }
   }
 
   function shortcuts(event) {
@@ -805,7 +823,12 @@
     returnToFile = restoreFocus;
     fileAction = action;
     await tick();
-    if (visible() && fileAction === action && !fileDialog.open) fileDialog.showModal();
+    if (visible() && fileAction === action && !fileDialog.open) {
+      // Make native dialog dismissal restore to the editor first. Cancel
+      // explicitly returns to File; a successful restore does not.
+      if (action === 'history') heading.focus({preventScroll: true});
+      fileDialog.showModal();
+    }
   }
 
   function openSaveOptions(restoreFocus) {
@@ -818,6 +841,7 @@
 
   function closeFileDialog() {
     fileAction = null;
+    historyRestoreError = '';
     const focus = returnToFile;
     returnToFile = null;
     if (visible()) focus?.();
@@ -920,10 +944,12 @@
       <button id="core-close" disabled={mutating} onclick={onclose}>Back to text copy</button>
     </div>
   </div>
-  <dialog id="native-file-dialog" aria-labelledby="native-file-heading" bind:this={fileDialog} onclose={closeFileDialog}>
+  <dialog id="native-file-dialog" aria-labelledby="native-file-heading" bind:this={fileDialog} onclose={closeFileDialog}
+    oncancel={(event) => { if (pending === 'restore') event.preventDefault(); }}>
     <div class="actions">
       <h2 id="native-file-heading">{fileAction === 'history' ? 'Session history' : 'Save options'}</h2>
-      <button id="close-native-file" type="button" bind:this={fileClose} onclick={() => fileDialog.close()}>Close</button>
+      <button id="close-native-file" type="button" bind:this={fileClose} disabled={pending === 'restore'}
+        onclick={() => fileDialog.close()}>Close</button>
     </div>
     {#if fileAction === 'save'}
       <form id="library-save-form" class="actions" onsubmit={(event) => { event.preventDefault(); saveRevision(); }}>
@@ -936,6 +962,9 @@
       <p class="writer-hint" role="status">{saveState}</p>
       <p class="writer-hint">Save stores the current DOCX revision on this server, not text-copy edits, paragraph drafts, or pending previews.</p>
     {:else if fileAction === 'history'}
+      <p id="history-restore-status" class="writer-hint" role="status">
+        {pending === 'restore' ? 'Restoring a document revision…' : historyRestoreError}
+      </p>
       <RevisionHistory model={snapshot} disabled={stale || !!pending || editBlocked} onrestore={restoreRevision} />
     {/if}
   </dialog>

@@ -86,10 +86,20 @@
     if (openGroup && !openGroup.contains(event.target)) replaceGroup(null);
   }
 
+  function focusOutside(event) {
+    // A concrete focus destination means the user or command has left the
+    // flyout. Don't act on blur alone: native pickers and temporarily disabled
+    // controls can leave focus on the body while the flyout is still in use.
+    const target = event.target;
+    if (target !== document.activeElement || target === document.body || target === document.documentElement) return;
+    if (openGroup && !openGroup.contains(target)) replaceGroup(null);
+  }
+
   function escape(event) {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing ||
-        !ribbon?.getClientRects().length) return;
+        event.target.closest?.('dialog[open]') || !ribbon?.getClientRects().length) return;
     if (openGroup) {
+      if (!openGroup.contains(event.target)) return;
       event.preventDefault();
       const group = openGroup;
       replaceGroup(null);
@@ -107,7 +117,7 @@
   }
 </script>
 
-<svelte:document onpointerdown={pointerOutside} onkeydown={escape} />
+<svelte:document onpointerdown={pointerOutside} onfocusin={focusOutside} onkeydown={escape} />
 
 <div class="writer-ribbon" bind:this={ribbon}>
   <div class="writer-tabbar">
