@@ -8,6 +8,7 @@
   import WriterTabs from './WriterTabs.svelte';
   import WriterGroup from './WriterGroup.svelte';
   import WriterFileMenu from './WriterFileMenu.svelte';
+  import { readTextCopy } from './text-copy.mjs';
   let page = $state(), picker;
   let instructionField = $state();
   let rewriteGroup;
@@ -81,7 +82,7 @@
   }
 
   function currentTarget(candidate) {
-    if (target !== candidate || !inEditor(candidate.range) || page.innerText !== candidate.body ||
+    if (target !== candidate || !inEditor(candidate.range) || readTextCopy(page) !== candidate.body ||
         candidate.range.toString() !== candidate.text) return false;
     const range = liveRange();
     if (inEditor(range) && !range.collapsed) return sameRange(range, candidate.range);
@@ -100,7 +101,7 @@
       rewriteStatus = 'Select text within one paragraph, then choose Rewrite selection.';
       return;
     }
-    const candidate = {range: range.cloneRange(), text: range.toString(), body: page.innerText};
+    const candidate = {range: range.cloneRange(), text: range.toString(), body: readTextCopy(page)};
     target = candidate;
     instruction = '';
     rewriteMode = null;
@@ -176,7 +177,7 @@
     if (replacement === candidate.text) {
       rewriteStatus = 'No changes to apply.';
     } else if (document.execCommand('insertText', false, replacement)) {
-      text = page.innerText;
+      text = readTextCopy(page);
       changed();
       rewriteStatus = 'Rewrite accepted. Undo restores the original passage.';
     } else {
@@ -208,7 +209,7 @@
   function input() {
     notice = '';
     draftChanged();
-    text = page.innerText;
+    text = readTextCopy(page);
     changed();
     updateHistory();
   }
@@ -333,7 +334,7 @@
           const name = title.trim() || 'Untitled';
           const response = await checked(await fetch('/api/export', {method:'POST',
             headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({title:name, paragraphs:page.innerText.split('\n')})}));
+            body:JSON.stringify({title:name, paragraphs:readTextCopy(page).split('\n')})}));
           nativeWorkspace = {file: new File([await response.blob()], `${name}.docx`)};
         }
       }
@@ -348,7 +349,7 @@
   }
   async function download() {
     if (!ready || busy || preserving) return;
-    const currentTitle = title, currentText = page.innerText, name = title.trim() || 'Untitled';
+    const currentTitle = title, currentText = readTextCopy(page), name = title.trim() || 'Untitled';
     busy = true;
     notice = '';
     try {

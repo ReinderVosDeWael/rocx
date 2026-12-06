@@ -1,4 +1,5 @@
 <script>
+  import { readTextCopy } from './text-copy.mjs';
   import {createLanguageChecker, LanguageCheckError, languages, replaceProofreadMatch, serviceUnavailable} from './proofread.mjs';
 
   let {text = '', page, scope, onreplace} = $props();
@@ -49,11 +50,11 @@
   function live(candidate) {
     if (observer?.takeRecords().length) editorChanged();
     return attempt === candidate && current &&
-      (!page || (page.isContentEditable && page.innerText === candidate.text));
+      (!page || (page.isContentEditable && readTextCopy(page) === candidate.text));
   }
 
   async function check() {
-    if (!text.trim() || (page && (!page.isContentEditable || page.innerText !== text))) return;
+    if (!text.trim() || (page && (!page.isContentEditable || readTextCopy(page) !== text))) return;
     if (observer?.takeRecords().length) editorChanged();
     const candidate = {text, page, language, scope};
     attempt = candidate;

@@ -53,6 +53,11 @@ def smoke(browser, base):
         writer_group(browser, "#text-home-panel", "Editing")
         browser.click("#text-paste-plain")
 
+    def find_tools():
+        writer_group(browser, "#text-home-panel", "Editing")
+        if not browser.evaluate('return document.querySelector("#text-editing-tools details").open'):
+            browser.click("#text-editing-tools details > summary")
+
     def handle_discard(accept):
         file_action(browser, "#text-new")
 
@@ -74,24 +79,27 @@ def smoke(browser, base):
     browser.keys("a", CONTROL)
     browser.keys("x alpha ALPHA alpha")
     browser.keys(ENTER)
+    browser.keys(ENTER)
     browser.keys("alpha")
-    baseline = "x alpha ALPHA alpha\nalpha"
+    baseline = "x alpha ALPHA alpha\n\nalpha"
     assert text() == baseline
-    writer_group(browser, "#text-home-panel", "Editing")
-    browser.click("#text-editing-tools details > summary")
+    find_tools()
 
     set_field("#text-find-query", "alpha")
     set_field("#text-replacement", "beta")
     browser.click("#text-find-next")
     assert selection() == "alpha"
+    find_tools()
     browser.click("#text-replace")
-    assert text() == "x beta ALPHA alpha\nalpha"
+    assert text() == "x beta ALPHA alpha\n\nalpha"
     browser.keys("z", CONTROL)
     assert text() == baseline, "Native Undo did not restore the replacement"
 
+    find_tools()
     browser.click("#text-find-next")
     assert selection() == "alpha"
     browser.keys("\ue014")  # Right collapses this match to an editor caret.
+    find_tools()
     browser.click("#text-replace")
     assert text() == baseline and "Find next" in status(), "A stale match was replaced"
 
@@ -99,23 +107,47 @@ def smoke(browser, base):
     set_field("#text-find-query", "alphaalpha")
     browser.click("#text-replace-all")
     assert text() == baseline and status() == "No matches."
+
+    # A prior native edit must remain on the undo stack. The blank line and
+    # literal replacement cover multiline edits without reinterpreting `$`
+    # or HTML, or touching different-case matches or surrounding text.
+    set_field("#text-find-query", "ALPHA")
+    set_field("#text-replacement", "ALPHA!")
+    browser.click("#text-find-next")
+    find_tools()
+    browser.click("#text-replace")
+    before_replace_all = "x alpha ALPHA! alpha\n\nalpha"
+    assert text() == before_replace_all
+    find_tools()
     set_field("#text-find-query", "alpha")
+    literal = "$&<beta>$1"
+    set_field("#text-replacement", literal)
     browser.click("#text-replace-all")
-    assert text() == "x beta ALPHA beta\nbeta", (text(), status())
+    after_replace_all = f"x {literal} ALPHA! {literal}\n\n{literal}"
+    assert text() == after_replace_all and "Replaced 3 matches" in status(), (text(), status())
     browser.keys("z", CONTROL)
-    assert text() == "x alpha ALPHA beta\nbeta", "Undo did not revert the last native replacement"
+    assert text() == before_replace_all, "One Undo must revert the entire Replace All"
     browser.keys("z", CONTROL)
-    assert text() == "x alpha ALPHA alpha\nbeta"
+    assert text() == baseline, ("Replace All lost the older edit", text())
+    browser.keys("y", CONTROL)
+    assert text() == before_replace_all, "Redo did not replay the older edit"
+    browser.keys("y", CONTROL)
+    assert text() == after_replace_all, "One Redo must replay the entire Replace All"
+    browser.keys("z", CONTROL)
+    assert text() == before_replace_all
     browser.keys("z", CONTROL)
     assert text() == baseline
 
+    find_tools()
     set_field("#text-replacement", "")
     browser.click("#text-find-next")
+    find_tools()
     browser.click("#text-replace")
     assert text().count("alpha") == 2, "Empty replacement did not delete the match"
     browser.keys("z", CONTROL)
     assert text() == baseline
 
+    writer_group(browser, "#text-home-panel", "Editing")
     browser.click("#text-spellcheck")
     assert browser.evaluate('return document.querySelector("#page").spellcheck') is False
     browser.click("#text-spellcheck")
@@ -189,7 +221,32 @@ def smoke(browser, base):
     browser.keys("z", CONTROL)
     assert browser.evaluate('return document.querySelector("#title").value') == "Untitled document", \
         "Undo reached the title of the discarded document"
-    print("PASS: Firefox find/replace, native Undo, plain clipboard paste and failures, spellcheck, and New document")
+
+    # Firefox stores newlines in text nodes and a terminal caret pad in a
+    # separate BR. Check actual text, including the two terminal newlines,
+    # after deleting every match without deleting any paragraph boundaries.
+    browser.click("#page")
+    browser.keys("a", CONTROL)
+    browser.keys("alpha")
+    browser.keys(ENTER)
+    browser.keys("alpha")
+    browser.keys(ENTER)
+    browser.keys(ENTER)
+
+    def page_text_nodes():
+        return browser.evaluate('return document.querySelector("#page").textContent')
+
+    assert page_text_nodes() == "alpha\nalpha\n\n"
+    find_tools()
+    set_field("#text-find-query", "alpha")
+    set_field("#text-replacement", "")
+    browser.click("#text-replace-all")
+    assert page_text_nodes() == "\n\n\n", "Deleting matches changed the paragraph breaks"
+    browser.keys("z", CONTROL)
+    assert page_text_nodes() == "alpha\nalpha\n\n"
+    browser.keys("y", CONTROL)
+    assert page_text_nodes() == "\n\n\n"
+    print("PASS: Firefox find/replace, atomic Replace All with Undo/Redo, clipboard and failures, spellcheck, and New document")
 
 
 def main():

@@ -5,6 +5,14 @@
 Bring the landed Writer toolbar into conformance with
 [`WRITER-RIBBON.md`](WRITER-RIBBON.md). Qualify the actual Svelte workspace
 against the native host in both editing modes at desktop and 390 CSS pixels.
+Text-copy Replace All must use one browser undo transaction across paragraphs.
+Local Firefox and Chromium replay verified one Undo/Redo, literal replacement,
+and preserved blank lines; Firefox also verified the preceding edit remained
+in history.
+The Firefox core review smoke now checks that working revision restore closes
+File history, returns focus and selection to the document, and exports the
+exact earlier bytes. A rejected restore stays in the dialog; cancel returns
+focus to File without changing the working revision.
 
 **Guarded formatting cutover gate ([#277](http://forgejo.home/reinder/rocx/issues/277)).**
 The native host now uses the

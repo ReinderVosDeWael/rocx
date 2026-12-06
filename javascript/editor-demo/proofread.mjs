@@ -1,3 +1,5 @@
+import { readTextCopy } from './text-copy.mjs';
+
 export const languages = [
   ['en-US', 'English (US)'],
   ['en-GB', 'English (UK)'],
@@ -82,7 +84,7 @@ export function createLanguageChecker(send = (...args) => fetch(...args)) {
 }
 
 function editable(page, text) {
-  return page?.isConnected && page.isContentEditable && !page.closest('[hidden]') && page.innerText === text;
+  return page?.isConnected && page.isContentEditable && !page.closest('[hidden]') && readTextCopy(page) === text;
 }
 
 function replacementRange({page, text, start, end, original, replacement}) {
@@ -92,7 +94,7 @@ function replacementRange({page, text, start, end, original, replacement}) {
       typeof replacement !== 'string' || breakPattern.test(original) || breakPattern.test(replacement)) return null;
 
   // Firefox can materialize newlines as BRs or blocks, not just text nodes.
-  // Align every non-break text run with innerText in document order. Never
+  // Align every non-break text run with the text copy in document order. Never
   // search for the diagnostic's wording, which might occur elsewhere.
   const nodes = page.ownerDocument.createTreeWalker(page, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   let cursor = 0, first, last;

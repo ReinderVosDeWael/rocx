@@ -1,4 +1,6 @@
 <script>
+  import { readTextCopy } from './text-copy.mjs';
+
   let { page, ready, busy, title } = $props();
   let query = $state(''), replacement = $state(''), message = $state('');
   let spellcheck = $state(true), readingClipboard = $state(false);
@@ -230,21 +232,28 @@
   function replaceAll() {
     if (!editable()) return;
     checkMutations();
-    const ranges = [...matches(query)];
     match = null;
-    if (!ranges.length || query === replacement) {
-      message = ranges.length ? 'Replacement is identical. Nothing changed.' : 'No matches.';
+    const before = readTextCopy(page);
+    if (!query || /[\r\n\u2028\u2029]/u.test(query) || !before.includes(query)) {
+      message = 'No matches.';
       return;
     }
-    let count = 0;
-    // Work from the end so inserted text is never searched and preceding
-    // ranges keep their offsets. Each command can enter native undo history.
-    for (const range of ranges.reverse()) {
-      if (!inside(range) || range.toString() !== query || !nativeEdit(range, replacement)) break;
-      count++;
+    if (query === replacement) {
+      message = 'Replacement is identical. Nothing changed.';
+      return;
     }
-    message = count === ranges.length ? `Replaced ${count} ${count === 1 ? 'match' : 'matches'}. Use Undo to revert.` :
-      `Replaced ${count} of ${ranges.length} matches. The browser could not continue.`;
+    // The text-copy surface and DOCX export share this plain-text projection.
+    // Replace it once so the browser retains one undo entry, including for
+    // matches on separate lines. A callback keeps `$&`, `$1`, etc. literal.
+    let count = 0;
+    const after = before.replaceAll(query, () => {
+      count++;
+      return replacement;
+    });
+    const all = document.createRange();
+    all.selectNodeContents(page);
+    message = nativeEdit(all, after) ? `Replaced ${count} ${count === 1 ? 'match' : 'matches'}. Use Undo to revert.` :
+      'This browser could not replace the matches.';
   }
 
   async function pastePlainText() {
