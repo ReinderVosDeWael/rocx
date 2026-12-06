@@ -8,38 +8,16 @@ use crate::{
 use rocx::{
     Color, ParagraphStyleDefinition, ResolvedInline, RunFormat, Underline,
     editor::{
-        BodyBlock, EditBatch, ImportedDocument, ImportedInline, ImportedInlineNode,
-        ImportedParagraph, ImportedRun, InlineAction, InlineEdit, LayoutEdit, LayoutField as Field,
-        LayoutValue as Layout, RunFormatField, RunTextEdit, StyleEdit, StyleKind, TextRangeEdit,
+        BodyBlock, EditBatch, GuardedFormatEdit, GuardedFormatParagraph, GuardedFormatRun,
+        ImportedDocument, ImportedInlineNode, ImportedParagraph, InlineAction, InlineAnchor,
+        InlineEdit, LayoutEdit, LayoutField as Field, LayoutValue as Layout, RunFormatField,
+        RunTextEdit, StyleEdit, StyleKind, TextRangeEdit,
     },
 };
 use serde_json::{Value, json};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    io::{Cursor, Read},
-};
-use zip::ZipArchive;
+use std::collections::BTreeMap;
 
-const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const ORDINARY: [&str; 4] = ["Normal", "Heading1", "Heading2", "Heading3"];
-type Toggles = (bool, bool);
-
-pub(crate) fn supported(kind: &str) -> bool {
-    matches!(
-        kind,
-        "style"
-            | "bold"
-            | "italic"
-            | "paragraphStyle"
-            | "createStyle"
-            | "spacing"
-            | "textTools"
-            | "listTools"
-            | "insertTools"
-            | "reviewTools"
-            | "objectTools"
-    )
-}
 
 pub(crate) fn validate(kind: &str, value: &Value) -> Result<()> {
     match kind {
@@ -49,420 +27,101 @@ pub(crate) fn validate(kind: &str, value: &Value) -> Result<()> {
         "bold" | "italic" if !value.is_boolean() => {
             Err(ApiError(422, "Expected a boolean format value."))
         }
-        _ if !supported(kind) => Err(ApiError(422, "Unsupported format kind.")),
-        _ => Ok(()),
+        "style" | "bold" | "italic" | "paragraphStyle" | "createStyle" | "spacing"
+        | "textTools" | "listTools" | "insertTools" | "reviewTools" | "objectTools" => Ok(()),
+        _ => Err(ApiError(422, "Unsupported format kind.")),
     }
 }
 
-pub(crate) struct Styles {
-    catalog: Vec<(String, String)>,
-    toggles: Option<ToggleCatalog>,
-}
+pub(crate) struct Styles(Vec<(String, String)>);
 
 impl Styles {
-    pub(crate) fn read(doc: &ImportedDocument, bytes: &[u8]) -> Self {
-        let (catalog, toggles) = match doc.styles() {
-            Ok(Some(part)) => {
-                let mut counts = BTreeMap::new();
-                for style in &part.styles {
-                    if let Some(id) = &style.id {
-                        *counts.entry(id).or_insert(0) += 1;
-                    }
-                }
-                let catalog = part
-                    .styles
-                    .iter()
-                    .filter_map(|style| {
-                        let id = style.id.as_ref()?;
-                        (style.kind == StyleKind::Paragraph && !id.is_empty() && counts[id] == 1)
-                            .then(|| {
-                                (
-                                    id.clone(),
-                                    style
-                                        .name
-                                        .clone()
-                                        .filter(|name| !name.is_empty())
-                                        .unwrap_or_else(|| id.clone()),
-                                )
-                            })
-                    })
-                    .collect();
-                let toggles = read_toggle_catalog(bytes, &part.part_name);
-                (catalog, toggles)
-            }
-            Ok(None) => (Vec::new(), Some(ToggleCatalog::default())),
-            Err(_) => (Vec::new(), None),
+    pub(crate) fn read(doc: &ImportedDocument) -> Self {
+        let Ok(Some(part)) = doc.styles() else {
+            return Self(Vec::new());
         };
-        Self { catalog, toggles }
+        let mut counts = BTreeMap::new();
+        for id in part.styles.iter().filter_map(|style| style.id.as_ref()) {
+            *counts.entry(id).or_insert(0) += 1;
+        }
+        Self(
+            part.styles
+                .iter()
+                .filter_map(|style| {
+                    let id = style.id.as_ref()?;
+                    (style.kind == StyleKind::Paragraph && !id.is_empty() && counts[id] == 1).then(
+                        || {
+                            (
+                                id.clone(),
+                                style
+                                    .name
+                                    .clone()
+                                    .filter(|name| !name.is_empty())
+                                    .unwrap_or_else(|| id.clone()),
+                            )
+                        },
+                    )
+                })
+                .collect(),
+        )
     }
 
     fn has_paragraph_style(&self, name: &str) -> bool {
-        self.catalog.iter().any(|(id, _)| id == name)
+        self.0.iter().any(|(id, _)| id == name)
     }
 
     pub(crate) fn catalog(&self) -> Value {
         let styles = self
-            .catalog
+            .0
             .iter()
             .map(|(id, name)| json!({"id": id, "name": name}))
             .collect::<Vec<_>>();
         json!({"paragraphStyles": styles, "canCreateStyle": !styles.is_empty()})
     }
+}
 
-    pub(crate) fn row(&self, paragraph: &ImportedParagraph, editable: bool, safe: bool) -> Object {
-        let mut row = Object::new();
-        if editable {
-            let line = integer(paragraph, Field::LineHeight, 240.);
-            row.insert(
-                "paragraphStyleId".into(),
-                json!(token(paragraph, Field::StyleId)),
-            );
-            row.insert("spacing".into(), json!({
+pub(crate) fn row(
+    paragraph: &ImportedParagraph,
+    editable: bool,
+    proved: Option<&GuardedFormatParagraph>,
+) -> Object {
+    let mut row = Object::new();
+    if editable {
+        let line = integer(paragraph, Field::LineHeight, 240.);
+        row.insert(
+            "paragraphStyleId".into(),
+            json!(token(paragraph, Field::StyleId)),
+        );
+        row.insert(
+            "spacing".into(),
+            json!({
                 "beforePt": integer(paragraph, Field::SpaceBefore, 20.),
                 "afterPt": integer(paragraph, Field::SpaceAfter, 20.),
                 "lineMultiple": line.filter(|_| token(paragraph, Field::LineRule) == Some("auto")),
-            }));
-        }
-        let formats = safe.then(|| self.formats(paragraph)).flatten();
-        if editable {
-            row.insert("formatCandidate".into(), json!(formats.is_some()));
-            row.insert(
-                "style".into(),
-                json!(formats.as_ref().and_then(|(style, _)| *style)),
-            );
-            row.insert(
-                "spans".into(),
-                json!(
-                    formats
-                        .as_ref()
-                        .map(|(_, runs)| effective_spans(runs))
-                        .unwrap_or_default()
-                ),
-            );
-        }
-        if let Some((_, runs)) = formats {
-            row.insert("textTools".into(), json!({"spans": direct_spans(&runs)}));
-        }
-        row
+            }),
+        );
+        row.insert("formatCandidate".into(), json!(proved.is_some()));
+        row.insert(
+            "style".into(),
+            json!(proved.and_then(|model| model.style_id.as_deref())),
+        );
+        row.insert(
+            "spans".into(),
+            json!(effective_spans(
+                proved.map(|model| &model.runs[..]).unwrap_or_default()
+            )),
+        );
     }
-
-    fn formats<'a>(
-        &'a self,
-        paragraph: &'a ImportedParagraph,
-    ) -> Option<(Option<&'a str>, Vec<StyledRun<'a>>)> {
-        let styles = self.toggles.as_ref()?;
-        let style = token(paragraph, Field::StyleId)
-            .or(styles.defaults.get("paragraph").map(String::as_str));
-        let runs = plain_runs(paragraph)?
-            .into_iter()
-            .map(|(run, text)| {
-                let (bold, italic) = styles.effective(style, &run.format)?;
-                Some(StyledRun {
-                    run,
-                    text,
-                    bold,
-                    italic,
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
-        Some((style, runs))
+    if let Some(model) = proved {
+        row.insert(
+            "textTools".into(),
+            json!({"spans": direct_spans(&model.runs)}),
+        );
     }
+    row
 }
 
-struct StyledRun<'a> {
-    run: &'a ImportedRun,
-    text: &'a str,
-    bold: bool,
-    italic: bool,
-}
-
-#[derive(Default)]
-struct ToggleCatalog {
-    styles: BTreeMap<String, Option<StyleToggle>>,
-    defaults: BTreeMap<String, String>,
-    initial: Toggles,
-}
-
-struct StyleToggle {
-    kind: String,
-    base: Option<String>,
-    toggles: Option<Toggles>,
-}
-
-impl ToggleCatalog {
-    fn inherited<'a>(&'a self, kind: &str, mut id: Option<&'a str>) -> Option<Toggles> {
-        let (mut bold, mut italic) = (false, false);
-        let mut visited = BTreeSet::new();
-        while let Some(key) = id {
-            let style = self.styles.get(key)?.as_ref()?;
-            if style.kind != kind || visited.len() == 128 || !visited.insert(key) {
-                return None;
-            }
-            let (b, i) = style.toggles?;
-            bold ^= b;
-            italic ^= i;
-            id = style.base.as_deref();
-        }
-        Some((bold, italic))
-    }
-
-    fn effective(&self, style: Option<&str>, direct: &RunFormat) -> Option<Toggles> {
-        let (base_b, base_i) = self.initial;
-        let (para_b, para_i) = self.inherited("paragraph", style)?;
-        let character = direct.style.as_deref();
-        let (char_b, char_i) = self.inherited(
-            "character",
-            character.or(self.defaults.get("character").map(String::as_str)),
-        )?;
-        if character.is_none() && (char_b || char_i) {
-            return None;
-        }
-        Some((
-            direct.bold.unwrap_or(base_b ^ para_b ^ char_b),
-            direct.italic.unwrap_or(base_i ^ para_i ^ char_i),
-        ))
-    }
-}
-
-fn read_toggle_catalog(bytes: &[u8], path: &str) -> Option<ToggleCatalog> {
-    if path != "word/styles.xml" {
-        return None;
-    }
-    let mut zip = ZipArchive::new(Cursor::new(bytes)).ok()?;
-    let mut xml = String::new();
-    zip.by_name(path)
-        .ok()?
-        .take(4 * 1024 * 1024 + 1)
-        .read_to_string(&mut xml)
-        .ok()?;
-    let doc = roxmltree::Document::parse(&xml).ok()?;
-    let root = doc.root_element();
-    if !root.has_tag_name((W, "styles")) {
-        return None;
-    }
-    let mut catalog = ToggleCatalog::default();
-    let mut defaults_seen = false;
-    for node in root.children().filter(|node| node.is_element()) {
-        if node.has_tag_name((W, "latentStyles")) {
-            continue;
-        }
-        if node.has_tag_name((W, "docDefaults")) {
-            if defaults_seen {
-                return None;
-            }
-            defaults_seen = true;
-            if let Some(props) = child(node, "rPrDefault").and_then(|node| child(node, "rPr")) {
-                catalog.initial = style_toggles(props)?;
-            }
-            continue;
-        }
-        if !node.has_tag_name((W, "style")) {
-            return None;
-        }
-        let kind = node.attribute((W, "type")).unwrap_or_default();
-        let id = node.attribute((W, "styleId"));
-        if toggle(node.attribute((W, "default")).or(Some("false")))?
-            && catalog
-                .defaults
-                .insert(kind.to_owned(), id?.to_owned())
-                .is_some()
-        {
-            return None;
-        }
-        if let Some(id) = id {
-            let checked = checked_style(node);
-            catalog
-                .styles
-                .entry(id.to_owned())
-                .and_modify(|entry| *entry = None)
-                .or_insert(checked);
-        }
-    }
-    Some(catalog)
-}
-
-type Node<'a, 'input> = roxmltree::Node<'a, 'input>;
-
-fn child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
-    node.children().find(|node| node.has_tag_name((W, name)))
-}
-
-fn checked_style(node: Node<'_, '_>) -> Option<StyleToggle> {
-    if node.attributes().any(|attr| {
-        attr.namespace() != Some(W)
-            || !matches!(attr.name(), "styleId" | "type" | "default" | "customStyle")
-    }) {
-        return None;
-    }
-    let mut seen = BTreeSet::new();
-    let mut base = None;
-    let mut toggles = Some((false, false));
-    let kind = node.attribute((W, "type"))?;
-    for property in node.children().filter(|node| !node.is_text()) {
-        let name = property.tag_name().name();
-        if !property.is_element()
-            || property.tag_name().namespace() != Some(W)
-            || !seen.insert(name)
-        {
-            return None;
-        }
-        match name {
-            "basedOn" => {
-                if !leaf(property) || property.attributes().len() != 1 {
-                    return None;
-                }
-                base = Some(
-                    property
-                        .attribute((W, "val"))
-                        .filter(|v| !v.is_empty())?
-                        .to_owned(),
-                );
-            }
-            "rPr" => toggles = style_toggles(property),
-            "pPr" if kind == "paragraph" && layout_style(property) => {}
-            "name" | "aliases" | "next" | "link" | "autoRedefine" | "hidden" | "uiPriority"
-            | "semiHidden" | "unhideWhenUsed" | "qFormat" | "locked" | "personal"
-            | "personalCompose" | "personalReply" | "rsid" => {}
-            _ => return None,
-        }
-    }
-    Some(StyleToggle {
-        kind: kind.to_owned(),
-        base,
-        toggles,
-    })
-}
-
-fn leaf(node: Node<'_, '_>) -> bool {
-    node.children()
-        .all(|node| node.is_text() && node.text().is_none_or(|text| text.trim().is_empty()))
-}
-
-fn group<'a, 'i>(node: Node<'a, 'i>) -> Option<BTreeMap<&'i str, Node<'a, 'i>>> {
-    if node.attributes().len() != 0 {
-        return None;
-    }
-    let mut properties = BTreeMap::new();
-    for child in node.children() {
-        if child.is_text() && child.text().is_none_or(|text| text.trim().is_empty()) {
-            continue;
-        }
-        if !child.is_element()
-            || child.tag_name().namespace() != Some(W)
-            || !leaf(child)
-            || child.attributes().any(|attr| attr.namespace() != Some(W))
-            || properties.insert(child.tag_name().name(), child).is_some()
-        {
-            return None;
-        }
-    }
-    Some(properties)
-}
-
-fn layout_style(node: Node<'_, '_>) -> bool {
-    group(node).is_some_and(|props| {
-        props.keys().all(|name| {
-            matches!(
-                *name,
-                "keepNext"
-                    | "keepLines"
-                    | "pageBreakBefore"
-                    | "widowControl"
-                    | "suppressLineNumbers"
-                    | "spacing"
-                    | "ind"
-                    | "contextualSpacing"
-                    | "jc"
-                    | "outlineLvl"
-                    | "snapToGrid"
-            )
-        })
-    })
-}
-
-fn style_toggles(node: Node<'_, '_>) -> Option<Toggles> {
-    let mut result = (false, false);
-    for (name, property) in group(node)? {
-        match name {
-            "b" | "i" | "bCs" | "iCs" | "strike" | "caps" | "smallCaps" => {
-                if property.attributes().any(|attr| attr.name() != "val") {
-                    return None;
-                }
-                let value = toggle(property.attribute((W, "val")))?;
-                match name {
-                    "b" => result.0 = value,
-                    "i" => result.1 = value,
-                    _ => {}
-                }
-            }
-            "rFonts" | "dstrike" | "outline" | "shadow" | "emboss" | "imprint" | "noProof"
-            | "snapToGrid" | "vanish" | "webHidden" | "color" | "spacing" | "w" | "kern"
-            | "position" | "sz" | "szCs" | "highlight" | "u" | "effect" | "bdr" | "shd"
-            | "fitText" | "vertAlign" | "lang" | "eastAsianLayout" | "specVanish" | "oMath"
-            | "em" => {}
-            _ => return None,
-        }
-    }
-    Some(result)
-}
-
-fn toggle(value: Option<&str>) -> Option<bool> {
-    match value {
-        None | Some("1" | "true" | "on") => Some(true),
-        Some("0" | "false" | "off") => Some(false),
-        _ => None,
-    }
-}
-
-fn plain_runs(paragraph: &ImportedParagraph) -> Option<Vec<(&ImportedRun, &str)>> {
-    if paragraph.has_opaque_content
-        || paragraph.mark_revision.is_some()
-        || paragraph.inline_structure.is_empty()
-    {
-        return None;
-    }
-    let mut source = paragraph.text.as_str();
-    let mut runs = Vec::new();
-    for item in &paragraph.inline_structure {
-        let ImportedInlineNode::Run(run) = item else {
-            return None;
-        };
-        let [ImportedInline::Text(text)] = run.items.as_slice() else {
-            return None;
-        };
-        if run.has_opaque_formatting
-            || run.property_revision.is_some()
-            || run.hidden.is_some()
-            || !legacy_direct(&run.format)
-            || text.is_empty()
-            || invalid_single_line(text)
-        {
-            return None;
-        }
-        source = source.strip_prefix(text.as_str())?;
-        runs.push((run, text.as_str()));
-    }
-    source.is_empty().then_some(runs)
-}
-
-fn legacy_direct(format: &RunFormat) -> bool {
-    // Core models more run properties than this preserving toolbar exposes.
-    // Do not broaden the visible edit profile merely because core could
-    // encode a property: the legacy proof admits only these direct slots.
-    matches!(format.color, None | Some(Color::Rgb(_)))
-        && format.font_east_asia.is_none()
-        && format.font_complex_script.is_none()
-        && format.snap_to_grid.is_none()
-        && format.language.is_none()
-        && format.rtl.is_none()
-        && format.complex_script.is_none()
-        && [format.size, format.size_complex_script]
-            .into_iter()
-            .flatten()
-            .all(|size| (0.5..=4999.5).contains(&size))
-}
-
-fn effective_spans(runs: &[StyledRun<'_>]) -> Vec<Value> {
+fn effective_spans(runs: &[GuardedFormatRun]) -> Vec<Value> {
     let mut offset = 0;
     let mut spans: Vec<(usize, usize, bool, bool)> = Vec::new();
     for run in runs {
@@ -478,18 +137,18 @@ fn effective_spans(runs: &[StyledRun<'_>]) -> Vec<Value> {
     spans.into_iter().map(|(start, end, bold, italic)| json!({"start": start, "end": end, "bold": bold, "italic": italic})).collect()
 }
 
-fn direct_spans(runs: &[StyledRun<'_>]) -> Vec<Value> {
+fn direct_spans(runs: &[GuardedFormatRun]) -> Vec<Value> {
     let mut offset = 0;
     runs.iter()
         .map(|run| {
             let end = offset + run.text.chars().count();
             let mut span = json!({"start": offset, "end": end});
             offset = end;
-            let props = &run.run.format;
+            let props = &run.direct;
             for (key, property) in [
                 ("fontFamily", json!(props.font)),
                 ("fontSize", json!(props.size)),
-                ("underline", json!(props.underline.map(underline_name))),
+                ("underline", json!(run.underline_token)),
                 ("strike", json!(props.strike)),
                 ("color", json!(rgb(props.color.as_ref()))),
                 ("script", json!(script(props))),
@@ -509,18 +168,6 @@ fn script(format: &RunFormat) -> Option<&'static str> {
         (_, Some(true)) => Some("subscript"),
         (Some(false), _) | (_, Some(false)) => Some("baseline"),
         _ => None,
-    }
-}
-
-fn underline_name(underline: Underline) -> &'static str {
-    match underline {
-        Underline::None => "none",
-        Underline::Single => "single",
-        Underline::Double => "double",
-        Underline::Dotted => "dotted",
-        Underline::Dash => "dash",
-        Underline::Wave => "wave",
-        Underline::Words => "words",
     }
 }
 
@@ -555,75 +202,56 @@ pub(crate) struct Target<'a> {
 
 pub(crate) fn apply(
     doc: &ImportedDocument,
-    bytes: &[u8],
     paragraph: &ImportedParagraph,
     target: Target<'_>,
 ) -> Result<Option<Vec<u8>>> {
-    let output = match target.kind {
+    match target.kind {
         "spacing" => apply_layout(
             doc,
             paragraph,
             &spacing(target.value).ok_or_else(unsupported)?,
         ),
-        "paragraphStyle" => apply_style(
-            doc,
-            paragraph,
-            target
+        "paragraphStyle" => {
+            let id = target
                 .value
                 .as_str()
                 .filter(|id| !id.is_empty())
-                .ok_or_else(unsupported)?,
-        ),
-        "createStyle" => create_style(doc, bytes, target.value),
-        "style" => {
-            let styles = Styles::read(doc, bytes);
-            let (style, runs) = styles.formats(paragraph).ok_or_else(unsupported)?;
-            let id = target.value.as_str().ok_or_else(unsupported)?;
-            let toggles = styles.toggles.as_ref().ok_or_else(unsupported)?;
-            if runs
-                .iter()
-                .any(|run| toggles.effective(Some(id), &run.run.format).is_none())
-            {
-                return Err(unsupported());
-            }
-            if style == Some(id) {
-                return Ok(None);
-            }
-            apply_style(doc, paragraph, id)
+                .ok_or_else(unsupported)?;
+            apply_layout(
+                doc,
+                paragraph,
+                &[(Field::StyleId, Some(Layout::Token(id.to_owned())))],
+            )
         }
-        "bold" | "italic" | "textTools" => {
-            let styles = Styles::read(doc, bytes);
-            let (_, runs) = styles.formats(paragraph).ok_or_else(unsupported)?;
-            let command = if target.kind == "textTools" {
-                TextCommand::decode(target.value).ok_or_else(unsupported)?
-            } else {
-                let value = target.value.as_bool().ok_or_else(unsupported)?;
-                if target.kind == "bold" {
-                    TextCommand::Bold(value)
-                } else {
-                    TextCommand::Italic(value)
-                }
+        "createStyle" => create_style(doc, target.value),
+        "style" | "bold" | "italic" => {
+            let command = match target.kind {
+                "style" => GuardedFormatEdit::ParagraphStyle(
+                    target.value.as_str().ok_or_else(unsupported)?,
+                ),
+                "bold" => GuardedFormatEdit::Bold(target.value.as_bool().ok_or_else(unsupported)?),
+                _ => GuardedFormatEdit::Italic(target.value.as_bool().ok_or_else(unsupported)?),
             };
+            doc.guarded_formatting()
+                .and_then(|proof| {
+                    proof.preview(&paragraph.anchor, target.start, target.end, command)
+                })
+                .map_err(|_| unsupported())
+        }
+        "textTools" => {
+            let proof = doc.guarded_formatting().map_err(|_| unsupported())?;
+            let model = proof
+                .paragraph(&paragraph.anchor)
+                .map_err(|_| unsupported())?
+                .ok_or_else(unsupported)?;
+            let command = TextCommand::decode(target.value).ok_or_else(unsupported)?;
             if target.start >= target.end {
                 return Err(unsupported());
             }
-            format_selection(doc, paragraph, &runs, target, command)
+            format_selection(doc, paragraph, model, target, command)
         }
         _ => Err(unsupported()),
-    }?;
-    Ok(output)
-}
-
-fn apply_style(
-    doc: &ImportedDocument,
-    paragraph: &ImportedParagraph,
-    id: &str,
-) -> Result<Option<Vec<u8>>> {
-    apply_layout(
-        doc,
-        paragraph,
-        &[(Field::StyleId, Some(Layout::Token(id.to_owned())))],
-    )
+    }
 }
 
 pub(crate) fn apply_layout(
@@ -640,9 +268,7 @@ pub(crate) fn apply_layout(
             LayoutEdit::Paragraph(paragraph.anchor.clone(), *field, value.clone())
         })
         .collect::<Vec<_>>();
-    // The direct view omits unrecognized stored properties. Comparing that
-    // view alone would misclassify clearing one as a no-op. The session
-    // compares complete package payloads after the native preview.
+    // Only the full package-payload comparison can establish a no-op.
     doc.preview_layout(&edits)
         .and_then(|preview| preview.to_docx())
         .map(Some)
@@ -745,10 +371,9 @@ fn style_definition(value: &Value) -> Option<ParagraphStyleDefinition> {
     })
 }
 
-fn create_style(doc: &ImportedDocument, bytes: &[u8], value: &Value) -> Result<Option<Vec<u8>>> {
+fn create_style(doc: &ImportedDocument, value: &Value) -> Result<Option<Vec<u8>>> {
     let definition = style_definition(value).ok_or_else(unsupported)?;
-    if !Styles::read(doc, bytes)
-        .has_paragraph_style(definition.base_style.as_deref().unwrap_or_default())
+    if !Styles::read(doc).has_paragraph_style(definition.base_style.as_deref().unwrap_or_default())
     {
         return Err(unsupported());
     }
@@ -762,8 +387,6 @@ fn create_style(doc: &ImportedDocument, bytes: &[u8], value: &Value) -> Result<O
 }
 
 enum TextCommand<'a> {
-    Bold(bool),
-    Italic(bool),
     Underline(bool),
     Strike(bool),
     Color([u8; 3]),
@@ -805,78 +428,75 @@ impl<'a> TextCommand<'a> {
         })
     }
 
-    fn changed(&self, run: &StyledRun<'_>) -> Option<(RunFormat, RunFormat, Vec<RunFormatField>)> {
-        let mut next = run.run.format.clone();
+    fn changed(&self, run: &GuardedFormatRun) -> Option<(GuardedFormatRun, InlineAction)> {
+        let mut next = run.clone();
         let mut set = RunFormat::default();
         let mut clear = Vec::new();
+        let format = &mut next.direct;
         match *self {
-            Self::Bold(value) if value != run.bold => {
-                next.bold = Some(value);
-                set.bold = Some(value);
-            }
-            Self::Italic(value) if value != run.italic => {
-                next.italic = Some(value);
-                set.italic = Some(value);
-            }
             Self::Underline(value) => {
-                let value = if value {
-                    Underline::Single
+                let (setting, token) = if value {
+                    (Underline::Single, "single")
                 } else {
-                    Underline::None
+                    (Underline::None, "none")
                 };
-                next.underline = Some(value);
-                set.underline = Some(value);
+                format.underline = Some(setting);
+                set.underline = Some(setting);
+                next.underline_token = Some(token.into());
             }
             Self::Strike(value) => {
-                next.strike = Some(value);
+                format.strike = Some(value);
                 set.strike = Some(value);
             }
             Self::Color(value) => {
-                next.color = Some(Color::Rgb(value));
-                set.color = next.color;
+                format.color = Some(Color::Rgb(value));
+                set.color = format.color;
             }
             Self::Font(font) => {
-                next.font = Some(font.into());
-                set.font = next.font.clone();
+                format.font = Some(font.into());
+                set.font = format.font.clone();
             }
             Self::Size(value) => {
-                next.size = Some(value);
+                format.size = Some(value);
                 set.size = Some(value);
             }
             Self::Script(value) => {
-                (next.superscript, next.subscript) = match value {
+                (format.superscript, format.subscript) = match value {
                     "superscript" => (Some(true), None),
                     "subscript" => (None, Some(true)),
                     _ => (Some(false), Some(false)),
                 };
-                (set.superscript, set.subscript) = (next.superscript, next.subscript);
+                (set.superscript, set.subscript) = (format.superscript, format.subscript);
             }
             Self::Clear => {
                 use RunFormatField as F;
                 for (present, field) in [
-                    (next.font.take().is_some(), F::Font),
-                    (next.size.take().is_some(), F::Size),
-                    (next.color.take().is_some(), F::Color),
-                    (next.bold.take().is_some(), F::Bold),
-                    (next.italic.take().is_some(), F::Italic),
-                    (next.underline.take().is_some(), F::Underline),
-                    (next.strike.take().is_some(), F::Strike),
-                    (next.all_caps.take().is_some(), F::AllCaps),
-                    (next.small_caps.take().is_some(), F::SmallCaps),
+                    (format.font.take().is_some(), F::Font),
+                    (format.size.take().is_some(), F::Size),
+                    (format.color.take().is_some(), F::Color),
+                    (format.bold.take().is_some(), F::Bold),
+                    (format.italic.take().is_some(), F::Italic),
                     (
-                        next.bold_complex_script.take().is_some(),
+                        format.underline.take().is_some() | next.underline_token.take().is_some(),
+                        F::Underline,
+                    ),
+                    (format.strike.take().is_some(), F::Strike),
+                    (format.all_caps.take().is_some(), F::AllCaps),
+                    (format.small_caps.take().is_some(), F::SmallCaps),
+                    (
+                        format.bold_complex_script.take().is_some(),
                         F::BoldComplexScript,
                     ),
                     (
-                        next.italic_complex_script.take().is_some(),
+                        format.italic_complex_script.take().is_some(),
                         F::ItalicComplexScript,
                     ),
                     (
-                        next.size_complex_script.take().is_some(),
+                        format.size_complex_script.take().is_some(),
                         F::SizeComplexScript,
                     ),
                     (
-                        next.superscript.take().is_some() | next.subscript.take().is_some(),
+                        format.superscript.take().is_some() | format.subscript.take().is_some(),
                         F::VerticalAlignment,
                     ),
                 ] {
@@ -885,76 +505,72 @@ impl<'a> TextCommand<'a> {
                     }
                 }
             }
-            _ => {}
+            Self::Case(_) => return None,
         }
-        (next != run.run.format).then_some((next, set, clear))
+        (next != *run).then_some((
+            next,
+            InlineAction::PatchFormat {
+                set: Box::new(set),
+                clear,
+            },
+        ))
     }
 }
 
 fn format_selection(
     doc: &ImportedDocument,
     paragraph: &ImportedParagraph,
-    runs: &[StyledRun<'_>],
+    model: &GuardedFormatParagraph,
     target: Target<'_>,
     command: TextCommand<'_>,
 ) -> Result<Option<Vec<u8>>> {
     if let TextCommand::Case(upper) = command {
-        return change_case(doc, paragraph, runs, target.start, target.end, upper);
+        return change_case(doc, paragraph, &model.runs, target.start, target.end, upper);
     }
     let mut offset = 0;
     let mut wanted = Vec::new();
     let mut first = Vec::new();
     let mut patches = Vec::new();
-    let mut pieces = Vec::new();
-    for (index, styled) in runs.iter().enumerate() {
-        let size = styled.text.chars().count();
+    let mut splits = Vec::new();
+    for (index, run) in model.runs.iter().enumerate() {
+        let size = run.text.chars().count();
         let left = target.start.saturating_sub(offset).min(size);
         let right = target.end.saturating_sub(offset).min(size);
         offset += size;
-        let change = if left < right {
-            command.changed(styled)
-        } else {
-            None
-        };
-        let Some((next, set, clear)) = change else {
-            wanted.push((styled.text, styled.run.format.clone()));
+        let Some((next, patch)) = (left < right).then(|| command.changed(run)).flatten() else {
+            wanted.push(run.clone());
             continue;
         };
-        let patch = InlineAction::PatchFormat {
-            set: Box::new(set),
-            clear,
-        };
+        let anchor = run_anchor(paragraph, index)?.clone();
         if left == 0 && right == size {
             patches.push(InlineEdit {
-                target: styled.run.anchor.clone(),
+                target: anchor,
                 action: patch,
             });
-            wanted.push((styled.text, next));
+            wanted.push(next);
             continue;
         }
-        let parts = [
-            (0, left, &styled.run.format),
-            (left, right, &next),
-            (right, size, &styled.run.format),
-        ]
-        .into_iter()
-        .filter(|(start, end, _)| start < end)
-        .map(|(start, end, style)| {
-            (
-                scalar_range(styled.text, start, end).expect("checked range"),
-                style.clone(),
-            )
-        })
-        .collect::<Vec<_>>();
-        first.push(RunTextEdit {
-            target: styled.run.anchor.clone(),
-            text: parts[0].0.to_owned(),
-        });
-        if left == 0 {
-            pieces.push((index, Some(patch), parts[1..].to_vec()));
-        } else {
-            pieces.push((index, None, parts[1..].to_vec()));
+        // An admitted inspection-only underline is not authorable in a
+        // new fragment, even though native patches can retain the whole run.
+        if run.underline_token.is_some() && run.direct.underline.is_none() {
+            return Err(unsupported());
         }
+        let parts = [(0, left, run), (left, right, &next), (right, size, run)]
+            .into_iter()
+            .filter(|(start, end, _)| start < end)
+            .map(|(start, end, template)| {
+                let mut part = template.clone();
+                part.text = scalar_range(&run.text, start, end)
+                    .expect("bounded by proved text length")
+                    .into();
+                part
+            })
+            .collect::<Vec<_>>();
+        first.push(RunTextEdit {
+            target: anchor,
+            text: parts[0].text.clone(),
+        });
+        splits.push((index, (left == 0).then_some(patch), parts[1..].to_vec()));
         wanted.extend(parts);
     }
     if first.is_empty() && patches.is_empty() {
@@ -968,103 +584,96 @@ fn format_selection(
         })
         .and_then(|preview| preview.to_docx())
         .map_err(|_| unsupported())?;
-    // Reopening is required because new run positions belong to the staged
-    // snapshot. Work backwards so earlier indexes never shift.
-    for (index, first_patch, parts) in pieces.into_iter().rev() {
-        for (layer, (text, format)) in parts.into_iter().enumerate() {
-            let current = crate::session::native_open(&output)?;
-            let paragraph = imported_paragraph(&current, target.slot)?;
-            let runs = plain_runs(paragraph).ok_or_else(unsupported)?;
-            let anchor = &runs.get(index + layer).ok_or_else(unsupported)?.0.anchor;
-            let mut encoded_format = format.clone();
+    // Reopening gives each private fragment a valid native anchor. Working
+    // backwards keeps earlier run indexes stable while adding later ones.
+    for (index, first_patch, parts) in splits.into_iter().rev() {
+        for (layer, piece) in parts.into_iter().enumerate() {
+            let mut format = piece.direct;
             let baseline = script(&format) == Some("baseline");
             if baseline {
-                encoded_format.superscript = None;
-                encoded_format.subscript = None;
+                format.superscript = None;
+                format.subscript = None;
             }
-            let insert = InlineAction::InsertAfter(ResolvedInline::Text {
-                text: text.to_owned(),
-                format: encoded_format,
-                comment: None,
-                revision: None,
-            });
-            output = current
-                .preview_edits(EditBatch {
-                    inline_edits: &[InlineEdit {
-                        target: anchor.clone(),
-                        action: insert,
-                    }],
-                    ..Default::default()
-                })
-                .and_then(|preview| preview.to_docx())
-                .map_err(|_| unsupported())?;
+            output = edit_staged_run(
+                &output,
+                target.slot,
+                index + layer,
+                InlineAction::InsertAfter(ResolvedInline::Text {
+                    text: piece.text,
+                    format,
+                    comment: None,
+                    revision: None,
+                }),
+            )?;
             if baseline {
-                let current = crate::session::native_open(&output)?;
-                let runs = plain_runs(imported_paragraph(&current, target.slot)?)
-                    .ok_or_else(unsupported)?;
-                let anchor = &runs
-                    .get(index + layer + 1)
-                    .ok_or_else(unsupported)?
-                    .0
-                    .anchor;
-                let baseline = RunFormat {
+                let set = RunFormat {
                     superscript: Some(false),
                     subscript: Some(false),
                     ..Default::default()
                 };
-                output = current
-                    .preview_edits(EditBatch {
-                        inline_edits: &[InlineEdit {
-                            target: anchor.clone(),
-                            action: InlineAction::PatchFormat {
-                                set: Box::new(baseline),
-                                clear: Vec::new(),
-                            },
-                        }],
-                        ..Default::default()
-                    })
-                    .and_then(|preview| preview.to_docx())
-                    .map_err(|_| unsupported())?;
+                output = edit_staged_run(
+                    &output,
+                    target.slot,
+                    index + layer + 1,
+                    InlineAction::PatchFormat {
+                        set: Box::new(set),
+                        clear: Vec::new(),
+                    },
+                )?;
             }
         }
-        if let Some(action) = first_patch {
-            let current = crate::session::native_open(&output)?;
-            let runs =
-                plain_runs(imported_paragraph(&current, target.slot)?).ok_or_else(unsupported)?;
-            let anchor = &runs.get(index).ok_or_else(unsupported)?.0.anchor;
-            output = current
-                .preview_edits(EditBatch {
-                    inline_edits: &[InlineEdit {
-                        target: anchor.clone(),
-                        action,
-                    }],
-                    ..Default::default()
-                })
-                .and_then(|preview| preview.to_docx())
-                .map_err(|_| unsupported())?;
+        if let Some(patch) = first_patch {
+            output = edit_staged_run(&output, target.slot, index, patch)?;
         }
     }
     let current = crate::session::native_open(&output)?;
     let final_p = imported_paragraph(&current, target.slot)?;
-    let got = plain_runs(final_p).ok_or_else(unsupported)?;
-    if got.len() != wanted.len()
-        || got
-            .iter()
-            .zip(wanted)
-            .any(|((run, text), (wanted_text, wanted_format))| {
-                *text != wanted_text || run.format != wanted_format
-            })
+    let proof = current.guarded_formatting().map_err(|_| unsupported())?;
+    let result = proof
+        .paragraph(&final_p.anchor)
+        .map_err(|_| unsupported())?
+        .ok_or_else(unsupported)?;
+    if result.style_id != model.style_id
         || final_p.layout != paragraph.layout
+        || result.runs.len() != wanted.len()
+        || result.runs.iter().zip(wanted).any(|(got, want)| {
+            got.text != want.text
+                || got.direct != want.direct
+                || got.underline_token != want.underline_token
+        })
     {
         return Err(unsupported());
     }
     Ok(Some(output))
 }
 
+fn edit_staged_run(
+    bytes: &[u8],
+    slot: usize,
+    index: usize,
+    action: InlineAction,
+) -> Result<Vec<u8>> {
+    let doc = crate::session::native_open(bytes)?;
+    let target = run_anchor(imported_paragraph(&doc, slot)?, index)?.clone();
+    doc.preview_edits(EditBatch {
+        inline_edits: &[InlineEdit { target, action }],
+        ..Default::default()
+    })
+    .and_then(|preview| preview.to_docx())
+    .map_err(|_| unsupported())
+}
+
+fn run_anchor(paragraph: &ImportedParagraph, index: usize) -> Result<&InlineAnchor> {
+    match paragraph.inline_structure.get(index) {
+        Some(ImportedInlineNode::Run(run)) => Ok(&run.anchor),
+        _ => Err(unsupported()),
+    }
+}
+
 fn change_case(
     doc: &ImportedDocument,
     paragraph: &ImportedParagraph,
-    runs: &[StyledRun<'_>],
+    runs: &[GuardedFormatRun],
     start: usize,
     end: usize,
     upper: bool,
@@ -1087,7 +696,7 @@ fn change_case(
         let left = start.saturating_sub(scalar).min(size);
         let right = end.saturating_sub(scalar).min(size);
         if left < right {
-            let text = scalar_range(run.text, left, right).ok_or_else(unsupported)?;
+            let text = scalar_range(&run.text, left, right).ok_or_else(unsupported)?;
             // The whole-string mapping supplies contextual forms; an isolated
             // fragment determines how many scalars belong to its original run.
             let count = convert(text).chars().count();

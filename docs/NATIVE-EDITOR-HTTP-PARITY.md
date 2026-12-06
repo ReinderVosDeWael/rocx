@@ -24,7 +24,7 @@ same native candidate without making that PR depend on the migration.
 
 | `kind` | Accepted actions | Native checkpoint |
 | --- | --- | --- |
-| `bold`, `italic`, `style` | Bold/italic ranges, Normal or Heading 1–3 | HTTP and existing Firefox checks pass, including partial-run formatting, unchanged package parts, stale head, keyboard toggles and exact undo. Guard parity against unusual source formatting still needs a differential check. |
+| `bold`, `italic`, `style` | Bold/italic ranges, Normal or Heading 1–3 | HTTP and existing Firefox checks pass, including stale head, keyboard toggles and exact undo. The [#277 witness](NATIVE-EDITOR-GUARDED-FORMAT.md) exercises the core proof for whole-run thick underline and rejected partial or mirror-indent edits. |
 | `paragraphStyle`, `createStyle`, `spacing` | Stored style, definition only (name/base/size/color), direct before/after and line multiples | HTTP and existing Firefox checks pass, including custom style and spacing readback. |
 | `textTools` | `fontFamily`, `fontSize`, `underline`, `strike`, `color`, `script`, `changeCase`, `clear` | Native range/run actions, including mixed-run splits, clear, explicit baseline, scalar case changes and character-style preservation. |
 | `listTools` | `alignment`, `indents`, `setTab`, `removeTab`, `startList`, `continueList`, `listLevel`, `restartList`, `removeList` | Native HTTP witness covers direct values, separate numbering instances on restart and preserved unrelated parts. |
@@ -37,16 +37,10 @@ same native candidate without making that PR depend on the migration.
 Core APIs already expose typed table structure, drawing descriptions,
 hyperlink tooltips, paragraph and run revision dispositions, comment records,
 and snapshot-scoped anchors. These toolbar ports need adapters, not new
-OOXML mutations in HTTP. Where legacy text formatting relies on document
-defaults, inherited toggle parity, and exact run fragments, prefer a
-guarded core inspection/staging API if the existing Rust view cannot prove
-equivalence. Do not infer edit eligibility from visible text or a partially
-decoded property group. In the meantime unsupported shapes must fail closed
-without a new revision. A core follow-up would specifically own the strict
-paragraph/run property-group profile, document/paragraph/character style
-toggle resolution, and scalar-range run splitting that retains exact
-supported direct properties. The web boundary should only translate the
-result into `formatCandidate`/spans and bind the command to its revision.
+OOXML mutations in HTTP. Core owns the strict paragraph/run property-group
+profile, document/paragraph/character style toggle resolution, and
+scalar-range splitting for Bold and Italic. The web boundary translates the
+result into `formatCandidate`/spans and binds the command to its revision.
 
 For the optional independent toolbar witnesses, run:
 

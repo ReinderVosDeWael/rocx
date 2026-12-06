@@ -1,12 +1,9 @@
 # Guarded formatting cutover gate
 
 Parent [Forgejo #260](http://forgejo.home/reinder/rocx/issues/260);
-host integration [#262](http://forgejo.home/reinder/rocx/issues/262).
-No matching core tracker item was found; the child issue create request
-returned `401 token is required`. The parent session has the issue title and
-reproduction for filing. Worktree `/tmp/opencode/rocx-guarded-formatting`
-is retained for host integration; remove after the core and adapter work
-land and their exact hosted checks pass.
+guarded-formatting blocker [#277](http://forgejo.home/reinder/rocx/issues/277).
+Worktree `/tmp/opencode/rocx-guarded-formatting` is retained until the core
+and adapter work land and their exact hosted checks pass.
 
 ## Differential against `bacedc14`
 
@@ -26,13 +23,28 @@ without publishing bytes. Style validation still uses stored style IDs.
 The rich legacy underline tokens are inspection metadata only; declarative
 authoring enums are unchanged.
 
-The native HTTP owner must not conflate direct-write eligibility or decoded
-`has_opaque_formatting` with this proof. Translate its results into
-`formatCandidate`, `style` and merged spans, bind the existing revision,
-and call its preview. The text-tools adapter can also use the same proof
-for strict direct-run inspection; the guarded Bold/Italic/style commands
-do not replace its separate command semantics. The default cutover remains
-blocked until the exact HTTP pair is qualified.
+The native HTTP host translates the proof into `formatCandidate`, `style`
+and merged spans. Bold, Italic, and built-in style changes bind to the
+existing revision and call its preview. Text tools use the same strict
+inspection without conflating it with direct-write eligibility or changing
+declarative authoring.
+
+Run the native host witness with:
+
+```sh
+cargo test --locked -p rocx-web --test http guarded_bold
+```
+
+The python-docx fixture is
+`crates/rocx-web/tests/fixtures/guarded-format.docx`. For the shipped host,
+open it through `POST /api/core/open`; bind `POST /api/core/format` to the
+returned opening, revision, source digest and row with `kind: "bold"` and
+`value: true`. Expect 422 for `a🌱bc` at scalar range `[1,2)` and for
+`Mirror indents` at `[0,14)`, with unchanged history and downloads. Expect
+a new head for `a🌱bc` at `[0,4)`, a true Bold span and the exact
+`w:u w:val="thick"` in the exported run. `POST /api/core/undo` on that head
+must produce a fresh revision with source-identical bytes. The default
+cutover remains blocked until the deployed host passes these checks.
 
 For local cross-binding replay, the existing installed editor fixture runner
 builds `guarded-format-source.docx` with python-docx and checks DOCX/XML/ZIP

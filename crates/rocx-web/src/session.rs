@@ -579,7 +579,7 @@ impl Sessions {
                 Lists::read(&doc).apply(paragraph(&doc, row.index)?, row.index, target.value)?
             }
             "insertTools" => Inserts::read(&doc).apply(paragraph(&doc, row.index)?, target)?,
-            _ => formatting::apply(&doc, &source.bytes, paragraph(&doc, row.index)?, target)?,
+            _ => formatting::apply(&doc, paragraph(&doc, row.index)?, target)?,
         };
         opening.check_live()?;
         if let Some(data) = output {
@@ -707,13 +707,17 @@ fn project(bytes: &[u8]) -> Result<Projection> {
             groups.extend([left, right]);
         }
     }
-    let styles = formatting::Styles::read(&doc, bytes);
+    let styles = formatting::Styles::read(&doc);
+    let guarded_formatting = doc.guarded_formatting().ok();
     let lists = Lists::read(&doc);
     let inserts = Inserts::read(&doc);
     let mut object_budget = object_tools::PROBE_LIMIT;
     for (row, block) in rows.iter_mut().zip(doc.body()) {
         if let BodyBlock::Paragraph(paragraph) = block {
-            row.formatting = styles.row(paragraph, row.editable, row.writable);
+            let proved = guarded_formatting
+                .as_ref()
+                .and_then(|proof| proof.paragraph(&paragraph.anchor).ok().flatten());
+            row.formatting = formatting::row(paragraph, row.editable, proved);
             row.formatting
                 .insert("listTools".into(), lists.row(paragraph, row.index));
             if let Some(model) = inserts.row(paragraph, row.index) {
