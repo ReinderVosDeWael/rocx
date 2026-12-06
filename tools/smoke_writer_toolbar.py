@@ -134,36 +134,94 @@ def refocus_frame(browser, frame):
     browser.command("/frame", "POST", {"id": frame})
 
 
+def require_ribbon_focus(browser, frame):
+    # ESR can retain activeElement in an inactive frame and even deliver key
+    # events without running the native button activation. Check actual focus.
+    if not browser.evaluate("return document.hasFocus();"):
+        refocus_frame(browser, frame)
+        wait_for(lambda: browser.evaluate("return document.hasFocus();"), "Writer frame has keyboard focus")
+
+
 def bold_state(browser, expected):
     wait_for(lambda: browser.evaluate(
         "return document.querySelector('#fmt-bold').getAttribute('aria-pressed');"
     ) == expected, f"Bold aria-pressed={expected}")
 
 
-def narrow_group(browser, mode, tab, label, origin):
+def trace_ribbon_activation(browser):
+    browser.evaluate("""
+        window.stopWriterTrace?.();
+        const records = window.writerTrace = [];
+        const describe = element => {
+            if (!element?.matches) return null;
+            if (element.id) return `#${element.id}`;
+            if (element.matches('.writer-group-trigger')) return element.textContent.trim();
+            return element.tagName;
+        };
+        const record = details => {
+            records.push({ ...details, hasFocus: document.hasFocus(),
+                           active: describe(document.activeElement) });
+            if (records.length > 48) records.shift();
+        };
+        const onEvent = event => record({
+            type: event.type, key: event.key, target: describe(event.target),
+            related: describe(event.relatedTarget), trusted: event.isTrusted,
+            prevented: event.defaultPrevented,
+        });
+        const types = ['focusin', 'focusout', 'keydown', 'keyup', 'pointerdown', 'click'];
+        for (const type of types) document.addEventListener(type, onEvent);
+        for (const type of ['focus', 'blur']) window.addEventListener(type, onEvent);
+        const observer = new MutationObserver(changes => {
+            for (const change of changes) {
+                if (!change.target.matches('.writer-group-trigger')) continue;
+                record({ type: 'expanded', target: describe(change.target), from: change.oldValue,
+                         to: change.target.getAttribute('aria-expanded') });
+            }
+        });
+        observer.observe(document.querySelector('.writer-ribbon:not([hidden] *)'),
+                         { subtree: true, attributes: true, attributeFilter: ['aria-expanded'],
+                           attributeOldValue: true });
+        window.stopWriterTrace = () => {
+            observer.disconnect();
+            for (const type of types) document.removeEventListener(type, onEvent);
+            for (const type of ['focus', 'blur']) window.removeEventListener(type, onEvent);
+        };
+        record({ type: 'start' });
+    """)
+
+
+def narrow_group(browser, frame, mode, tab, label, origin):
     # Enter an actually collapsed group from the selected tab with native
     # keys. Focus the group trigger by tabbing, not by invoking app state.
-    if browser.evaluate("return document.activeElement.id") != f"{mode}-{tab}-tab":
-        tab_focus(browser, mode, tab)
-    for _ in range(24):
-        if browser.evaluate(f"""
+    trace_ribbon_activation(browser)
+    try:
+        require_ribbon_focus(browser, frame)
+        if browser.evaluate("return document.activeElement.id") != f"{mode}-{tab}-tab":
+            tab_focus(browser, mode, tab)
+        trigger = f"""
             const active = document.activeElement;
-            return active.matches('.writer-group-trigger') && active.textContent.includes({label!r});
-        """):
-            break
-        browser.keys(TAB)
-    assert browser.evaluate(f"""
-        return document.activeElement.matches('.writer-group-trigger[aria-expanded="false"]') &&
-            document.activeElement.textContent.includes({label!r});
-    """), f"{label} collapsed at 390px and keyboard reachable"
-    browser.keys(ENTER)
-    group = browser.evaluate("""
-        const button = document.activeElement;
-        const group = document.getElementById(button.getAttribute('aria-controls'));
-        return [button.getAttribute('aria-expanded'), group?.getAttribute('role'),
-                group?.getAttribute('aria-label'), !!group?.getClientRects().length];
-    """)
-    assert group == ["true", "group", label, True], group
+            return active.matches('.writer-group-trigger[aria-expanded="false"]') &&
+                active.textContent.includes({label!r});
+        """
+        for _ in range(24):
+            if browser.evaluate(trigger):
+                break
+            browser.keys(TAB)
+        require_ribbon_focus(browser, frame)
+        assert browser.evaluate(trigger), f"{label} collapsed at 390px and keyboard reachable"
+        browser.keys(ENTER)
+        group = browser.evaluate("""
+            const button = document.activeElement;
+            const group = document.getElementById(button.getAttribute('aria-controls'));
+            return [button.getAttribute('aria-expanded'), group?.getAttribute('role'),
+                    group?.getAttribute('aria-label'), !!group?.getClientRects().length];
+        """)
+        assert group == ["true", "group", label, True], group
+    except AssertionError as error:
+        trace = browser.evaluate("return window.writerTrace;")
+        raise AssertionError(f"Keyboard activation of {mode}/{tab}/{label}: {error}; events: {trace}") from error
+    finally:
+        browser.evaluate("window.stopWriterTrace();")
     assert_stationary(browser, origin, f"open {label} group")
     assert_narrow(browser)
 
@@ -220,7 +278,7 @@ def layout_orientation(browser, frame, source, downloads, document):
     origin = sheet_origin(browser)
     tab_focus(browser, "docx", "home")
     browser.keys(RIGHT * 2)
-    narrow_group(browser, "docx", "layout", "Pagination & page setup", origin)
+    narrow_group(browser, frame, "docx", "layout", "Pagination & page setup", origin)
     panel = "#docx-layout-panel"
     browser.click(f"{panel} .insert-tools > details > summary")
     assert_stationary(browser, origin)
@@ -337,12 +395,12 @@ def smoke(browser, base, source, downloads, document, evidence=None):
     screenshot(browser, evidence, frame, "docx-home-390")
     assert browser.evaluate("return document.title.includes('Writer example');")
     file_menu(browser, "docx", "Home", labels, origin, evidence, frame)
-    narrow_group(browser, "docx", "home", "Font", origin)
+    narrow_group(browser, frame, "docx", "home", "Font", origin)
     disabled_bold_reason(browser, "select|focus")
     browser.keys(ESCAPE)
     tab_to(browser, '[data-core-index="0"]')
     tab_to(browser, "#docx-home-tab", reverse=True)
-    narrow_group(browser, "docx", "home", "Font", origin)
+    narrow_group(browser, frame, "docx", "home", "Font", origin)
     disabled_bold_reason(browser, "caret")
     browser.keys(ESCAPE)
     tab_to(browser, '[data-core-index="0"]')
@@ -375,7 +433,7 @@ def smoke(browser, base, source, downloads, document, evidence=None):
     tab_state(browser, "docx", "Home", labels)
     assert browser.evaluate("return document.activeElement.matches('#docx-home-tab:focus-visible')")
     assert browser.evaluate("return getSelection().toString()") == SELECTED
-    narrow_group(browser, "docx", "home", "Font", origin)
+    narrow_group(browser, frame, "docx", "home", "Font", origin)
     # Walk the actual ribbon, without assuming a fixed count of focusable
     # controls before Bold when supported commands change by context.
     tab_to(browser, "#fmt-bold")
@@ -413,7 +471,7 @@ def smoke(browser, base, source, downloads, document, evidence=None):
     refocus_frame(browser, frame)
     tab_focus(browser, "docx", "home")
     browser.keys(END)
-    narrow_group(browser, "docx", "view", "Display", sheet_origin(browser))
+    narrow_group(browser, frame, "docx", "view", "Display", sheet_origin(browser))
     browser.click('#workspace-tools button[aria-label="Zoom in"]')
     browser.click('#workspace-tools button[aria-label="Zoom in"] + button')
     assert browser.evaluate("return getSelection().toString()") == SELECTED
@@ -444,7 +502,7 @@ def smoke(browser, base, source, downloads, document, evidence=None):
 
     refocus_frame(browser, frame)
     origin = sheet_origin(browser)
-    narrow_group(browser, "docx", "home", "Paragraph", origin)
+    narrow_group(browser, frame, "docx", "home", "Paragraph", origin)
     browser.click("#paragraph-edit")
     wait_for_control(browser, "#paragraph-draft")
     browser.keys("a", CONTROL)
@@ -466,7 +524,7 @@ def smoke(browser, base, source, downloads, document, evidence=None):
     tab_state(browser, "docx", "Home", labels)
     assert_stationary(browser, draft_origin, "switch to Home with drafted text")
     assert browser.evaluate("return document.querySelector('#paragraph-draft').value;") == before_switch
-    narrow_group(browser, "docx", "home", "Font", draft_origin)
+    narrow_group(browser, frame, "docx", "home", "Font", draft_origin)
     disabled_bold_reason(browser, "apply or cancel|draft")
     browser.click("#paragraph-cancel")
     assert browser.evaluate("return document.querySelector('[data-core-index=\"0\"]').textContent;") == PARAGRAPH

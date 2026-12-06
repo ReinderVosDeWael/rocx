@@ -23,6 +23,23 @@ handoff passed the LanguageTool 6.6, 390px toolbar, and working restore smokes
 on those same browser versions. Local baseline and fixed logs are
 `esr-proofread-reproduced-e62a5966.log` and `esr-proofread-explicit-assets.log`
 under `/tmp/opencode/rocx-ribbon-evidence/`; the hosted gate still needs the fix.
+Hosted #279 run 2485 at `d0d7589b` then reached direct writing and timed out
+after exact Undo and reupload. The Bookworm ESR witness reproduced it with
+the window inactive: row 2 became `activeElement` and retained its range,
+but no focus event enabled the visible command. The test now makes the
+window active and verifies row focus enables the command while
+`selectionchange` is still blocked. Bookworm ESR passed this replay, the
+390px toolbar, and both PostgreSQL 19.0 library smokes. See
+`esr-direct-2485.md` in the same evidence directory.
+Hosted #279 run 2490 at `fc3608cc` stopped when Enter left the 390px Font
+flyout closed. Bookworm ESR reproduced the exact failure with Font still
+`activeElement` in an inactive frame: trusted Enter produced no click.
+Reactivating the existing window and frame before the same single Enter
+restored native activation. The smoke checks frame focus and records
+trusted input, focus, and flyout state on failure. All 12 journeys passed
+serially on Bookworm ESR against the native host, PostgreSQL 19.0, and
+LanguageTool 6.6. See `esr-2490.md` in the evidence directory. Keep the
+hosted gate pending on the corrected head.
 
 **Guarded formatting cutover gate ([#277](http://forgejo.home/reinder/rocx/issues/277)).**
 The native host now uses the
