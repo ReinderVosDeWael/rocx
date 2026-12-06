@@ -66,6 +66,10 @@ of committed `HEAD`. It does not mount the caller's venv, dependency tree
 or home directory. This checks the launcher and native process, not just
 an equivalent direct call to `rocx-web`. The full development build needs
 normal package/registry access unless the dev image was pre-provisioned.
+Cargo's transient cache is mounted and audited separately from the runtime
+filesystem. A regular, non-executable PyO3 sparse-index record is optional
+workspace resolution metadata, not an installed dependency. The image,
+bundle, native linkage and process checks have no registry exception.
 
 ## Scope
 
@@ -74,3 +78,43 @@ commit, and whether durable and proofreading checks ran. This is a deployment sm
 not a replacement for the browser, installed SDK, or independent OOXML
 gates. It makes no claim about Python availability in build images, in
 the test runner, or in the separately shipped Python SDK.
+
+## Cutover candidate replay
+
+Independently replayed `113bbaee06c978b8ad70cd10aed0364409cc4979` from a
+clean `git archive` on Linux x86-64. Used Node 26.13.1 and the unmodified
+`just bundle-editor` and `docker build -f services/editor/Dockerfile`
+recipes. The test passed the resulting archive and image to the commands
+above, using `--exercise-library` against a run-owned Compose PostgreSQL
+19.0 and `--languagetool-image` against the real LanguageTool 6.6 image.
+Separately replayed the checked-in `just demo 0` with `--demo-checkout`
+and an audited clean dev image. No host Python, uv, or SDK was mounted
+into the tested runtime. The test removed its scratch archives, containers,
+private PostgreSQL volume and local image tag afterward.
+
+| Tested item | SHA-256 |
+| --- | --- |
+| Editor archive | `791e9e44b35ae68569c3a7371fa0efdb13386fb2f646e061ff7b84dab68f5832` |
+| Editor executable in both archive and image | `f9986454d46048f2c47d3b427e0cfb711a7025df15ca4f1c9b92c1932122fa47` |
+| Editor runtime image | `deb0726840ee5116c9d67502ef9c9847c236d03d09998d2b19590842729daf0e` |
+| Node archive-smoke base image | `abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5` |
+| PostgreSQL 19 image | `cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f` |
+| LanguageTool 6.6 image | `b3a29daeb523fbf04a114d0b0e1ec87d24d678bf41e4685453589baa57a53792` |
+| `just demo` dev image | `9d35706fec0191314a939715f95cb59ed1f5f7ca3cf03ebc5ad407ab1eea6499` |
+| Native host built by `just demo` in that image | `f438d8807372795b458630f923ba9964c5caa680550f37b8e28d513b43220c0a` |
+
+The archive and image passed direct write, stale-write rejection, reopen,
+exact undo/export and selection-limited Bold with independent OOXML
+readback. The real PostgreSQL service preserved original and edited bytes
+through editor restarts, rejected stale restore, and replayed the exact
+restore receipt after another restart. The real proofreading service
+corrected `definately` at UTF-16 offset 5, following an astral character.
+The native executable linked only the system loader, libc, libgcc and
+OpenSSL libraries.
+
+This supports the **bounded** toolbar profile in the deployed host. The
+[34 native toolbar witnesses](NATIVE-EDITOR-HTTP-PARITY.md) separately
+cover the broader HTTP surface and guarded source-format parity. Moving the
+strict profile, inherited toggle resolution and run reconstruction into
+`rocx-core` remains a follow-up; neither replay admits unmodeled Word
+formatting or replaces that work.

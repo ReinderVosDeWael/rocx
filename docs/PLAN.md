@@ -15,17 +15,15 @@ helpers, release tooling and hooks may use Python; #267–269 are out of scope.
 
 **Deployment witness (#266):** use the
 [runtime audit and smoke](DEPLOYED-RUNTIME-QUALIFICATION.md), not an empty
-`PATH` or a launcher supplied by the test runner. The candidate combining
-host `85b2648d` and packaging `46ae9ffe` passed unpacked native entrypoint
-startup, preserving write/reopen, stale-write rejection and exact undo/export
-on the clean Node base. The final editor image had no Python runtime files;
-its ELF needed only the native loader, libc and libgcc. The independent
-PostgreSQL 19 and LanguageTool images passed the runtime audit and started,
-but the candidate host still returned placeholder 503 responses on library
-save and proofreading. Re-run the full gate on the integrated host and
-after switching `just demo` to the native entrypoint. In the clean dev
-image the old `just demo` built the UI, then failed with `python3: command
-not found`, as expected. The candidate does not qualify deployment cutover.
+`PATH` or a launcher supplied by the test runner. The `113bbaee` default
+native archive, editor image and actual `just demo 0` passed in audited
+Python-free runtimes. Direct write, scoped Bold, exact undo/export,
+PostgreSQL 19.0 save and restore across editor restarts, and real
+LanguageTool 6.6 proofreading passed. Cargo's optional PyO3 index metadata
+is audited separately from runtime files and linkage. Record exact digests
+in the witness and requalify later integrated heads. The core formatting
+profile, inherited toggles and run reconstruction remain a follow-up;
+do not extend the deployed toolbar claims beyond the guarded profile.
 
 **Product milestone: saved version history and restore.** The Recent saved
 documents panel lists durable PostgreSQL revisions newest first, with the

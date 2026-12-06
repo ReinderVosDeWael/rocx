@@ -9,6 +9,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import signal
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -28,6 +29,10 @@ RUNTIME_NAME = re.compile(
 )
 NATIVE_SYMBOL = re.compile(r"\b(?:Py[A-Z_]\w*|_Py\w+)(?:@|\s|$)|4pyo3(?:_|\d)")
 WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+CARGO_PYO3_INDEX = re.compile(
+    r"registry/index/index\.crates\.io-[a-f0-9]+/\.cache/py/o3/pyo3(?:-[a-z-]+)?"
+)
+PYTHON_EXTENSION = re.compile(r"\.(?:abi3\.so|cpython-[^.]+\.so|pyd)$", re.IGNORECASE)
 
 
 def require(condition, message):
@@ -38,7 +43,27 @@ def require(condition, message):
 def forbidden_runtime(name):
     # A directory containing GCC's optional Python pretty-printing scripts
     # is not an interpreter or libpython. Inspect the actual payload names.
-    return RUNTIME_NAME.fullmatch(PurePosixPath(name).name) is not None
+    basename = PurePosixPath(name).name.removesuffix(" (deleted)")
+    return RUNTIME_NAME.fullmatch(basename) is not None or PYTHON_EXTENSION.search(basename) is not None
+
+
+def is_cargo_pyo3_index_record(root, path, mode):
+    # Cargo records optional workspace packages in its sparse registry index
+    # even when it never links them. This allowance is for a separately
+    # mounted *build cache*, never an image, bundle, symlink or executable.
+    if not stat.S_ISREG(mode) or mode & 0o111 or not CARGO_PYO3_INDEX.fullmatch(path.relative_to(root).as_posix()):
+        return False
+    with path.open("rb") as stream:
+        return stream.read(5) == b"\x03\x02\x00\x00\x00"
+
+
+def audit_cargo_cache(root):
+    findings = []
+    for path in root.rglob("*"):
+        mode = path.lstat().st_mode
+        if not stat.S_ISDIR(mode) and forbidden_runtime(path.name) and not is_cargo_pyo3_index_record(root, path, mode):
+            findings.append(path.relative_to(root).as_posix())
+    require(not findings, f"Python runtime files in the demo build cache: {', '.join(findings[:12])}")
 
 
 def docker(*args):
@@ -335,18 +360,22 @@ def check_demo(checkout, image, source, before):
     with tempfile.TemporaryDirectory(prefix="rocx-demo-runtime-") as temp:
         root = Path(temp) / "checkout"
         root.mkdir()
+        cargo_cache = Path(temp) / "cargo-cache"
+        cargo_cache.mkdir()
         with subprocess.Popen(["git", "-C", checkout, "archive", "HEAD"], stdout=subprocess.PIPE) as process:
             with tarfile.open(fileobj=process.stdout, mode="r|") as archive:
                 archive.extractall(root, filter="data")
             require(process.wait(timeout=30) == 0, "could not stage the Just recipe for testing")
         options = [
             "--init", "--network", "host", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-            "--user", f"{os.getuid()}:{os.getgid()}", "--env", "HOME=/tmp", "--env", "CARGO_HOME=/tmp/cargo",
+            "--user", f"{os.getuid()}:{os.getgid()}", "--env", "HOME=/tmp", "--env", "CARGO_HOME=/build-cargo",
+            "--mount", f"type=bind,src={cargo_cache},dst=/build-cargo",
             "--mount", f"type=bind,src={root},dst=/work",
             "--workdir", "/work", "--env", "ROCX_LANGUAGETOOL_URL=http://127.0.0.1:1",
         ]
         with created(image, "just", "demo", "0", options=options) as container:
             audit_runtime(container)
+            print(f"Demo runtime image: {docker('inspect', '--format', '{{.Image}}', container)}", flush=True)
             docker("start", container)
             base = wait_editor(container, timeout=360)
             require(b"<html" in request(f"{base}/").lower(), "just demo did not serve its compiled UI")
@@ -354,6 +383,7 @@ def check_demo(checkout, image, source, before):
             check_toolbar(base, source, before)
             # Check again after an npm/cargo/Just build in the dev image.
             audit_runtime(container)
+            audit_cargo_cache(cargo_cache)
             paths = docker("exec", container, "sh", "-c",
                            'for exe in /proc/[0-9]*/exe; do readlink "$exe" || :; done').splitlines()
             native = [PurePosixPath(path) for path in paths if path.endswith("/rocx-web")]
