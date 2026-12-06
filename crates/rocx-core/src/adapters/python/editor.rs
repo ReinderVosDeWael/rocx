@@ -768,65 +768,68 @@ impl PyImportedRun {
     /// An independent dictionary of directly modeled fields; no effective styles.
     #[getter]
     fn format<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let f = &self.direct_format;
-        let out = PyDict::new(py);
-        macro_rules! scalars { ($($field:ident),*) => {$(
+        run_format_dict(py, &self.direct_format)
+    }
+}
+
+fn run_format_dict<'py>(py: Python<'py>, f: &crate::RunFormat) -> PyResult<Bound<'py, PyDict>> {
+    let out = PyDict::new(py);
+    macro_rules! scalars { ($($field:ident),*) => {$(
             if let Some(v) = &f.$field { out.set_item(stringify!($field),v)?; }
         )*}; }
-        scalars!(
-            style,
-            bold,
-            italic,
-            font,
-            size,
-            superscript,
-            subscript,
-            strike,
-            all_caps,
-            small_caps,
-            snap_to_grid,
-            bold_complex_script,
-            italic_complex_script,
-            size_complex_script,
-            rtl,
-            complex_script,
-            font_east_asia,
-            font_complex_script
-        );
-        if let Some(u) = f.underline {
-            out.set_item("underline", u.xml())?;
-        }
-        if let Some(color) = f.color {
-            match color {
-                crate::Color::Auto => out.set_item("color", "auto")?,
-                crate::Color::Rgb([r, g, b]) => out.set_item("color", (r, g, b))?,
-                crate::Color::Theme { name, tint, shade } => {
-                    let value = PyDict::new(py);
-                    value.set_item("theme", name.xml())?;
-                    if let Some(v) = tint {
-                        value.set_item("tint", v)?;
-                    }
-                    if let Some(v) = shade {
-                        value.set_item("shade", v)?;
-                    }
-                    out.set_item("color", value)?;
+    scalars!(
+        style,
+        bold,
+        italic,
+        font,
+        size,
+        superscript,
+        subscript,
+        strike,
+        all_caps,
+        small_caps,
+        snap_to_grid,
+        bold_complex_script,
+        italic_complex_script,
+        size_complex_script,
+        rtl,
+        complex_script,
+        font_east_asia,
+        font_complex_script
+    );
+    if let Some(u) = f.underline {
+        out.set_item("underline", u.xml())?;
+    }
+    if let Some(color) = f.color {
+        match color {
+            crate::Color::Auto => out.set_item("color", "auto")?,
+            crate::Color::Rgb([r, g, b]) => out.set_item("color", (r, g, b))?,
+            crate::Color::Theme { name, tint, shade } => {
+                let value = PyDict::new(py);
+                value.set_item("theme", name.xml())?;
+                if let Some(v) = tint {
+                    value.set_item("tint", v)?;
                 }
+                if let Some(v) = shade {
+                    value.set_item("shade", v)?;
+                }
+                out.set_item("color", value)?;
             }
         }
-        if let Some(lang) = &f.language {
-            out.set_item(
-                "language",
-                py.import("rocx.declarative")?
-                    .getattr("RunLanguage")?
-                    .call1((
-                        lang.latin.as_deref(),
-                        lang.east_asia.as_deref(),
-                        lang.bidi.as_deref(),
-                    ))?,
-            )?;
-        }
-        Ok(out)
     }
+    if let Some(lang) = &f.language {
+        out.set_item(
+            "language",
+            py.import("rocx.declarative")?
+                .getattr("RunLanguage")?
+                .call1((
+                    lang.latin.as_deref(),
+                    lang.east_asia.as_deref(),
+                    lang.bidi.as_deref(),
+                ))?,
+        )?;
+    }
+    Ok(out)
 }
 
 #[pyclass(name = "ImportedHyperlink", frozen, module = "rocx.editor")]
@@ -2449,6 +2452,71 @@ impl PyResourceEdit {
 
 #[pymethods]
 impl PyImportedDocument {
+    /// Prove guarded formatting for one paragraph anchor; None is read-only.
+    fn guarded_formatting<'py>(
+        &self,
+        py: Python<'py>,
+        target: PyRef<'_, PyParagraphAnchor>,
+    ) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let doc = self
+            .inner
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("Document lock poisoned"))?;
+        let proof = doc.guarded_formatting().map_err(rust_error)?;
+        let Some(p) = proof.paragraph(&target.inner).map_err(rust_error)? else {
+            return Ok(None);
+        };
+        let result = PyDict::new(py);
+        result.set_item("style_id", &p.style_id)?;
+        let runs = p
+            .runs
+            .iter()
+            .map(|run| {
+                let out = PyDict::new(py);
+                out.set_item("text", &run.text)?;
+                out.set_item("direct", run_format_dict(py, &run.direct)?)?;
+                out.set_item("underline_token", &run.underline_token)?;
+                out.set_item("bold", run.bold)?;
+                out.set_item("italic", run.italic)?;
+                Ok(out)
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        result.set_item("runs", runs)?;
+        Ok(Some(result))
+    }
+
+    /// Stage guarded formatting over scalar offsets; None is a true no-op.
+    fn preview_guarded_formatting<'py>(
+        &self,
+        py: Python<'py>,
+        target: PyRef<'_, PyParagraphAnchor>,
+        start: usize,
+        end: usize,
+        kind: &str,
+        value: &Bound<'py, PyAny>,
+    ) -> PyResult<Option<Bound<'py, PyBytes>>> {
+        use editor::GuardedFormatEdit as Edit;
+        let style;
+        let edit = match kind {
+            "bold" => Edit::Bold(value.extract()?),
+            "italic" => Edit::Italic(value.extract()?),
+            "style" => {
+                style = value.extract::<String>()?;
+                Edit::ParagraphStyle(&style)
+            }
+            _ => return Err(PyValueError::new_err("unknown guarded formatting command")),
+        };
+        let doc = self
+            .inner
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("Document lock poisoned"))?;
+        let output = doc
+            .guarded_formatting()
+            .and_then(|proof| proof.preview(&target.inner, start, end, edit))
+            .map_err(rust_error)?;
+        Ok(output.map(|bytes| PyBytes::new(py, &bytes)))
+    }
+
     fn cell_paragraph_anchor(
         &self,
         target: PyRef<'_, PyTableAnchor>,

@@ -331,6 +331,28 @@ fn table_nodes(directory: &std::path::Path, pair: &rocx::ResolvedTable) -> Vec<u
 
 fn main() {
     let directory = PathBuf::from(env::args_os().nth(1).expect("fixture directory"));
+    let format_source = fs::read(directory.join("guarded-format-source.docx")).unwrap();
+    let format_doc = ImportedDocument::open(&format_source).unwrap();
+    let guard = format_doc.guarded_formatting().unwrap();
+    for (name, slot, start, end) in [("guardedFormat", 0, 1, 5), ("guardedWhole", 1, 0, 13)] {
+        let output = guard
+            .preview(
+                &anchor(&format_doc, slot),
+                start,
+                end,
+                rocx::editor::GuardedFormatEdit::Bold(true),
+            )
+            .unwrap()
+            .unwrap();
+        fs::write(directory.join(format!("native-{name}.docx")), output).unwrap();
+    }
+    let source = fs::read(directory.join("text-copy-source.docx")).unwrap();
+    let model = rocx::editor_demo::open_docx(&source).unwrap();
+    fs::write(
+        directory.join("native-textCopy.docx"),
+        rocx::editor_demo::export_docx(&model).unwrap(),
+    )
+    .unwrap();
     fs::write(
         directory.join("native-structuralResources.docx"),
         structural_resources(&directory),

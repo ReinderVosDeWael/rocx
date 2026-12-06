@@ -20,10 +20,11 @@ Click the proposal and type directly on the page. Try splitting a paragraph
 with Enter, undoing it, and downloading the edited DOCX. You can also open
 a DOCX as body text. Downloads from this workspace are new DOCX copies;
 they do not preserve the original's formatting, headers or drawings.
-The launcher uses Node.js and npm to build the Svelte 5 interface. With `uv`
-and Rust/Cargo installed, it also builds the checkout's native document
-engine. Otherwise it uses Python 3 with `venv` and `python-docx` for the text
-workspace. Press Ctrl-C to stop.
+The launcher uses the Node version pinned in `.nvmrc`, npm and Rust/Cargo.
+It builds the Svelte interface and the native editor. On Linux, install a
+C compiler, `pkg-config` and OpenSSL headers for the PostgreSQL client.
+Python and `uv` are not needed to run `just demo`. Press Ctrl-C to stop, or
+use the [prebuilt editor archive](docs/NATIVE-EDITOR-BUNDLE.md) to skip the build.
 
 **LanguageTool is a separate microservice.** The Svelte client requests a
 check from the editor, which calls the service over HTTP. Neither the
@@ -69,10 +70,8 @@ source and writes to a new file. An independent fixture verifies that a
 change inside one eligible paragraph leaves its header, unrelated bold text
 and non-main ZIP payloads intact.
 
-For the webapp with the native binding built from this checkout, run
-`just demo-core` (requires `uv`, Rust/Cargo, and Node.js). It uses the pinned
-Python version and package lock. Open a DOCX and choose its preserving
-review mode. Select a passage in one eligible body paragraph, preview a
+In `just demo` (also available as `just demo-core`), open a DOCX and choose
+its preserving review mode. Select a passage in one eligible body paragraph, preview a
 replacement, accept it, then download that revision. The text-copy workspace
 and the preserving review have independent drafts; changes typed into the
 text copy do not alter the uploaded file.

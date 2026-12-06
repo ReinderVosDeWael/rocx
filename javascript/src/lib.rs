@@ -11,6 +11,7 @@ use wasm_bindgen::{JsCast, prelude::*};
 mod boundary;
 mod drawings;
 mod editor;
+mod editor_demo;
 mod host;
 mod inspection;
 mod program;
@@ -311,7 +312,11 @@ fn image_bytes(bytes: &JsValue) -> Result<Vec<u8>, Error> {
 }
 
 fn copy_image_view(bytes: &JsValue) -> Result<Uint8Array, Error> {
-    use js_sys::{Array, Reflect, Symbol};
+    copy_byte_view(bytes, None)
+}
+
+fn copy_byte_view(bytes: &JsValue, limit: Option<usize>) -> Result<Uint8Array, Error> {
+    use js_sys::{Array, Function, Reflect, Symbol};
 
     let uint8_prototype = Object::get_prototype_of(&Uint8Array::new_with_length(0));
     let typed_array_prototype = Object::get_prototype_of(&uint8_prototype);
@@ -325,13 +330,38 @@ fn copy_image_view(bytes: &JsValue) -> Result<Uint8Array, Error> {
     .and_then(|descriptor| descriptor.get_get())
     .and_then(|getter| getter.call0(bytes).ok());
     if brand.and_then(|brand| brand.as_string()).as_deref() != Some("Uint8Array") {
-        return Err(error("Image bytes must be a Uint8Array"));
+        return Err(error(if limit.is_some() {
+            "DOCX bytes must be a Uint8Array"
+        } else {
+            "Image bytes must be a Uint8Array"
+        }));
+    }
+    if let Some(limit) = limit {
+        let descriptor =
+            Object::get_own_property_descriptor(&typed_array_prototype, &"byteLength".into());
+        let length = Reflect::get(&descriptor, &"get".into())
+            .ok()
+            .and_then(|getter| getter.dyn_into::<Function>().ok())
+            .and_then(|getter| getter.call0(bytes).ok())
+            .and_then(|value| value.as_f64())
+            .ok_or_else(|| error("Cannot read Uint8Array byte length"))?;
+        if length > limit as f64 {
+            return Err(error(
+                "DOCX ZIP exceeds limits or uses unsupported ZIP features.",
+            ));
+        }
     }
 
     // The typed-array constructor copies exactly the source view, ignoring
     // overridden properties. Reflect catches exceptions from unusable views.
-    let copy = Reflect::construct(&uint8_prototype.constructor(), &Array::of1(bytes))
-        .map_err(|_| error("Cannot copy image bytes from Uint8Array"))?;
+    let copy =
+        Reflect::construct(&uint8_prototype.constructor(), &Array::of1(bytes)).map_err(|_| {
+            error(if limit.is_some() {
+                "Cannot copy DOCX bytes from Uint8Array"
+            } else {
+                "Cannot copy image bytes from Uint8Array"
+            })
+        })?;
     Ok(copy.unchecked_into::<Uint8Array>())
 }
 

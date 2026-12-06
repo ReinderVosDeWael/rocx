@@ -96,7 +96,7 @@ SHARED = {
     "compose.yaml", "justfile", "LICENSE", "README.md",
     "tools/serve_editor_demo.py", "tools/run_editor_stack.py", "tools/languagetool_runtime.py",
     "tools/tests/test_languagetool_runtime.py",
-    "tools/check_editor_browser.py", "tools/pg_test_library.py",
+    "tools/check_editor_browser.py", "tools/editor_test_process.py", "tools/pg_test_library.py",
     "tools/webapp_core_edits.py", "tools/webapp_toolbar.py",
     "tools/bundle_editor.py", "tools/check_editor_bundle.py",
 }

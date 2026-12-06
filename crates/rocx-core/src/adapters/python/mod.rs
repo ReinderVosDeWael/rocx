@@ -82,6 +82,7 @@ use template::*;
 mod errors;
 use errors::*;
 mod editor;
+mod editor_demo;
 #[pyfunction(signature=(declaration, template_value=None, options=None))]
 fn render(
     py: Python<'_>,
@@ -138,6 +139,7 @@ fn render_options(
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(self::render, module)?)?;
     editor::register(module)?;
+    editor_demo::register(module)?;
     module.add("BACKEND", "rust")?;
     Ok(())
 }

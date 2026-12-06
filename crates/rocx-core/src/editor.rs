@@ -38,6 +38,10 @@ pub mod mcp_bridge;
 pub(crate) use insertion::BoundaryState;
 pub use layout::{LayoutBorder, LayoutEdit, LayoutField, LayoutTab, LayoutValue};
 mod fields;
+mod guarded_format;
+pub use guarded_format::{
+    GuardedFormatEdit, GuardedFormatParagraph, GuardedFormatRun, GuardedFormatting,
+};
 mod objects;
 pub use fields::{FieldAction, FieldEdit, FieldPatch, ImportedField};
 mod paired;

@@ -501,6 +501,47 @@ impl Session {
         Ok(json!({"document":document, "value":value}))
     }
 
+    pub fn inspect_guarded_formatting(
+        &self,
+        document: String,
+        anchor: &str,
+    ) -> Result<Value, ToolError> {
+        let doc = self.document(&document)?;
+        let local = Self::scoped_paragraph(doc, &document, anchor, false)?;
+        let paragraph = doc.snapshot.compact_paragraph_anchor(local)?;
+        let value = doc
+            .snapshot
+            .inspect_guarded_formatting(&paragraph)
+            .map_err(ReadError::from)?;
+        Ok(json!({"document":document, "value":value}))
+    }
+
+    pub fn preview_guarded_formatting(
+        &mut self,
+        document: String,
+        anchor: &str,
+        start: usize,
+        end: usize,
+        edit: rocx::editor::GuardedFormatEdit<'_>,
+    ) -> Result<Value, ToolError> {
+        let doc = self.document(&document)?;
+        let local = Self::scoped_paragraph(doc, &document, anchor, false)?;
+        let paragraph = doc.snapshot.compact_paragraph_anchor(local)?;
+        self.check_preview_limit(0)?;
+        let bytes = doc
+            .snapshot
+            .preview_guarded_formatting(&paragraph, start, end, edit)
+            .map_err(|error| ToolError::native("rejected_batch", error, ToString::to_string))?;
+        match bytes {
+            Some(bytes) => self
+                .retain_preview(document, bytes, Value::Null)
+                .map_err(ToolError::from),
+            None => Ok(
+                json!({"document":document, "preview":null, "output_snapshot":null, "changes":null}),
+            ),
+        }
+    }
+
     pub fn inspect_inline_at(
         &mut self,
         document: String,

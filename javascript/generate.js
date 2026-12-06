@@ -22,6 +22,13 @@ export function createApi(initialize) {
   return {
     ...boundary,
     generateDocx,
+    editorDemo: Object.freeze({
+      sample: () => boundary.invoke("editorDemoSample", {}),
+      openDocx: (bytes) => boundary.invoke("editorDemoOpenDocx", { bytes }),
+      exportDocx: (model) => boundary.invoke("editorDemoExportDocx", model),
+      preservingLeadingTitle: (bytes) => boundary.invoke("editorDemoPreservingLeadingTitle", { bytes }),
+      samePackagePayloads: (left, right) => boundary.invoke("editorDemoSamePackagePayloads", { left, right }),
+    }),
     openDocx: (bytes, options) => boundary.invoke("openDocx", { bytes, options }),
     compileTemplate: (document, source, options) => boundary.invoke("compileTemplate", { document, source, options }),
     inlineText: (handles) => boundary.invoke("inlineText", { handles }),

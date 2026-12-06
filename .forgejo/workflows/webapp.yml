@@ -104,15 +104,21 @@ jobs:
       - uses: https://github.com/actions/setup-node@v4
         if: env.FULL == 'true' || needs.impact.outputs.node != 'false' || needs.impact.outputs.build != 'false'
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
       - name: Build the editor
         if: env.FULL == 'true' || needs.impact.outputs.build != 'false'
-        run: npm --prefix javascript/editor-demo ci && npm --prefix javascript/editor-demo run build
+        run: npm --prefix javascript/editor-demo ci --ignore-scripts --no-audit --no-fund && npm --prefix javascript/editor-demo run build
       - name: Check JavaScript units
         if: env.FULL == 'true' || needs.impact.outputs.node != 'false'
-        run: node --test javascript/editor-demo/*.test.mjs
+        run: node --test javascript/editor-demo/*.test.mjs tools/tests/test-editor-services.mjs tools/tests/test-editor-service-launchers.mjs
       - uses: https://github.com/dtolnay/rust-toolchain@stable
-        if: env.NATIVE == 'true'
+        if: env.NATIVE == 'true' || needs.impact.outputs.browser != 'false' || needs.impact.outputs.bundle != 'false'
+      - name: Build the product host
+        if: env.NATIVE == 'true' || needs.impact.outputs.browser != 'false' || needs.impact.outputs.bundle != 'false'
+        run: |
+          apt-get update -q
+          apt-get install -y --no-install-recommends libssl-dev pkg-config
+          cargo build --locked --release --target-dir target -p rocx-web
       - if: env.FULL == 'true' || needs.impact.outputs.python != 'false'
         run: bash tools/ci/install_uv.sh
       - name: Sync editor test dependencies
@@ -123,7 +129,7 @@ jobs:
           if [[ -n $ROCX_TEST_DATABASE_URL ]]; then args+=(--extra library); fi
           if [[ $NATIVE != true ]]; then args+=(--no-install-project); fi
           uv sync "${args[@]}"
-      - name: Confirm native editor is installed
+      - name: Confirm native Python DOCX oracle is installed
         if: env.NATIVE == 'true'
         run: |
           .venv/bin/python - <<'PY'
@@ -160,7 +166,12 @@ jobs:
           distribution: temurin
           java-version: '21'
       - if: env.FULL == 'true' || needs.impact.outputs.java != 'false'
-        run: .venv/bin/python tools/languagetool_runtime.py prepare
+        run: node tools/languagetool-runtime.mjs prepare
+      - name: Check native toolbar HTTP parity with independent DOCX witnesses
+        if: env.NATIVE == 'true' && (env.FULL == 'true' || needs.impact.outputs.build != 'false')
+        run: |
+          PYTHONPATH=. .venv/bin/python crates/rocx-web/tests/qualify_toolbar_http.py \
+            --binary target/release/rocx-web --assets javascript/editor-demo/dist
       - name: Install browser
         if: env.FULL == 'true' || needs.impact.outputs.browser != 'false'
         shell: bash
@@ -174,6 +185,7 @@ jobs:
         shell: bash
         env:
           SMOKES: ${{ needs.impact.outputs.smokes }}
+          ROCX_TEST_NATIVE_EDITOR: target/release/rocx-web
         run: |
           # Keep hosted runs serial until parallel timings and cleanup qualify.
           args=(--jobs 1)
@@ -191,7 +203,8 @@ jobs:
       - name: Verify the editor package independently of the proofreading runtime
         if: env.FULL == 'true' || needs.impact.outputs.bundle != 'false'
         run: |
-          .venv/bin/python tools/bundle_editor.py target/rocx-editor.tar
+          .venv/bin/python -m unittest tools.tests.test_bundle_editor
+          .venv/bin/python tools/bundle_editor.py --native-binary target/release/rocx-web target/rocx-editor.tar
           .venv/bin/python tools/check_editor_bundle.py target/rocx-editor.tar
       - if: github.event_name == 'workflow_dispatch'
         uses: https://data.forgejo.org/forgejo/upload-artifact@v4

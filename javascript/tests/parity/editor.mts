@@ -1,5 +1,5 @@
 import {
-  openDocx, resolveComponent,
+  editorDemo, openDocx, resolveComponent,
   type AlignmentChange, type EditBatch, type EditPreview, type HeaderImageChange,
   type HeaderImageEdit, type HeaderImagePreview, type ImportedDocument, type ImportedParagraph,
   type ResolvedImage, type ResolvedTable, type TableCellDeclaration, type TableDeclaration,
@@ -10,7 +10,7 @@ export const editorSources = [
   "base", "unsafe", "ambiguous", "drawing", "relocated", "range-source", "control-source", "layout-source",
   "styles-source", "styles-edge", "styles-missing", "styles-invalid", "table-layout", "physical-table-source",
   "control-choice-source", "paired-source", "format-owners-source", "rich-control-source", "field-batch-source",
-  "physical-resources-source",
+  "physical-resources-source", "text-copy-source", "guarded-format-source",
   "numbering-linked", "numbering-dangling", "numbering-opaque", "linked-mixed-source",
 ] as const;
 export type Fixtures = Record<typeof editorSources[number] | "image", Uint8Array>;
@@ -53,6 +53,73 @@ function paragraph(doc: ImportedDocument, index: number): ImportedParagraph {
   const block = doc.body()[index];
   check(block?.kind === "paragraph", `body[${index}] is not a paragraph`);
   return block;
+}
+
+async function rejectedTextCopy(action: () => Promise<unknown>, message: RegExp) {
+  try {
+    await action();
+  } catch (error) {
+    check(error instanceof Error && message.test(error.message), `expected ${message}, got ${error}`);
+    return;
+  }
+  throw new Error(`expected ${message}`);
+}
+
+async function guardedFormatFixtures(source: Uint8Array) {
+  const doc = await openDocx(source);
+  const target = paragraph(doc, 0).anchor;
+  const thick = paragraph(doc, 1).anchor;
+  const proof = doc.guardedFormatting(target);
+  check(proof?.styleId === "GuardedHeading", "guarded paragraph style");
+  same(proof.runs.map((r) => [r.bold, r.italic]), [[false, false], [false, true]], "inherited toggles");
+  same(doc.guardedFormatting(thick)?.runs[0].underlineToken, "thick", "legacy underline token");
+  for (const slot of [2, 3]) {
+    const anchor = paragraph(doc, slot).anchor;
+    same(doc.guardedFormatting(anchor), null, "unsupported shapes must not be candidates");
+    rejects(() => doc.previewGuardedFormatting({ target: anchor, start: 0, end: 1, kind: "bold", value: true }),
+      /unsupported guarded paragraph formatting shape/);
+  }
+  rejects(() => doc.previewGuardedFormatting({ target: thick, start: 6, end: 7, kind: "bold", value: true }),
+    /underline cannot be authored/);
+  const other = await openDocx(source);
+  rejects(() => other.guardedFormatting(target), /different document snapshot/);
+  same(doc.previewGuardedFormatting({ target, start: 0, end: 7, kind: "bold", value: false }), null,
+    "effective no-op does not manufacture a revision");
+  const guardedFormat = doc.previewGuardedFormatting({ target, start: 1, end: 5, kind: "bold", value: true });
+  const guardedWhole = doc.previewGuardedFormatting({ target: thick, start: 0, end: 13, kind: "bold", value: true });
+  check(guardedFormat && guardedWhole, "both supported formatting edits must stage bytes");
+  return { guardedFormat, guardedWhole };
+}
+
+export async function textCopyFixture(source: Uint8Array) {
+  const expected = {
+    title: "Text-copy witness 🌱",
+    paragraphs: ["  Before café & <seeds>\tnotes\nnew line  ", "Cell 1", "Nested",
+      "", "Cell 2", "", "After"],
+  };
+  const sample = await editorDemo.sample();
+  check(sample.title === "A Seed Library for Maple Branch" && sample.paragraphs.length === 4,
+    "sample content differs");
+  const carrier = new Uint8Array(source.length + 2).fill(0x77);
+  carrier.set(source, 1);
+  const model = await editorDemo.openDocx(carrier.subarray(1, 1 + source.length));
+  same(model, expected, "source text order and whitespace");
+  const output = await editorDemo.exportDocx(model);
+  check(await editorDemo.preservingLeadingTitle(source), "missing source Title");
+  check(await editorDemo.preservingLeadingTitle(output), "missing output Title");
+  check(await editorDemo.samePackagePayloads(source, source), "identical source comparison failed");
+  check(!(await editorDemo.samePackagePayloads(source, output)), "a fresh copy is not a preserving revision");
+  await rejectedTextCopy(() => editorDemo.openDocx(new Uint8Array([42])), /Invalid DOCX package/);
+  await rejectedTextCopy(() => editorDemo.openDocx(new Uint8Array(2 * 1024 * 1024 + 1)), /ZIP exceeds limits/);
+  await rejectedTextCopy(() => editorDemo.exportDocx({ title: "\uD800", paragraphs: [] }), /unpaired surrogate/);
+  const original = await openDocx(source);
+  const rebuilt = await openDocx(output);
+  check(original.body().some((block) => block.kind === "table"), "source table missing");
+  check(rebuilt.body().every((block) => block.kind === "paragraph"), "copy contains non-paragraph content");
+  rejects(() => rebuilt.preview({
+    alignments: [{ target: paragraph(original, 1).anchor, alignment: "center" }],
+  }), /different document snapshot/);
+  return output;
 }
 
 const cell = (children: TableCellDeclaration["children"], gridSpan?: number) => ({
@@ -1054,6 +1121,8 @@ export async function run(fixtures: Fixtures) {
   const moveAccepted = pair.previewRevision({target:source.anchor,paired:dest.anchor,action:"accept"}).toDocx();
   return {
     tracked, reviewed, moved, moveAccepted, combined, styleEdits, styleCreate, styleRetarget,
+    textCopy: await textCopyFixture(fixtures["text-copy-source"]),
+    ...await guardedFormatFixtures(fixtures["guarded-format-source"]),
     runFormatting, numberingEdits, styleOwnedList, ...linked, tableNodes, physicalTables, layout,
     sectionSplit, sectionMerge, storyShared, structuralResources, physicalResources, inline: inline.toDocx(),
     boldChange, boldAccepted, boldRejected,

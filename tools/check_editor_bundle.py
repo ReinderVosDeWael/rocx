@@ -5,8 +5,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
-import sys
 import tarfile
 import tempfile
 from urllib.error import HTTPError
@@ -15,24 +15,29 @@ from urllib.request import Request, urlopen
 
 @contextmanager
 def packaged_editor(root, service):
-    # No JVM or subprocess-based checker is available to the editor.
-    env = {**os.environ, "PATH": "", "ROCX_LANGUAGETOOL_URL": service}
-    # This check needs neither a saved-document library nor a live AI provider.
-    for key in ("PYTHONPATH", "ROCX_AI_BASE_URL", "ROCX_AI_MODEL", "ROCX_AI_API_KEY",
-                "ROCX_DATABASE_URL", "ROCX_TEST_DATABASE_URL"):
-        env.pop(key, None)
-    with subprocess.Popen(
-        [sys.executable, "-B", "tools/serve_editor_demo.py", "--port", "0"],
-        cwd=root, env=env, stdout=subprocess.PIPE, text=True,
-    ) as process:
-        try:
-            match = re.search(r"http://127\.0\.0\.1:\d+", process.stdout.readline())
-            if not match:
-                raise RuntimeError("Packaged editor did not start")
-            yield match[0]
-        finally:
-            process.terminate()
-            process.wait(timeout=10)
+    # Restrict runtime PATH to only the commands the entrypoint needs.
+    # check_deployed_runtime.py covers physical absence from the whole image.
+    with tempfile.TemporaryDirectory() as bin_dir:
+        for name in ("node", "dirname"):
+            command = shutil.which(name)
+            if not command:
+                raise RuntimeError(f"{name} is required for package verification")
+            (Path(bin_dir) / name).symlink_to(Path(command).resolve())
+        env = {"PATH": bin_dir, "ROCX_LANGUAGETOOL_URL": service}
+        with subprocess.Popen(
+            [root / "start-editor", "--port", "0"], cwd=root.parent, env=env,
+            stdout=subprocess.PIPE, text=True,
+        ) as process:
+            try:
+                for line in process.stdout:
+                    match = re.match(r"Open (http://127\.0\.0\.1:\d+)/", line)
+                    if match:
+                        yield match[1]
+                        return
+                raise RuntimeError("Packaged native editor did not start")
+            finally:
+                process.terminate()
+                process.wait(timeout=10)
 
 
 def check(base):
@@ -52,8 +57,9 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         with tarfile.open(args.archive) as tar:
             names = tar.getnames()
-            assert "rocx-editor/tools/language_client.py" in names
-            assert not any(n.endswith((".jar", ".zip", "languagetool_runtime.py")) for n in names)
+            assert {"rocx-editor/start-editor", "rocx-editor/bin/rocx-web",
+                    "rocx-editor/tools/serve-editor-services.mjs"} <= set(names)
+            assert not any(n.endswith((".jar", ".zip", ".py", ".whl", "languagetool-runtime.mjs")) for n in names)
             tar.extractall(directory, filter="data")
         root = Path(directory) / "rocx-editor"
         with packaged_editor(root, "http://127.0.0.1:1") as base:
@@ -68,7 +74,7 @@ def main():
         if args.service:
             with packaged_editor(root, args.service) as base:
                 assert any("definitely" in m["replacements"] for m in check(base)["matches"])
-    print("PASS: editor artifact contains no LanguageTool runtime and starts without Java")
+    print("PASS: native editor archive starts without Python or Java on PATH")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,34 @@
 # All-features visual inspection catalog
 
+The optional `--guarded-bold INPUT.docx OUTPUT.docx` companion demonstrates
+the preserving Bold edit on `guarded-format-source.docx` from the installed
+editor parity fixtures. It selects scalar offsets 1–5 across two original
+runs; the neighboring runs, header, named styles and underlining stay
+in the original package. Inspection checks raw shape before reporting
+effective Bold/Italic; the fixture does not qualify general styled content.
+
+| Guarded action | Rust | Python | JavaScript |
+| --- | --- | --- | --- |
+| Inspect | `doc.guarded_formatting()?.paragraph(&anchor)?` | `doc.guarded_formatting(anchor)` | `doc.guardedFormatting(anchor)` |
+| Stage | `guard.preview(&anchor, 1, 5, GuardedFormatEdit::Bold(true))` | `doc.preview_guarded_formatting(anchor, 1, 5, "bold", True)` | `doc.previewGuardedFormatting({ target: anchor, start: 1, end: 5, kind: "bold", value: true })` |
+
+The optional `--text-copy INPUT.docx OUTPUT.docx` companion of the Rust,
+Python and Node catalogs demonstrates a **new, intentionally lossy text
+copy**, not an edit to the source. Body and nested table paragraphs are
+flattened in XML order. The first explicitly styled Title moves to a
+separate field. The copy keeps tabs, line breaks and empty paragraphs, not
+tables, other stories, source styles or edit anchors. The installed DOCX
+editor parity check compares full archive bytes across the bindings and
+uses python-docx for independent readback.
+
+| Operation | Rust (`rocx::editor_demo`) | Python (`rocx.editor_demo`) | JavaScript (`editorDemo` from `rocx-docx`) |
+| --- | --- | --- | --- |
+| Built-in proposal | `sample()` | `sample()` | `await editorDemo.sample()` |
+| Read a text copy | `open_docx(bytes)` | `open_docx(bytes)` | `await editorDemo.openDocx(bytes)` |
+| Export a fresh file | `export_docx(&model)` | `export_docx(model)` | `await editorDemo.exportDocx(model)` |
+| Check preserving upload and Title metadata | `preserving_leading_title(bytes)` | `preserving_leading_title(bytes)` | `await editorDemo.preservingLeadingTitle(bytes)` |
+| Compare member payloads | `same_package_payloads(left, right)` | `same_package_payloads(left, right)` | `await editorDemo.samePackagePayloads(left, right)` |
+
 The experimental [layout consumer samples](../crates/rocx-layout/README.md)
 use the standalone, unpublished layout crate. Their output is page geometry;
 the bound editing samples also compare inserted, replaced or deleted text

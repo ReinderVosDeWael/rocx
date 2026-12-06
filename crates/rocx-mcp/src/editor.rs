@@ -205,6 +205,35 @@ impl Snapshot {
         }
     }
 
+    pub fn inspect_guarded_formatting(&self, paragraph: &ParagraphAnchor) -> rocx::Result<Value> {
+        let proof = self.document.guarded_formatting()?;
+        Ok(json!(proof.paragraph(paragraph)?.map(|row| {
+            let runs: Vec<_> = row
+                .runs
+                .iter()
+                .map(|run| {
+                    json!({
+                        "text":run.text, "direct":run_format::format_value(&run.direct),
+                        "underline_token":run.underline_token, "bold":run.bold, "italic":run.italic,
+                    })
+                })
+                .collect();
+            json!({"style_id":row.style_id, "runs":runs})
+        })))
+    }
+
+    pub fn preview_guarded_formatting(
+        &self,
+        paragraph: &ParagraphAnchor,
+        start: usize,
+        end: usize,
+        edit: rocx::editor::GuardedFormatEdit<'_>,
+    ) -> rocx::Result<Option<Vec<u8>>> {
+        self.document
+            .guarded_formatting()?
+            .preview(paragraph, start, end, edit)
+    }
+
     pub fn create(mut paragraphs: Vec<String>) -> Result<Vec<u8>, String> {
         if paragraphs.is_empty() {
             paragraphs.push(String::new());

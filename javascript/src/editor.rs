@@ -51,6 +51,14 @@ pub(crate) const HOOKS: Hooks = Hooks {
         ("importedPreviewRevision", (revision, Paths::Package)),
         ("importedPreview", (preview, Paths::Package)),
         ("importedPreviewLayout", (preview_layout, Paths::Package)),
+        (
+            "importedGuardedFormatting",
+            (guarded_formatting, Paths::Package),
+        ),
+        (
+            "importedPreviewGuardedFormatting",
+            (preview_guarded_formatting, Paths::Package),
+        ),
         ("importedPreviewWrapControl", (wrap_control, Paths::Package)),
         (
             "importedPreviewReplaceControl",
@@ -119,6 +127,90 @@ fn edits<T>(batch: &Record, field: &str, decode: fn(&Wire, &str) -> Result<T>) -
         .enumerate()
         .map(|(index, wire)| decode(wire, &format!("{path}[{index}]")))
         .collect()
+}
+
+fn guarded_formatting(input: &Wire) -> Result<JsValue> {
+    let call = call(input)?;
+    let source = borrow_target::<ImportedSource>(&call, "document")?;
+    let anchor = b::borrow::<ParagraphAnchor>(&argument(&call, "target")?, "target")?;
+    let guard = source.document().guarded_formatting()?;
+    let Some(paragraph) = guard.paragraph(&anchor)? else {
+        return Ok(JsValue::NULL);
+    };
+    let runs = paragraph
+        .runs
+        .iter()
+        .map(|run| {
+            b::record(&[
+                ("text", run.text.as_str().into()),
+                ("direct", crate::text_layout::run_format_view(&run.direct)),
+                (
+                    "underlineToken",
+                    run.underline_token
+                        .as_deref()
+                        .map_or(JsValue::NULL, JsValue::from),
+                ),
+                ("bold", run.bold.into()),
+                ("italic", run.italic.into()),
+            ])
+        })
+        .collect::<Array>();
+    Ok(b::record(&[
+        (
+            "styleId",
+            paragraph
+                .style_id
+                .as_deref()
+                .map_or(JsValue::NULL, JsValue::from),
+        ),
+        ("runs", runs.into()),
+    ]))
+}
+
+fn preview_guarded_formatting(input: &Wire) -> Result<JsValue> {
+    use rocx::editor::GuardedFormatEdit as Edit;
+    let call = call(input)?;
+    let source = borrow_target::<ImportedSource>(&call, "document")?;
+    let arg = argument(&call, "edit")?;
+    let edit = Record::new(&arg, "edit", &["target", "start", "end", "kind", "value"])?;
+    let anchor = b::borrow::<ParagraphAnchor>(&edit.get("target")?, &edit.path("target"))?;
+    let scalar = |key| {
+        usize::try_from(b::u64_number(&edit.get(key)?, &edit.path(key))?)
+            .map_err(|_| Failure::invalid(&edit.path(key), "scalar offset outside supported range"))
+    };
+    let v = edit.get("value")?;
+    let style;
+    let action = match b::string(&edit.get("kind")?, &edit.path("kind"))?.as_str() {
+        "bold" => Edit::Bold(
+            v.js()
+                .as_bool()
+                .ok_or_else(|| Failure::invalid("edit.value", "expected a boolean"))?,
+        ),
+        "italic" => Edit::Italic(
+            v.js()
+                .as_bool()
+                .ok_or_else(|| Failure::invalid("edit.value", "expected a boolean"))?,
+        ),
+        "style" => {
+            style = b::string(&v, "edit.value")?;
+            Edit::ParagraphStyle(&style)
+        }
+        _ => {
+            return Err(Failure::invalid(
+                "edit.kind",
+                "unknown guarded formatting command",
+            ));
+        }
+    };
+    let output = source.document().guarded_formatting()?.preview(
+        &anchor,
+        scalar("start")?,
+        scalar("end")?,
+        action,
+    )?;
+    Ok(output.map_or(JsValue::NULL, |bytes| {
+        Uint8Array::from(bytes.as_slice()).into()
+    }))
 }
 
 fn alignment_edit(input: &Wire, path: &str) -> Result<ParagraphAlignmentEdit> {

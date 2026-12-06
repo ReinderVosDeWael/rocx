@@ -45,6 +45,7 @@ import sys
 
 import rocx
 from rocx import declarative as d
+from rocx import editor_demo
 from rocx.editor import (
     HeaderImageEdit, ImportedDocument, ImportedFraction, ImportedHyperlink, ImportedNumberingCatalog,
     ImportedRun, ParagraphAlignmentEdit,
@@ -855,4 +856,15 @@ async def generate(output: pathlib.Path) -> bytes:
 
 
 if __name__ == "__main__":
-    asyncio.run(generate(pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "examples/all_features-python.docx")))
+    if len(sys.argv) == 4 and sys.argv[1] == "--guarded-bold":
+        document = ImportedDocument.open(pathlib.Path(sys.argv[2]).read_bytes())
+        target = document.body[0].anchor
+        data = document.preview_guarded_formatting(target, 1, 5, "bold", True)
+        if data is not None:
+            pathlib.Path(sys.argv[3]).write_bytes(data)
+    elif len(sys.argv) == 4 and sys.argv[1] == "--text-copy":
+        # Companion sample: deliberately rebuild a new DOCX without anchors.
+        model = editor_demo.open_docx(pathlib.Path(sys.argv[2]).read_bytes())
+        pathlib.Path(sys.argv[3]).write_bytes(editor_demo.export_docx(model))
+    else:
+        asyncio.run(generate(pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "examples/all_features-python.docx")))

@@ -355,7 +355,151 @@ def generate_physical_resources(path):
     word.save(path)
 
 
+TEXT_COPY_MODEL = {
+    "title": "Text-copy witness 🌱",
+    "paragraphs": ["  Before café & <seeds>\tnotes\nnew line  ", "Cell 1", "Nested",
+                   "", "Cell 2", "", "After"],
+}
+
+
+def generate_text_copy(path):
+    document = Document()
+    document.add_paragraph(TEXT_COPY_MODEL["title"], "Title")
+    document.add_paragraph().add_run(TEXT_COPY_MODEL["paragraphs"][0]).bold = True
+    left, right = document.add_table(rows=1, cols=2).rows[0].cells
+    left.text = "Cell 1"
+    left.add_table(rows=1, cols=1).cell(0, 0).text = "Nested"
+    right.text = "Cell 2"
+    document.add_paragraph("")
+    document.add_paragraph("After")
+    document.sections[0].header.paragraphs[0].text = "Header must not be copied"
+    document.save(path)
+
+
+def verify_text_copy(directory):
+    # Package bytes and document semantics are separate assertions.
+    from rocx import editor_demo
+    from rocx.editor import ImportedDocument, ParagraphAlignmentEdit
+
+    source = directory / "text-copy-source.docx"
+    output = directory / "textCopy.docx"
+    incoming, outgoing = source.read_bytes(), output.read_bytes()
+    assert editor_demo.sample()["title"] == "A Seed Library for Maple Branch"
+    assert editor_demo.open_docx(incoming) == TEXT_COPY_MODEL
+    assert editor_demo.export_docx(TEXT_COPY_MODEL) == outgoing
+    assert editor_demo.preserving_leading_title(incoming)
+    assert editor_demo.preserving_leading_title(outgoing)
+    assert editor_demo.same_package_payloads(incoming, incoming)
+    assert not editor_demo.same_package_payloads(incoming, outgoing)
+    original, rebuilt = ImportedDocument.open(incoming), ImportedDocument.open(outgoing)
+    for action, message in (
+        (lambda: editor_demo.export_docx({"title": "invalid\ud800", "paragraphs": []}), "valid DOCX text"),
+        (lambda: editor_demo.open_docx(b"not an archive"), "Invalid DOCX package"),
+        (lambda: editor_demo.open_docx(bytes(2 * 1024 * 1024 + 1)), "ZIP exceeds limits"),
+        (lambda: rebuilt.preview([ParagraphAlignmentEdit(original.body[1].anchor, "center")]),
+         "different document snapshot"),
+    ):
+        try:
+            action()
+        except ValueError as error:
+            assert message in str(error), str(error)
+        else:
+            raise AssertionError(f"expected text-copy rejection: {message}")
+    assert HEADER in parts(source) and HEADER not in parts(output)
+    assert xp(etree.fromstring(parts(output)[MAIN]), "count(//w:tbl)") == 0
+    read = Document(output)
+    assert [p.text for p in read.paragraphs] == [TEXT_COPY_MODEL["title"], *TEXT_COPY_MODEL["paragraphs"]]
+    assert len(read.sections) == 1 and not read.tables
+    section = read.sections[0]
+    assert (section.page_width.inches, section.page_height.inches) == (8.5, 11)
+    assert (section.top_margin.inches, section.bottom_margin.inches) == (0.9, 0.9)
+    assert (section.left_margin.inches, section.right_margin.inches) == (1, 1)
+    assert read.paragraphs[0].style.name == "Title"
+    title, normal = read.styles["Title"], read.styles["Normal"]
+    assert title.font.name == normal.font.name == "Calibri"
+    assert (title.font.size.pt, normal.font.size.pt) == (28, 12)
+    assert str(title.font.color.rgb) == "244649"
+    assert title.paragraph_format.keep_with_next is True
+    assert (title.paragraph_format.space_after.pt, normal.paragraph_format.space_after.pt) == (20, 9)
+    assert abs(normal.paragraph_format.line_spacing - 1.18) < 1 / 240
+
+
+def generate_guarded_format(path):
+    document = Document()
+    document.settings.element.find(qn("w:zoom")).set(qn("w:percent"), "100")
+    normal = document.styles["Normal"]
+    normal.font.bold = True
+    defaults = document.styles.element.find(qn("w:docDefaults")).find(qn("w:rPrDefault")).find(qn("w:rPr"))
+    defaults.extend([elem("b"), elem("i")])
+    para_style = document.styles.add_style("Guarded Heading", WD_STYLE_TYPE.PARAGRAPH)
+    para_style.base_style = normal
+    para_style.font.bold = False  # Style false is not a direct override.
+    char_style = document.styles.add_style("Witness Character", WD_STYLE_TYPE.CHARACTER)
+    char_style.font.italic = True
+    paragraph = document.add_paragraph(style=para_style)
+    run = paragraph.add_run(" 🌱A ", style=char_style)
+    run.bold = False
+    run.font.name = "Arial"
+    run._r.get_or_add_rPr().append(elem("vertAlign", val="baseline"))
+    paragraph.add_run("xyz")
+    thick = document.add_paragraph("Plain 🌱 range").runs[0]
+    thick._r.get_or_add_rPr().append(elem("u", val="thick"))
+    document.add_paragraph("Unsupported property")._p.get_or_add_pPr().append(elem("mirrorIndents"))
+    duplicate = document.add_paragraph("Ambiguous duplicate").runs[0]._r.get_or_add_rPr()
+    duplicate.extend([elem("b"), elem("b")])
+    document.add_paragraph("Untouched neighbor")
+    document.sections[0].header.paragraphs[0].text = "Exact header payload"
+    document.save(path)
+
+
+def verify_guarded_format(directory):
+    from rocx.editor import ImportedDocument
+
+    path = directory / "guarded-format-source.docx"
+    src = path.read_bytes()
+    doc = ImportedDocument.open(src)
+    targets = [row.anchor for row in doc.body]
+    model = doc.guarded_formatting(targets[0])
+    assert model["style_id"] == "GuardedHeading"
+    assert [(r["bold"], r["italic"]) for r in model["runs"]] == [(False, False), (False, True)]
+    assert doc.guarded_formatting(targets[1])["runs"][0]["underline_token"] == "thick"
+    assert doc.guarded_formatting(targets[2]) is None
+    assert doc.guarded_formatting(targets[3]) is None
+    assert doc.preview_guarded_formatting(targets[0], 0, 7, "bold", False) is None
+    for slot, start, end in ((1, 6, 7), (2, 0, 1), (3, 0, 1)):
+        try:
+            doc.preview_guarded_formatting(targets[slot], start, end, "bold", True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"guard accepted unsupported slot/range {slot, start, end}")
+    other = ImportedDocument.open(src)
+    try:
+        other.guarded_formatting(targets[0])
+    except ValueError as error:
+        assert "different document snapshot" in str(error)
+    else:
+        raise AssertionError("guard accepted a foreign anchor from an identical document")
+    for name, slot, start, end in (("guardedFormat", 0, 1, 5), ("guardedWhole", 1, 0, 13)):
+        output = directory / f"{name}.docx"
+        assert output.read_bytes() == doc.preview_guarded_formatting(targets[slot], start, end, "bold", True)
+        untouched(parts(path), parts(output), (MAIN,))
+        runs = Document(output).paragraphs[slot].runs
+        if slot == 0:
+            assert [r.text for r in runs] == [" ", "🌱A ", "x", "yz"]
+            assert [r.bold for r in runs] == [False, True, True, None]
+            assert runs[1].font.name == runs[0].font.name == "Arial"
+            assert runs[1].style.style_id == runs[0].style.style_id == "WitnessCharacter"
+            for run in runs[:2]:
+                assert run._r.rPr.find(qn("w:vertAlign")).get(qn("w:val")) == "baseline"
+        else:
+            assert len(runs) == 1 and runs[0].bold is True
+            assert runs[0]._r.rPr.find(qn("w:u")).get(qn("w:val")) == "thick"
+
+
 def generate(directory):
+    generate_guarded_format(directory / "guarded-format-source.docx")
+    generate_text_copy(directory / "text-copy-source.docx")
     fixture = numbering_fixture()
     for name, fault in [("numbering-linked", None), ("numbering-dangling", "dangling"),
                         ("numbering-opaque", "opaque")]:
@@ -948,6 +1092,8 @@ async def structural_resources(path):
 
 
 def verify(directory):
+    verify_guarded_format(directory)
+    verify_text_copy(directory)
     verify_physical_resources(directory)
     from rocx.editor import LayoutEdit as L, ImportedDocument
     path = directory / "layout-source.docx"

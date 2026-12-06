@@ -1,0 +1,55 @@
+# syntax=docker/dockerfile:1
+# No SDK, Python verifier or checkout target is copied into the image.
+FROM node:26.13.1-trixie-slim AS node
+FROM rust:1.97.1-slim-trixie AS rust-node
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && ! command -v python && ! command -v python3 && ! command -v uv
+
+# Use with check_deployed_runtime.py --demo-checkout. It supplies the
+# committed checkout; this image contains tools only.
+FROM rust-node AS demo-dev
+COPY --from=node /usr/local/lib/node_modules/npm/ /usr/local/lib/node_modules/npm/
+ADD --checksum=sha256:4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d https://github.com/casey/just/releases/download/1.58.0/just-1.58.0-x86_64-unknown-linux-musl.tar.gz /tmp/just.tar.gz
+# The editor's bundled PostgreSQL client still compiles against OpenSSL.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libssl-dev pkg-config \
+    && rm -rf /var/lib/apt/lists/* \
+    && test "$(uname -sm)" = "Linux x86_64" \
+    && ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && tar -xzf /tmp/just.tar.gz -C /usr/local/bin just \
+    && rm /tmp/just.tar.gz \
+    && test "$(just --version)" = "just 1.58.0" \
+    && npm --version \
+    && pkg-config --exists openssl
+
+FROM rust-node AS toolchain
+WORKDIR /rocx
+COPY . .
+RUN test "v$(cat .nvmrc)" = "$(node --version)"
+
+FROM node AS frontend-no-python
+WORKDIR /rocx
+COPY .nvmrc ./
+COPY javascript/editor-demo/ javascript/editor-demo/
+RUN test "v$(cat .nvmrc)" = "$(node --version)" \
+    && npm --prefix javascript/editor-demo ci --ignore-scripts --no-audit --no-fund
+RUN --network=none ! command -v python && ! command -v python3 && ! command -v uv \
+    && npm --prefix javascript/editor-demo run build \
+    && test -s javascript/editor-demo/dist/index.html
+
+FROM toolchain AS layout-no-python
+RUN rustup target add wasm32-unknown-unknown \
+    && RUNNER_TEMP=/tmp GITHUB_PATH=/tmp/wasm-cli-path bash tools/ci/install_wasm_bindgen.sh \
+    && install -m 755 "$(cat /tmp/wasm-cli-path)/wasm-bindgen" /usr/local/bin/wasm-bindgen \
+    && rm -r "$(cat /tmp/wasm-cli-path)" \
+    && rm /tmp/wasm-cli-path \
+    && cargo fetch --locked \
+    && cargo fetch --locked --manifest-path javascript/experimental-layout/Cargo.toml
+# Fetch is explicit above; the entire locked native/Wasm build and lifecycle
+# below use only cached dependencies and loopback, with no Python on the host.
+RUN --network=none ! command -v python && ! command -v python3 && ! command -v uv \
+    && node --test tools/tests/serve_layout_demo.test.mjs javascript/experimental-layout/demo/protocol.test.mjs \
+    && CARGO_NET_OFFLINE=true node tools/smoke_layout_demo.mjs

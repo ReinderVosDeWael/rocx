@@ -513,6 +513,32 @@ The editor rejects unsupported, bound, locked or protected edits and
 overlapping targets. Reopen a saved preview to inspect the new controls or
 sites; a preview does not issue new anchors or change the source snapshot.
 
+### Format a guarded body paragraph
+
+Use a paragraph `anchor` from compact body inspection with
+`view:{"kind":"guarded-formatting","anchor":"<paragraph anchor>"}`.
+The result's `value` is null for an unproved paragraph; otherwise it contains
+`style_id` and the ordered `runs`, each with `text`, stored `direct` format,
+the original `underline_token`, and effective `bold` and `italic`.
+
+```json
+{
+  "document":"<document>",
+  "operation":{"kind":"edit-guarded-formatting","anchor":"<paragraph anchor>",
+    "start":0,"end":4,"edit":{"kind":"bold","value":true}}
+}
+```
+
+`start` and `end` are half-open Unicode scalar offsets in the paragraph.
+`italic` also takes a boolean. `paragraph-style` applies to the entire
+paragraph and takes `Normal` or `Heading1`–`Heading3`; pass `0, 0` for its
+range. An accepted no-op returns null `preview` and `output_snapshot`.
+Otherwise the returned preview retains the native bytes; save it and reopen
+to inspect the edited snapshot. An unsupported partial run split or unproved
+paragraph returns an error without retaining bytes. A supported whole-run
+toggle can preserve existing underline tokens that cannot be authored on
+new run fragments.
+
 ### Format runs in one physical part
 
 Use `view:{"kind":"format-runs"}`. A run row has a physical `owner` anchor,

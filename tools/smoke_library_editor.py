@@ -23,8 +23,10 @@ from smoke_core_review import (
 from smoke_editor_demo import ELEMENT, Firefox, downloaded_docx, request_json, wait_for
 
 if __package__:
+    from .editor_test_process import native_server
     from .pg_test_library import temporary_library
 else:
+    from editor_test_process import native_server
     from pg_test_library import temporary_library
 
 
@@ -32,6 +34,10 @@ else:
 def server(database_url, port=0):
     env = {**os.environ, "ROCX_DATABASE_URL": database_url}
     env.pop("ROCX_TEST_DATABASE_URL", None)
+    if binary := env.get("ROCX_TEST_NATIVE_EDITOR"):
+        with native_server(binary, port=port, env=env) as address:
+            yield address
+        return
     with subprocess.Popen(
         [sys.executable, Path(__file__).with_name("serve_editor_demo.py"), "--port", str(port)],
         env=env, stdout=subprocess.PIPE, text=True,

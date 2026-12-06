@@ -550,6 +550,26 @@ fn main() {
             (output, entry_runs(Path::new(source), kind))
         }
         [command, output, source] if command == "scalar" => (output, scalar(Path::new(source))),
+        [command, output, source, case] if command == "guarded-formatting" => {
+            use rocx::editor::GuardedFormatEdit as Edit;
+            let doc = ImportedDocument::open(&fs::read(source).unwrap()).unwrap();
+            let (body, start, end, edit) = match case.as_str() {
+                "whole-bold" => (1, 0, 13, Edit::Bold(true)),
+                "partial-italic" => (0, 1, 5, Edit::Italic(true)),
+                "heading" => (0, 0, 0, Edit::ParagraphStyle("Heading2")),
+                _ => panic!("unknown guarded formatting case"),
+            };
+            let BodyBlock::Paragraph(paragraph) = &doc.body()[body] else {
+                panic!("expected fixture paragraph");
+            };
+            let bytes = doc
+                .guarded_formatting()
+                .unwrap()
+                .preview(&paragraph.anchor, start, end, edit)
+                .unwrap()
+                .unwrap();
+            (output, bytes)
+        }
         [command, output, source, case] if command == "entry" => {
             (output, entry(Path::new(source), case))
         }
@@ -580,7 +600,7 @@ fn main() {
             (output, serde_json::to_vec(&result).unwrap())
         }
         _ => panic!(
-            "usage: mcp_byte_oracle create OUTPUT TIMESTAMP [TEXT ...] | mixed OUTPUT SOURCE PNG MODE | report-variants OUTPUT SOURCE | story-image OUTPUT SOURCE PNG SLOT MODE | entry-runs OUTPUT SOURCE KIND | scalar OUTPUT SOURCE | entry OUTPUT SOURCE CASE | inspect-entries OUTPUT SOURCE | no-op OUTPUT SOURCE | open-with-limits OUTPUT SOURCE COUNT MEMBER TOTAL"
+            "usage: mcp_byte_oracle create OUTPUT TIMESTAMP [TEXT ...] | mixed OUTPUT SOURCE PNG MODE | report-variants OUTPUT SOURCE | story-image OUTPUT SOURCE PNG SLOT MODE | entry-runs OUTPUT SOURCE KIND | scalar OUTPUT SOURCE | guarded-formatting OUTPUT SOURCE CASE | entry OUTPUT SOURCE CASE | inspect-entries OUTPUT SOURCE | no-op OUTPUT SOURCE | open-with-limits OUTPUT SOURCE COUNT MEMBER TOTAL"
         ),
     };
     fs::write(output, bytes).unwrap();
