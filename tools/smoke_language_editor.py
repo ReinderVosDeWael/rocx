@@ -165,26 +165,95 @@ def smoke_preserving(browser, base, folder):
     wait_for(lambda: text_contains_fixture(browser), "fixture opened")
     browser.click("#core-open")
     wait_for(lambda: review_rows(browser) == [SECOND, SECOND], "two identical preserving rows")
-    browser.click("#core-rows [data-core-index='1']")
-    browser.click("#docx-review-tab")
-    writer_group(browser, "#docx-review-panel", "Proofing")
-    browser.click(f"{CORE_PANEL} summary")
-    browser.click(f"{CORE_PANEL} [data-proofread-check]")
     choice = f"{CORE_PANEL} [data-proofread-results] button"
-    wait_for(lambda: browser.evaluate(f"""
-        const button = [...document.querySelectorAll({json.dumps(choice)})].find(button =>
-            button.textContent.trim() === 'Preview correction: definitely');
-        if (!button) return false;
-        button.dataset.smokePreview = '';
-        return true;
-    """), "source-bound spelling suggestion")
+
+    def open_second_row_suggestion():
+        browser.click("#core-rows [data-core-index='1']")
+        browser.click("#docx-review-tab")
+        writer_group(browser, "#docx-review-panel", "Proofing")
+        browser.click(f"{CORE_PANEL} summary")
+        browser.click(f"{CORE_PANEL} [data-proofread-check]")
+        wait_for(lambda: browser.evaluate(f"""
+            const button = [...document.querySelectorAll({json.dumps(choice)})].find(button =>
+                button.textContent.trim() === 'Preview correction: definitely');
+            if (!button) return false;
+            button.dataset.smokePreview = '';
+            return true;
+        """), "source-bound spelling suggestion")
+
+    open_second_row_suggestion()
+    # Make the server reject one proposal without changing the selected row.
+    browser.evaluate("""
+        const fetchLive = window.fetch;
+        window.fetch = (url, options) => {
+            if (url !== '/api/core/preview') return fetchLive(url, options);
+            window.fetch = fetchLive;
+            const body = {...JSON.parse(options.body), replacement: '\\n'};
+            return fetchLive(url, {...options, body: JSON.stringify(body)});
+        };
+    """)
+    browser.click(f"{choice}[data-smoke-preview]")
+    try:
+        wait_for(lambda: browser.evaluate(f"""
+            const panel = document.querySelector({json.dumps(CORE_PANEL)});
+            return panel.open && panel.getClientRects().length && panel.contains(document.activeElement) &&
+                panel.querySelector('[data-proofread-status]').textContent.includes('Could not preview') &&
+                !document.querySelector('#core-accept');
+        """), "failed preview stays in the visible proofreading controls")
+    except AssertionError as error:
+        raise AssertionError(browser.evaluate(f"""
+            const panel = document.querySelector({json.dumps(CORE_PANEL)});
+            return {{open: panel?.open, visible: panel?.getClientRects().length,
+                focus: document.activeElement.outerHTML.slice(0, 120),
+                proofing: panel?.querySelector('[data-proofread-status]')?.textContent,
+                status: document.querySelector('#core-status')?.textContent,
+                accept: !!document.querySelector('#core-accept')}};
+        """)) from error
+
+    # A later successful reply must not reopen Replacement after the author
+    # moves to a different source row while the request is in flight.
+    browser.evaluate("""
+        const fetchLive = window.fetch;
+        window.fetch = async (url, options) => {
+            if (url !== '/api/core/preview') return fetchLive(url, options);
+            window.fetch = fetchLive;
+            const response = await fetchLive(url, options);
+            return new Promise(resolve => {
+                window.releaseCorePreview = () => resolve(response);
+                window.corePreviewSignal = options.signal;
+            });
+        };
+    """)
+    browser.click(f"{choice}[data-smoke-preview]")
+    wait_for(lambda: browser.evaluate("return !!window.releaseCorePreview;"), "real preview response held")
+    browser.click("#core-rows [data-core-index='0']")
+    wait_for(lambda: browser.evaluate("return window.corePreviewSignal.aborted;"), "changed selection aborts preview")
+    browser.evaluate("window.releaseCorePreview();")
+    assert browser.evaluate("""
+        return document.activeElement.matches('[data-core-index="0"]') &&
+            !document.querySelector('#core-accept');
+    """), "canceled preview stole focus or made Accept available"
+    assert review_rows(browser) == [SECOND, SECOND]
+    open_second_row_suggestion()
+
     browser.click(f"{choice}[data-smoke-preview]")
     wait_for_control(browser, "#core-accept")
+    assert browser.evaluate("""
+        return document.activeElement.id === 'core-preview-heading' &&
+            !!document.activeElement.getClientRects().length &&
+            document.activeElement.closest('[role=group]').getAttribute('aria-label') === 'Replacement' &&
+            getSelection().toString() === 'definately';
+    """), "preview did not hand off focus to the visible Replacement flyout"
     assert review_rows(browser) == [SECOND, SECOND], "Staging the correction modified the source"
     assert browser.evaluate("""
         return ['#core-before', '#core-after'].map(selector => document.querySelector(selector).textContent);
     """) == ["definately", "definitely"]
-    browser.click("#core-accept")
+    for _ in range(18):
+        if browser.evaluate("return document.activeElement.id === 'core-accept';"):
+            break
+        browser.keys("\ue004")  # Tab through the open Replacement controls.
+    assert browser.evaluate("return document.activeElement.id === 'core-accept';")
+    browser.keys(ENTER)
     wait_for(lambda: review_rows(browser) == [SECOND, SECOND.replace("definately", "definitely")],
              "acceptance edits only the selected source row")
     browser.click("#fmt-undo")

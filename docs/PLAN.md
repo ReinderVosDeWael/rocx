@@ -12,7 +12,17 @@ in history.
 The Firefox core review smoke now checks that working revision restore closes
 File history, returns focus and selection to the document, and exports the
 exact earlier bytes. A rejected restore stays in the dialog; cancel returns
-focus to File without changing the working revision.
+focus to File without changing the working revision. Restoring a changed row
+or a shorter projection moves focus to the same or nearest surviving row with
+a fresh caret, as witnessed by a real text replacement and tracked paragraph
+rejection.
+On #279 at `e62a5966`, hosted run 2475 and a local Firefox ESR 153.8.0esr /
+geckodriver 0.36.0 replay returned HTTP 200 for proofreading validation and
+preview but hid Accept after focus returned to the document. The corrected
+handoff passed the LanguageTool 6.6, 390px toolbar, and working restore smokes
+on those same browser versions. Local baseline and fixed logs are
+`esr-proofread-reproduced-e62a5966.log` and `esr-proofread-explicit-assets.log`
+under `/tmp/opencode/rocx-ribbon-evidence/`; the hosted gate still needs the fix.
 
 **Guarded formatting cutover gate ([#277](http://forgejo.home/reinder/rocx/issues/277)).**
 The native host now uses the

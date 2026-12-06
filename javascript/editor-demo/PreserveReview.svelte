@@ -46,7 +46,7 @@
 
   let { file = null, model = null, saved = null, onclose, onsaved, downloadBlob, view, onwriterchange } = $props();
   let heading, workspace, documentSurface;
-  let rowsElement = $state(), replacementField = $state(), replacementGroup = $state();
+  let rowsElement = $state(), replacementField = $state(), replacementGroup = $state(), proofreadingPanel = $state();
   let fileDialog, returnToFile;
   let fileClose;
   let fileAction = $state(null);
@@ -155,9 +155,9 @@
     status = message;
   }
 
-  async function run(nextStage, message, work) {
+  async function run(nextStage, message, work, {restoreFocus = true} = {}) {
     stopOperation();
-    const commandFocus = focusedCommand();
+    const commandFocus = restoreFocus ? focusedCommand() : null;
     const controller = new AbortController();
     operation = controller;
     stage = nextStage;
@@ -453,7 +453,7 @@
     return false;
   }
 
-  async function stageSelection() {
+  async function stageSelection(fromProofreading = false) {
     if (!snapshot || stale || mutating || paragraphEdit || pending === 'download') return;
     const source = currentSourceRange();
     clearSelection('Select complete characters within one candidate paragraph. Read-only rows cannot be rewritten.');
@@ -474,6 +474,7 @@
       selectionId = result.selection;
       replacement = expectedOld;
       status = 'Selection validated. Generate a suggestion or preview a manual replacement.';
+      if (fromProofreading) return true; // Hand off only after the correction preview is ready.
       await tick();
       if (!current()) return false;
       replacementGroup?.reveal();
@@ -483,7 +484,7 @@
         replacementField.focus({preventScroll: true});
       }
       return current();
-    });
+    }, {restoreFocus: !fromProofreading});
   }
 
   function proofreadReplacement(base, row) {
@@ -510,16 +511,48 @@
         else proposed = scalars[--start] + proposed;
       }
       const source = {index: base.rows.indexOf(row), row, backward: false, start, end};
+      const panel = proofreadingPanel;
+      const summary = panel?.querySelector('summary');
+      // Move off the suggestion before Svelte disables it. ESR can otherwise
+      // move focus to the active source row, dismissing the open disclosure.
+      if (summary?.getClientRects().length &&
+          (document.activeElement === document.body || panel.contains(document.activeElement))) {
+        summary.focus({preventScroll: true});
+      }
       restoreSourceRange(source, base, base);
-      if (!await stageSelection() || snapshot !== base || !sameRange(selection?.source, source)) return false;
-      replacement = proposed;
-      const prepared = await preparePreview(false);
-      if (prepared && visible() && snapshot === base) workspace.querySelector('#core-preview-heading')?.focus();
-      return prepared === true;
+      try {
+        if (!await stageSelection(true) || snapshot !== base || !sameRange(selection?.source, source)) return false;
+        const candidate = selection;
+        replacement = proposed;
+        const prepared = await preparePreview(false, true);
+        if (!prepared || preview !== prepared || !selectionCurrent(candidate)) return false;
+
+        // In ESR, disabling the suggestion can leave focus on the body.
+        // Keep the proofing flyout alive until both requests succeed, then
+        // move directly into Replacement rather than via the document row.
+        const origin = document.activeElement;
+        if (panel?.querySelector('[data-proofread-results]')?.getClientRects().length &&
+            (origin === document.body || panel.contains(origin))) {
+          replacementGroup?.reveal();
+          await tick();
+          if (preview === prepared && selectionCurrent(candidate) &&
+              (document.activeElement === document.body || document.activeElement === origin)) {
+            const heading = workspace.querySelector('#core-preview-heading');
+            if (heading?.getClientRects().length) heading.focus();
+          }
+        }
+        return preview === prepared && selectionCurrent(candidate);
+      } finally {
+        // If there was no handoff, recover only within the still-visible
+        // proofing disclosure. Don't reopen it or steal focus after navigation.
+        if (document.activeElement === document.body && summary?.getClientRects().length) {
+          summary.focus({preventScroll: true});
+        }
+      }
     };
   }
 
-  async function preparePreview(useRewrite) {
+  async function preparePreview(useRewrite, fromProofreading = false) {
     if (!selectionId || pending || paragraphEdit || authorMissing || (useRewrite && (!mode || !instruction.trim()))) return;
     const candidate = selection;
     if (!selectionCurrent(candidate)) {
@@ -562,8 +595,8 @@
       }
       preview = {...result, mode: suggestionMode, trackedAuthor: author};
       status = result.before === result.after ? 'No changes to accept.' : 'Preview ready. Review before accepting.';
-      return true;
-    });
+      return preview;
+    }, {restoreFocus: !fromProofreading});
   }
 
   async function accept() {
@@ -1066,14 +1099,14 @@
           'Validate the selected text to preview or track a replacement in Word.'}</p>
         <div class="actions">
           <button id="core-stage" disabled={!!validateReason} aria-describedby="core-validate-help"
-            onmousedown={(event) => event.preventDefault()} onclick={stageSelection}>Validate selection</button>
+            onmousedown={(event) => event.preventDefault()} onclick={() => stageSelection()}>Validate selection</button>
         </div>
         {@render replacementPanel()}
       </WriterGroup>
       <WriterGroup label="Proofing">
         {#if activeRow?.candidate && !stale}
           {#key `${snapshot.revision}:${activeRow.id}`}
-            <div inert={!!paragraphEdit}>
+            <div bind:this={proofreadingPanel} inert={!!paragraphEdit}>
               <Proofread text={activeRow.text} onreplace={proofreadReplacement(snapshot, activeRow)} />
             </div>
           {/key}
