@@ -1,4 +1,4 @@
-// POSIX development convenience launcher, not part of the editor artifact.
+// POSIX supervisor shared by the checkout and archive entrypoints.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";

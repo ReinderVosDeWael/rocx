@@ -53,15 +53,6 @@ class EditorBundleTests(unittest.TestCase):
             self.assertTrue(all(entry.isfile() for entry in entries.values()))
             self.assertEqual(package.extractfile(entries["bin/rocx-web"]).read(), self.binary.read_bytes())
 
-    def test_working_legacy_bundle_remains_default_during_migration(self):
-        bundle(self.root, self.output)
-        with tarfile.open(self.output) as package:
-            names = package.getnames()
-            self.assertIn("rocx-editor/tools/serve_editor_demo.py", names)
-            self.assertIn("rocx-editor/tools/webapp_library.py", names)
-            self.assertNotIn("rocx-editor/start-editor", names)
-            self.assertNotIn("rocx-editor/tools/languagetool_runtime.py", names)
-
     def test_missing_runtime_leaves_previous_archive_unchanged(self):
         self.output.parent.mkdir()
         self.output.write_bytes(b"existing")

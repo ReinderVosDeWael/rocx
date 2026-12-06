@@ -2,11 +2,10 @@
 
 ## Build the archive
 
-From a checkout with `rocx-web` and the native service adapters integrated:
+From the source checkout:
 
 ```sh
-just _build-editor
-python3 tools/bundle_editor.py --build-native target/rocx-editor.tar
+just bundle-editor
 ```
 
 The builder needs Node, Python, Rust/Cargo and the native toolchain used by

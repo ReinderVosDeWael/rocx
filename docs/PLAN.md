@@ -220,9 +220,7 @@ container with Node 26.13.1 and no Python or uv built the layout demo with
 networking disabled after dependency fetch, then served and instantiated the
 Wasm, verified fixture bytes, rejected a busy port and shut down/restarted
 without leaking staging. Firefox against the new launcher passed the existing
-worker, pointer, typing and independent DOCX readback checks. The editor
-launcher and archive remain on the working host until the replacement HTTP
-routes, PostgreSQL library, and optional service adapters qualify together.
+worker, pointer, typing and independent DOCX readback checks.
 The opt-in native bundle path combines the built host, compiled UI and only
 the Node adapter/supervisor files. With the additive #262 host
 (`259c5ed0`) and #264 adapters (`ddbdbb0d`), the unpacked entrypoint passed
@@ -258,12 +256,16 @@ verified cache started the real Java service, returned the expected spelling
 replacement and responded to SIGTERM. PostgreSQL 19 and the independent
 LanguageTool container also report no Python or uv runtime on PATH.
 
-`just demo` starts the Svelte 5 editor with a directly editable proposal and
-plain DOCX import/export through python-docx. Firefox verified native typing,
-undo/redo, paragraph insertion and the downloaded document's text. The Wasm
-renderer fixture viewer remains available with `just layout-demo`.
-Opening imports formatted body text and table-cell paragraphs independently of
-template metadata. Firefox verified opening after undo without a discard prompt.
+The cutover candidate integrates `57c03f25` with the #262 evidence from
+`bacedc14`. `just demo` and the default archive use the same native host and
+local adapter, while `dev-stack` can additionally provision the separate
+LanguageTool service. The formatting differential caught source shapes
+that the native typed view inadvertently admitted. The tightened HTTP
+guard passes all 34 toolbar witnesses and leaves rejected sources
+byte-identical; the core-level refactor remains separate. Firefox passed
+all 11 editor scenarios, including real proofreading and PostgreSQL 19
+restore/restart and conflicting tabs. Replay the actual committed launcher
+and default tar/image in Python-free containers before PR integration.
 
 ## Forgejo layout merge queue
 

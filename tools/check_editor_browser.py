@@ -18,9 +18,11 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 if __package__:
+    from .editor_test_process import native_server
     from .pg_test_library import MANAGED_SCHEMA_ENV, owned_library
     from .serve_editor_demo import ASSETS, make_server
 else:
+    from editor_test_process import native_server
     from pg_test_library import MANAGED_SCHEMA_ENV, owned_library
     from serve_editor_demo import ASSETS, make_server
 
@@ -129,6 +131,11 @@ def webdriver(profile, output, stopping):
 
 @contextmanager
 def editor_server():
+    binary = os.environ.get("ROCX_TEST_NATIVE_EDITOR")
+    if binary:
+        with native_server(binary) as (base, _):
+            yield base
+        return
     with make_server(0) as server:
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
@@ -257,7 +264,8 @@ def main(argv=None, *, stopping=None):
     if library_requested and not test_database_url:
         parser.error("Library smokes require ROCX_TEST_DATABASE_URL for an isolated PostgreSQL test library.")
     if args.core and any(script == LANGUAGE_SMOKE or script in CORE_SMOKES for script in scripts):
-        from rocx.editor import ImportedDocument  # noqa: F401 (fail before starting processes)
+        if not os.environ.get("ROCX_TEST_NATIVE_EDITOR"):
+            from rocx.editor import ImportedDocument  # noqa: F401 (fail before starting processes)
     if not (ASSETS / "index.html").is_file():
         raise SystemExit("Build javascript/editor-demo with npm ci and npm run build first.")
     if not shutil.which("geckodriver"):

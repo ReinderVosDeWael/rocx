@@ -32,24 +32,19 @@ def build_native(root):
     return executable
 
 
-def bundle(root, output, native_binary=None):
+def bundle(root, output, native_binary):
     dist = root / "javascript/editor-demo/dist"
     if not (dist / "index.html").is_file():
         raise ValueError("build the Svelte editor first (or run just bundle-editor)")
     tools = root / "tools"
-    if native_binary is None:
-        modules = [tools / name for name in ("serve_editor_demo.py", "editor_rewrite.py", "language_client.py")]
-        runtime = [(path, f"tools/{path.name}") for path in [*modules, *sorted(tools.glob("webapp_*.py"))]]
-        readme = root / "docs/EDITOR-BUNDLE.md"
-    else:
-        if not os.access(native_binary, os.X_OK):
-            raise ValueError("the native rocx-web binary must be executable")
-        runtime = [
-            (native_binary, "bin/rocx-web"),
-            (tools / "launch-native-editor.sh", "start-editor"),
-            *((tools / name, f"tools/{name}") for name in NATIVE_TOOLS),
-        ]
-        readme = root / "docs/NATIVE-EDITOR-BUNDLE.md"
+    if not os.access(native_binary, os.X_OK):
+        raise ValueError("the native rocx-web binary must be executable")
+    runtime = [
+        (native_binary, "bin/rocx-web"),
+        (tools / "launch-native-editor.sh", "start-editor"),
+        *((tools / name, f"tools/{name}") for name in NATIVE_TOOLS),
+    ]
+    readme = root / "docs/NATIVE-EDITOR-BUNDLE.md"
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -86,11 +81,11 @@ def main():
     parser.add_argument("output", type=Path)
     native = parser.add_mutually_exclusive_group()
     native.add_argument("--native-binary", type=Path, help="package an already-built rocx-web executable")
-    native.add_argument("--build-native", action="store_true", help="build and package rocx-web")
+    native.add_argument("--build-native", action="store_true", help="build and package rocx-web (default)")
     args = parser.parse_args()
     output = args.output.absolute()
     try:
-        binary = build_native(ROOT) if args.build_native else args.native_binary
+        binary = args.native_binary or build_native(ROOT)
         bundle(ROOT, output, binary)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

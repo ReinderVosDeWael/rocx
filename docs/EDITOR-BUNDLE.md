@@ -1,7 +1,7 @@
 # Run the editor with an independent language service
 
 The Svelte browser client sends an explicit check to the editor's
-`POST /api/language/check`. The Python editor forwards the bounded request
+`POST /api/language/check`. The native editor and its local Node adapter forward the bounded request
 to the configured LanguageTool service's `POST /v2/check`. Java, dictionaries
 and the LanguageTool engine live only in that service. The browser does not
 contact it directly. If it is unavailable, document editing still works.
@@ -30,24 +30,23 @@ grammar API.
 
 ## Package the editor
 
-`just bundle-editor` creates `target/rocx-editor.tar` containing the compiled
-web UI, Python service and HTTP client. It does **not** include LanguageTool.
-On the editor host, install Python with `python-docx==1.2.0` and, for
-source-preserving edits, the matching native `rocx` binding. No Node, Java,
-or dictionaries are required to run the packaged editor.
+`just bundle-editor` creates `target/rocx-editor.tar` with the compiled UI,
+native host and local Node adapter. It does **not** include LanguageTool.
+Install the supported Node runtime on the editor host; no Python, Java,
+Rust compiler or npm installation is needed to launch. See the [native
+bundle and optional image instructions](NATIVE-EDITOR-BUNDLE.md).
 
 ```sh
 tar -xf rocx-editor.tar
 cd rocx-editor
-ROCX_LANGUAGETOOL_URL=http://127.0.0.1:8081 python3 tools/serve_editor_demo.py
+ROCX_LANGUAGETOOL_URL=http://127.0.0.1:8081 ./start-editor
 ```
 
 `just demo` starts only the editor. For a single-command developer setup,
 `just dev-stack` supervises the two independent processes on one machine.
 The editor server itself does not provision or spawn LanguageTool.
 
-For persistent native DOCX saves, install the editor's PostgreSQL driver
-and set `ROCX_DATABASE_URL` on the **editor** host, as described in
+For persistent native DOCX saves, set `ROCX_DATABASE_URL` on the **editor** host, as described in
 [PostgreSQL setup](POSTGRES-LIBRARY.md). Use the same database after
 restarting or replacing the editor process. Original uploads and saved
 revisions are stored there. LanguageTool does not need a database connection.
