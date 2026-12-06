@@ -16,6 +16,38 @@ installed Python and packed Node/Wasm, including independent python-docx
 readback. Installed Chromium matched the Node bytes. The native HTTP cutover
 and exact hosted gates are still separate in #262 and #260.
 
+**Current priority — remove Python from final hosted service runtimes
+([Forgejo #260](http://forgejo.home/reinder/rocx/issues/260)).** The Python
+binding is a separately shipped SDK. Implement missing DOCX behavior in
+`rocx-core` (#261); call it directly from the editor host (#262). Migrate the
+PostgreSQL library (#263), service adapters and launchers (#264), product
+runtime packaging and demos (#265), and verify deployed binaries, images,
+and entrypoints (#266). Before cutover, run the shipped services and editor
+demo on a clean host without Python or uv and verify editing, save/reopen,
+restore, undo, export and proofreading. Repository docs, CI, tests, build
+helpers, release tooling and hooks may use Python; #267–269 are out of scope.
+
+**Deployment witness (#266):** use the
+[runtime audit and smoke](DEPLOYED-RUNTIME-QUALIFICATION.md), not an empty
+`PATH` or a launcher supplied by the test runner. The `113bbaee` default
+native archive, editor image and actual `just demo 0` passed in audited
+Python-free runtimes. Direct write, scoped Bold, exact undo/export,
+PostgreSQL 19.0 save and restore across editor restarts, and real
+LanguageTool 6.6 proofreading passed. Cargo's optional PyO3 index metadata
+is audited separately from runtime files and linkage. Record exact digests
+in the witness and requalify later integrated heads. The core formatting
+profile, inherited toggles and run reconstruction were not covered by this
+deployment witness.
+
+**Hold [#275](http://forgejo.home/reinder/rocx/pulls/275) for
+[#277](http://forgejo.home/reinder/rocx/issues/277).** The earlier smoke
+exercised ordinary Bold, not whole-run Bold over an existing thick underline
+or the old read-only guard for `mirrorIndents`. Do not merge `113bbaee`.
+Integrate the host's core-proof wiring first. The committed `just demo 0`,
+default unpacked archive and image must accept whole-run Bold without
+altering its thick underline, undo to exact input bytes, and reject both a
+partial split and `mirrorIndents` without publishing a revision.
+
 **Product milestone: saved version history and restore.** The Recent saved
 documents panel lists durable PostgreSQL revisions newest first, with the
 current saved version marked. Restoring an older version appends a new head
