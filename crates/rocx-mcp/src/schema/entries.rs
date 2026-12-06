@@ -1,5 +1,5 @@
 use rmcp::schemars::{self, JsonSchema};
-use rocx::editor::{EntryEdit, SectionStoryKind};
+use rocx::editor::{EntryEdit, GuardedFormatEdit, SectionStoryKind};
 use serde::{Deserialize, Deserializer};
 
 use super::{
@@ -13,6 +13,24 @@ use super::{
     stories::{StoryBlockChange, StoryReferenceChange, StoryTextChange},
     tables::PhysicalTableChange,
 };
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub(super) enum GuardedFormattingChange {
+    Bold { value: bool },
+    Italic { value: bool },
+    ParagraphStyle { value: String },
+}
+
+impl GuardedFormattingChange {
+    pub(super) fn native(&self) -> GuardedFormatEdit<'_> {
+        match self {
+            Self::Bold { value } => GuardedFormatEdit::Bold(*value),
+            Self::Italic { value } => GuardedFormatEdit::Italic(*value),
+            Self::ParagraphStyle { value } => GuardedFormatEdit::ParagraphStyle(value),
+        }
+    }
+}
 
 pub(super) const MIN_LIMIT: usize = 1;
 pub(super) const MAX_LIMIT: usize = 100;
@@ -324,6 +342,8 @@ pub(super) enum View {
     },
     /// Read a direct body's stored list assignment at a compact paragraph anchor.
     ParagraphNumbering { anchor: String },
+    /// Inspect stored and effective formatting proved for one compact body paragraph.
+    GuardedFormatting { anchor: String },
     /// Read direct numbering and issue anchors for physical story, entry, or body-cell paragraphs.
     NumberingParagraphs {
         scope: PhysicalNumberingScope,
@@ -394,6 +414,14 @@ pub(super) enum Operation {
     },
     /// Apply one native layout transaction against the original paragraph and section owners.
     EditLayout { edits: Vec<LayoutChange> },
+    /// Preview a guarded direct-body formatting edit at Unicode scalar offsets.
+    EditGuardedFormatting {
+        /// Paragraph anchor from compact body inspection.
+        anchor: String,
+        start: usize,
+        end: usize,
+        edit: GuardedFormattingChange,
+    },
     /// Change run text in one physical header, footer, note or comment part.
     EditStoryText {
         /// Physical owner anchor from the stories, entry-runs, or default-headers view.

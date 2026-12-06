@@ -8,8 +8,8 @@ The native host now uses the
 inferring edit eligibility from the direct-write probe and decoded run
 properties. The real HTTP witness admits whole-run Bold over `thick`,
 preserves that underline, rejects a split and direct `mirrorIndents` without
-creating a revision, and confirms exact-byte Undo. Keep Python as the
-default until the shipped #275 candidate passes the same witness.
+creating a revision, and confirms exact-byte Undo. Keep the cutover gated
+on the shipped runtime witness and exact-head hosted checks below.
 
 **Native editor migration ([#261](http://forgejo.home/reinder/rocx/issues/261)).**
 The `rocx::editor_demo` text-copy path owns the built-in proposal, bounded
@@ -48,14 +48,16 @@ in the witness and requalify later integrated heads. The core formatting
 profile, inherited toggles and run reconstruction were not covered by this
 deployment witness.
 
-**Hold [#275](http://forgejo.home/reinder/rocx/pulls/275) for
-[#277](http://forgejo.home/reinder/rocx/issues/277).** The earlier smoke
-exercised ordinary Bold, not whole-run Bold over an existing thick underline
-or the old read-only guard for `mirrorIndents`. Do not merge `113bbaee`.
-Integrate the host's core-proof wiring first. The committed `just demo 0`,
-default unpacked archive and image must accept whole-run Bold without
-altering its thick underline, undo to exact input bytes, and reject both a
-partial split and `mirrorIndents` without publishing a revision.
+**Coordinate [#275](http://forgejo.home/reinder/rocx/pulls/275) after exact
+qualification.** The default archive, image and committed `just demo 0` at
+`4990141c` passed [#277](http://forgejo.home/reinder/rocx/issues/277), keeping
+thick underline during whole-run Bold, restoring exact upload bytes on Undo,
+and refusing unsupported partial splits and `mirrorIndents` without a
+revision. The hosted Rust 1.88 job compiled successfully but run 2426 then
+failed on the compiled Rust-to-MCP inventory. Close the new inventory
+obligations with the same core proof through MCP and exact-byte installed
+stdio tests; do not relax the coverage gate. Requalify the resulting head
+and coordinate landing with #271–274 and #276.
 
 **Product milestone: saved version history and restore.** The Recent saved
 documents panel lists durable PostgreSQL revisions newest first, with the
