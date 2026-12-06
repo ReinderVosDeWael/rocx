@@ -56,7 +56,10 @@ and refusing unsupported partial splits and `mirrorIndents` without a
 revision. The hosted Rust 1.88 job compiled successfully but run 2426 then
 failed on the compiled Rust-to-MCP inventory. Close the new inventory
 obligations with the same core proof through MCP and exact-byte installed
-stdio tests; do not relax the coverage gate. Requalify the resulting head
+stdio tests; do not relax the coverage gate. At `0a1e6dee` those gates,
+Rust, Python, docs and Firefox passed; the packed consumer found a missing
+`w:zoom/@w:percent` in the independent guarded-format fixture. Correct the
+fixture, keep the schema and package checks, requalify the resulting head
 and coordinate landing with #271–274 and #276.
 
 **Product milestone: saved version history and restore.** The Recent saved

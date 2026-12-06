@@ -426,6 +426,7 @@ def verify_text_copy(directory):
 
 def generate_guarded_format(path):
     document = Document()
+    document.settings.element.find(qn("w:zoom")).set(qn("w:percent"), "100")
     normal = document.styles["Normal"]
     normal.font.bold = True
     defaults = document.styles.element.find(qn("w:docDefaults")).find(qn("w:rPrDefault")).find(qn("w:rPr"))
