@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from zipfile import ZipFile
 
-from smoke_editor_demo import CONTROL, ELEMENT, Firefox, downloaded_docx, request_json, wait_for
+from smoke_editor_demo import CONTROL, ELEMENT, Firefox, downloaded_docx, file_action, request_json, wait_for, writer_group
 
 
 TITLE = "Source-preserving review"
@@ -119,6 +119,7 @@ def review_and_download(browser, downloads, row, old, new, *, instruction=None):
     before_rows = review_rows(browser)
     browser.click("#docx-review-tab")
     assert select_target(browser, row, old) == old, f"Could not select {old!r} in {row!r}"
+    writer_group(browser, "#docx-review-panel", "Replacement")
     wait_for_control(browser, "#core-stage")
     browser.click("#core-stage")
     if instruction is None:
@@ -145,15 +146,15 @@ def review_and_download(browser, downloads, row, old, new, *, instruction=None):
     expected_rows = before_rows.copy()
     expected_rows[target] = row.replace(old, new, 1)
     wait_for(lambda: review_rows(browser) == expected_rows, "accepted edit changes only the target row")
-    wait_for_control(browser, "#core-download")
-    browser.click("#core-download")
+    file_action(browser, "#core-download")
     output = wait_for(lambda: downloaded_docx(downloads), "completed edited DOCX download")
     assert sha256(output.read_bytes()).hexdigest() == digest, "Download differs from reviewed preview bytes"
     return output
 
 
 def check_session_history(browser, downloads, current_digest, earlier_digest, original_digest):
-    panel = "#docx-review-panel > details.rewrite-panel"
+    file_action(browser, "#file-session-history")
+    panel = "#native-file-dialog[open] details.rewrite-panel"
     summary = f"{panel} > summary"
     assert browser.evaluate(f"return document.querySelector({summary!r})?.textContent;") == "Session history"
     browser.click(summary)
@@ -214,8 +215,7 @@ def smoke(browser, base, source, downloads, document):
     generated_digest = sha256(generated.read_bytes()).hexdigest()
     generated.unlink()
 
-    wait_for_control(browser, "#download-original")
-    browser.click("#download-original")
+    file_action(browser, "#download-original")
     original_download = wait_for(lambda: downloaded_docx(downloads), "completed original DOCX download")
     assert original_download.read_bytes() == original, "Original browser download differs from the upload"
     assert [p.text for p in document(original_download).paragraphs] == [

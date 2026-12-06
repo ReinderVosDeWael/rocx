@@ -1,5 +1,5 @@
 <script>
-  let { row, catalog, disabled = false, onformat } = $props();
+  let { row, catalog, panel, range, reason = '', onformat } = $props();
 
   const symbols = ['©', '®', '™', '°', '±', '×', '—', '§', '✓', '•'];
   const ruleLabels = {
@@ -22,7 +22,10 @@
   let tools = $derived(row?.insertTools);
   let section = $derived(tools?.section);
   let bookmarks = $derived(catalog?.insertTools?.bookmarks ?? []);
-  let unavailable = $derived(disabled || busy || !tools);
+  let unavailable = $derived(!!reason || busy || !tools);
+  let atCaret = $derived(!!range && range.start === range.end);
+  let hasSelection = $derived(!!range && range.start < range.end);
+  let atParagraphEnd = $derived(atCaret && range.end === Array.from(row.text).length);
 
   $effect(() => {
     error = '';
@@ -91,10 +94,11 @@
 {#if catalog?.insertTools}
   <div class="insert-tools">
     <details>
-      <summary>Insert</summary>
+      <summary>{panel === 'insert' ? 'Links, symbols, breaks & notes' : 'Paragraph pagination & section settings'}</summary>
+      {#if reason}<p class="writer-hint">{reason}</p>{/if}
+      {#if panel === 'insert'}
       <fieldset disabled={unavailable}>
         <legend>Links, symbols, breaks and notes</legend>
-        {#if !tools}<small>Place the caret or select text in an editable body paragraph.</small>{/if}
         {#if tools?.inline}
           <form onsubmit={insertLink}>
             <label>Link type
@@ -116,12 +120,12 @@
               </label>
             {/if}
             <label>Link text <input bind:value={linkLabel} maxlength="256" /></label>
-            <button type="submit" disabled={!target}>Insert link</button>
+            <button type="submit" disabled={!target || (atCaret ? !linkLabel.trim() : !hasSelection || !!linkLabel.trim())}>Insert link</button>
             <small>Select one complete unformatted run and leave link text empty, or place the caret after a run and enter link text.</small>
           </form>
           <form onsubmit={addBookmark}>
             <label>Bookmark name <input bind:value={bookmarkName} pattern="[A-Za-z_][A-Za-z0-9_]*" maxlength="40" required /></label>
-            <button type="submit" disabled={!bookmarkName}>Add bookmark</button>
+            <button type="submit" disabled={!bookmarkName || !hasSelection}>Add bookmark</button>
             <small>Select one or more complete text runs.</small>
           </form>
         {/if}
@@ -132,14 +136,15 @@
                 {#each symbols as glyph (glyph)}<option value={glyph}>{glyph}</option>{/each}
               </select>
             </label>
-            <button type="submit">Insert symbol at caret</button>
+            <button type="submit" disabled={!atCaret}>Insert symbol at caret</button>
+            {#if !atCaret}<small>Place the caret with no selected text to insert a symbol.</small>{/if}
           </form>
         {/if}
         {#if tools?.inline}
           <div class="control-row">
-            <button type="button" onmousedown={(e) => e.preventDefault()} onclick={() => edit('lineBreak')}>Insert line break</button>
-            <button type="button" onmousedown={(e) => e.preventDefault()} onclick={() => edit('pageBreak')}>Insert page break</button>
-            <button type="button" onmousedown={(e) => e.preventDefault()} onclick={() => edit('columnBreak')}>Insert column break</button>
+            <button type="button" disabled={!atCaret} onmousedown={(e) => e.preventDefault()} onclick={() => edit('lineBreak')}>Insert line break</button>
+            <button type="button" disabled={!atCaret} onmousedown={(e) => e.preventDefault()} onclick={() => edit('pageBreak')}>Insert page break</button>
+            <button type="button" disabled={!atCaret} onmousedown={(e) => e.preventDefault()} onclick={() => edit('columnBreak')}>Insert column break</button>
             <small>Place the caret immediately after a complete text run for breaks or notes.</small>
           </div>
           <form onsubmit={addNote}>
@@ -147,18 +152,15 @@
               <select bind:value={noteKind}><option value="footnote">Footnote</option><option value="endnote">Endnote</option></select>
             </label>
             <label>Note text <input bind:value={noteText} maxlength="512" required /></label>
-            <button type="submit" disabled={!noteText.trim()}>Insert note</button>
+            <button type="submit" disabled={!noteText.trim() || !atCaret}>Insert note</button>
           </form>
         {:else if tools && !tools.symbol}
           <small>This paragraph is not an eligible plain-text site for insertion.</small>
         {/if}
       </fieldset>
-    </details>
-    <details>
-      <summary>Page Layout</summary>
+      {:else}
       <fieldset disabled={unavailable}>
         <legend>Paragraph and section layout</legend>
-        {#if !tools}<small>Place the caret or select text in an editable body paragraph.</small>{/if}
         {#if tools}
           <div class="control-row">
             {#each Object.entries(ruleLabels) as [rule, label] (rule)}
@@ -198,6 +200,8 @@
               </label>
               <button type="submit" disabled={!paper && !orientation && !margins}>Apply page setup</button>
             </form>
+          {:else}
+            <small>Page setup requires supported stored page dimensions and margins.</small>
           {/if}
           <form onsubmit={(event) => { event.preventDefault(); edit('columns', {count: columns}); }}>
             <label>Equal columns
@@ -212,7 +216,8 @@
           </form>
           {#if section.canSplit}
             <div class="control-row">
-              <button type="button" onmousedown={(e) => e.preventDefault()} onclick={() => edit('sectionBreak')}>Insert next-page section break</button>
+              <button type="button" disabled={!atParagraphEnd}
+                onmousedown={(e) => e.preventDefault()} onclick={() => edit('sectionBreak')}>Insert next-page section break</button>
               <small>Place the caret at the end of the paragraph.</small>
             </div>
           {/if}
@@ -240,7 +245,19 @@
             {/if}
             <small>Stored format: {numberLabels[section.pageFormat] ?? section.pageFormat ?? 'not stored'}. Does not insert a page number field.</small>
           </form>
-          {#if section.canCreateHeader || section.canCreateFooter}
+        {:else if tools}
+          <small>No supported section settings for this paragraph.</small>
+        {/if}
+      </fieldset>
+      {/if}
+    </details>
+    {#if panel === 'insert'}
+      <details>
+        <summary>Header &amp; footer</summary>
+        {#if reason}<p class="writer-hint">{reason}</p>{/if}
+        {#if section?.canCreateHeader || section?.canCreateFooter}
+          <fieldset disabled={unavailable}>
+            <legend>Default header and footer</legend>
             <div class="control-row">
               <label>Header or footer text <input bind:value={storyText} maxlength="512" /></label>
               {#if section.canCreateHeader}
@@ -251,10 +268,12 @@
               {/if}
               <small>Creates an unused default story in the final section. Existing stories are not replaced.</small>
             </div>
-          {/if}
+          </fieldset>
+        {:else if !reason}
+          <p class="writer-hint">No unused default header or footer can be created at this target.</p>
         {/if}
-      </fieldset>
-    </details>
+      </details>
+    {/if}
     {#if error}<p role="alert">{error}</p>{/if}
   </div>
 {/if}

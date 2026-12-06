@@ -1,5 +1,5 @@
 <script>
-  let { row, catalog, disabled = false, onformat } = $props();
+  let { row, catalog, part, reason = '', onformat } = $props();
 
   const alignments = [['left', 'Left'], ['center', 'Center'], ['right', 'Right'], ['both', 'Justify']];
   const tabAlignments = [...alignments.slice(0, 3), ['decimal', 'Decimal']];
@@ -11,7 +11,7 @@
   let stored = $derived(row?.listTools);
   let list = $derived(stored?.list);
   let busy = $state(false), error = $state('');
-  let unavailable = $derived(disabled || busy || !stored);
+  let unavailable = $derived(!!reason || busy || !stored);
   let left = $state(), right = $state(), firstLine = $state();
   let tabPosition = $state(), tabAlignment = $state('left'), tabLeader = $state('none');
   let indents = $derived(changedIndents(stored?.indents, {leftPt: left, rightPt: right, firstLinePt: firstLine}));
@@ -65,9 +65,11 @@
   }
 </script>
 
+{#if reason}<p class="writer-hint">{reason}</p>{/if}
 <fieldset class="list-tools" disabled={unavailable}>
-  <legend>Paragraph layout and lists</legend>
+  <legend>{part === 'indents' ? 'Paragraph indents' : 'Paragraph alignment and lists'}</legend>
 
+  {#if part !== 'indents'}
   <div class="group" role="group" aria-label="Paragraph alignment">
     {#each alignments as [value, label]}
       <button type="button" aria-pressed={stored?.alignment === value}
@@ -81,7 +83,9 @@
       <small>Current direct alignment: {stored.alignment}</small>
     {/if}
   </div>
+  {/if}
 
+  {#if part === 'indents'}
   <form class="group" onsubmit={submitIndents}>
     <label>Left indent (pt)
       <input type="number" min={-maxPoints} max={maxPoints} step="0.05" bind:value={left}/>
@@ -95,6 +99,7 @@
     <button type="submit" disabled={!Object.keys(indents).length}>Apply indents</button>
     <small>Negative first line creates a hanging indent. Clearing a field removes its direct indent.</small>
   </form>
+  {:else}
 
   <div class="group" role="group" aria-label="Paragraph list">
     <button type="button" disabled={!catalog?.listTools?.canStartList || !list?.readable}
@@ -153,6 +158,7 @@
         </li>
       {/each}
     </ul>
+  {/if}
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
 </fieldset>

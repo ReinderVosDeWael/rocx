@@ -33,6 +33,7 @@
 <script>
   import { onMount, tick } from 'svelte';
   import WriterTabs from './WriterTabs.svelte';
+  import WriterGroup from './WriterGroup.svelte';
   import ParagraphOptions from './ParagraphOptions.svelte';
   import TextTools from './TextTools.svelte';
   import ListTools from './ListTools.svelte';
@@ -43,12 +44,16 @@
   import RevisionHistory from './RevisionHistory.svelte';
   import { isSavedDocument, libraryPost } from './SavedDocuments.svelte';
 
-  let { file = null, model = null, saved = null, onclose, onsaved, downloadBlob, view } = $props();
+  let { file = null, model = null, saved = null, onclose, onsaved, downloadBlob, view, onwriterchange } = $props();
   let heading, workspace;
-  let rowsElement = $state(), replacementField = $state();
+  let rowsElement = $state(), replacementField = $state(), replacementGroup = $state();
+  let fileDialog, returnToFile;
+  let fileClose;
+  let fileAction = $state(null);
   let snapshot = $state.raw(null), committed = $state(false), stale = $state(false);
   let selection = $state.raw(null), selectionId = $state(null), preview = $state.raw(null);
   let sourceRange = $state.raw(null);
+  let sourceProblem = $state('');
   let paragraphEdit = $state.raw(null), draftText = $state(''), draftError = $state('');
   let draftField = $state(), composing = $state(false);
   let instruction = $state(''), replacement = $state(''), mode = $state(null);
@@ -70,11 +75,44 @@
   let mutating = $derived(['accept', 'format', 'undo', 'restore', 'save', 'write'].includes(pending));
   let formatRange = $derived(sourceRange?.row.formatCandidate ? sourceRange : null);
   let activeRow = $derived(sourceRange?.row ?? null);
-  let inlineEnabled = $derived(!!formatRange && formatRange.start < formatRange.end);
   let bold = $derived(pressed(formatRange, 'bold'));
   let italic = $derived(pressed(formatRange, 'italic'));
   let paragraphStyle = $derived(Object.hasOwn(styles, styleId(formatRange?.row)) ? styleId(formatRange.row) : '');
   let authorMissing = $derived(trackReplacement && !trackedAuthor.trim());
+  let waitReason = $derived(stale ? 'Reopen the DOCX to edit a current revision.' :
+    paragraphEdit ? 'Apply or cancel the open paragraph draft first.' :
+    saveAttempt && !saving ? 'Retry the unconfirmed save before making more edits.' :
+    pending ? 'Wait for the current DOCX operation to finish.' : '');
+  let rowReason = $derived(waitReason || (!activeRow?.id &&
+    (sourceProblem || 'Focus a supported paragraph or object in the document.')) || '');
+  let inlineReason = $derived(formatReason('bold', sourceRange, waitReason, sourceProblem));
+  let styleReason = $derived(formatReason('style', sourceRange, waitReason, sourceProblem));
+  let draftReason = $derived(rowReason || (!writable(activeRow) && 'This paragraph does not support direct text editing.') || '');
+  let undoReason = $derived(waitReason || (!snapshot?.canUndo && 'There is no document edit to undo.') || '');
+  let saveReason = $derived(stale ? 'Reopen the DOCX to save a current revision.' :
+    paragraphEdit ? 'Apply or cancel the open paragraph draft before saving.' :
+    conflict ? 'Download your work before reopening the conflicting saved document.' :
+    pending ? 'Wait for the current DOCX operation to finish.' : !snapshot ? 'Wait for the DOCX to open.' :
+    !saveAttempt && !libraryName.trim() ? 'Enter a saved document name in File.' :
+    !saveAttempt && !libraryDirty ? 'The current revision and name are already saved.' : '');
+  let saveState = $derived(saving ? 'Saving…' : libraryError || (!snapshot ? 'Opening DOCX…' :
+    !savedVersion ? 'Not saved to the library.' :
+    libraryDirty ? 'Current revision or name not saved. The previous save is still in the library.' :
+    'Saved to the document library.'));
+  let downloadReason = $derived(canDownload ? '' : stale ? 'Reopen the DOCX to download a current revision.' :
+    pending ? 'Wait for the current DOCX operation to finish.' :
+    'Download the original until the DOCX has a working revision.');
+
+  $effect(() => {
+    onwriterchange?.({
+      name: savedVersion?.name ?? file?.name ?? libraryName, blocked: mutating,
+      canSave: !saveReason, saveReason, saveState, saveLabel: saveAttempt && !saving ? 'Retry save' : 'Save revision',
+      canUndo: !undoReason, undoReason, canDownload, downloadReason,
+      canDownloadOriginal: !!file || (!!snapshot && !pending),
+      savedDocument: savedVersion?.document, canOpenFileOptions: !!snapshot && !mutating,
+      save: saveRevision, undo, download, openSaveOptions, openSessionHistory,
+    });
+  });
 
   function boundedMessage(error, fallback) {
     return typeof error === 'string' && error.trim() ? error.trim().slice(0, 400) : fallback;
@@ -118,6 +156,7 @@
 
   async function run(nextStage, message, work) {
     stopOperation();
+    const commandFocus = focusedCommand();
     const controller = new AbortController();
     operation = controller;
     stage = nextStage;
@@ -142,14 +181,17 @@
           : message;
       }
     } finally {
-      if (current()) stopOperation();
+      if (current()) {
+        stopOperation();
+        await returnCommandFocus(commandFocus);
+      }
     }
   }
 
   onMount(() => {
     heading.focus();
     savedVersion = saved;
-    libraryName = saved?.name ?? (file.name.replace(/\.docx$/iu, '') || 'Untitled');
+    libraryName = saved?.name ?? (file?.name.replace(/\.docx$/iu, '') || 'Untitled');
     run('open', 'Opening original with rocx…', async (signal, current) => {
       let projection = model;
       if (file) {
@@ -182,8 +224,7 @@
   }
 
   function touchesRows(range) {
-    return range && rowsElement &&
-      (rowsElement.contains(range.startContainer) || rowsElement.contains(range.endContainer));
+    return !!(range && rowsElement && range.intersectsNode(rowsElement));
   }
 
   function rowElement(node) {
@@ -216,18 +257,40 @@
   }
 
   function sameRange(a, b) {
-    return a?.row === b.row && a.start === b.start && a.end === b.end;
+    return !!a && !!b && a.row === b.row && a.start === b.start && a.end === b.end;
   }
 
   function visible() {
     return !!workspace?.getClientRects().length;
   }
 
+  function focusedCommand() {
+    const element = document.activeElement;
+    return element?.matches('button, select, summary') &&
+      (workspace?.contains(element) || element.closest('.file-actions')) ? element : null;
+  }
+
+  async function returnCommandFocus(element) {
+    if (!element) return;
+    await tick();
+    if (!visible() || document.activeElement !== document.body) return;
+    if (element.isConnected && !element.matches(':disabled') && element.getClientRects().length) {
+      element.focus({preventScroll: true});
+    } else if (fileDialog.open) {
+      fileClose.focus({preventScroll: true});
+    } else if (sourceRange) {
+      focusParagraph(sourceRange.index);
+    } else {
+      heading.focus({preventScroll: true});
+    }
+  }
+
   function selectionChanged() {
     if (!visible() || mutating || paragraphEdit) return;
     const range = liveRange();
-    if (!touchesRows(range) && (!range || range.collapsed)) return;
+    if (!touchesRows(range)) return;
     sourceRange = readSourceRange(range);
+    sourceProblem = sourceRange ? '' : 'Focus or select text within one document row.';
     if (selection && !sameRange(sourceRange, selection.source)) {
       clearSelection('Selection changed. Validate the new selection to continue.');
     }
@@ -235,7 +298,7 @@
 
   function currentSourceRange() {
     const range = liveRange();
-    return touchesRows(range) || (range && !range.collapsed) ? readSourceRange(range) : sourceRange;
+    return touchesRows(range) ? readSourceRange(range) : sourceRange;
   }
 
   function textPoint(element, offset) {
@@ -281,6 +344,7 @@
     const from = textPoint(element, start);
     const to = textPoint(element, end);
     sourceRange = {index, row, start, end, backward};
+    sourceProblem = '';
     if (visible()) document.getSelection().setBaseAndExtent(...(backward ? to : from), ...(backward ? from : to));
   }
 
@@ -398,6 +462,7 @@
     const expectedOld = Array.from(row.text).slice(start, end).join('');
     const base = snapshot;
     const candidate = {base, source, expectedOld};
+    const keyboardFocus = document.activeElement?.id === 'core-stage';
     selection = candidate;
     return run('selection', 'Validating the original selection…', async (signal, current) => {
       const {opening, revision, sourceSha256} = base;
@@ -409,7 +474,13 @@
       replacement = expectedOld;
       status = 'Selection validated. Generate a suggestion or preview a manual replacement.';
       await tick();
-      if (current() && document.activeElement?.id === 'core-stage') replacementField.focus();
+      if (!current()) return false;
+      replacementGroup?.reveal();
+      await tick();
+      if (current() && keyboardFocus &&
+          (document.activeElement === document.body || document.activeElement?.id === 'core-stage')) {
+        replacementField.focus({preventScroll: true});
+      }
       return current();
     });
   }
@@ -504,6 +575,7 @@
     const {opening, revision} = base;
     const {preview: id, outputSha256, after} = preview;
     const bookmark = {...selection.source, end: selection.source.start + Array.from(after).length};
+    const focus = document.activeElement;
     await run('accept', 'Accepting the reviewed bytes…', async (signal, current) => {
       const model = validateSnapshot(await post('/api/core/accept',
         {opening, revision, preview: id, outputSha256}, signal));
@@ -514,20 +586,21 @@
         return;
       }
       await installModel(base, model, bookmark,
-        'Accepted. Download the reviewed DOCX; the original upload and text copy are unchanged.');
+        'Accepted. Download the reviewed DOCX; the original upload and text copy are unchanged.', false, focus);
     });
-    if (visible() && snapshot !== base) workspace.querySelector('#core-download')?.focus();
   }
 
-  async function installModel(base, model, bookmark, message, remapText = false) {
+  async function installModel(base, model, bookmark, message, remapText = false, commandOrigin = null) {
     const focusInRows = rowsElement.contains(document.activeElement);
     snapshot = model;
     committed = true;
     sourceRange = null;
+    sourceProblem = '';
     resetReview();
     status = message;
     await tick();
-    if (focusInRows && visible() && document.activeElement === document.body) {
+    if (visible() && ((focusInRows && document.activeElement === document.body) ||
+        (commandOrigin && (document.activeElement === commandOrigin || document.activeElement === document.body)))) {
       const row = base.rows.length === model.rows.length
         ? rowsElement?.children[bookmark?.index]?.querySelector('[tabindex="0"]') : null;
       (row ?? heading).focus({preventScroll: true});
@@ -576,17 +649,53 @@
     return Number.isFinite(value) && value >= 0 ? `${value}pt` : undefined;
   }
 
+  function formatReason(kind, bookmark, blocked, problem = '') {
+    if (blocked) return blocked;
+    if (!bookmark?.row.id) return problem || 'Focus a supported paragraph or object in the document.';
+    const {row, start, end} = bookmark;
+    switch (kind) {
+      case 'bold':
+      case 'italic':
+      case 'textTools':
+        if (!row.formatCandidate || (kind === 'textTools' && !row.textTools)) {
+          return 'This paragraph does not support guarded font formatting.';
+        }
+        return start === end ? 'Select text within one paragraph. Formatting at a caret is not supported.' : '';
+      case 'style':
+        return row.formatCandidate ? '' : 'This paragraph does not support the common style shortcuts.';
+      case 'paragraphStyle':
+      case 'createStyle':
+      case 'spacing':
+        return row.spacing ? '' : 'This row does not support paragraph style or spacing edits.';
+      case 'listTools':
+        return row.listTools ? '' : 'This row does not support paragraph layout or lists.';
+      case 'insertTools':
+        return row.insertTools ? '' : 'This row is not a supported insertion or layout target.';
+      case 'reviewTools':
+        return row.reviewTools ? '' : 'Focus a supported body paragraph to review tracked changes.';
+      case 'objectTools':
+        return row.objectTools?.length ? '' : 'This row has no supported object commands.';
+      default:
+        return 'This document command is not supported.';
+    }
+  }
+
   async function changeFormatting(kind, requestedValue) {
-    if (!snapshot || stale || pending || editBlocked) return false;
+    if (!snapshot) return false;
     const bookmark = currentSourceRange();
+    const reason = formatReason(kind, bookmark, waitReason, sourceProblem);
+    if (reason) {
+      status = reason;
+      return false;
+    }
     const inline = kind === 'bold' || kind === 'italic';
     const quickFormat = inline || kind === 'style';
-    if (!bookmark?.row.id || (quickFormat && !bookmark.row.formatCandidate)) return false;
     const {row, start, end} = bookmark;
-    if ((kind === 'style' && !Object.hasOwn(styles, requestedValue)) || (inline && start === end)) return false;
+    if (kind === 'style' && !Object.hasOwn(styles, requestedValue)) return false;
     const value = inline ? pressed(bookmark, kind) !== true : requestedValue;
     if (kind === 'style' && value === styleId(row)) return true;
     const base = snapshot;
+    const focus = document.activeElement;
     const {opening, revision, sourceSha256} = base;
     // Object commands target the row, never a range in its display placeholder.
     const target = kind === 'objectTools' ? {start: 0, end: 0} : {start, end};
@@ -600,7 +709,7 @@
         return false;
       }
       if (model.revision === revision) status = 'Document is unchanged.';
-      else await installModel(base, model, bookmark, quickFormat ? 'Formatting applied.' : 'Document edit applied.', true);
+      else await installModel(base, model, bookmark, quickFormat ? 'Formatting applied.' : 'Document edit applied.', true, focus);
       return true;
     })) === true;
   }
@@ -615,6 +724,7 @@
   async function undo() {
     if (!snapshot?.canUndo || stale || pending || editBlocked) return;
     const base = snapshot, bookmark = currentSourceRange();
+    const focus = document.activeElement;
     const {opening, revision} = base;
     await run('undo', 'Undoing the last edit…', async (signal, current) => {
       const model = validateSnapshot(await post('/api/core/undo', {opening, revision}, signal));
@@ -624,7 +734,7 @@
         clearSelection('Undo did not confirm a new document revision. Close this review and reopen the original.');
         return;
       }
-      await installModel(base, model, bookmark, 'Last edit undone.', true);
+      await installModel(base, model, bookmark, 'Last edit undone.', true, focus);
     });
   }
 
@@ -653,18 +763,22 @@
     const key = event.key.toLowerCase();
     if (key === 's') {
       event.preventDefault();
-      if (!event.repeat) saveRevision();
+      if (!event.repeat) {
+        if (saveReason) status = saveReason;
+        else saveRevision();
+      }
       return;
     }
     if (event.repeat || event.target.closest?.('input, textarea, select, [contenteditable]')) return;
-    if (!workspace.contains(event.target) &&
+    if (!workspace.contains(event.target) && !event.target.closest?.('.file-actions') &&
         !(event.target === document.body && touchesRows(liveRange()))) return;
     if (key === 'b' || key === 'i') {
       event.preventDefault();
       changeFormatting(key === 'b' ? 'bold' : 'italic');
     } else if (key === 'z') {
       event.preventDefault();
-      undo();
+      if (undoReason) status = undoReason;
+      else undo();
     }
   }
 
@@ -684,6 +798,29 @@
   function downloadName() {
     return (savedVersion?.name ?? file?.name ?? 'Untitled').replace(/\.docx$/iu, '')
       .replace(/[\\/:*?"<>|]/gu, '_') || 'Untitled';
+  }
+
+  async function openFileDialog(action, restoreFocus) {
+    if (!snapshot || mutating || !visible()) return;
+    returnToFile = restoreFocus;
+    fileAction = action;
+    await tick();
+    if (visible() && fileAction === action && !fileDialog.open) fileDialog.showModal();
+  }
+
+  function openSaveOptions(restoreFocus) {
+    return openFileDialog('save', restoreFocus);
+  }
+
+  function openSessionHistory(restoreFocus) {
+    return openFileDialog('history', restoreFocus);
+  }
+
+  function closeFileDialog() {
+    fileAction = null;
+    const focus = returnToFile;
+    returnToFile = null;
+    if (visible()) focus?.();
   }
 
   export async function downloadOriginal() {
@@ -709,8 +846,8 @@
   }
 
   async function saveRevision() {
-    if (!snapshot || pending || stale || conflict || paragraphEdit ||
-        (!saveAttempt && (!libraryDirty || !libraryName.trim()))) return;
+    if (saveReason) return;
+    const commandFocus = focusedCommand();
     const {opening, revision, sourceSha256} = snapshot;
     // Keep the native head and name unchanged until an ambiguous save can be
     // retried with the identical payload. Only acknowledgement advances base.
@@ -751,6 +888,7 @@
       if (saveRequest === request) {
         saveRequest = null;
         saving = false;
+        await returnCommandFocus(commandFocus);
       }
     }
   }
@@ -776,108 +914,151 @@
 <svelte:document onselectionchange={selectionChanged} onkeydown={shortcuts} />
 
 <div class="core-review" bind:this={workspace}>
+  <h1 id="core-heading" class="visually-hidden" bind:this={heading} tabindex="-1">Preserving DOCX workspace</h1>
   <div class="writer-quick">
-    <h1 id="core-heading" class="visually-hidden" bind:this={heading} tabindex="-1">Preserving DOCX workspace</h1>
-    <div class="actions" role="group" aria-label="DOCX actions">
+    <div class="actions">
       <button id="core-close" disabled={mutating} onclick={onclose}>Back to text copy</button>
-      <button id="fmt-undo" aria-label="Undo last document edit" aria-keyshortcuts="Control+Z Meta+Z"
-        disabled={!snapshot?.canUndo || stale || !!pending || editBlocked}
-        onmousedown={(event) => event.preventDefault()} onclick={undo}>Undo</button>
-      <button type="submit" form="library-save-form" class="primary" id="library-save"
-        aria-keyshortcuts="Control+S Meta+S" disabled={!snapshot || stale || !!pending || conflict || !!paragraphEdit ||
-          (!saveAttempt && (!libraryDirty || !libraryName.trim()))}>{saveAttempt && !saving ? 'Retry save' : 'Save revision'}</button>
-      <button id="core-download" disabled={!canDownload} aria-label="Download DOCX working revision"
-        onclick={download}>Download DOCX</button>
     </div>
-    {#if snapshot}
-      <p id="library-status" class="writer-hint" role="status">{#if saving}Saving…{:else if libraryError}{libraryError}
-        {:else if !savedVersion}Not saved to the library.
-        {:else if libraryDirty}Current revision or name not saved. The previous save is still in the library.
-        {:else}Saved to the document library.{/if}</p>
-      <details>
-        <summary>Save options</summary>
-        <form id="library-save-form" class="actions" onsubmit={(event) => { event.preventDefault(); saveRevision(); }}>
-          <label for="library-name">Saved document name</label>
-          <input id="library-name" type="text" bind:value={libraryName} readonly={saving || !!saveAttempt} />
-        </form>
-        <p class="writer-hint">Save stores the current DOCX revision on this server, not text-copy edits, paragraph drafts, or pending previews.</p>
-      </details>
-    {/if}
   </div>
-
+  <dialog id="native-file-dialog" aria-labelledby="native-file-heading" bind:this={fileDialog} onclose={closeFileDialog}>
+    <div class="actions">
+      <h2 id="native-file-heading">{fileAction === 'history' ? 'Session history' : 'Save options'}</h2>
+      <button id="close-native-file" type="button" bind:this={fileClose} onclick={() => fileDialog.close()}>Close</button>
+    </div>
+    {#if fileAction === 'save'}
+      <form id="library-save-form" class="actions" onsubmit={(event) => { event.preventDefault(); saveRevision(); }}>
+        <label for="library-name">Saved document name</label>
+        <input id="library-name" type="text" bind:value={libraryName} readonly={saving || !!saveAttempt} />
+        <button id="library-save-options" type="submit" disabled={!!saveReason} title={saveReason || undefined}>
+          {saveAttempt && !saving ? 'Retry save' : 'Save revision'}
+        </button>
+      </form>
+      <p class="writer-hint" role="status">{saveState}</p>
+      <p class="writer-hint">Save stores the current DOCX revision on this server, not text-copy edits, paragraph drafts, or pending previews.</p>
+    {:else if fileAction === 'history'}
+      <RevisionHistory model={snapshot} disabled={stale || !!pending || editBlocked} onrestore={restoreRevision} />
+    {/if}
+  </dialog>
   {#if snapshot}
-    {@const disabled = !activeRow || stale || !!pending || editBlocked}
+    {@const paragraphReason = formatReason('spacing', sourceRange, waitReason, sourceProblem)}
+    {@const listReason = formatReason('listTools', sourceRange, waitReason, sourceProblem)}
+    {@const insertReason = formatReason('insertTools', sourceRange, waitReason, sourceProblem)}
+    {@const reviewReason = formatReason('reviewTools', sourceRange, waitReason, sourceProblem)}
+    {@const validateReason = waitReason || (!activeRow?.candidate || sourceRange.start === sourceRange.end ?
+      (sourceProblem || 'Select text within one candidate paragraph to validate it.') : '')}
     {#snippet home()}
-      <p class="writer-hint">{paragraphEdit ? 'Apply or cancel the open paragraph draft before formatting.' :
-        'Focus a paragraph for paragraph tools, or select text for Bold and Italic.'}</p>
-      <div class="actions core-format" role="group" aria-label="Document formatting">
-        <button id="paragraph-edit" disabled={!writable(activeRow) || stale || !!pending || editBlocked}
-          onmousedown={(event) => event.preventDefault()}
-          onclick={() => startParagraphEdit(currentSourceRange()?.index)}>Edit paragraph</button>
-        <button id="fmt-bold" aria-pressed={bold} aria-keyshortcuts="Control+B Meta+B"
-          disabled={!inlineEnabled || stale || !!pending || editBlocked}
-          onmousedown={(event) => event.preventDefault()} onclick={() => changeFormatting('bold')}>Bold</button>
-        <button id="fmt-italic" aria-pressed={italic} aria-keyshortcuts="Control+I Meta+I"
-          disabled={!inlineEnabled || stale || !!pending || editBlocked}
-          onmousedown={(event) => event.preventDefault()} onclick={() => changeFormatting('italic')}>Italic</button>
-        <label class="core-style" for="fmt-style">Paragraph style
-          <select id="fmt-style" value={paragraphStyle} disabled={!formatRange || stale || !!pending || editBlocked}
-            onchange={changeStyle}>
-            <option value="" disabled>—</option>
-            {#each Object.entries(styles) as [value, label]}
-              <option {value}>{label}</option>
-            {/each}
-          </select>
-        </label>
-      </div>
-      <div class="writer-disclosures">
-        <details><summary>Text</summary>
-          <TextTools catalog={snapshot.catalog} row={activeRow} {disabled} onformat={changeFormatting} />
+      <WriterGroup label="Styles">
+        <div class="actions core-format">
+          <label class="core-style" for="fmt-style">Paragraph style
+            <select id="fmt-style" value={paragraphStyle} disabled={!!styleReason}
+              title={styleReason || undefined} onchange={changeStyle}>
+              <option value="" disabled>—</option>
+              {#each Object.entries(styles) as [value, label]}
+                <option {value}>{label}</option>
+              {/each}
+            </select>
+          </label>
+        </div>
+        {#if Array.isArray(snapshot.catalog?.paragraphStyles)}
+          <details><summary>Manage paragraph styles</summary>
+            <ParagraphOptions part="styles" catalog={snapshot.catalog} row={activeRow}
+              reason={paragraphReason} onformat={changeFormatting} />
+          </details>
+        {/if}
+      </WriterGroup>
+      <WriterGroup label="Font">
+        <div class="actions core-format">
+          <button id="fmt-bold" aria-pressed={bold} aria-keyshortcuts="Control+B Meta+B"
+            disabled={!!inlineReason} title={inlineReason || undefined} aria-describedby="core-font-help"
+            onmousedown={(event) => event.preventDefault()} onclick={() => changeFormatting('bold')}>Bold</button>
+          <button id="fmt-italic" aria-pressed={italic} aria-keyshortcuts="Control+I Meta+I"
+            disabled={!!inlineReason} title={inlineReason || undefined} aria-describedby="core-font-help"
+            onmousedown={(event) => event.preventDefault()} onclick={() => changeFormatting('italic')}>Italic</button>
+        </div>
+        <p class="writer-hint" id="core-font-help">{inlineReason ||
+          (bold === 'mixed' || italic === 'mixed' ? 'Mixed formatting in the selection.' : '')}</p>
+        <details><summary>More font tools</summary>
+          <TextTools row={activeRow} reason={formatReason('textTools', sourceRange, waitReason, sourceProblem)}
+            onformat={changeFormatting} />
         </details>
-        <details><summary>Paragraph &amp; lists</summary>
-          {#if Array.isArray(snapshot.catalog?.paragraphStyles)}
-            <ParagraphOptions catalog={snapshot.catalog} row={activeRow}
-              disabled={!activeRow?.spacing || stale || !!pending || editBlocked} onformat={changeFormatting} />
-          {/if}
-          <ListTools catalog={snapshot.catalog} row={activeRow} {disabled} onformat={changeFormatting} />
+      </WriterGroup>
+      <WriterGroup label="Paragraph">
+        <div class="actions">
+          <button id="paragraph-edit" disabled={!!draftReason} title={draftReason || undefined}
+            onmousedown={(event) => event.preventDefault()}
+            onclick={() => startParagraphEdit(currentSourceRange()?.index)}>Edit paragraph</button>
+        </div>
+        <details><summary>Line spacing</summary>
+          <ParagraphOptions part="line" row={activeRow} reason={paragraphReason} onformat={changeFormatting} />
         </details>
-      </div>
+        <details><summary>Alignment &amp; lists</summary>
+          <ListTools catalog={snapshot.catalog} row={activeRow} reason={listReason} onformat={changeFormatting} />
+        </details>
+      </WriterGroup>
     {/snippet}
     {#snippet insert()}
-      <p class="writer-hint">Focus a supported paragraph or select text for the command you want to use.</p>
-      <InsertTools catalog={snapshot.catalog} row={activeRow} {disabled} onformat={changeFormatting} />
-      {#if activeRow?.objectTools?.length}
-        <details><summary>Selected objects</summary>
-          <ObjectTools row={activeRow} {disabled} onformat={changeFormatting} />
+      <WriterGroup label="Insert content">
+        <InsertTools panel="insert" catalog={snapshot.catalog} row={activeRow} range={sourceRange}
+          reason={insertReason} onformat={changeFormatting} />
+      </WriterGroup>
+      <WriterGroup label="Selected objects">
+        {#if activeRow?.objectTools?.length}
+          <details><summary>Object commands</summary>
+            <ObjectTools row={activeRow} disabled={!!waitReason} onformat={changeFormatting} />
+          </details>
+        {:else}
+          <p class="writer-hint">{waitReason || 'Focus a supported table, inline picture, or hyperlink.'}</p>
+        {/if}
+      </WriterGroup>
+    {/snippet}
+    {#snippet layout()}
+      <WriterGroup label="Paragraph layout">
+        <details><summary>Indents &amp; paragraph spacing</summary>
+          <ListTools part="indents" row={activeRow} reason={listReason} onformat={changeFormatting} />
+          <ParagraphOptions part="spacing" row={activeRow} reason={paragraphReason} onformat={changeFormatting} />
         </details>
-      {/if}
+      </WriterGroup>
+      <WriterGroup label="Pagination &amp; page setup">
+        <InsertTools panel="layout" catalog={snapshot.catalog} row={activeRow} range={sourceRange}
+          reason={insertReason} onformat={changeFormatting} />
+      </WriterGroup>
     {/snippet}
     {#snippet viewPanel()}
       {#if view}{@render view()}{/if}
     {/snippet}
     {#snippet review()}
-      <p class="writer-hint">Validate text within one candidate paragraph to preview or track a replacement in Word.</p>
-      <div class="actions">
-        <button id="core-stage" disabled={stale || mutating || !!paragraphEdit || pending === 'download' ||
-            !snapshot.rows.some(row => row.candidate)}
-          onmousedown={(event) => event.preventDefault()} onclick={stageSelection}>Validate selection</button>
-      </div>
-      {#if activeRow?.candidate && !stale}
-        {#key `${snapshot.revision}:${activeRow.id}`}
-          <div inert={!!paragraphEdit}>
-            <Proofread text={activeRow.text} onreplace={proofreadReplacement(snapshot, activeRow)} />
-          </div>
-        {/key}
-      {/if}
-      <details><summary>Comments and tracked changes</summary>
-        <ReviewTools catalog={snapshot.catalog} row={activeRow} {disabled} onformat={changeFormatting} />
-      </details>
-      <RevisionHistory model={snapshot} disabled={stale || !!pending || editBlocked} onrestore={restoreRevision} />
-      {@render replacementPanel()}
+      <WriterGroup label="Replacement" flyout={!!selectionId} bind:this={replacementGroup}>
+        <p class="writer-hint" id="core-validate-help">{validateReason ||
+          'Validate the selected text to preview or track a replacement in Word.'}</p>
+        <div class="actions">
+          <button id="core-stage" disabled={!!validateReason} aria-describedby="core-validate-help"
+            onmousedown={(event) => event.preventDefault()} onclick={stageSelection}>Validate selection</button>
+        </div>
+        {@render replacementPanel()}
+      </WriterGroup>
+      <WriterGroup label="Proofing">
+        {#if activeRow?.candidate && !stale}
+          {#key `${snapshot.revision}:${activeRow.id}`}
+            <div inert={!!paragraphEdit}>
+              <Proofread text={activeRow.text} onreplace={proofreadReplacement(snapshot, activeRow)} />
+            </div>
+          {/key}
+        {:else}
+          <p class="writer-hint">{waitReason || 'Focus a candidate paragraph to check spelling and grammar.'}</p>
+        {/if}
+      </WriterGroup>
+      <WriterGroup label="Comments &amp; changes">
+        <details><summary>Comments and tracked changes</summary>
+          <ReviewTools catalog={snapshot.catalog} row={activeRow} reason={reviewReason} onformat={changeFormatting} />
+        </details>
+      </WriterGroup>
     {/snippet}
     <WriterTabs id="docx" tabs={[
       {id: 'home', label: 'Home', content: home},
-      ...(snapshot.catalog?.insertTools ? [{id: 'insert', label: 'Insert', content: insert}] : []),
+      ...(snapshot.catalog?.insertTools ? [
+        {id: 'insert', label: 'Insert', content: insert},
+        {id: 'layout', label: 'Layout', content: layout},
+      ] : []),
       {id: 'review', label: 'Review', content: review},
       {id: 'view', label: 'View', content: viewPanel},
     ]} />

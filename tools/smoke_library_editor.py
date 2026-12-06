@@ -20,7 +20,7 @@ from smoke_core_review import (
     DUPLICATE, UPDATED, assert_preserved, review_and_download, review_rows,
     wait_for_control, write_fixture,
 )
-from smoke_editor_demo import ELEMENT, Firefox, downloaded_docx, request_json, wait_for
+from smoke_editor_demo import ELEMENT, Firefox, downloaded_docx, file_action, request_json, wait_for, wait_for_file_action
 
 if __package__:
     from .editor_test_process import native_server
@@ -66,8 +66,7 @@ def save(browser):
 
 
 def show_saved_history(browser, document):
-    wait_for_control(browser, "#library-list")
-    browser.click("#library-list")
+    file_action(browser, "#library-list")
     button = f'[data-library-history="{document}"]'
     wait_for_control(browser, button)
     browser.click(button)
@@ -110,13 +109,15 @@ def smoke(driver):
                 wait_for_control(browser, "#core-open")
                 picker = browser.command("/element", "POST", {"using": "css selector", "value": "input[type=file]"})
                 browser.command(f"/element/{picker[ELEMENT]}/value", "POST", {"text": str(source)})
-                wait_for_control(browser, "#download-original")
+                wait_for_file_action(browser, "#download-original")
                 browser.click("#core-open")
                 wait_for(lambda: review_rows(browser).count(DUPLICATE) == 2, "uploaded source rows")
                 file = review_and_download(browser, downloads, DUPLICATE, "old", "new")
                 accepted = file.read_bytes()
                 digest = sha256(accepted).hexdigest()
                 file.unlink()
+                assert "Not saved to the library." in library_status(browser)
+                assert request_json(base + "/api/library/list", "POST", {})["documents"] == []
                 save(browser)
                 first, = request_json(base + "/api/library/list", "POST", {})["documents"]
                 assert first["sha256"] == digest
@@ -152,14 +153,12 @@ def smoke(driver):
                 wait_for_control(browser, button)
                 browser.click(button)
                 wait_for(lambda: UPDATED in review_rows(browser), "reopened durable native revision")
-                wait_for_control(browser, "#core-download")
-                browser.click("#core-download")
+                file_action(browser, "#core-download")
                 file = wait_for(lambda: downloaded_docx(downloads), "recovered DOCX")
                 assert file.read_bytes() == accepted
                 assert_preserved(source, file, Document, generated=False)
                 file.unlink()
-                wait_for_control(browser, "#download-original")
-                browser.click("#download-original")
+                file_action(browser, "#download-original")
                 original = wait_for(lambda: downloaded_docx(downloads), "recovered original")
                 assert original.read_bytes() == source.read_bytes()
             print("PASS: Firefox listed durable versions, restored a fresh head, and recovered it and the original byte-for-byte after restart")

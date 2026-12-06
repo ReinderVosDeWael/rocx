@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 from smoke_core_review import review_rows, wait_for_control
-from smoke_editor_demo import CONTROL, ELEMENT, END, ENTER, Firefox, wait_for
+from smoke_editor_demo import CONTROL, ELEMENT, END, ENTER, Firefox, wait_for, writer_group
 
 
 PANEL = "#text-review-panel [data-proofread]"
@@ -54,7 +54,13 @@ def smoke(browser, base):
     wait_for(lambda: browser.evaluate("return document.querySelector('#page')?.isContentEditable"),
              "sample ready for editing")
     browser.click("#text-review-tab")
+    writer_group(browser, "#text-review-panel", "Proofreading")
     browser.click(f"{PANEL} summary")
+
+    def check():
+        writer_group(browser, "#text-review-panel", "Proofreading")
+        browser.click(CHECK)
+
     browser.click("#page")
     browser.keys("a", CONTROL)
     browser.keys(FIRST)
@@ -67,7 +73,7 @@ def smoke(browser, base):
             new URL(entry.name).pathname === '/api/language/check');
     """), "Opening proofreading and typing must not send the document"
 
-    browser.click(CHECK)
+    check()
     wait_for(lambda: "found" in status().lower() or "unavailable" in status().lower(), "real LanguageTool response")
     assert "unavailable" not in status().lower(), status()
     spelling = correction("definately", "definitely")
@@ -102,7 +108,7 @@ def smoke(browser, base):
             }]})});
         };
     """)
-    browser.click(CHECK)
+    check()
     browser.click("#page")
     browser.keys(END, CONTROL)
     browser.keys("!")
@@ -112,8 +118,8 @@ def smoke(browser, base):
     browser.evaluate("finishLanguageCheck(0, 10)")
     assert not matches() and "Run the check again" in status(), status()
 
-    browser.click(CHECK)
-    browser.click(CHECK)
+    check()
+    check()
     assert browser.evaluate("return languageRequests[1].signal.aborted")
     browser.evaluate("finishLanguageCheck(2, 10); finishLanguageCheck(1, 2);")
     wait_for(lambda: matches() == ["definately"], "new result wins over delayed stale response")
@@ -135,7 +141,7 @@ def smoke(browser, base):
         select.dispatchEvent(new Event('change', {{bubbles: true}}));
     """)
     assert browser.evaluate("return languageRequests.length") == 3, "Changing language initiated a check"
-    browser.click(CHECK)
+    check()
     assert browser.evaluate("return languageRequests[3].request") == {"text": BASELINE, "language": "de-DE"}
     browser.evaluate("finishLanguageCheck(3, 0, false)")
     wait_for(lambda: "unavailable" in status().lower(), "truthful unavailable status")
@@ -161,6 +167,7 @@ def smoke_preserving(browser, base, folder):
     wait_for(lambda: review_rows(browser) == [SECOND, SECOND], "two identical preserving rows")
     browser.click("#core-rows [data-core-index='1']")
     browser.click("#docx-review-tab")
+    writer_group(browser, "#docx-review-panel", "Proofing")
     browser.click(f"{CORE_PANEL} summary")
     browser.click(f"{CORE_PANEL} [data-proofread-check]")
     choice = f"{CORE_PANEL} [data-proofread-results] button"

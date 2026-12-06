@@ -5,7 +5,9 @@ import argparse
 import os
 from urllib.error import HTTPError
 
-from smoke_editor_demo import CONTROL, END, ENTER, Firefox, request_json, wait_for
+from smoke_editor_demo import (
+    CONTROL, END, ENTER, Firefox, file_action, request_json, wait_for, wait_for_file_action, writer_group,
+)
 
 
 class ClipboardFirefox(Firefox):
@@ -47,8 +49,12 @@ def smoke(browser, base):
         browser.click("#page")
         browser.keys(END, CONTROL)
 
+    def paste():
+        writer_group(browser, "#text-home-panel", "Editing")
+        browser.click("#text-paste-plain")
+
     def handle_discard(accept):
-        browser.click("#text-new")
+        file_action(browser, "#text-new")
 
         def prompt():
             try:
@@ -61,9 +67,9 @@ def smoke(browser, base):
         assert "discard" in wait_for(prompt, "unsaved changes prompt").lower()
         browser.command("/alert/accept" if accept else "/alert/dismiss", "POST", {})
 
-    wait_for(lambda: browser.evaluate('return !document.querySelector("#text-new")?.disabled && '
-                                      'document.querySelector("#page")?.isContentEditable'),
-             "editable sample and editing tools")
+    wait_for_file_action(browser, "#text-new")
+    wait_for(lambda: browser.evaluate('return document.querySelector("#page")?.isContentEditable'),
+              "editable sample and editing tools")
     browser.click("#page")
     browser.keys("a", CONTROL)
     browser.keys("x alpha ALPHA alpha")
@@ -71,6 +77,7 @@ def smoke(browser, base):
     browser.keys("alpha")
     baseline = "x alpha ALPHA alpha\nalpha"
     assert text() == baseline
+    writer_group(browser, "#text-home-panel", "Editing")
     browser.click("#text-editing-tools details > summary")
 
     set_field("#text-find-query", "alpha")
@@ -132,7 +139,7 @@ def smoke(browser, base):
     assert browser.evaluate("return window.smokeTrustedCopy")
     browser.evaluate('document.querySelector("#smoke-clipboard-source").remove();')
     page_end()
-    browser.click("#text-paste-plain")
+    paste()
     wait_for(lambda: status() == "Pasted as plain text.", "paste via the real clipboard")
     assert text() == f"{baseline} clipboard"
     assert browser.evaluate('return !document.querySelector("#page").querySelector("b,strong")')
@@ -146,16 +153,16 @@ def smoke(browser, base):
 
     # Stub only the browser's async clipboard boundary for deterministic failure and race tests.
     browser.evaluate("navigator.clipboard.readText = undefined;")
-    browser.click("#text-paste-plain")
+    paste()
     wait_for(lambda: "Clipboard reading is unavailable" in status(), "unavailable clipboard API")
     assert text() == baseline
     browser.evaluate("navigator.clipboard.readText = () => Promise.reject(new DOMException('Denied', 'NotAllowedError'));")
     page_end()
-    browser.click("#text-paste-plain")
+    paste()
     wait_for(lambda: "Could not read clipboard text" in status(), "clipboard permission failure")
     assert text() == baseline
     browser.evaluate("navigator.clipboard.readText = () => new Promise(resolve => { window.finishPaste = resolve; });")
-    browser.click("#text-paste-plain")
+    paste()
     wait_for(lambda: status() == "Reading clipboard…", "clipboard read in flight")
     page_end()
     browser.keys("!")
@@ -169,7 +176,7 @@ def smoke(browser, base):
     handle_discard(True)
     wait_for(lambda: text() == "", "blank new text copy after confirmation")
     assert browser.evaluate('return document.querySelector("#title").value') == "Untitled document"
-    assert browser.evaluate('return !document.querySelector("#download-original")?.getClientRects().length')
+    assert browser.evaluate('return !document.querySelector("#download-original")')
     browser.keys("z", CONTROL)
     assert text() == "", "Undo reached edits from the discarded document"
     browser.keys("New draft")

@@ -92,7 +92,7 @@ summary:focus-visible, [role="tabpanel"]:focus-visible { outline: 2px solid var(
 .actions button:disabled { opacity: .55; cursor: default; }
 .actions svg { flex: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 
-.writer-quick, .writer-tablist, .writer-panel {
+.writer-quick, .writer-tabbar, .writer-panel {
   padding-inline: clamp(1rem, 3vw, 2rem);
   padding-inline: max(clamp(1rem, 3vw, 2rem), calc((100% - 86rem) / 2));
 }
@@ -100,25 +100,64 @@ summary:focus-visible, [role="tabpanel"]:focus-visible { outline: 2px solid var(
 .writer-quick details { margin-block-start: .35rem; }
 .writer-quick form { display: flex; flex-wrap: wrap; align-items: center; }
 .writer-quick input { max-width: 100%; }
-.writer-ribbon { background: #fff; border-block: 1px solid var(--rule); }
-.writer-tablist { display: flex; flex-wrap: wrap; gap: .25rem; background: #f7f8fc; }
+.writer-ribbon {
+  --ribbon-gutter: max(clamp(.65rem, 3vw, 2rem), calc((100% - 86rem) / 2));
+  --ribbon-toggle-size: 2.5rem;
+  display: grid;
+  grid-template: "tabs" auto "commands" auto / minmax(0, 1fr);
+  background: #fff;
+  border-block: 1px solid var(--rule);
+  container: writer-ribbon / inline-size;
+}
+.writer-tabbar, .writer-panel { padding-inline: var(--ribbon-gutter); }
+.writer-tabbar {
+  grid-area: tabs;
+  padding-inline-end: calc(var(--ribbon-gutter) + var(--ribbon-toggle-size));
+  background: #f7f8fc;
+}
+.writer-commands { grid-area: commands; min-inline-size: 0; }
+.writer-tablist { display: flex; gap: .2rem; min-inline-size: 0; }
 .writer-tablist button {
-  padding: .52rem clamp(.65rem, 2vw, 1rem);
+  min-inline-size: 0;
+  padding: .52rem clamp(.5rem, 2vw, 1rem);
   border: 0;
   border-block-end: 3px solid transparent;
   background: transparent;
   color: var(--muted);
   font-size: .88rem;
+  font-weight: 650;
   cursor: pointer;
 }
 .writer-tablist button[aria-selected="true"] {
   border-block-end-color: var(--accent);
   background: #fff;
   color: var(--accent);
-  font-weight: 700;
 }
-.writer-tablist button:focus-visible, .writer-panel:focus-visible { outline-offset: -2px; }
-.writer-panel { padding-block: .65rem; min-height: 5.4rem; overflow-wrap: anywhere; }
+.writer-ribbon-toggle {
+  grid-area: tabs;
+  justify-self: end;
+  display: grid;
+  place-items: center;
+  inline-size: var(--ribbon-toggle-size);
+  margin-inline-end: var(--ribbon-gutter);
+  border: 0;
+  border-radius: .35rem;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.writer-tablist button:hover, .writer-ribbon-toggle:hover { background: #edf0fc; }
+.writer-tabbar button:focus-visible, .writer-ribbon-toggle:focus-visible,
+.writer-panel:focus-visible { outline-offset: -2px; }
+.writer-panel {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  block-size: 7.375rem;
+  padding-block: .46rem;
+  gap: .38rem;
+  overflow-wrap: anywhere;
+}
 .writer-panel details { margin-block: .45rem .2rem; }
 .writer-panel summary, .writer-quick summary {
   width: fit-content;
@@ -130,8 +169,137 @@ summary:focus-visible, [role="tabpanel"]:focus-visible { outline: 2px solid var(
 .writer-hint { margin: .3rem 0 .5rem; color: var(--muted); font-size: .8rem; }
 .writer-hint:empty { margin: 0; }
 .writer-panel #core-preview-heading { scroll-margin-block: 1rem; }
-.writer-disclosures { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
-.writer-disclosures details[open] { flex-basis: 100%; }
+.writer-group {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding-inline: .5rem;
+  border-inline-end: 1px solid var(--rule);
+}
+.writer-group:first-child { padding-inline-start: 0; }
+.writer-group:last-child { border-inline-end: 0; }
+.writer-group-content {
+  display: grid;
+  align-content: center;
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+.writer-group-label {
+  margin-block-start: .3rem;
+  text-align: center;
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 650;
+  line-height: 1.15;
+}
+.writer-group-trigger {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem;
+  min-block-size: 2.45rem;
+  padding: .28rem .65rem;
+  border: 1px solid var(--rule);
+  border-radius: .45rem;
+  color: #334374;
+  background: #fff;
+  font-size: .82rem;
+  font-weight: 650;
+  text-align: start;
+  line-height: 1.15;
+  cursor: pointer;
+}
+.writer-group-trigger:hover, .writer-group-trigger[aria-expanded="true"] {
+  background: #edf0fc;
+  border-color: #8c99da;
+}
+.writer-group-trigger span { flex: none; }
+.writer-group-flyout { justify-content: center; }
+.writer-group-flyout > .writer-group-trigger { display: flex; }
+.writer-group-flyout > :is(.writer-group-content, .writer-group-label) { display: none; }
+
+/* Only the group switches presentation. Its controls keep their DOM identity.
+   The flyout is anchored to the panel, not the overflowing command row. */
+.writer-group-content { --flyout-inset: var(--ribbon-gutter, .65rem); }
+.writer-group-expanded > .writer-group-content,
+.writer-group-content details::details-content {
+  --flyout-width: min(33rem, calc(100% - 2 * var(--flyout-inset)));
+  --flyout-height: min(26rem, 55svh);
+}
+.writer-group-expanded.writer-group-flyout > .writer-group-content {
+  display: block;
+  position: absolute;
+  z-index: 6;
+  inset-block-start: 100%;
+  inset-inline-start: var(--flyout-inset);
+  inline-size: var(--flyout-width);
+  max-block-size: var(--flyout-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .75rem;
+  border: 1px solid #b6c0e4;
+  border-radius: .55rem;
+  background: #fff;
+  box-shadow: 0 8px 30px #1e2c4b24;
+}
+.writer-group-content :is(button, input, select, textarea, fieldset) { min-inline-size: 0; max-inline-size: 100%; }
+.writer-group-content .actions button { white-space: normal; }
+
+@container writer-ribbon (width > 70rem) {
+  .writer-group:not(.writer-group-flyout) details:not(details details) { margin-block: .2rem .05rem; }
+  .writer-group:not(.writer-group-flyout) details[open]:not(details details)::details-content {
+    position: absolute;
+    z-index: 6;
+    inset-block-start: 100%;
+    inset-inline-start: var(--flyout-inset);
+    inline-size: var(--flyout-width);
+    max-block-size: var(--flyout-height);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: .75rem;
+    border: 1px solid #b6c0e4;
+    border-radius: .55rem;
+    background: #fff;
+    box-shadow: 0 8px 30px #1e2c4b24;
+  }
+}
+
+@container writer-ribbon (max-width: 70rem) {
+  .writer-panel {
+    display: grid;
+    block-size: 6.375rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+    grid-auto-rows: minmax(2.45rem, 1fr);
+    align-content: center;
+  }
+  .writer-group { padding-inline: 0; border: 0; justify-content: center; }
+  .writer-group > .writer-group-trigger { display: flex; }
+  .writer-group > :is(.writer-group-content, .writer-group-label) { display: none; }
+  .writer-group-expanded > .writer-group-content {
+    display: block;
+    position: absolute;
+    z-index: 6;
+    inset-block-start: 100%;
+    inset-inline-start: var(--flyout-inset);
+    inline-size: var(--flyout-width);
+    max-block-size: var(--flyout-height);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: .75rem;
+    border: 1px solid #b6c0e4;
+    border-radius: .55rem;
+    background: #fff;
+    box-shadow: 0 8px 30px #1e2c4b24;
+  }
+}
+
+@container writer-ribbon (max-width: 36rem) {
+  .writer-tablist button { padding-inline: clamp(.25rem, 1.65vw, .6rem); font-size: .82rem; }
+  .writer-panel { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .writer-group-trigger { padding-inline: .4rem; }
+}
+
 .workspace { width: min(100% - 2rem, 53rem); margin: 0 auto; padding-block: clamp(1rem, 4vw, 2rem) 2.5rem; flex: 1; }
 h1 { margin: 0; font-size: clamp(1.55rem, 3.6vw, 2.15rem); line-height: 1.12; letter-spacing: -.045em; }
 .rewrite-panel {
@@ -278,5 +446,6 @@ h1 { margin: 0; font-size: clamp(1.55rem, 3.6vw, 2.15rem); line-height: 1.12; le
 
 @media (forced-colors: active) {
   .writer-tablist button[aria-selected="true"] { border-block-end-color: Highlight; color: Highlight; }
+  .writer-group-trigger[aria-expanded="true"] { border-color: Highlight; }
   #page:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
 }

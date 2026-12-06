@@ -2,6 +2,10 @@
 
 ## Webapp first, backed by rocx-core
 
+Bring the landed Writer toolbar into conformance with
+[`WRITER-RIBBON.md`](WRITER-RIBBON.md). Qualify the actual Svelte workspace
+against the native host in both editing modes at desktop and 390 CSS pixels.
+
 **Guarded formatting cutover gate ([#277](http://forgejo.home/reinder/rocx/issues/277)).**
 The native host now uses the
 [core guarded formatting proof](NATIVE-EDITOR-GUARDED-FORMAT.md) rather than

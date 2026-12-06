@@ -1,5 +1,6 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
+  import WriterGroup from './WriterGroup.svelte';
   import './workspace-tools.css';
 
   let { preserving, title, query = $bindable(''), zoom = $bindable(100),
@@ -254,50 +255,54 @@
 <section id="workspace-tools" bind:this={toolbar}
   aria-label={!preserving && title ? `View tools for ${title}` : 'Document view tools'}>
   <div class="workspace-tool-controls">
-    <div class="actions" role="search" aria-label="Document text">
-      <label for="workspace-find">Find</label>
-      <input id="workspace-find" type="search" value={query} oninput={search} onkeydown={findKey}
-        disabled={!surface} autocomplete="off" aria-describedby="workspace-find-status"
-        aria-keyshortcuts="Enter Shift+Enter Escape" />
-      <button type="button" aria-label="Previous match" disabled={!matches.length}
-        onmousedown={keepSelection} onclick={() => step(-1)}>Previous</button>
-      <button type="button" aria-label="Next match" disabled={!matches.length}
-        onmousedown={keepSelection} onclick={() => step(1)}>Next</button>
-      <span id="workspace-find-status" role="status">
-        {query.trim() ? (matches.length ? `${Math.min(active + 1, matches.length)} of ${matches.length} matches` : 'No matches') : ''}
-      </span>
-    </div>
-    <div class="actions" role="group" aria-label="Document view">
-      <button type="button" aria-label="Zoom out" disabled={!surface || zoom <= 50}
-        onmousedown={keepSelection} onclick={() => scale(zoom - 25)}>−</button>
-      <button type="button" aria-label="Zoom in" disabled={!surface || zoom >= 200}
-        onmousedown={keepSelection} onclick={() => scale(zoom + 25)}>+</button>
-      <button type="button" disabled={!surface} onmousedown={keepSelection} onclick={() => scale(100)}>Reset zoom</button>
-      <button type="button" disabled={!surface} aria-pressed={fit}
-        onmousedown={keepSelection} onclick={() => scale(100, !fit)}>Fit width</button>
-      <output aria-live="polite" class="workspace-zoom">{fit ? 'Fit width' : `${zoom}%`}</output>
-      <button type="button" disabled={!surface} aria-pressed={showMarks}
-        title="Show paragraph and available line-break marks"
-        onmousedown={keepSelection} onclick={() => { showMarks = !showMarks; }}>Paragraph marks</button>
-      <button type="button" disabled={!surface} onmousedown={keepSelection} onclick={() => window.print()}
-        title="Print visible document text with browser pagination, not Word layout">Print</button>
-    </div>
+    <WriterGroup label="Navigation" flyout>
+      <div class="actions" role="search" aria-label="Document text">
+        <label for="workspace-find">Find</label>
+        <input id="workspace-find" type="search" value={query} oninput={search} onkeydown={findKey}
+          disabled={!surface} autocomplete="off" aria-describedby="workspace-find-status"
+          aria-keyshortcuts="Enter Shift+Enter Escape" />
+        <button type="button" aria-label="Previous match" disabled={!matches.length}
+          onmousedown={keepSelection} onclick={() => step(-1)}>Previous</button>
+        <button type="button" aria-label="Next match" disabled={!matches.length}
+          onmousedown={keepSelection} onclick={() => step(1)}>Next</button>
+        <span id="workspace-find-status" role="status">
+          {query.trim() ? (matches.length ? `${Math.min(active + 1, matches.length)} of ${matches.length} matches` : 'No matches') : ''}
+        </span>
+      </div>
+      {#if headings.length}
+        <details class="workspace-outline">
+          <summary>Headings ({headings.length})</summary>
+          <nav aria-label="Document headings">
+            <ol>
+              {#each headings as heading (heading.node)}
+                <li style:--heading-level={heading.level - 1}>
+                  <button type="button" onmousedown={keepSelection}
+                    onclick={() => reveal(heading.node.getBoundingClientRect())}>{heading.label}</button>
+                </li>
+              {/each}
+            </ol>
+          </nav>
+        </details>
+      {/if}
+    </WriterGroup>
+    <WriterGroup label="Display">
+      <div class="actions">
+        <button type="button" aria-label="Zoom out" disabled={!surface || zoom <= 50}
+          onmousedown={keepSelection} onclick={() => scale(zoom - 25)}>−</button>
+        <button type="button" aria-label="Zoom in" disabled={!surface || zoom >= 200}
+          onmousedown={keepSelection} onclick={() => scale(zoom + 25)}>+</button>
+        <button type="button" disabled={!surface} onmousedown={keepSelection} onclick={() => scale(100)}>Reset zoom</button>
+        <button type="button" disabled={!surface} aria-pressed={fit}
+          onmousedown={keepSelection} onclick={() => scale(100, !fit)}>Fit width</button>
+        <output aria-live="polite" class="workspace-zoom">{fit ? 'Fit width' : `${zoom}%`}</output>
+        <button type="button" disabled={!surface} aria-pressed={showMarks}
+          title="Show paragraph and available line-break marks"
+          onmousedown={keepSelection} onclick={() => { showMarks = !showMarks; }}>Paragraph marks</button>
+        <button type="button" disabled={!surface} onmousedown={keepSelection} onclick={() => window.print()}
+          title="Print visible document text with browser pagination, not Word layout">Print</button>
+      </div>
+    </WriterGroup>
   </div>
-  {#if headings.length}
-    <details class="workspace-outline">
-      <summary>Headings ({headings.length})</summary>
-      <nav aria-label="Document headings">
-        <ol>
-          {#each headings as heading (heading.node)}
-            <li style:--heading-level={heading.level - 1}>
-              <button type="button" onmousedown={keepSelection}
-                onclick={() => reveal(heading.node.getBoundingClientRect())}>{heading.label}</button>
-            </li>
-          {/each}
-        </ol>
-      </nav>
-    </details>
-  {/if}
 </section>
 
 {#if paint.length}

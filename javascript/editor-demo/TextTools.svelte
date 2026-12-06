@@ -1,9 +1,9 @@
 <script>
-  let {row, disabled = false, onformat} = $props();
+  let {row, reason = '', onformat} = $props();
   let family = $state('');
   let size = $state(undefined);
   let color = $state('#000000');
-  let blocked = $derived(disabled || !row?.textTools);
+  let blocked = $derived(!!reason || !row?.textTools);
   let validSize = $derived(Number.isFinite(size) && size >= 1 && size <= 1638 && Number.isInteger(size * 2));
 
   function send(command, value) {
@@ -12,7 +12,7 @@
   }
 </script>
 
-<p>Select text in one supported paragraph to use these tools. Formatting applies only to the selection.</p>
+<p>{reason || 'Formatting applies only to the selection.'}</p>
 <fieldset disabled={blocked} aria-label="Selected text tools">
   <div class="setting">
     <label>Font family (Latin) <input bind:value={family} maxlength="80" placeholder="e.g. Arial" /></label>

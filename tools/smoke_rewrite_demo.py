@@ -12,7 +12,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from smoke_editor_demo import CONTROL, Firefox, downloaded_docx, request_json, wait_for
+from smoke_editor_demo import CONTROL, Firefox, downloaded_docx, file_action, request_json, wait_for, writer_group
 
 
 def control_available(browser, selector):
@@ -77,6 +77,7 @@ def smoke(browser, base, downloads, open_docx):
 
     def propose(selection, expected):
         browser.click("#text-review-tab")
+        writer_group(browser, "#text-review-panel", "Rewrite")
         select_passage(browser, selection)
         wait_for(lambda: control_available(browser, "#rewrite-start"), "capture control enabled")
         browser.click("#rewrite-start")
@@ -108,7 +109,7 @@ def smoke(browser, base, downloads, open_docx):
     browser.keys("y", CONTROL)
     expect_document(accepted, "Ctrl+Y restores the accepted replacement")
 
-    browser.click("#download")
+    file_action(browser, "#download")
     path = wait_for(lambda: downloaded_docx(downloads), "completed browser DOCX download")
     actual = [paragraph.text for paragraph in open_docx(path).paragraphs]
     expected = [title, *accepted.split("\n")]
@@ -145,10 +146,14 @@ def smoke(browser, base, downloads, open_docx):
     propose(later_passage, accepted + typed)
     browser.click("#title")
     browser.keys("a", CONTROL)
-    assert control_available(browser, "#rewrite-accept"), "Title focus dismissed the proposal before typing"
+    # Clicking outside closes the ribbon flyout, but must not discard its
+    # pending proposal until actual document input changes the revision.
+    assert browser.evaluate("return !!document.querySelector('#rewrite-accept');"), \
+        "Title focus dismissed the proposal before typing"
     revised_title = title + " (revised)"
     browser.keys(revised_title)
-    wait_for(lambda: not control_available(browser, "#rewrite-accept"), "title input invalidates active proposal")
+    wait_for(lambda: browser.evaluate("return !document.querySelector('#rewrite-accept');"),
+             "title input invalidates active proposal")
     assert browser.evaluate("""
         return document.querySelector(".rewrite-status").textContent.startsWith("Document changed.");
     """), "Expected invalidation by document input, not by caret movement"

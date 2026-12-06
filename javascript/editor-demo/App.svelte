@@ -6,18 +6,31 @@
   import TextEditingTools from './TextEditingTools.svelte';
   import Proofread from './Proofread.svelte';
   import WriterTabs from './WriterTabs.svelte';
+  import WriterGroup from './WriterGroup.svelte';
+  import WriterFileMenu from './WriterFileMenu.svelte';
   let page = $state(), picker;
   let instructionField = $state();
+  let rewriteGroup;
   let openedOriginal = $state.raw(null);
   let nativeWorkspace = $state.raw(null);
-  let preserveReview = $state(), library;
+  let preserveReview = $state(), library, fileMenu;
+  let nativeWriter = $state.raw(null);
   let preserving = $state(false), preserveStart = $state();
   let textTab = $state('home');
   let viewQuery = $state(''), viewZoom = $state(100), viewFit = $state(false), viewMarks = $state(false);
   let title = $state(''), text = $state(''), ready = $state(false);
   let opening = $state(0);
-  let busy = $state(false), dirty = $state(false), status = $state('Opening sample…');
-  let savedTitle = '', savedText = '';
+  let busy = $state(false), dirty = $state(false), notice = $state('');
+  let exported = $state(false), baselineTitle = '', baselineText = '';
+  let canUndoText = $state(false), canRedoText = $state(false);
+  let textComposing = $state(false);
+  const documentName = $derived((preserving
+    ? nativeWriter?.name ?? nativeWorkspace?.saved?.name ?? nativeWorkspace?.file?.name
+    : title) || 'Untitled document');
+  const textSaveState = $derived(!ready ? (busy ? 'Opening document…' : 'No document open') :
+    dirty ? 'Text copy changed · not saved to library' :
+    exported ? 'Text copy downloaded · not saved to library' : 'Text copy · not saved to library');
+  const fileBlocked = $derived(busy || !!nativeWriter?.blocked);
   const words = $derived(text.trim() ? text.trim().split(/\s+/u).length : 0);
   let editorSelection;
   let target = $state.raw(null), proposal = $state.raw(null);
@@ -49,6 +62,7 @@
   }
 
   function selectionChanged() {
+    if (preserving) return;
     const range = liveRange();
     const selected = inEditor(range) && !range.collapsed;
     // Focusing a control can collapse the browser selection without changing
@@ -78,6 +92,7 @@
     const live = liveRange();
     const range = live && !live.collapsed ? live : editorSelection;
     clearRewrite();
+    notice = '';
     if (!inEditor(range) || range.collapsed || !range.toString().trim() ||
         paragraphBreak.test(range.toString()) ||
         paragraphOf(range.startContainer) !== paragraphOf(range.endContainer) ||
@@ -153,7 +168,7 @@
     }
     const {replacement} = proposal;
     clearRewrite();
-    page.focus();
+    page.focus({preventScroll: true});
     const selection = document.getSelection();
     selection.removeAllRanges();
     selection.addRange(candidate.range);
@@ -166,23 +181,37 @@
       rewriteStatus = 'Rewrite accepted. Undo restores the original passage.';
     } else {
       rewriteStatus = 'This browser could not apply the rewrite.';
+      return;
     }
+    notice = rewriteStatus;
+    rewriteGroup?.dismiss();
   }
 
   function rejectRewrite() {
     clearRewrite(proposal ? 'Rewrite rejected. Document unchanged.' : 'Rewrite canceled.');
-    page.focus();
+    notice = rewriteStatus;
+    rewriteGroup?.dismiss();
+    page.focus({preventScroll: true});
   }
 
   function changed() {
-    dirty = title !== savedTitle || text !== savedText;
-    status = dirty ? 'Edited · download a text copy to save' : 'Ready to edit';
+    dirty = title !== baselineTitle || text !== baselineText;
   }
   function draftChanged() {
     editorSelection = null;
     if (target) clearRewrite('Document changed. Start another rewrite to continue.');
   }
-  function input() { draftChanged(); text = page.innerText; changed(); }
+  function updateHistory() {
+    canUndoText = document.queryCommandEnabled('undo');
+    canRedoText = document.queryCommandEnabled('redo');
+  }
+  function input() {
+    notice = '';
+    draftChanged();
+    text = page.innerText;
+    changed();
+    updateHistory();
+  }
   async function display(model) {
     editorSelection = null;
     clearRewrite();
@@ -197,10 +226,13 @@
     await tick();
     page.textContent = text;
     ready = true;
-    savedTitle = title;
-    savedText = text;
+    baselineTitle = title;
+    baselineText = text;
     dirty = false;
-    status = 'Ready to edit';
+    exported = false;
+    textComposing = false;
+    canUndoText = canRedoText = false;
+    notice = '';
   }
   async function checked(response) {
     if (!response.ok) {
@@ -212,13 +244,13 @@
   onMount(async () => {
     busy = true;
     try { await display(await (await checked(await fetch('/api/sample'))).json()); }
-    catch (e) { status = e.message; }
+    catch (e) { notice = e.message; }
     finally { busy = false; }
   });
   async function openFile() {
     const file = picker.files[0]; picker.value = '';
-    if (!file || busy) return;
-    draftChanged();
+    if (!file || fileBlocked) return;
+    notice = '';
     busy = true;
     try {
       const model = await (await checked(await fetch('/api/open', {method:'POST', body:file,
@@ -227,10 +259,11 @@
       if (preserveReview && !preserveReview.confirmReplace()) return;
       preserving = false;
       nativeWorkspace = null;
+      nativeWriter = null;
       await display({...model, title: model.title || file.name.replace(/\.docx$/i, '')});
       openedOriginal = file;
-      status = 'Opened as text · original available separately';
-    } catch (e) { status = e.message; }
+      page.focus({preventScroll: true});
+    } catch (e) { notice = e.message; }
     finally { busy = false; }
   }
   function downloadBlob(blob, name) {
@@ -246,7 +279,8 @@
     else if (openedOriginal) downloadBlob(openedOriginal, openedOriginal.name);
   }
   async function openSavedDocument(document) {
-    if (busy) return false;
+    if (fileBlocked) return false;
+    notice = '';
     busy = true;
     try {
       const {model, saved} = await libraryPost('open', {document});
@@ -258,6 +292,7 @@
       if (preserveReview && !preserveReview.confirmReplace()) return false;
       // The hidden text-copy workspace (including unsaved edits) stays intact.
       editorSelection = null;
+      nativeWriter = null;
       nativeWorkspace = {model, saved};
       preserving = true;
       return true;
@@ -266,19 +301,28 @@
     }
   }
   async function newDocument() {
-    if (busy || (dirty && !confirm('Start a new document and discard the unsaved text-copy edits?'))) return;
-    if (preserveReview && !preserveReview.confirmReplace()) return;
-    preserving = false;
-    nativeWorkspace = null;
-    openedOriginal = null;
-    await display({title: 'Untitled document', paragraphs: ['']});
-    await tick();
-    page.focus();
+    if (fileBlocked || (dirty && !confirm('Start a new document and discard the current text-copy edits?'))) return;
+    try {
+      if (preserveReview && !preserveReview.confirmReplace()) return;
+      busy = true;
+      preserving = false;
+      nativeWorkspace = null;
+      nativeWriter = null;
+      openedOriginal = null;
+      await display({title: 'Untitled document', paragraphs: ['']});
+      await tick();
+      page.focus({preventScroll: true});
+    } catch (e) {
+      notice = e.message;
+    } finally {
+      busy = false;
+    }
   }
   async function startPreserveReview() {
     if (!ready || busy) return;
     editorSelection = null;
     clearRewrite();
+    notice = '';
     busy = true;
     try {
       if (!nativeWorkspace) {
@@ -294,7 +338,7 @@
         }
       }
       preserving = true;
-    } catch (e) { status = e.message; }
+    } catch (e) { notice = e.message; }
     finally { busy = false; }
   }
   async function closePreserveReview() {
@@ -303,23 +347,80 @@
     preserveStart?.focus();
   }
   async function download() {
+    if (!ready || busy || preserving) return;
     const currentTitle = title, currentText = page.innerText, name = title.trim() || 'Untitled';
     busy = true;
+    notice = '';
     try {
       const res = await checked(await fetch('/api/export', {method:'POST',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({title:name, paragraphs:currentText.split('\n')})}));
       downloadBlob(await res.blob(), name.replace(/[\\/:*?"<>|]/g,'_') + '.docx');
-      savedTitle = currentTitle; savedText = currentText;
+      baselineTitle = currentTitle; baselineText = currentText;
+      exported = true;
       changed();
-      if (!dirty) status = 'Downloaded DOCX text copy';
-    } catch (e) { status = e.message; }
+    } catch (e) { notice = e.message; }
     finally { busy = false; }
   }
-  function history(command) { page.focus(); document.execCommand(command); }
+  function openPicker() {
+    if (!fileBlocked) picker.click();
+  }
+  function showLibrary(document) {
+    library?.show(document, focusFile);
+  }
+  function focusFile() {
+    fileMenu?.focusTrigger();
+  }
+  function history(command) {
+    if (!ready || busy || preserving || textComposing) return;
+    page.focus({preventScroll: true});
+    document.execCommand(command);
+    updateHistory();
+  }
+  function shortcuts(event) {
+    if (event.defaultPrevented || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey) ||
+        event.target.closest?.('dialog[open]')) return;
+    const key = event.key.toLowerCase();
+    if (key === 'o' && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.repeat) openPicker();
+    } else if (!preserving && (event.target === page || event.target.closest?.('#text-undo, #text-redo')) &&
+        (key === 'z' || (key === 'y' && event.ctrlKey && !event.shiftKey))) {
+      // Native history owns the usual Ctrl/Cmd+Z, Shift+Z and Ctrl+Y behavior.
+      // Map all supported redo spellings to that same editor history.
+      event.preventDefault();
+      history(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+    }
+  }
+  const fileActions = $derived([
+    {id: 'text-new', label: 'New document', disabled: fileBlocked, run: newDocument},
+    {id: 'file-open-docx', label: 'Open DOCX…', disabled: fileBlocked, run: openPicker,
+      shortcut: 'Control+O Meta+O'},
+    {id: 'library-list', label: 'Open from library…', disabled: fileBlocked,
+      controls: 'library-recent', run: () => showLibrary()},
+    ...(preserving ? [
+      {id: 'file-save', label: nativeWriter?.saveLabel ?? 'Save revision', disabled: busy || !nativeWriter?.canSave,
+        reason: nativeWriter?.saveReason, run: () => nativeWriter?.save(), shortcut: 'Control+S Meta+S'},
+      {id: 'file-save-options', label: 'Save options…', disabled: busy || !nativeWriter?.canOpenFileOptions,
+        controls: 'native-file-dialog', popup: 'dialog', run: () => nativeWriter?.openSaveOptions(focusFile)},
+      {id: 'core-download', label: 'Download DOCX', disabled: busy || !nativeWriter?.canDownload,
+        reason: nativeWriter?.downloadReason, run: () => nativeWriter?.download()},
+      {id: 'file-version-history', label: 'Version history…', disabled: fileBlocked || !nativeWriter?.savedDocument,
+        controls: 'library-recent', reason: !nativeWriter?.savedDocument ? 'Save a revision to the library first.' : undefined,
+        run: () => showLibrary(nativeWriter.savedDocument)},
+      {id: 'file-session-history', label: 'Working revision history…', disabled: busy || !nativeWriter?.canOpenFileOptions,
+        controls: 'native-file-dialog', popup: 'dialog', run: () => nativeWriter?.openSessionHistory(focusFile)},
+    ] : [
+      {id: 'download', label: 'Download DOCX text copy', disabled: busy || !ready,
+        reason: 'Exports text only. Original DOCX formatting and objects are not included.', run: download},
+    ]),
+    ...(preserving || openedOriginal ? [{id: 'download-original', label: 'Download original DOCX',
+      disabled: busy || (preserving && !nativeWriter?.canDownloadOriginal), run: downloadOriginal}] : []),
+  ]);
 </script>
 
-<svelte:document onselectionchange={selectionChanged} />
+<svelte:head><title>{documentName} — rocx Writer</title></svelte:head>
+<svelte:document onselectionchange={selectionChanged} onkeydown={shortcuts} />
 
 {#snippet viewTools()}
   <WorkspaceTools {preserving} {title}
@@ -331,27 +432,38 @@
   <div class="document-name">
     {#if preserving}
       <span class="file-kind">Preserving DOCX</span>
-      <strong class="file-name">{nativeWorkspace.saved?.name ?? nativeWorkspace.file.name}</strong>
+      <strong class="file-name">{documentName}</strong>
+      <span id="library-status" role="status">{nativeWriter?.saveState ?? 'Opening DOCX…'}</span>
     {:else}
       <label for="title">Document name · text copy</label>
       {#key opening}
         <input id="title" value={title} oninput={(e) => { draftChanged(); title = e.currentTarget.value; changed(); }} disabled={!ready} />
       {/key}
-      <span id="status" role="status" data-state={dirty ? 'dirty' : 'ready'}>{status}</span>
+      <span id="status" role="status" data-state={busy ? 'busy' : dirty ? 'dirty' : 'ready'}>{textSaveState}</span>
     {/if}
+    {#if notice}<p class="writer-hint" role="status">{notice}</p>{/if}
   </div>
-  <div class="actions file-actions">
-    {#if !preserving}
-      <button id="text-new" type="button" disabled={!ready || busy} onclick={newDocument}>New document</button>
-    {/if}
-    <button disabled={busy} onclick={() => picker.click()}>Open DOCX</button>
+  <div class="actions file-actions" role="group" aria-label="Writer quick actions">
+    <WriterFileMenu bind:this={fileMenu} actions={fileActions} />
+    <button id="writer-open" type="button" disabled={fileBlocked} onclick={openPicker}
+      aria-label="Open DOCX" aria-keyshortcuts="Control+O Meta+O">Open</button>
     <input hidden type="file" accept=".docx" bind:this={picker} onchange={openFile} />
-    {#if preserving || openedOriginal}
-      <button id="download-original" disabled={busy || (preserving && !preserveReview)}
-        onclick={downloadOriginal}>Download original</button>
-    {/if}
-    {#if !preserving}
-      <button class="primary" id="download" disabled={!ready || busy} onclick={download}>Download text copy</button>
+    {#if preserving}
+      <button id="library-save" type="button" class="primary" disabled={busy || !nativeWriter?.canSave}
+        title={nativeWriter?.saveReason || undefined} aria-describedby="library-status"
+        aria-keyshortcuts="Control+S Meta+S" onmousedown={(event) => event.preventDefault()}
+        onclick={() => nativeWriter?.save()}>{nativeWriter?.saveLabel ?? 'Save revision'}</button>
+      <button id="fmt-undo" type="button" aria-label="Undo last document edit" disabled={busy || !nativeWriter?.canUndo}
+        title={nativeWriter?.undoReason || undefined}
+        aria-keyshortcuts="Control+Z Meta+Z" onmousedown={(event) => event.preventDefault()}
+        onclick={() => nativeWriter?.undo()}>Undo</button>
+    {:else}
+      <button id="text-undo" type="button" disabled={!ready || busy || textComposing || !canUndoText}
+        aria-keyshortcuts="Control+Z Meta+Z"
+        onmousedown={(event) => event.preventDefault()} onclick={() => history('undo')}>Undo</button>
+      <button id="text-redo" type="button" disabled={!ready || busy || textComposing || !canRedoText}
+        aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z"
+        onmousedown={(event) => event.preventDefault()} onclick={() => history('redo')}>Redo</button>
     {/if}
   </div>
   <SavedDocuments bind:this={library} disabled={busy} onopen={openSavedDocument} />
@@ -360,28 +472,33 @@
   <div hidden={!preserving}>
     {#key nativeWorkspace}
       <PreserveReview {...nativeWorkspace} bind:this={preserveReview} onclose={closePreserveReview}
-        onsaved={() => library.refresh()} {downloadBlob} view={preserving ? viewTools : undefined} />
+        onsaved={() => library?.refresh()} onwriterchange={(state) => { nativeWriter = state; }}
+        {downloadBlob} view={preserving ? viewTools : undefined} />
     {/key}
   </div>
 {/if}
 <div class="text-workspace" hidden={preserving}>
   <div class="writer-quick">
     <div class="actions" role="group" aria-label="Text copy actions">
-      <button disabled={!ready} onmousedown={(e) => e.preventDefault()} onclick={() => history('undo')}>↶ Undo</button>
-      <button disabled={!ready} onmousedown={(e) => e.preventDefault()} onclick={() => history('redo')}>↷ Redo</button>
       <button id="core-open" bind:this={preserveStart} disabled={!ready || busy}
         onclick={startPreserveReview}>{nativeWorkspace ? 'Resume DOCX formatting' : 'Format & review DOCX'}</button>
     </div>
   </div>
   {#snippet home()}
-    <p class="writer-hint">Text copy · DOCX formatting and objects are not included.</p>
-    <TextEditingTools {page} {ready} {busy} {title} />
+    <WriterGroup label="Editing" flyout>
+      <p class="writer-hint">Text copy · DOCX formatting and objects are not included.</p>
+      <TextEditingTools {page} {ready} {busy} {title} />
+    </WriterGroup>
   {/snippet}
   {#snippet review()}
-    <div class="actions"><button id="rewrite-start" disabled={!ready || busy} onmousedown={(e) => e.preventDefault()}
-      onclick={startRewrite}>Rewrite selection</button></div>
-    <Proofread {text} {page} />
-    {@render rewritePanel()}
+    <WriterGroup label="Rewrite" flyout bind:this={rewriteGroup}>
+      <div class="actions"><button id="rewrite-start" disabled={!ready || busy} onmousedown={(e) => e.preventDefault()}
+        onclick={startRewrite}>Rewrite selection</button></div>
+      {@render rewritePanel()}
+    </WriterGroup>
+    <WriterGroup label="Proofreading" flyout>
+      <Proofread {text} {page} />
+    </WriterGroup>
   {/snippet}
   {#snippet view()}
     {#if !preserving}{@render viewTools()}{/if}
@@ -397,7 +514,8 @@
       {#key opening}
         <div id="page" role="textbox" tabindex="0" aria-label="Document text" aria-multiline="true"
           contenteditable={ready ? 'plaintext-only' : 'false'} bind:this={page}
-          oncompositionstart={draftChanged} oninput={input}></div>
+          onfocus={updateHistory} oncompositionstart={() => { textComposing = true; draftChanged(); }}
+          oncompositionend={() => { textComposing = false; updateHistory(); }} oninput={input}></div>
       {/key}
     </article>
   </main>
@@ -442,6 +560,7 @@
 {/snippet}
 
 <style>
+  .app-bar { position: relative; }
   .sheet h1 { padding: clamp(1.6rem, 7vw, 4rem) clamp(1.3rem, 9vw, 5.75rem) 0; font-family:Georgia,serif; color:#244649 }
   #page { padding-top:1.6rem }
 </style>

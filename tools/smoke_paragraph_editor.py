@@ -16,7 +16,9 @@ import tempfile
 from zipfile import ZipFile
 
 from smoke_core_review import review_rows, select_target, wait_for_control
-from smoke_editor_demo import CONTROL, ELEMENT, Firefox, downloaded_docx, wait_for
+from smoke_editor_demo import (
+    CONTROL, ELEMENT, Firefox, downloaded_docx, file_action, wait_for, wait_for_file_action, writer_group,
+)
 
 
 STYLE = "Pilot Callout"
@@ -167,13 +169,13 @@ def fill(browser, selector, value):
 
 
 def download(browser, downloads):
-    wait_for_control(browser, "#core-download")
-    browser.click("#core-download")
+    file_action(browser, "#core-download")
     return wait_for(lambda: downloaded_docx(downloads), "completed preserving DOCX download")
 
 
 def format_paragraph(browser, downloads, style_id):
-    browser.click("#docx-home-panel .writer-disclosures details:nth-child(2) > summary")
+    writer_group(browser, "#docx-home-panel", "Styles")
+    browser.click('#docx-home-panel [aria-label="Styles"] details > summary')
     # Use a DOM caret rather than guessing a pointer offset inside a read-only row.
     def place_caret():
         assert browser.command("/execute/sync", "POST", {"args": [FORMAT_TARGET], "script": """
@@ -186,13 +188,23 @@ def format_paragraph(browser, downloads, style_id):
 
     place_caret()
     select_option(browser, "#para-style", style_id)
-    wait_for_control(browser, "#core-download")  # The style action commits a native revision.
+    wait_for_file_action(browser, "#core-download")  # The style action commits a native revision.
+    browser.click("#docx-layout-tab")
     place_caret()
+    writer_group(browser, "#docx-layout-panel", "Paragraph layout")
+    browser.click('#docx-layout-panel [aria-label="Paragraph layout"] details > summary')
     fill(browser, "#para-space-before", BEFORE_PT)
     fill(browser, "#para-space-after", AFTER_PT)
-    select_option(browser, "#para-line", LINE)
     wait_for_control(browser, "#para-apply-spacing:enabled")
     browser.click("#para-apply-spacing")
+    wait_for_file_action(browser, "#core-download")
+    browser.click("#docx-home-tab")
+    place_caret()
+    writer_group(browser, "#docx-home-panel", "Paragraph")
+    browser.click("#docx-home-panel details:has(#para-line) > summary")
+    select_option(browser, "#para-line", LINE)
+    wait_for_control(browser, "#para-apply-line:enabled")
+    browser.click("#para-apply-line")
     return download(browser, downloads)
 
 
@@ -201,6 +213,7 @@ def track_replacement(browser, downloads):
     before_rows = review_rows(browser)
     assert before_rows.count(OLD) == 1, "Expected one separate tracked target paragraph"
     assert select_target(browser, OLD, OLD) == OLD, "Could not select the entire plain text run"
+    writer_group(browser, "#docx-review-panel", "Replacement")
     wait_for_control(browser, "#core-stage")
     browser.click("#core-stage")
     wait_for_control(browser, "#core-track")

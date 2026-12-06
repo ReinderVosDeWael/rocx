@@ -15,7 +15,7 @@ import tempfile
 from zipfile import ZipFile
 
 from smoke_core_review import MAIN, review_rows, wait_for_control
-from smoke_editor_demo import CONTROL, ELEMENT, Firefox, downloaded_docx, wait_for
+from smoke_editor_demo import CONTROL, ELEMENT, Firefox, downloaded_docx, file_action, wait_for, writer_group
 
 
 PHRASE = "the pilot"
@@ -83,8 +83,7 @@ def wait_for_mark(browser, selector, active):
 
 
 def download(browser, downloads):
-    wait_for_control(browser, "#core-download")
-    browser.click("#core-download")
+    file_action(browser, "#core-download")
     output = wait_for(lambda: downloaded_docx(downloads), "completed formatted DOCX download")
     data = output.read_bytes()
     output.unlink()
@@ -140,17 +139,20 @@ def smoke(browser, base, source, downloads, document):
     wait_for(lambda: review_rows(browser) == [BODY, NEIGHBOR], "fixture rows in preserving mode")
 
     select_phrase(browser)
+    writer_group(browser, "#docx-home-panel", "Styles")
     wait_for_control(browser, "#fmt-style")
     browser.click('#fmt-style option[value="Heading2"]')
     assert_format(download(browser, downloads), original_parts, document, bold=False, italic=False)
 
     select_phrase(browser)
+    writer_group(browser, "#docx-home-panel", "Font")
     wait_for_control(browser, "#fmt-bold")
     wait_for_mark(browser, "#fmt-bold", False)
     browser.click("#fmt-bold")
     assert_format(download(browser, downloads), original_parts, document, bold=True, italic=False)
 
     select_phrase(browser)
+    writer_group(browser, "#docx-home-panel", "Font")
     wait_for_control(browser, "#fmt-italic")
     wait_for_mark(browser, "#fmt-bold", True)
     wait_for_mark(browser, "#fmt-italic", False)
@@ -158,6 +160,7 @@ def smoke(browser, base, source, downloads, document):
     italic = assert_format(download(browser, downloads), original_parts, document, bold=True, italic=True)
 
     select_phrase(browser)
+    writer_group(browser, "#docx-home-panel", "Font")
     wait_for_control(browser, "#fmt-bold")
     wait_for_mark(browser, "#fmt-italic", True)
     browser.click("#fmt-bold")

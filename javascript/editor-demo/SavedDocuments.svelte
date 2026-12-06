@@ -21,19 +21,46 @@
 </script>
 
 <script>
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
 
   let { disabled, onopen } = $props();
   let expanded = $state(false), loading = $state(false), opening = $state(false), restoring = $state(false);
   let documents = $state.raw([]), revisions = $state.raw([]), historyDocument = $state(null);
   let message = $state('');
-  let listRequest, restoreRequest, restoreAttempt, listButton;
+  let libraryPanel, listRequest, restoreRequest, restoreAttempt, closeButton, returnFocus;
   let unavailable = $derived(disabled || loading || opening || restoring);
 
   onDestroy(() => {
     listRequest?.abort();
     restoreRequest?.abort();
   });
+
+  export async function show(document, focusOpener) {
+    if (disabled || opening || restoring) return;
+    returnFocus = focusOpener;
+    expanded = true;
+    historyDocument = document ?? null;
+    revisions = [];
+    refresh();
+    await tick();
+    if (expanded) closeButton?.focus({preventScroll: true});
+  }
+
+  function close(restoreFocus = true) {
+    expanded = false;
+    historyDocument = null;
+    revisions = [];
+    listRequest?.abort();
+    if (restoreFocus) returnFocus?.();
+  }
+
+  function keydown(event) {
+    if (expanded && event.key === 'Escape' && libraryPanel.contains(event.target) && !opening && !restoring) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+  }
 
   export async function refresh(notice = '') {
     if (!expanded || opening || restoring) return;
@@ -128,9 +155,7 @@
     message = 'Opening saved document…';
     try {
       if (await onopen(document)) {
-        expanded = false;
-        historyDocument = null;
-        revisions = [];
+        close(false);
       }
       message = '';
     } catch (error) {
@@ -141,17 +166,13 @@
   }
 </script>
 
-<section class="library" class:expanded aria-label="Document library">
-  <div class="actions">
-    <button id="library-list" type="button" bind:this={listButton} aria-expanded={expanded} aria-controls="library-recent"
-      disabled={unavailable} onclick={() => { expanded = true; refresh(); }}>
-      Recent saved documents
-    </button>
-  </div>
-  <div id="library-recent" class="rewrite-panel" hidden={!expanded}>
+<svelte:document onkeydown={keydown} />
+
+<section class="library" aria-label="Document library" hidden={!expanded} bind:this={libraryPanel}>
+  <div id="library-recent" class="rewrite-panel">
     <div class="actions">
-      <button type="button" disabled={unavailable}
-        onclick={() => { expanded = false; historyDocument = null; revisions = []; listButton.focus(); }}>Close recent documents</button>
+      <button type="button" bind:this={closeButton} disabled={opening || restoring}
+        onclick={() => close()}>Close recent documents</button>
     </div>
     <p>Open a saved DOCX in the formatting workspace. The separate text copy stays unchanged.</p>
     <p role="status">{message}</p>
@@ -192,7 +213,15 @@
 </section>
 
 <style>
-  .library { min-width: 0; }
-  .library.expanded { flex-basis: 100%; }
-  #library-recent { margin-block-start: .5rem; }
+  .library {
+    position: absolute;
+    z-index: 5;
+    inset-block-start: 100%;
+    inset-inline-start: max(1rem, calc((100% - 86rem) / 2));
+    width: min(34rem, calc(100% - 2rem));
+    max-height: 65vh;
+    overflow: auto;
+    background: white;
+    box-shadow: 0 .5rem 1.5rem #17213b22;
+  }
 </style>

@@ -96,6 +96,35 @@ def wait_for(check, label):
     raise AssertionError(f"Timed out: {label}")
 
 
+def wait_for_file_action(browser, selector):
+    # Wait on command availability without opening the menu or disturbing
+    # selection/focus. Invoking it still requires the real File interaction.
+    wait_for(lambda: browser.evaluate(f"""
+        const item = document.querySelector({selector!r});
+        return item?.matches('#writer-file-menu [role=menuitem]') &&
+            item.getAttribute('aria-disabled') !== 'true';
+    """), f"{selector} available in File")
+
+
+def file_action(browser, selector):
+    wait_for_file_action(browser, selector)
+    if browser.evaluate("return document.querySelector('#writer-file-menu').hidden"):
+        browser.click("#writer-file")
+    browser.click(selector)
+
+
+def writer_group(browser, panel, label):
+    """Reveal a Writer group by its visible button when not displayed inline."""
+    trigger = f'{panel} .writer-group:has(> [role=group][aria-label="{label}"]) > .writer-group-trigger'
+    needs_open = browser.evaluate(f"""
+        const trigger = document.querySelector({trigger!r});
+        if (!trigger) throw new Error('Missing Writer group trigger: ' + {label!r});
+        return !!trigger.getClientRects().length && trigger.getAttribute('aria-expanded') === 'false';
+    """)
+    if needs_open:
+        browser.click(trigger)
+
+
 def normalized(text):
     return " ".join(text.split())
 
@@ -146,7 +175,7 @@ def smoke(browser, base, downloads, open_docx):
     expect_text(expected, "typed text after Enter")
     assert page_text().splitlines()[-1] == added, "Enter did not put the new text on its own line"
 
-    browser.click("#download")
+    file_action(browser, "#download")
     path = wait_for(lambda: downloaded_docx(downloads), "completed browser DOCX download")
     actual = [paragraph.text for paragraph in open_docx(path).paragraphs]
     # The title may be a leading body paragraph rather than stored outside it.
@@ -179,7 +208,7 @@ def smoke(browser, base, downloads, open_docx):
         browser.click("#page")
         browser.keys(END, CONTROL)
         browser.keys(" revised")
-        browser.click("#download-original")
+        file_action(browser, "#download-original")
         original = wait_for(lambda: downloaded_docx(downloads), "original DOCX download")
         assert original.read_bytes() == other_path.read_bytes(), "original package was rewritten"
     print(f"PASS: loaded proposal, typed, undid/redid, inserted paragraph, reopened {path.name}")

@@ -11,7 +11,7 @@ from pathlib import Path
 import tempfile
 
 from smoke_core_review import wait_for_control
-from smoke_editor_demo import CONTROL, ELEMENT, END, ENTER, Firefox, downloaded_docx, wait_for
+from smoke_editor_demo import CONTROL, ELEMENT, END, ENTER, Firefox, downloaded_docx, file_action, wait_for, writer_group
 
 
 TOOLBAR = "#workspace-tools"
@@ -73,6 +73,7 @@ def run(browser, base, source, downloads):
     browser.command("/window/rect", "POST", {"width": 1350, "height": 880})
     browser.command("/url", "POST", {"url": f"{base}/"})
     browser.click("#text-view-tab")
+    writer_group(browser, "#text-view-panel", "Navigation")
     wait_for_control(browser, FIND)
     picker = browser.command("/element", "POST", {"using": "css selector", "value": "input[type=file]"})
     browser.command(f"/element/{picker[ELEMENT]}/value", "POST", {"text": str(source)})
@@ -80,6 +81,7 @@ def run(browser, base, source, downloads):
         "return document.querySelector('#page').innerText.includes('Closing North');"
     ), "opened text copy")
     browser.click("#text-view-tab")
+    writer_group(browser, "#text-view-panel", "Navigation")
 
     before = browser.evaluate("return document.querySelector('#page').innerHTML;")
     browser.click(FIND)
@@ -117,6 +119,7 @@ def run(browser, base, source, downloads):
         page.focus();
         getSelection().setBaseAndExtent(page.firstChild, 5, page.firstChild, 0);
     """)
+    writer_group(browser, "#text-view-panel", "Display")
     browser.click(MARKS)
     browser.evaluate("""
         const page = document.querySelector('#page');
@@ -144,6 +147,7 @@ def run(browser, base, source, downloads):
     browser.click("#core-open")
     wait_for_control(browser, "#docx-view-tab")
     browser.click("#docx-view-tab")
+    writer_group(browser, "#docx-view-panel", "Navigation")
     status(browser, "1 of 2 matches")
     selection = "return [getSelection().toString(), getSelection().anchorOffset, getSelection().focusOffset];"
     before_selection = browser.evaluate(selection)
@@ -170,16 +174,18 @@ def run(browser, base, source, downloads):
                y < innerHeight;
     """), "last heading revealed by keyboard")
     assert browser.evaluate("return document.querySelector('#core-rows').innerHTML;") == core_html
+    writer_group(browser, "#docx-view-panel", "Display")
     print_surface(browser, preserving=True)
-    wait_for_control(browser, "#download-original")
-    browser.click("#download-original")
+    file_action(browser, "#download-original")
     download = wait_for(lambda: downloaded_docx(downloads), "unmodified DOCX download")
     assert download.read_bytes() == source.read_bytes()
+    assert browser.evaluate("return document.querySelector('#fmt-undo').disabled")
     browser.click("#core-close")
     status(browser, "1 of 2 matches")
     assert browser.evaluate("return document.querySelector('#page').innerHTML;") == before
 
     browser.command("/window/rect", "POST", {"width": 430, "height": 620})
+    writer_group(browser, "#text-view-panel", "Navigation")
     browser.click(FIND)
     browser.keys(ENTER)
     status(browser, "2 of 2 matches")

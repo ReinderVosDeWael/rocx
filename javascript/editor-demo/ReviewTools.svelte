@@ -1,11 +1,11 @@
 <script>
-  let { row, catalog, disabled = false, onformat } = $props();
+  let { row, catalog, reason = '', onformat } = $props();
 
   let review = $derived(catalog?.reviewTools);
   let revisions = $derived(row?.reviewTools?.revisions ?? []);
   let busy = $state(false);
   let error = $state('');
-  let unavailable = $derived(disabled || busy || !row);
+  let unavailable = $derived(!!reason || busy || !row);
   let bulkAvailable = $derived(review?.reviewableCount > 0 &&
     review.reviewableCount <= review.bulkLimit);
 
@@ -63,6 +63,7 @@
     <p>Review covers supported text, bold, and paragraph-mark changes directly in body paragraphs.
       Moves, nested changes, tables and other stories are outside this scope.
       Protected markup can block a review.</p>
+    {#if reason}<p class="writer-hint">{reason}</p>{/if}
     {#if revisions.length}
       <ul>
         {#each revisions as revision (revision.target)}

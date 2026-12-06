@@ -1,5 +1,5 @@
 <script>
-  let { catalog, row, disabled = false, onformat } = $props();
+  let { catalog, row, part, reason = '', onformat } = $props();
 
   const lineOptions = [['1', 'Single'], ['1.15', '1.15'], ['1.5', '1.5'], ['2', 'Double']];
   const maxPoints = 107374182.35;
@@ -14,7 +14,7 @@
   let storedStyle = $derived(row?.paragraphStyleId ?? '');
   let storedSpacing = $derived(row?.spacing);
   let storedLine = $derived(storedSpacing?.lineMultiple == null ? '' : `${storedSpacing.lineMultiple}`);
-  let unavailable = $derived(disabled || busy || !row);
+  let unavailable = $derived(!!reason || busy || !row);
 
   $effect(() => {
     style = row?.paragraphStyleId ?? '';
@@ -26,9 +26,9 @@
 
   function spacingEdit() {
     const edit = {};
-    if (before != null && before !== storedSpacing?.beforePt) edit.beforePt = before;
-    if (after != null && after !== storedSpacing?.afterPt) edit.afterPt = after;
-    if (line && line !== storedLine) edit.lineMultiple = Number(line);
+    if (part === 'spacing' && before != null && before !== storedSpacing?.beforePt) edit.beforePt = before;
+    if (part === 'spacing' && after != null && after !== storedSpacing?.afterPt) edit.afterPt = after;
+    if (part === 'line' && line && line !== storedLine) edit.lineMultiple = Number(line);
     return edit;
   }
 
@@ -69,8 +69,10 @@
   }
 </script>
 
+{#if reason}<p class="writer-hint">{reason}</p>{/if}
 <fieldset class="paragraph-options" disabled={unavailable}>
-  <legend>Paragraph options</legend>
+  <legend>{part === 'styles' ? 'Paragraph styles' : part === 'line' ? 'Line spacing' : 'Paragraph spacing'}</legend>
+  {#if part === 'styles'}
   <label for="para-style">Paragraph style</label>
   <select id="para-style" bind:value={style} onchange={applyStyle} disabled={!styles.length}>
     {#if !styles.some(item => item.id === storedStyle)}
@@ -102,11 +104,14 @@
     <small>{basedOn ? 'Blank properties inherit from the base. Create, then select the new style to apply it.' : 'Creating a style requires an existing paragraph style.'}</small>
   </form>
 
+  {:else}
   <form onsubmit={applySpacing}>
+    {#if part === 'spacing'}
     <label for="para-space-before">Space before (pt)</label>
     <input id="para-space-before" type="number" min="0" max={maxPoints} step="0.05" bind:value={before}/>
     <label for="para-space-after">Space after (pt)</label>
     <input id="para-space-after" type="number" min="0" max={maxPoints} step="0.05" bind:value={after}/>
+    {:else}
     <label for="para-line">Line spacing</label>
     <select id="para-line" bind:value={line}>
       {#if !lineOptions.some(([value]) => value === storedLine)}
@@ -116,11 +121,14 @@
         <option {value}>{label}</option>
       {/each}
     </select>
-    <button id="para-apply-spacing" type="submit" disabled={!storedSpacing || !Object.keys(spacingEdit()).length}>
-      Apply spacing
+    {/if}
+    <button id={part === 'line' ? 'para-apply-line' : 'para-apply-spacing'} type="submit"
+      disabled={!storedSpacing || !Object.keys(spacingEdit()).length}>
+      {part === 'line' ? 'Apply line spacing' : 'Apply spacing'}
     </button>
-    <small>Shows direct spacing only. Blank point fields stay unchanged.</small>
+    <small>Shows direct spacing only.{part === 'spacing' ? ' Blank point fields stay unchanged.' : ''}</small>
   </form>
+  {/if}
   {#if error}<p role="alert">{error}</p>{/if}
 </fieldset>
 

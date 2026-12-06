@@ -43,9 +43,11 @@ FRONTEND = {
     # Exercise the surrounding preserving UI across multiple revision-producing
     # actions. None of these journeys claims to interact with the history panel.
     "RevisionHistory.svelte": checks(smokes=REVISION_UI_SMOKES),
-    "WorkspaceTools.svelte": checks(smokes=("workspace_tools",)),
+    "WorkspaceTools.svelte": checks(smokes=("workspace_tools", "writer_toolbar")),
     "WriterTabs.svelte": checks(smokes=SMOKES),
-    "workspace-tools.css": checks(smokes=("workspace_tools",)),
+    "WriterGroup.svelte": checks(smokes=SMOKES),
+    "WriterFileMenu.svelte": checks(smokes=SMOKES),
+    "workspace-tools.css": checks(smokes=("workspace_tools", "writer_toolbar")),
     "TextEditingTools.svelte": checks(smokes=("text_editing_tools",)),
     "ParagraphOptions.svelte": checks(smokes=("paragraph_editor", "direct_write")),
 }

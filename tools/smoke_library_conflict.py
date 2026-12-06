@@ -14,7 +14,7 @@ from docx import Document
 from smoke_core_review import (
     DUPLICATE, UPDATED, review_and_download, review_rows, wait_for_control, write_fixture,
 )
-from smoke_editor_demo import ELEMENT, Firefox, downloaded_docx, request_json, wait_for
+from smoke_editor_demo import ELEMENT, Firefox, downloaded_docx, file_action, request_json, wait_for, wait_for_file_action
 from smoke_library_editor import (
     library_status, listed_revisions, restore_version, save, server, show_saved_history, wait_for_library_message,
 )
@@ -27,8 +27,7 @@ else:
 
 def reopen(browser, base, document, row):
     browser.command("/url", "POST", {"url": base})
-    wait_for_control(browser, "#library-list")
-    browser.click("#library-list")
+    file_action(browser, "#library-list")
     entry = f'[data-library-document="{document}"]'
     wait_for_control(browser, entry)
     browser.click(entry)
@@ -47,8 +46,7 @@ def take_download(path):
 
 
 def download(browser, downloads):
-    wait_for_control(browser, "#core-download")
-    browser.click("#core-download")
+    file_action(browser, "#core-download")
     return take_download(wait_for(lambda: downloaded_docx(downloads), "completed native DOCX download"))
 
 
@@ -67,7 +65,7 @@ def smoke(browser, base, source, downloads):
     wait_for_control(browser, "#core-open")
     picker = browser.command("/element", "POST", {"using": "css selector", "value": "input[type=file]"})
     browser.command(f"/element/{picker[ELEMENT]}/value", "POST", {"text": str(source)})
-    wait_for_control(browser, "#download-original")
+    wait_for_file_action(browser, "#download-original")
     browser.click("#core-open")
     wait_for(lambda: review_rows(browser).count(DUPLICATE) == 2, "uploaded source rows")
     seed = take_download(review_and_download(browser, downloads, DUPLICATE, "old", "new"))
