@@ -112,7 +112,8 @@ impl ToolKind {
                   or styles for the physical style catalog and original style anchors. \
                   Use numbering-abstracts and numbering-instances for direct list catalogs, \
                   paragraph-numbering for one direct body assignment, or numbering-paragraphs \
-                  for physical story, entry and body-cell assignments. \
+                  for physical story, entry and body-cell assignments. Use guarded-formatting \
+                  with a compact body paragraph anchor for proved direct and effective formatting. \
                   The page limit defaults to 25 (range 1–100); \
                   pass the returned next_cursor as view.cursor for the same document, with the same \
                   or a different limit. Omit the cursor to restart. Example compact result excerpt: \
@@ -265,6 +266,20 @@ impl Call {
                 } => return session.preview_revision(input.document, anchor, paired_anchor, edit),
                 Operation::EditLayout { edits } => {
                     return session.preview_layout(input.document, edits);
+                }
+                Operation::EditGuardedFormatting {
+                    anchor,
+                    start,
+                    end,
+                    edit,
+                } => {
+                    return session.preview_guarded_formatting(
+                        input.document,
+                        &anchor,
+                        start,
+                        end,
+                        edit.native(),
+                    );
                 }
                 Operation::EditStoryText { anchor, edits }
                     if Session::is_default_header_owner(&anchor) =>
@@ -428,6 +443,9 @@ fn dispatch_inspection(input: Inspect, session: &mut Session) -> Result<Value, T
         }
         Some(View::ParagraphNumbering { anchor }) => {
             session.inspect_paragraph_numbering(input.document, anchor)
+        }
+        Some(View::GuardedFormatting { anchor }) => {
+            session.inspect_guarded_formatting(input.document, &anchor)
         }
         Some(View::NumberingParagraphs {
             scope,

@@ -2,6 +2,8 @@
   "version": 1,
   "fixtures": {
     "discovery": "tests/mcp/test_stdio.py::test_discovery",
+    "guarded-formatting-bytes": "tests/mcp/test_guarded_formatting.py::test_guarded_formatting_readback_and_exact_preview",
+    "guarded-formatting-rejection": "tests/mcp/test_guarded_formatting.py::test_guarded_formatting_rejects_unproved_ranges_and_anchors",
     "baseline-mixed": "tests/mcp/test_stdio.py::test_mixed_native_bytes_and_preservation",
     "report-variants": "tests/mcp/test_stdio.py::test_report_variants_native_bytes_and_rejection",
     "baseline-created": "tests/mcp/test_stdio.py::test_create_edit_and_save_initial_preview",
@@ -636,6 +638,12 @@
       "scope": "main story", "target": "original paragraph anchor and zero-based inline index; stored instruction, form, flags and span count", "mcp": "inspect_document.view[kind=field-at]; inspect_document.view[kind=fields] for discovery",
       "status": "covered", "positive": ["field-discovery", "field-mixed"], "negative": ["field-mixed"]
     },
+    "ImportedDocument::guarded_formatting": {
+      "scope": "conventional main part and styles of one original document snapshot",
+      "target": "source-bound proof reused by core inspection and edit staging; MCP binds each call to the live document handle",
+      "mcp": "inspect_document.view[kind=guarded-formatting]; preview_edits.operation[kind=edit-guarded-formatting]",
+      "status": "covered", "positive": ["guarded-formatting-bytes"], "negative": ["guarded-formatting-rejection"]
+    },
     "ImportedDocument::patch_field": {
       "scope": "one supported main-story field", "target": "instruction or set/clear one direct flag at an original field position", "mcp": "preview_edits.edits[kind=field].edit[kind=instruction|dirty|locked]",
       "alias_of": "ImportedDocument::preview_edits", "batch_slices": ["fields"],
@@ -1021,6 +1029,36 @@
     }
   },
   "groups": [
+    {
+      "symbols": [
+        "rocx::editor::GuardedFormatting", "rocx::editor::GuardedFormatting::paragraph",
+        "rocx::editor::GuardedFormatParagraph", "rocx::editor::GuardedFormatParagraph::runs",
+        "rocx::editor::GuardedFormatParagraph::style_id", "rocx::editor::GuardedFormatRun",
+        "rocx::editor::GuardedFormatRun::text", "rocx::editor::GuardedFormatRun::direct",
+        "rocx::editor::GuardedFormatRun::underline_token", "rocx::editor::GuardedFormatRun::bold",
+        "rocx::editor::GuardedFormatRun::italic"
+      ],
+      "template": {
+        "scope": "one issued compact body paragraph in the original snapshot",
+        "target": "optional proved paragraph with style ID, ordered runs, stored format, raw underline token and effective Bold/Italic",
+        "mcp": "inspect_document.view[kind=guarded-formatting].anchor; result.value",
+        "status": "covered", "positive": ["guarded-formatting-bytes"], "negative": ["guarded-formatting-rejection"]
+      }
+    },
+    {
+      "symbols": [
+        "rocx::editor::GuardedFormatting::preview", "rocx::editor::GuardedFormatEdit",
+        "rocx::editor::GuardedFormatEdit::Bold", "rocx::editor::GuardedFormatEdit::Bold::0",
+        "rocx::editor::GuardedFormatEdit::Italic", "rocx::editor::GuardedFormatEdit::Italic::0",
+        "rocx::editor::GuardedFormatEdit::ParagraphStyle", "rocx::editor::GuardedFormatEdit::ParagraphStyle::0"
+      ],
+      "template": {
+        "scope": "one proved direct body paragraph within MCP preview budgets",
+        "target": "half-open Unicode scalar range; boolean Bold/Italic or supported paragraph style ID; retain only emitted native bytes",
+        "mcp": "preview_edits.operation[kind=edit-guarded-formatting].edit[kind=bold|italic|paragraph-style]; save_copy",
+        "status": "covered", "positive": ["guarded-formatting-bytes"], "negative": ["guarded-formatting-rejection"]
+      }
+    },
     {
       "symbols": ["ImportedDocument", "EditPreview", "rocx::Result", "rocx::Error", "rocx::Rule"],
       "template": {

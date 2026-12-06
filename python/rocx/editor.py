@@ -1,5 +1,11 @@
 """Inspect and edit an imported DOCX using snapshot-scoped anchors.
 
+``doc.guarded_formatting(paragraph.anchor)`` inspects direct storage and
+effective Bold/Italic only when the authored paragraph and style groups can
+be proved. ``doc.preview_guarded_formatting(anchor, start, end, "bold", True)``
+returns staged DOCX bytes, or ``None`` for a no-op; offsets count Unicode
+scalars. ``"italic"`` and ``"style"`` select the other guarded commands.
+
 Direct paragraphs in body table cells expose ``inline_items`` and
 ``inline_structure``. Use ``ImportedDocument.inline_at`` to resolve a run,
 hyperlink, or revision anchor in the same snapshot. Supported direct-body run anchors may

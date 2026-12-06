@@ -2,15 +2,76 @@
 
 ## Webapp first, backed by rocx-core
 
-**Writer toolbar ([#270](http://forgejo.home/reinder/rocx/issues/270)).**
+**Guarded formatting cutover gate ([#277](http://forgejo.home/reinder/rocx/issues/277)).**
+The native host now uses the
+[core guarded formatting proof](NATIVE-EDITOR-GUARDED-FORMAT.md) rather than
+inferring edit eligibility from the direct-write probe and decoded run
+properties. The real HTTP witness admits whole-run Bold over `thick`,
+preserves that underline, rejects a split and direct `mirrorIndents` without
+creating a revision, and confirms exact-byte Undo. Keep the cutover gated
+on the shipped runtime witness and exact-head hosted checks below.
+
+**Native editor migration ([#261](http://forgejo.home/reinder/rocx/issues/261)).**
+The `rocx::editor_demo` text-copy path owns the built-in proposal, bounded
+main-story extraction in XML order (including table cells), and fresh
+formatted DOCX export. It does not produce anchors or replace
+`ImportedDocument`. The preserving adapter can use its conventional-main
+upload envelope and direct-leading-Title check plus an exact ZIP-payload
+comparison for no-op layout edits. See the
+[Python DOCX audit](NATIVE-EDITOR-DOCX-AUDIT.md) for the handoff and the
+remaining formatting and integration checks.
+Local qualification matched the entire fresh DOCX across native Rust,
+installed Python and packed Node/Wasm, including independent python-docx
+readback. Installed Chromium matched the Node bytes. The native HTTP cutover
+and exact hosted gates are still separate in #262 and #260.
+
+**Current priority — remove Python from final hosted service runtimes
+([Forgejo #260](http://forgejo.home/reinder/rocx/issues/260)).** The Python
+binding is a separately shipped SDK. Implement missing DOCX behavior in
+`rocx-core` (#261); call it directly from the editor host (#262). Migrate the
+PostgreSQL library (#263), service adapters and launchers (#264), product
+runtime packaging and demos (#265), and verify deployed binaries, images,
+and entrypoints (#266). Before cutover, run the shipped services and editor
+demo on a clean host without Python or uv and verify editing, save/reopen,
+restore, undo, export and proofreading. Repository docs, CI, tests, build
+helpers, release tooling and hooks may use Python; #267–269 are out of scope.
+
+**Deployment witness (#266):** use the
+[runtime audit and smoke](DEPLOYED-RUNTIME-QUALIFICATION.md), not an empty
+`PATH` or a launcher supplied by the test runner. The `113bbaee` default
+native archive, editor image and actual `just demo 0` passed in audited
+Python-free runtimes. Direct write, scoped Bold, exact undo/export,
+PostgreSQL 19.0 save and restore across editor restarts, and real
+LanguageTool 6.6 proofreading passed. Cargo's optional PyO3 index metadata
+is audited separately from runtime files and linkage. Record exact digests
+in the witness and requalify later integrated heads. The core formatting
+profile, inherited toggles and run reconstruction were not covered by this
+deployment witness.
+
+**Coordinate [#275](http://forgejo.home/reinder/rocx/pulls/275) after exact
+qualification.** The default archive, image and committed `just demo 0` at
+`4990141c` passed [#277](http://forgejo.home/reinder/rocx/issues/277), keeping
+thick underline during whole-run Bold, restoring exact upload bytes on Undo,
+and refusing unsupported partial splits and `mirrorIndents` without a
+revision. The hosted Rust 1.88 job compiled successfully but run 2426 then
+failed on the compiled Rust-to-MCP inventory. Close the new inventory
+obligations with the same core proof through MCP and exact-byte installed
+stdio tests; do not relax the coverage gate. At `0a1e6dee` those gates,
+Rust, Python, docs and Firefox passed; the packed consumer found a missing
+`w:zoom/@w:percent` in the independent guarded-format fixture. Correct the
+fixture, keep the schema and package checks, requalify the resulting head
+and coordinate landing with #271–274 and #276.
+
+**Writer toolbar ([#270](http://forgejo.home/reinder/rocx/issues/270),
+[PR #274](http://forgejo.home/reinder/rocx/pulls/274)).**
 `feat/writer-tabbed-toolbar` organizes the existing text-copy and preserving
 commands above the writing area without changing HTTP, storage, or page layout.
 Desktop and narrow Firefox comparisons accompany the PR. The toolbar smoke
 checks keyboard navigation, selection and draft retention, and exact DOCX
-bytes after undo; the existing suite still covers editing, review, proofreading,
-library restore and export. Independent of #260. Retain the
-`/tmp/opencode/rocx-writer-toolbar` worktree until hosted qualification and
-integration, then clean it up after the active session ends.
+bytes after undo; run it on the native `rocx-web` host after #275. Keep the
+existing browser journeys for editing, review, proofreading, library restore
+and export. Retain `/tmp/opencode/rocx-writer-toolbar` until hosted
+qualification and integration, then clean it up after the active session ends.
 
 **Product milestone: saved version history and restore.** The Recent saved
 documents panel lists durable PostgreSQL revisions newest first, with the
@@ -20,6 +81,16 @@ document identity and earlier receipts stay unchanged. Save and restore both
 compare the expected head before advancing it, and an exact restore retry
 replays the receipt without appending again. Restoring does not change an
 open editor: reopen separately to use the new head.
+
+[#263](http://forgejo.home/reinder/rocx/issues/263): `rocx-library` ports
+the product storage and offline importer to Rust without changing the
+deployed PostgreSQL schema or receipt fingerprints. Eight Rust tests passed
+on Rust 1.88 against PostgreSQL 19.0, including independent save/restore
+connections, receipt replay, exact DOCX bytes and migration rollback.
+The Rust CLI also migrated an independent python-docx fixture, preserving
+exact original and saved payloads, header and receipts. The integration
+branch still needs to wire this crate into the native web server and run
+the full product gates before retiring the Python product entry points.
 
 The single-user web library is independent of the expiring edit session.
 PostgreSQL replaces the earlier local-file backend; only the separate offline
@@ -45,6 +116,26 @@ wrapped that panel to make it inert during a draft. Scope the selector to
 the preserving workspace and require a fresh Firefox gate. Paragraph
 boundaries and an OS-level IME are separate qualification gates.
 
+**Native editor host ([#262](http://forgejo.home/reinder/rocx/issues/262)).**
+`rocx-web` now serves the preserving opening, direct-write, review,
+undo, transient history/restore and exact download routes on loopback.
+Its HTTP tests use a python-docx-authored fixture and compare untouched
+package payloads and restored downloads byte for byte. The host also serves
+the core text-copy helpers, guarded range formatting and paragraph
+styles/spacing, PostgreSQL library, and optional rewrite/proofreading bridge.
+Native HTTP checks passed with PostgreSQL 19.0 (save, conflict, replay,
+restart, history, restore, and exact edited/original recovery) and real
+LanguageTool 6.6 (UTF-16 correction, deterministic rewrite without model
+credentials, and editing while the bridge is unavailable). The deployed
+runtime smoke and unchanged Svelte journeys remain separate gates. The
+[HTTP and toolbar parity inventory](NATIVE-EDITOR-HTTP-PARITY.md) records
+the route coverage, the native toolbar adapters and the compatibility
+checks. The #274 Writer tab witness passed independently against the native
+host, and both PostgreSQL 19 Firefox save/restore/recovery and two-tab
+conflict journeys passed. That toolbar checkpoint was `57c03f25`;
+the packaged candidate must also include the #277 fix above. Keep
+`/tmp/opencode/rocx-no-python-262` until the parent has integrated the branch
+and the packaged verification is finished; its build outputs are disposable.
 
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the
@@ -178,12 +269,60 @@ are finished.
 
 ## Browser writing demo (#173)
 
-`just demo` starts the Svelte 5 editor with a directly editable proposal and
-plain DOCX import/export through python-docx. Firefox verified native typing,
-undo/redo, paragraph insertion and the downloaded document's text. The Wasm
-renderer fixture viewer remains available with `just layout-demo`.
-Opening imports formatted body text and table-cell paragraphs independently of
-template metadata. Firefox verified opening after undo without a discard prompt.
+**Python-free demo delivery ([#265](http://forgejo.home/reinder/rocx/issues/265)).**
+The Node layout stager passes the protocol and staging tests and produces the
+same 56 files as the Python stager, including the native font atlases and
+the locked Wasm build. `just layout-demo` now uses Node. A clean Debian-based
+container with Node 26.13.1 and no Python or uv built the layout demo with
+networking disabled after dependency fetch, then served and instantiated the
+Wasm, verified fixture bytes, rejected a busy port and shut down/restarted
+without leaking staging. Firefox against the new launcher passed the existing
+worker, pointer, typing and independent DOCX readback checks.
+The opt-in native bundle path combines the built host, compiled UI and only
+the Node adapter/supervisor files. With the additive #262 host
+(`259c5ed0`) and #264 adapters (`ddbdbb0d`), the unpacked entrypoint passed
+its process-lifecycle smoke without Python, uv, Java or Cargo, and the
+opt-in Linux Compose service reached health before and after restart.
+This is packaging evidence, not qualification of the combined editor
+features. Run the same lifecycle smoke and #266's product journeys on
+the final combined archive before switching `just demo` or the default
+package.
+The #266 helper (`6a1dd0a0`) runs the actual committed `just demo 0` recipe
+from a disposable checkout. Build its Linux x86-64 tool-only image with
+`docker build --target demo-dev -f tools/ci/Dockerfile.no-python -t rocx-demo-dev .`.
+The audited image built Svelte and the Rust PostgreSQL client from clean
+checkouts without Python. `rocx-demo-dev:265` is retained locally for the
+cutover smoke; remove that tag once the combined launch is recorded.
+Require this check and the published-archive entrypoint check where
+applicable after the real library and proofreading routes are integrated.
+An intermediate #262 build at `5fef706f` passed #266's archive and Docker
+entrypoint checks: no Python files or linkage, original and edited DOCX
+bytes preserved through write, stale-write rejection, reopen, undo and
+export; real LanguageTool correction; and exact PostgreSQL 19 save,
+restart, restore and history. The archive SHA-256 was
+`fe494ffbe6dc097ea4b9b2a1b8c59bfa4f9fcab1167aa9b289b3a86482e32e6b`
+and the editor image ID was
+`sha256:0c8d35482fa80c06db8bb27a05397fdec290160d6ee5772d6f0d465ab51e802b`.
+The disposable images and storage were cleaned up. This build still
+lacks working legacy toolbar actions, so do not switch the default on
+this evidence. Replay the artifact checks and actual `just demo` on the
+feature-complete candidate.
+The standalone `just language-service` and `just language-tools` recipes
+use the #264 Node launcher. With a PATH lacking Python and uv, the existing
+verified cache started the real Java service, returned the expected spelling
+replacement and responded to SIGTERM. PostgreSQL 19 and the independent
+LanguageTool container also report no Python or uv runtime on PATH.
+
+The cutover candidate integrates `57c03f25` with the #262 evidence from
+`bacedc14`. `just demo` and the default archive use the same native host and
+local adapter, while `dev-stack` can additionally provision the separate
+LanguageTool service. The formatting differential caught source shapes
+that the native typed view inadvertently admitted. The tightened HTTP
+guard passes all 34 toolbar witnesses and leaves rejected sources
+byte-identical; the core-level refactor remains separate. Firefox passed
+all 11 editor scenarios, including real proofreading and PostgreSQL 19
+restore/restart and conflicting tabs. Replay the actual committed launcher
+and default tar/image in Python-free containers before PR integration.
 
 ## Forgejo layout merge queue
 

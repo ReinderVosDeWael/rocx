@@ -32,7 +32,7 @@ EDITOR_OUTPUTS = ("body", "cell", "mixedBody", "noop", "removal", "range", "poin
                   "paraInsert", "paraInsertAccepted", "paraInsertRejected", "paraDelete", "paraDeleteAccepted",
                   "paraDeleteRejected", "combined", "numberingEdits", "styleOwnedList", "fieldsRanges", "fieldBatch", "layout",
                   "sectionSplit", "sectionMerge", "storyShared", "structuralResources", "physicalResources",
-                  "linkedNumbering", "linkedMixed")
+                   "linkedNumbering", "linkedMixed", "textCopy", "guardedFormat", "guardedWhole")
 
 
 def compare_file(path: Path, reference: bytes, *, language: str) -> tuple[bytes, str]:

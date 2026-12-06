@@ -31,13 +31,14 @@ and the rest of the distribution under `/opt/languagetool`. Upstream source is
 
 ## Host development
 
-From the checkout root, with Java 17+ on `PATH`:
+From the checkout root, with the Node version pinned in `.nvmrc` and Java
+17+ on `PATH` (`unzip` is needed for the first install):
 
 ```sh
-python3 tools/languagetool_runtime.py serve --port 8081
+just language-service 8081
 ```
 
-The launcher verifies the pinned ZIP before installing it to a user cache, then
+The Node launcher verifies the pinned ZIP before installing it to a user cache, then
 replaces itself with Java bound to `127.0.0.1` only. `SIGTERM` stops that JVM.
 `prepare` installs without starting a server. Set `ROCX_LANGUAGETOOL_CACHE` or
 pass `--cache-dir` to override the default (`$XDG_CACHE_HOME/rocx/languagetool`
@@ -62,9 +63,15 @@ A complete cache works offline without the archive.
   text elsewhere as a fallback.
   Keep this endpoint in operator configuration, not in document or request data.
 
-With a verified ZIP, run the real host smoke test from the checkout root:
+With a verified ZIP, prepare offline and check the real service:
 
 ```sh
-ROCX_LANGUAGETOOL_TEST_ARCHIVE=/path/to/LanguageTool-6.6.zip \
-  python3 -B -m unittest -v tools.tests.test_languagetool_runtime
+node tools/languagetool-runtime.mjs prepare --offline --archive /path/to/LanguageTool-6.6.zip
+just language-service 8081
+```
+
+In a separate terminal:
+
+```sh
+curl --fail http://127.0.0.1:8081/v2/languages
 ```
