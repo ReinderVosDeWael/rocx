@@ -24,7 +24,7 @@ same native candidate without making that PR depend on the migration.
 
 | `kind` | Accepted actions | Native checkpoint |
 | --- | --- | --- |
-| `bold`, `italic`, `style` | Bold/italic ranges, Normal or Heading 1–3 | HTTP and existing Firefox checks pass, including partial-run formatting, unchanged package parts, stale head, keyboard toggles and exact undo. Guard parity against unusual source formatting still needs a differential check. |
+| `bold`, `italic`, `style` | Bold/italic ranges, Normal or Heading 1–3 | HTTP and existing Firefox checks pass, including partial-run formatting, unchanged package parts, stale head, keyboard toggles and exact undo. A source-profile differential covers unknown and duplicate default/layout groups, source run attributes, text-space overrides and valid paragraph metadata. |
 | `paragraphStyle`, `createStyle`, `spacing` | Stored style, definition only (name/base/size/color), direct before/after and line multiples | HTTP and existing Firefox checks pass, including custom style and spacing readback. |
 | `textTools` | `fontFamily`, `fontSize`, `underline`, `strike`, `color`, `script`, `changeCase`, `clear` | Native range/run actions, including mixed-run splits, clear, explicit baseline, scalar case changes and character-style preservation. |
 | `listTools` | `alignment`, `indents`, `setTab`, `removeTab`, `startList`, `continueList`, `listLevel`, `restartList`, `removeList` | Native HTTP witness covers direct values, separate numbering instances on restart and preserved unrelated parts. |
@@ -57,10 +57,12 @@ PYTHONPATH=. python crates/rocx-web/tests/qualify_toolbar_http.py
 
 The driver uses the existing python-docx and package-level assertions with
 requests against the native binary. It is test tooling, not a dependency of
-the native process or deployable archive. All 33 witnesses passed on the
-`57c03f25` candidate, including rejected themed/inherited formatting, real
-Word revision and comment fixture inspection, paired bookmark and note
-relationships, object edits, and preserved package payloads.
+the native process or deployable archive. All 34 witnesses passed on the
+launcher candidate after narrowing the formatting guard to match the legacy
+source profile for the differential fixtures. Rejected targets leave the
+head and download unchanged. Moving this proof and run reconstruction into
+`rocx-core` remains a separate follow-up; this is not a claim of broad Word
+formatting compatibility.
 
 Separate live HTTP tests:
 

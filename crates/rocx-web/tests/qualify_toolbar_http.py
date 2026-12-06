@@ -15,9 +15,11 @@ from urllib.parse import urlencode
 
 from docx import Document
 from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 
 from tools.serve_editor_demo import DOCX_TYPE
 from tools.tests.test_webapp_core_http import request
+from tools.webapp_formatting import describe_rows as legacy_format_rows
 
 
 CASES = {
@@ -140,6 +142,69 @@ class Host:
         with unittest.TestCase().assertRaises(ValueError):
             self.apply(data, 0, 0, 0, "style", "Heading2")
 
+    def differential_source_profile(self):
+        """Exercise valid and unknown source markup invisible in typed row properties."""
+        case = unittest.TestCase()
+
+        def add(parent, name, value=None):
+            element = OxmlElement("w:" + name)
+            if value is not None:
+                element.set(qn("w:val"), value)
+            parent.append(element)
+
+        for mode in (
+            "plain", "paragraph metadata", "unmodeled layout", "foreign style envelope",
+            "duplicate defaults", "unmodeled default layout", "run metadata",
+            "default xml space", "out-of-order pStyle", "duplicate layout",
+        ):
+            with case.subTest(mode=mode):
+                document = Document()
+                paragraph = document.add_paragraph()
+                run = paragraph.add_run("Formatting witness")
+                styles = document.styles.element
+                defaults = styles.find(qn("w:docDefaults"))
+                if mode == "paragraph metadata":
+                    paragraph._p.set(qn("w:rsidP"), "00DADA22")
+                elif mode == "unmodeled layout":
+                    add(paragraph._p.get_or_add_pPr(), "suppressAutoHyphens")
+                elif mode == "foreign style envelope":
+                    styles.set("{urn:rocx:test}unknown", "1")
+                elif mode == "duplicate defaults":
+                    add(defaults, "pPrDefault")
+                elif mode == "unmodeled default layout":
+                    add(defaults.find(qn("w:pPrDefault")).find(qn("w:pPr")), "suppressAutoHyphens")
+                elif mode == "run metadata":
+                    run._r.set(qn("w:rsidRPr"), "00DADA22")
+                elif mode == "default xml space":
+                    run._r[0].set(qn("xml:space"), "default")
+                elif mode in ("out-of-order pStyle", "duplicate layout"):
+                    props = paragraph._p.get_or_add_pPr()
+                    add(props, "jc", "center")
+                    add(props, "pStyle" if mode == "out-of-order pStyle" else "jc",
+                        "Normal" if mode == "out-of-order pStyle" else "left")
+                output = BytesIO()
+                document.save(output)
+                source = output.getvalue()
+                original = self.open(source)
+                legacy = legacy_format_rows(source, [0])[0]
+                case.assertEqual({key: original["rows"][0][key] for key in legacy}, legacy)
+                if not legacy["formatCandidate"]:
+                    binding = {key: original[key] for key in ("opening", "revision", "sourceSha256")}
+                    target = dict(binding, row=original["rows"][0]["id"], start=0, end=1)
+                    for kind, value in (("bold", True), ("textTools", {"command": "clear"})):
+                        status, _, _ = request(
+                            self.port, "POST", "/api/core/format",
+                            json.dumps(dict(target, kind=kind, value=value)),
+                            {"Content-Type": "application/json"},
+                        )
+                        case.assertEqual(status, 422)
+                    history = self.send("POST", "history", json.dumps({
+                        key: binding[key] for key in ("opening", "revision")
+                    }))
+                    case.assertEqual(len(history["entries"]), 1)
+                    query = urlencode({key: binding[key] for key in ("opening", "revision")})
+                    case.assertEqual(self.send("GET", "download?" + query), source)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -153,7 +218,9 @@ def main():
         try:
             startup = proc.stdout.readline()
             host = Host(int(startup.split()[1].rsplit(":", 1)[1].rstrip("/")))
-            suite = unittest.TestSuite([unittest.FunctionTestCase(host.guarded_formatting)])
+            suite = unittest.TestSuite(map(unittest.FunctionTestCase, (
+                host.guarded_formatting, host.differential_source_profile,
+            )))
             for family, (alias, row_keys, catalog_keys, cases) in CASES.items():
                 module = import_module("tools.tests.test_webapp_" + family)
                 target = getattr(module, alias) if alias else module

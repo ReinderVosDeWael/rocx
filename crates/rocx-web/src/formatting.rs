@@ -21,6 +21,9 @@ use std::{
 use zip::ZipArchive;
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const XML: &str = "http://www.w3.org/XML/1998/namespace";
+const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
 const ORDINARY: [&str; 4] = ["Normal", "Heading1", "Heading2", "Heading3"];
 type Toggles = (bool, bool);
 
@@ -228,16 +231,14 @@ fn read_toggle_catalog(bytes: &[u8], path: &str) -> Option<ToggleCatalog> {
     if path != "word/styles.xml" {
         return None;
     }
-    let mut zip = ZipArchive::new(Cursor::new(bytes)).ok()?;
-    let mut xml = String::new();
-    zip.by_name(path)
-        .ok()?
-        .take(4 * 1024 * 1024 + 1)
-        .read_to_string(&mut xml)
-        .ok()?;
+    let xml = read_format_part(bytes, path)?;
     let doc = roxmltree::Document::parse(&xml).ok()?;
     let root = doc.root_element();
-    if !root.has_tag_name((W, "styles")) {
+    if !root.has_tag_name((W, "styles"))
+        || root
+            .attributes()
+            .any(|attr| (attr.namespace(), attr.name()) != (Some(MC), "Ignorable"))
+    {
         return None;
     }
     let mut catalog = ToggleCatalog::default();
@@ -251,8 +252,22 @@ fn read_toggle_catalog(bytes: &[u8], path: &str) -> Option<ToggleCatalog> {
                 return None;
             }
             defaults_seen = true;
-            if let Some(props) = child(node, "rPrDefault").and_then(|node| child(node, "rPr")) {
-                catalog.initial = style_toggles(props)?;
+            for (name, wrapper) in property_group(node)? {
+                let name = match name {
+                    "rPrDefault" => "rPr",
+                    "pPrDefault" => "pPr",
+                    _ => return None,
+                };
+                for (key, props) in property_group(wrapper)? {
+                    if key != name {
+                        return None;
+                    }
+                    if key == "rPr" {
+                        catalog.initial = style_toggles(props)?;
+                    } else if !layout_style(props) {
+                        return None;
+                    }
+                }
             }
             continue;
         }
@@ -282,10 +297,6 @@ fn read_toggle_catalog(bytes: &[u8], path: &str) -> Option<ToggleCatalog> {
 }
 
 type Node<'a, 'input> = roxmltree::Node<'a, 'input>;
-
-fn child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
-    node.children().find(|node| node.has_tag_name((W, name)))
-}
 
 fn checked_style(node: Node<'_, '_>) -> Option<StyleToggle> {
     if node.attributes().any(|attr| {
@@ -338,7 +349,7 @@ fn leaf(node: Node<'_, '_>) -> bool {
         .all(|node| node.is_text() && node.text().is_none_or(|text| text.trim().is_empty()))
 }
 
-fn group<'a, 'i>(node: Node<'a, 'i>) -> Option<BTreeMap<&'i str, Node<'a, 'i>>> {
+fn property_group<'a, 'i>(node: Node<'a, 'i>) -> Option<BTreeMap<&'i str, Node<'a, 'i>>> {
     if node.attributes().len() != 0 {
         return None;
     }
@@ -349,8 +360,6 @@ fn group<'a, 'i>(node: Node<'a, 'i>) -> Option<BTreeMap<&'i str, Node<'a, 'i>>> 
         }
         if !child.is_element()
             || child.tag_name().namespace() != Some(W)
-            || !leaf(child)
-            || child.attributes().any(|attr| attr.namespace() != Some(W))
             || properties.insert(child.tag_name().name(), child).is_some()
         {
             return None;
@@ -359,25 +368,209 @@ fn group<'a, 'i>(node: Node<'a, 'i>) -> Option<BTreeMap<&'i str, Node<'a, 'i>>> 
     Some(properties)
 }
 
+fn group<'a, 'i>(node: Node<'a, 'i>) -> Option<BTreeMap<&'i str, Node<'a, 'i>>> {
+    let properties = property_group(node)?;
+    properties
+        .values()
+        .all(|child| leaf(*child) && child.attributes().all(|attr| attr.namespace() == Some(W)))
+        .then_some(properties)
+}
+
 fn layout_style(node: Node<'_, '_>) -> bool {
+    group(node).is_some_and(|props| props.keys().all(|name| layout_property(name)))
+}
+
+fn layout_property(name: &str) -> bool {
+    matches!(
+        name,
+        "keepNext"
+            | "keepLines"
+            | "pageBreakBefore"
+            | "widowControl"
+            | "suppressLineNumbers"
+            | "spacing"
+            | "ind"
+            | "contextualSpacing"
+            | "jc"
+            | "outlineLvl"
+            | "snapToGrid"
+    )
+}
+
+fn elements<'a, 'i>(node: Node<'a, 'i>) -> Option<Vec<Node<'a, 'i>>> {
+    let children = node.children().filter(|child| {
+        !child.is_text() || child.text().is_some_and(|text| !text.trim().is_empty())
+    });
+    children
+        .map(|child| child.is_element().then_some(child))
+        .collect()
+}
+
+fn simple_value<'a, 'i>(node: Node<'a, 'i>) -> Option<&'a str> {
+    if node.attributes().len() != 1 {
+        return None;
+    }
+    node.attribute((W, "val")).filter(|value| !value.is_empty())
+}
+
+fn run_properties(node: Node<'_, '_>) -> bool {
     group(node).is_some_and(|props| {
-        props.keys().all(|name| {
-            matches!(
-                *name,
-                "keepNext"
-                    | "keepLines"
-                    | "pageBreakBefore"
-                    | "widowControl"
-                    | "suppressLineNumbers"
-                    | "spacing"
-                    | "ind"
-                    | "contextualSpacing"
-                    | "jc"
-                    | "outlineLvl"
-                    | "snapToGrid"
-            )
+        props.into_iter().all(|(name, child)| match name {
+            "b" | "i" | "bCs" | "iCs" | "strike" | "caps" | "smallCaps" => {
+                child.attributes().all(|attr| attr.name() == "val")
+                    && toggle(child.attribute((W, "val"))).is_some()
+            }
+            "rFonts" => {
+                child.attributes().len() == 2
+                    && child.attribute((W, "ascii")).is_some_and(|font| {
+                        !font.is_empty() && child.attribute((W, "hAnsi")) == Some(font)
+                    })
+            }
+            "sz" | "szCs" => simple_value(child).is_some_and(|value| {
+                value.len() <= 4
+                    && !value.starts_with('0')
+                    && value.bytes().all(|byte| byte.is_ascii_digit())
+            }),
+            "color" => simple_value(child).is_some_and(|value| {
+                value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+            }),
+            "rStyle" | "u" | "vertAlign" => simple_value(child).is_some(),
+            _ => false,
         })
     })
+}
+
+fn run_shape(run: Node<'_, '_>) -> bool {
+    if !run.has_tag_name((W, "r")) || run.attributes().len() != 0 {
+        return false;
+    }
+    let Some(children) = elements(run) else {
+        return false;
+    };
+    let text = match children.as_slice() {
+        [text] => *text,
+        [props, text] if props.has_tag_name((W, "rPr")) && run_properties(*props) => *text,
+        _ => return false,
+    };
+    let space = text.attribute((XML, "space"));
+    text.has_tag_name((W, "t"))
+        && text.children().all(|child| child.is_text())
+        && text
+            .attributes()
+            .all(|attr| (attr.namespace(), attr.name()) == (Some(XML), "space"))
+        && space.is_none_or(|value| value == "preserve")
+        && text.text().is_some_and(|value| {
+            !value.is_empty()
+                && !invalid_single_line(value)
+                && (space.is_some() || !(value.starts_with(' ') || value.ends_with(' ')))
+        })
+}
+
+fn paragraph_shape(node: Node<'_, '_>) -> bool {
+    if !node.has_tag_name((W, "p"))
+        || node.attributes().any(|attr| {
+            !matches!(
+                (attr.namespace(), attr.name()),
+                (
+                    Some(W),
+                    "rsidR" | "rsidRPr" | "rsidRDefault" | "rsidP" | "rsidDel"
+                ) | (Some(W14), "paraId" | "textId")
+            )
+        })
+    {
+        return false;
+    }
+    let Some(children) = elements(node) else {
+        return false;
+    };
+    let runs = match children.split_first() {
+        Some((props, runs)) if props.has_tag_name((W, "pPr")) => {
+            let style_first = props
+                .children()
+                .find(|child| child.is_element())
+                .is_some_and(|child| child.has_tag_name((W, "pStyle")));
+            if !group(*props).is_some_and(|properties| {
+                properties.into_iter().all(|(key, child)| {
+                    layout_property(key)
+                        || key == "pStyle" && style_first && simple_value(child).is_some()
+                })
+            }) {
+                return false;
+            }
+            runs
+        }
+        _ => &children,
+    };
+    !runs.is_empty() && runs.iter().copied().all(run_shape)
+}
+
+/// Inspection-only parity check. A typed layout or run projection alone
+/// cannot prove that the legacy toolbar would admit its source XML.
+pub(crate) fn source_profile(bytes: &[u8]) -> Option<Vec<bool>> {
+    let xml = read_format_part(bytes, "word/document.xml")?;
+    let doc = roxmltree::Document::parse(&xml).ok()?;
+    let root = doc.root_element();
+    if !root.has_tag_name((W, "document"))
+        || root.attributes().any(|attr| {
+            !matches!(
+                (attr.namespace(), attr.name()),
+                (Some(MC), "Ignorable") | (Some(W), "conformance")
+            )
+        })
+    {
+        return None;
+    }
+    let mut bodies = root
+        .children()
+        .filter(|node| node.has_tag_name((W, "body")));
+    let body = bodies.next()?;
+    if bodies.next().is_some() || body.attributes().len() != 0 {
+        return None;
+    }
+    let mut blocks = body.children().filter(|node| node.is_element()).peekable();
+    let mut profile = Vec::new();
+    while let Some(node) = blocks.next() {
+        if node.has_tag_name((W, "sectPr")) {
+            if blocks.peek().is_some() {
+                return None;
+            }
+        } else {
+            profile.push(paragraph_shape(node));
+        }
+    }
+    Some(profile)
+}
+
+fn read_format_part(bytes: &[u8], part: &str) -> Option<String> {
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let mut encoded = Vec::new();
+    zip.by_name(part)
+        .ok()?
+        .take(4 * 1024 * 1024 + 1)
+        .read_to_end(&mut encoded)
+        .ok()?;
+    if encoded.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    let (units, little_endian) = match encoded.as_slice() {
+        [0xff, 0xfe, tail @ ..] => (tail, true),
+        [0xfe, 0xff, tail @ ..] => (tail, false),
+        [b'<', 0, ..] => (encoded.as_slice(), true),
+        [0, b'<', ..] => (encoded.as_slice(), false),
+        _ => return String::from_utf8(encoded).ok(),
+    };
+    let (units, tail) = units.as_chunks::<2>();
+    if !tail.is_empty() {
+        return None;
+    }
+    let decode = if little_endian {
+        u16::from_le_bytes
+    } else {
+        u16::from_be_bytes
+    };
+    char::decode_utf16(units.iter().copied().map(decode))
+        .collect::<std::result::Result<String, _>>()
+        .ok()
 }
 
 fn style_toggles(node: Node<'_, '_>) -> Option<Toggles> {

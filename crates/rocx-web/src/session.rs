@@ -708,12 +708,19 @@ fn project(bytes: &[u8]) -> Result<Projection> {
         }
     }
     let styles = formatting::Styles::read(&doc, bytes);
+    let format_profile = formatting::source_profile(bytes)
+        .filter(|profile| profile.len() == rows.len())
+        .unwrap_or_default();
     let lists = Lists::read(&doc);
     let inserts = Inserts::read(&doc);
     let mut object_budget = object_tools::PROBE_LIMIT;
     for (row, block) in rows.iter_mut().zip(doc.body()) {
         if let BodyBlock::Paragraph(paragraph) = block {
-            row.formatting = styles.row(paragraph, row.editable, row.writable);
+            row.formatting = styles.row(
+                paragraph,
+                row.editable,
+                row.writable && format_profile.get(row.index) == Some(&true),
+            );
             row.formatting
                 .insert("listTools".into(), lists.row(paragraph, row.index));
             if let Some(model) = inserts.row(paragraph, row.index) {
