@@ -2,7 +2,9 @@
 
 use crate::{
     ApiError, Result, formatting,
+    insert_tools::Inserts,
     json::{self as wire, Object},
+    list_tools::Lists,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::{RngCore, rngs::OsRng};
@@ -543,7 +545,9 @@ impl Sessions {
         if source.digest != digest {
             return Err(stale());
         }
-        if !(row.editable || kind == "textTools" && row.scalar_len.is_some())
+        if !(row.editable
+            || matches!(kind, "textTools" | "listTools" | "insertTools")
+                && row.scalar_len.is_some())
             || end > row.scalar_len.unwrap_or_default()
             || matches!(kind, "bold" | "italic" | "style")
                 && row.formatting.get("formatCandidate") != Some(&Value::Bool(true))
@@ -564,7 +568,12 @@ impl Sessions {
             kind,
             value: &payload["value"],
         };
-        let output = formatting::apply(&doc, &source.bytes, paragraph(&doc, row.index)?, target)?;
+        let paragraph = paragraph(&doc, row.index)?;
+        let output = match kind {
+            "listTools" => Lists::read(&doc).apply(paragraph, row.index, target.value)?,
+            "insertTools" => Inserts::read(&doc).apply(paragraph, target)?,
+            _ => formatting::apply(&doc, &source.bytes, paragraph, target)?,
+        };
         opening.check_live()?;
         if let Some(data) = output {
             if same_package_payloads(&source.bytes, &data).unwrap_or(false) {
@@ -692,16 +701,23 @@ fn project(bytes: &[u8]) -> Result<Projection> {
         }
     }
     let styles = formatting::Styles::read(&doc, bytes);
+    let lists = Lists::read(&doc);
+    let inserts = Inserts::read(&doc);
     for (row, block) in rows.iter_mut().zip(doc.body()) {
         if let BodyBlock::Paragraph(paragraph) = block {
             row.formatting = styles.row(paragraph, row.editable, row.writable);
+            row.formatting
+                .insert("listTools".into(), lists.row(paragraph, row.index));
+            if let Some(model) = inserts.row(paragraph, row.index) {
+                row.formatting.insert("insertTools".into(), model);
+            }
             row.writable &= row.editable && !title_style(paragraph);
         }
     }
-    Ok(Projection {
-        rows,
-        catalog: styles.catalog(),
-    })
+    let mut catalog = styles.catalog();
+    catalog["listTools"] = lists.catalog();
+    catalog["insertTools"] = inserts.catalog();
+    Ok(Projection { rows, catalog })
 }
 
 pub(crate) fn native_open(bytes: &[u8]) -> Result<ImportedDocument> {

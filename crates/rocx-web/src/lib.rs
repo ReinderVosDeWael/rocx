@@ -3,7 +3,9 @@
 mod editor_services;
 mod formatting;
 mod http;
+mod insert_tools;
 mod json;
+mod list_tools;
 mod session;
 
 pub use http::serve;

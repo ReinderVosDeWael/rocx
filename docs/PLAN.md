@@ -71,8 +71,9 @@ restart, history, restore, and exact edited/original recovery) and real
 LanguageTool 6.6 (UTF-16 correction, deterministic rewrite without model
 credentials, and editing while the bridge is unavailable). The deployed
 runtime smoke and unchanged Svelte journeys remain separate gates. The
-advanced list, insert/layout, review and object toolbar families are not
-ready; leave the existing launcher in place.
+[HTTP and toolbar parity inventory](NATIVE-EDITOR-HTTP-PARITY.md) records
+the route coverage, the list and insert/layout adapters, and the remaining
+review and object toolbar work. Leave the existing launcher in place.
 
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the

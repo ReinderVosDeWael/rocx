@@ -466,6 +466,166 @@ fn text_services_are_unavailable_without_configuration_but_editing_works() {
 }
 
 #[test]
+fn list_tools_preserve_direct_layout_and_numbering_ownership() {
+    let server = Server::start();
+    let original = server.open();
+    let apply = |model: &Value, text, value: Value| {
+        server
+            .core("format", format(model, text, 0, 0, "listTools", value))
+            .json(200)
+    };
+    let aligned = apply(
+        &original,
+        "Patch me",
+        json!({"command":"alignment","alignment":"center"}),
+    );
+    let indented = apply(
+        &aligned,
+        "Patch me",
+        json!({"command":"indents","indents":{"leftPt":12.5,"firstLinePt":-3}}),
+    );
+    let tabbed = apply(
+        &indented,
+        "Patch me",
+        json!({"command":"setTab","positionPt":36,"alignment":"right","leader":"dot"}),
+    );
+    let numbered = apply(
+        &tabbed,
+        "Patch me",
+        json!({"command":"startList","style":"decimal"}),
+    );
+    assert_eq!(
+        row(&numbered, "Patch me")["listTools"]["list"]["style"],
+        "decimal"
+    );
+    assert_eq!(
+        row(&numbered, "Patch me")["listTools"]["list"]["levels"],
+        json!([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    );
+    assert_eq!(
+        row(&numbered, "Unrelated bold")["listTools"]["list"]["continueStyle"],
+        "decimal"
+    );
+    let continued = apply(
+        &numbered,
+        "Unrelated bold",
+        json!({"command":"continueList"}),
+    );
+    let leveled = apply(
+        &continued,
+        "Unrelated bold",
+        json!({"command":"listLevel","level":2}),
+    );
+    let restarted = apply(&leveled, "Unrelated bold", json!({"command":"restartList"}));
+    assert_eq!(
+        row(&restarted, "Unrelated bold")["listTools"]["list"]["level"],
+        2
+    );
+    let removed = apply(
+        &restarted,
+        "Unrelated bold",
+        json!({"command":"removeList"}),
+    );
+    assert_eq!(
+        row(&removed, "Unrelated bold")["listTools"]["list"]["hasDirectList"],
+        false
+    );
+    let layout = &row(&removed, "Patch me")["listTools"];
+    assert_eq!(layout["alignment"], "center");
+    assert_eq!(layout["indents"]["leftPt"], 12.5);
+    assert_eq!(
+        layout["tabs"],
+        json!([{"positionPt":36.0,"alignment":"right","leader":"dot"}])
+    );
+    let part = server.download("GET", &restarted["opening"], &restarted["revision"]);
+    let pkg = package(&part.bytes);
+    let main = String::from_utf8(pkg["word/document.xml"].clone()).unwrap();
+    let n = String::from_utf8(pkg["word/numbering.xml"].clone()).unwrap();
+    assert!(main.contains("w:numId w:val=\"1000\""));
+    assert!(main.contains("w:numId w:val=\"1001\""));
+    assert!(n.contains("w:startOverride w:val=\"1\""));
+    assert_eq!(pkg["word/header1.xml"], package(SOURCE)["word/header1.xml"]);
+}
+
+#[test]
+fn insert_tools_bind_bookmark_links_and_section_edits_without_changing_the_header() {
+    let server = Server::start();
+    let original = server.open();
+    let apply = |model: &Value, text, start, end, value: Value| {
+        server
+            .core(
+                "format",
+                format(model, text, start, end, "insertTools", value),
+            )
+            .json(200)
+    };
+    let bookmarked = apply(
+        &original,
+        "Patch me",
+        0,
+        8,
+        json!({"command":"bookmark","name":"Patch"}),
+    );
+    assert_eq!(
+        bookmarked["catalog"]["insertTools"]["bookmarks"],
+        json!(["Patch"])
+    );
+    let unsafe_target = format(
+        &bookmarked,
+        "Unrelated bold",
+        14,
+        14,
+        "insertTools",
+        json!({"command":"link","target":"https://user@example.test/","label":"unsafe"}),
+    );
+    server.core("format", unsafe_target).json(422);
+    let linked = apply(
+        &bookmarked,
+        "Unrelated bold",
+        14,
+        14,
+        json!({"command":"bookmarkLink","target":"Patch","label":"Go there"}),
+    );
+    let setup = apply(
+        &linked,
+        "",
+        0,
+        0,
+        json!({"command":"pageSetup","size":"a4","orientation":"landscape","margins":"narrow"}),
+    );
+    let columns = apply(&setup, "", 0, 0, json!({"command":"columns","count":2}));
+    let numbered = apply(
+        &columns,
+        "",
+        0,
+        0,
+        json!({"command":"pageNumbering","start":3,"format":"lowerRoman"}),
+    );
+    let footer = apply(
+        &numbered,
+        "",
+        0,
+        0,
+        json!({"command":"footer","text":"Native footer"}),
+    );
+    let section = &row(&footer, "")["insertTools"]["section"];
+    assert_eq!(section["width"], 16838);
+    assert_eq!(section["columns"], 2);
+    assert_eq!(section["pageStart"], 3);
+    assert_eq!(section["canCreateFooter"], false);
+    let part = server.download("GET", &footer["opening"], &footer["revision"]);
+    let pkg = package(&part.bytes);
+    let main = String::from_utf8(pkg["word/document.xml"].clone()).unwrap();
+    assert!(main.contains("w:anchor=\"Patch\"") && main.contains("w:name=\"Patch\""));
+    assert!(
+        pkg.iter()
+            .any(|(name, bytes)| name.starts_with("word/rocx-footer")
+                && String::from_utf8_lossy(bytes).contains("Native footer"))
+    );
+    assert_eq!(pkg["word/header1.xml"], package(SOURCE)["word/header1.xml"]);
+}
+
+#[test]
 #[ignore = "requires Node and real LanguageTool via ROCX_TEST_LANGUAGETOOL_URL"]
 fn configured_bridge_preserves_example_mode_and_utf16_offsets() {
     const TOKEN: &str = "fixture-token-for-http-test-only-123456789";

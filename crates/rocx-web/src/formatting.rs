@@ -27,7 +27,15 @@ type Toggles = (bool, bool);
 pub(crate) fn supported(kind: &str) -> bool {
     matches!(
         kind,
-        "style" | "bold" | "italic" | "paragraphStyle" | "createStyle" | "spacing" | "textTools"
+        "style"
+            | "bold"
+            | "italic"
+            | "paragraphStyle"
+            | "createStyle"
+            | "spacing"
+            | "textTools"
+            | "listTools"
+            | "insertTools"
     )
 }
 
