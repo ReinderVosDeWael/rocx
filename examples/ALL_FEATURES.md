@@ -1,5 +1,17 @@
 # All-features visual inspection catalog
 
+The optional `--guarded-bold INPUT.docx OUTPUT.docx` companion demonstrates
+the preserving Bold edit on `guarded-format-source.docx` from the installed
+editor parity fixtures. It selects scalar offsets 1–5 across two original
+runs; the neighboring runs, header, named styles and underlining stay
+in the original package. Inspection checks raw shape before reporting
+effective Bold/Italic; the fixture does not qualify general styled content.
+
+| Guarded action | Rust | Python | JavaScript |
+| --- | --- | --- | --- |
+| Inspect | `doc.guarded_formatting()?.paragraph(&anchor)?` | `doc.guarded_formatting(anchor)` | `doc.guardedFormatting(anchor)` |
+| Stage | `guard.preview(&anchor, 1, 5, GuardedFormatEdit::Bold(true))` | `doc.preview_guarded_formatting(anchor, 1, 5, "bold", True)` | `doc.previewGuardedFormatting({ target: anchor, start: 1, end: 5, kind: "bold", value: true })` |
+
 The optional `--text-copy INPUT.docx OUTPUT.docx` companion of the Rust,
 Python and Node catalogs demonstrates a **new, intentionally lossy text
 copy**, not an edit to the source. Body and nested table paragraphs are

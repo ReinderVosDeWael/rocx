@@ -856,7 +856,13 @@ async def generate(output: pathlib.Path) -> bytes:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] == "--text-copy":
+    if len(sys.argv) == 4 and sys.argv[1] == "--guarded-bold":
+        document = ImportedDocument.open(pathlib.Path(sys.argv[2]).read_bytes())
+        target = document.body[0].anchor
+        data = document.preview_guarded_formatting(target, 1, 5, "bold", True)
+        if data is not None:
+            pathlib.Path(sys.argv[3]).write_bytes(data)
+    elif len(sys.argv) == 4 and sys.argv[1] == "--text-copy":
         # Companion sample: deliberately rebuild a new DOCX without anchors.
         model = editor_demo.open_docx(pathlib.Path(sys.argv[2]).read_bytes())
         pathlib.Path(sys.argv[3]).write_bytes(editor_demo.export_docx(model))

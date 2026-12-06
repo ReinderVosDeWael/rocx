@@ -424,7 +424,80 @@ def verify_text_copy(directory):
     assert abs(normal.paragraph_format.line_spacing - 1.18) < 1 / 240
 
 
+def generate_guarded_format(path):
+    document = Document()
+    normal = document.styles["Normal"]
+    normal.font.bold = True
+    defaults = document.styles.element.find(qn("w:docDefaults")).find(qn("w:rPrDefault")).find(qn("w:rPr"))
+    defaults.extend([elem("b"), elem("i")])
+    para_style = document.styles.add_style("Guarded Heading", WD_STYLE_TYPE.PARAGRAPH)
+    para_style.base_style = normal
+    para_style.font.bold = False  # Style false is not a direct override.
+    char_style = document.styles.add_style("Witness Character", WD_STYLE_TYPE.CHARACTER)
+    char_style.font.italic = True
+    paragraph = document.add_paragraph(style=para_style)
+    run = paragraph.add_run(" 🌱A ", style=char_style)
+    run.bold = False
+    run.font.name = "Arial"
+    run._r.get_or_add_rPr().append(elem("vertAlign", val="baseline"))
+    paragraph.add_run("xyz")
+    thick = document.add_paragraph("Plain 🌱 range").runs[0]
+    thick._r.get_or_add_rPr().append(elem("u", val="thick"))
+    document.add_paragraph("Unsupported property")._p.get_or_add_pPr().append(elem("mirrorIndents"))
+    duplicate = document.add_paragraph("Ambiguous duplicate").runs[0]._r.get_or_add_rPr()
+    duplicate.extend([elem("b"), elem("b")])
+    document.add_paragraph("Untouched neighbor")
+    document.sections[0].header.paragraphs[0].text = "Exact header payload"
+    document.save(path)
+
+
+def verify_guarded_format(directory):
+    from rocx.editor import ImportedDocument
+
+    path = directory / "guarded-format-source.docx"
+    src = path.read_bytes()
+    doc = ImportedDocument.open(src)
+    targets = [row.anchor for row in doc.body]
+    model = doc.guarded_formatting(targets[0])
+    assert model["style_id"] == "GuardedHeading"
+    assert [(r["bold"], r["italic"]) for r in model["runs"]] == [(False, False), (False, True)]
+    assert doc.guarded_formatting(targets[1])["runs"][0]["underline_token"] == "thick"
+    assert doc.guarded_formatting(targets[2]) is None
+    assert doc.guarded_formatting(targets[3]) is None
+    assert doc.preview_guarded_formatting(targets[0], 0, 7, "bold", False) is None
+    for slot, start, end in ((1, 6, 7), (2, 0, 1), (3, 0, 1)):
+        try:
+            doc.preview_guarded_formatting(targets[slot], start, end, "bold", True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"guard accepted unsupported slot/range {slot, start, end}")
+    other = ImportedDocument.open(src)
+    try:
+        other.guarded_formatting(targets[0])
+    except ValueError as error:
+        assert "different document snapshot" in str(error)
+    else:
+        raise AssertionError("guard accepted a foreign anchor from an identical document")
+    for name, slot, start, end in (("guardedFormat", 0, 1, 5), ("guardedWhole", 1, 0, 13)):
+        output = directory / f"{name}.docx"
+        assert output.read_bytes() == doc.preview_guarded_formatting(targets[slot], start, end, "bold", True)
+        untouched(parts(path), parts(output), (MAIN,))
+        runs = Document(output).paragraphs[slot].runs
+        if slot == 0:
+            assert [r.text for r in runs] == [" ", "🌱A ", "x", "yz"]
+            assert [r.bold for r in runs] == [False, True, True, None]
+            assert runs[1].font.name == runs[0].font.name == "Arial"
+            assert runs[1].style.style_id == runs[0].style.style_id == "WitnessCharacter"
+            for run in runs[:2]:
+                assert run._r.rPr.find(qn("w:vertAlign")).get(qn("w:val")) == "baseline"
+        else:
+            assert len(runs) == 1 and runs[0].bold is True
+            assert runs[0]._r.rPr.find(qn("w:u")).get(qn("w:val")) == "thick"
+
+
 def generate(directory):
+    generate_guarded_format(directory / "guarded-format-source.docx")
     generate_text_copy(directory / "text-copy-source.docx")
     fixture = numbering_fixture()
     for name, fault in [("numbering-linked", None), ("numbering-dangling", "dangling"),
@@ -1018,6 +1091,7 @@ async def structural_resources(path):
 
 
 def verify(directory):
+    verify_guarded_format(directory)
     verify_text_copy(directory)
     verify_physical_resources(directory)
     from rocx.editor import LayoutEdit as L, ImportedDocument

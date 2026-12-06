@@ -2,6 +2,16 @@
 
 ## Webapp first, backed by rocx-core
 
+**Hold default native editor cutover for guarded formatting.** The #262
+checkpoint at `bacedc14` fails both directions of the legacy guard:
+it rejects a supported whole-run Bold over `thick` underline and accepts
+unsupported direct `mirrorIndents`. The new
+[core guarded formatting proof](NATIVE-EDITOR-GUARDED-FORMAT.md) matches
+legacy bytes for both the whole-run witness and an inherited-toggle scalar
+split. Keep Python as the default until #262 uses the core proof and runs
+the same positive/negative differential through HTTP, including revision
+and exact undo checks.
+
 **Native editor migration ([#261](http://forgejo.home/reinder/rocx/issues/261)).**
 The `rocx::editor_demo` text-copy path owns the built-in proposal, bounded
 main-story extraction in XML order (including table cells), and fresh
