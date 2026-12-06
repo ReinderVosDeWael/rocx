@@ -274,6 +274,85 @@ def check_toolbar(base, source, before):
     require(download_editor(base, undone) == source, "toolbar undo did not restore exact original bytes")
 
 
+def check_guarded_formatting(base, source):
+    """Replay the #277 parity cases against the deployed HTTP entrypoint."""
+    thick_text, mirror_text = "Plain 🌱 range", "Unsupported property"
+
+    def core(action, data, status=200):
+        return json.loads(request(f"{base}/api/core/{action}", data, status=status))
+
+    def key(model):
+        return {field: model[field] for field in ("opening", "revision")}
+
+    def only(rows, text):
+        matches = [row for row in rows if row["text"] == text]
+        require(len(matches) == 1, f"expected one guarded fixture row with {text!r}")
+        return matches[0]
+
+    def selected_run(document):
+        paragraphs = [
+            paragraph for paragraph in document.findall(f"{WORD}body/{WORD}p")
+            if "".join(node.text or "" for node in paragraph.iter(f"{WORD}t")) == thick_text
+        ]
+        require(len(paragraphs) == 1, "whole-run Bold changed the thick-underlined paragraph text")
+        runs = paragraphs[0].findall(f"{WORD}r")
+        require(len(runs) == 1, "whole-run Bold changed the original run boundaries")
+        return runs[0]
+
+    before_parts = package(source)
+    before_xml = ElementTree.fromstring(before_parts.pop("word/document.xml"))
+    before_run = selected_run(before_xml)
+    before_underline = before_run.find(f"{WORD}rPr/{WORD}u")
+    require(before_underline is not None and before_underline.get(f"{WORD}val") == "thick"
+            and before_run.find(f"{WORD}rPr/{WORD}b") is None, "not the authored thick-underline control")
+    mirror_paragraphs = [
+        paragraph for paragraph in before_xml.findall(f"{WORD}body/{WORD}p")
+        if "".join(node.text or "" for node in paragraph.iter(f"{WORD}t")) == mirror_text
+    ]
+    require(len(mirror_paragraphs) == 1
+            and mirror_paragraphs[0].find(f"{WORD}pPr/{WORD}mirrorIndents") is not None,
+            "not the authored mirrorIndents control")
+
+    opened = json.loads(request(f"{base}/api/core/open", source, DOCX))
+    thick = only(opened["rows"], thick_text)
+    mirror = only(opened["rows"], mirror_text)
+    require(thick.get("formatCandidate") is True, "native editor hides legal whole-run Bold over thick underline")
+    require(mirror.get("formatCandidate") is False, "native editor offers Bold on mirrorIndents")
+    baseline = core("history", key(opened))
+    require(len(baseline["entries"]) == 1, "fresh guarded document already has history")
+    payload = {**key(opened), "sourceSha256": opened["sourceSha256"], "kind": "bold", "value": True}
+    astral = thick_text.index("🌱")
+    for row, start, end, description in (
+        (thick, astral, astral + 1, "unsupported thick-underline split"),
+        (mirror, 0, len(mirror_text), "mirrorIndents"),
+    ):
+        core("format", {**payload, "row": row["id"], "start": start, "end": end}, status=422)
+        require(core("history", key(opened)) == baseline, f"{description} published a revision")
+        require(download_editor(base, opened) == source, f"{description} changed the downloaded bytes")
+
+    formatted = core("format", {**payload, "row": thick["id"], "start": 0, "end": len(thick_text)})
+    require(formatted["opening"] == opened["opening"] and formatted["revision"] != opened["revision"],
+            "whole-run Bold did not commit a new revision of the same opening")
+    exact = download_editor(base, formatted)
+    require(sha256(exact).hexdigest() == formatted["sourceSha256"], "whole-run Bold download lost its digest")
+    after_parts = package(exact)
+    after_xml = ElementTree.fromstring(after_parts.pop("word/document.xml"))
+    require(after_parts == before_parts, "whole-run Bold changed a non-main package part")
+    after_properties = selected_run(after_xml).find(f"{WORD}rPr")
+    require(after_properties is not None, "whole-run Bold removed the run properties")
+    bold = after_properties.findall(f"{WORD}b")
+    require(len(bold) == 1 and bold[0].get(f"{WORD}val", "true") in {"true", "1", "on"},
+            "whole-run Bold did not set the direct toggle")
+    after_properties.remove(bold[0])
+    require(ElementTree.tostring(after_xml) == ElementTree.tostring(before_xml),
+            "whole-run Bold changed more than the intended toggle, including possible underline loss")
+    undone = core("undo", key(formatted))
+    require(undone["sourceSha256"] == sha256(source).hexdigest()
+            and download_editor(base, undone) == source, "guarded formatting undo did not restore exact source bytes")
+    print("PASS: whole-run Bold retains thick underline and exact undo; partial split and mirrorIndents publish no revision",
+          flush=True)
+
+
 def restart_editor(container):
     docker("stop", "--time", "5", container)
     docker("start", container)
@@ -303,7 +382,7 @@ def verify_library(container, first, head, source, edited):
     print("PASS: PostgreSQL saves and exact-byte restore survive editor restarts", flush=True)
 
 
-def check_editor(archive, image, source, before, language_url, durable):
+def check_editor(archive, image, source, before, language_url, durable, guarded_source=None):
     with tempfile.TemporaryDirectory(prefix="rocx-deployed-runtime-") as temp:
         options = [
             "--init", "--network", "host", "--read-only", "--cap-drop", "ALL",
@@ -339,6 +418,8 @@ def check_editor(archive, image, source, before, language_url, durable):
             require(b"<html" in request(f"{base}/").lower(), "shipped editor did not serve its compiled UI")
             first, head, edited = preserving_edit(base, source, before, durable=durable)
             check_toolbar(base, source, before)
+            if guarded_source is not None:
+                check_guarded_formatting(base, guarded_source)
             prefix = "🌱 I "
             reply = request(f"{base}/api/language/check", {"text": f"{prefix}definately agree.", "language": "en-US"},
                             status=200 if language_url else 503)
@@ -353,7 +434,7 @@ def check_editor(archive, image, source, before, language_url, durable):
                 verify_library(container, first, head, source, edited)
 
 
-def check_demo(checkout, image, source, before):
+def check_demo(checkout, image, source, before, guarded_source=None):
     # Exercise the actual Just recipe, including its normal build step. Only
     # committed checkout inputs enter the container, not the caller's venv,
     # build directory, home directory, or path.
@@ -381,6 +462,8 @@ def check_demo(checkout, image, source, before):
             require(b"<html" in request(f"{base}/").lower(), "just demo did not serve its compiled UI")
             preserving_edit(base, source, before)
             check_toolbar(base, source, before)
+            if guarded_source is not None:
+                check_guarded_formatting(base, guarded_source)
             # Check again after an npm/cargo/Just build in the dev image.
             audit_runtime(container)
             audit_cargo_cache(cargo_cache)
@@ -404,6 +487,8 @@ def main():
     parser.add_argument("--demo-image", help="clean Linux dev image containing Node, Rust and Just")
     parser.add_argument("--editor-base-image", help="clean runtime image with the editor's required OS tools")
     parser.add_argument("--fixture", type=Path, help="independently generated DOCX with a writable paragraph")
+    parser.add_argument("--guarded-format-fixture", type=Path,
+                        help="independently generated #277 thick-underline and mirrorIndents controls")
     parser.add_argument("--original-text", default="Patch me")
     language = parser.add_mutually_exclusive_group()
     language.add_argument("--language-url", help="running private LanguageTool service on this test host")
@@ -419,18 +504,21 @@ def main():
         parser.error("--demo-checkout requires --demo-image")
     if (args.editor_bundle or args.editor_image or args.demo_checkout) and not args.fixture:
         parser.error("editor smoke requires --fixture")
+    if args.guarded_format_fixture and not (args.editor_bundle or args.editor_image or args.demo_checkout):
+        parser.error("--guarded-format-fixture requires an editor smoke")
     if args.exercise_library and (not (args.editor_bundle or args.editor_image) or not os.environ.get("ROCX_DATABASE_URL")):
         parser.error("--exercise-library requires an editor and ROCX_DATABASE_URL set to a disposable test database")
     for image in args.audit_image:
         with created(image) as container:
             audit_runtime(container)
             print(f"PASS: no Python runtime paths in {image} ({docker('inspect', '--format', '{{.Image}}', container)})")
+    guarded_source = args.guarded_format_fixture.read_bytes() if args.guarded_format_fixture else None
     with language_service(args.languagetool_image) if args.languagetool_image else nullcontext(args.language_url) as url:
         if args.editor_bundle or args.editor_image:
             check_editor(args.editor_bundle, args.editor_image or args.editor_base_image, args.fixture.read_bytes(),
-                         args.original_text, url, args.exercise_library)
+                         args.original_text, url, args.exercise_library, guarded_source)
         if args.demo_checkout:
-            check_demo(args.demo_checkout, args.demo_image, args.fixture.read_bytes(), args.original_text)
+            check_demo(args.demo_checkout, args.demo_image, args.fixture.read_bytes(), args.original_text, guarded_source)
 
 
 if __name__ == "__main__":

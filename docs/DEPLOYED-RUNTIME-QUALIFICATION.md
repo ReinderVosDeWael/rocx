@@ -71,6 +71,34 @@ filesystem. A regular, non-executable PyO3 sparse-index record is optional
 workspace resolution metadata, not an installed dependency. The image,
 bundle, native linkage and process checks have no registry exception.
 
+## Guarded formatting cutover (#277)
+
+For the [#275 cutover](http://forgejo.home/reinder/rocx/pulls/275), generate
+the independent python-docx fixture from the core parity inputs in an
+interop test environment:
+
+```sh
+scratch=$(mktemp -d)
+trap 'rm -r -- "$scratch"' EXIT
+python - "$scratch/guarded-format-source.docx" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+
+generate = runpy.run_path("javascript/tests/parity/editor.py")["generate_guarded_format"]
+generate(Path(sys.argv[1]))
+PY
+```
+
+Add `--guarded-format-fixture "$scratch/guarded-format-source.docx"` to
+all three runs above: unpacked archive, declared editor image entrypoint,
+and the committed `just demo 0`. This requires whole-run Bold over a
+legacy thick underline to retain the underline and all unrelated content.
+Undo must download the exact input. A partial split on the same run and
+Bold on `mirrorIndents` must each return 422 with the same history, head,
+and bytes. The older `113bbaee` candidate fails this witness; its ordinary
+Bold smoke is not evidence for #277.
+
 ## Scope
 
 Record the editor archive and executable SHA-256s, final image ID, qualified
