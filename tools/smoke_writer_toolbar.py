@@ -54,9 +54,9 @@ def sheet_origin(browser):
     """)
 
 
-def assert_stationary(browser, origin):
+def assert_stationary(browser, origin, action="ribbon action"):
     actual = sheet_origin(browser)
-    assert all(abs(a - b) <= 1 for a, b in zip(actual, origin)), (origin, actual)
+    assert all(abs(a - b) <= 1 for a, b in zip(actual, origin)), (action, origin, actual)
 
 
 def header(browser, mode):
@@ -164,7 +164,7 @@ def narrow_group(browser, mode, tab, label, origin):
                 group?.getAttribute('aria-label'), !!group?.getClientRects().length];
     """)
     assert group == ["true", "group", label, True], group
-    assert_stationary(browser, origin)
+    assert_stationary(browser, origin, f"open {label} group")
     assert_narrow(browser)
 
 
@@ -451,13 +451,22 @@ def smoke(browser, base, source, downloads, document, evidence=None):
     browser.keys("A retained draft.")
     before_switch = browser.evaluate("return document.querySelector('#paragraph-draft').value;")
     assert before_switch == "A retained draft."
+    # Opening the draft can introduce a scrollbar and wrap the header. Check
+    # ribbon actions against the typed draft, not the pre-draft layout.
+    draft_origin = sheet_origin(browser)
     tab_focus(browser, "docx", "home")
-    browser.keys(RIGHT * 3)
-    tab_state(browser, "docx", "Review", labels)
+    assert_stationary(browser, draft_origin, "focus Home with drafted text")
+    for tab in ("Insert", "Layout", "Review"):
+        browser.keys(RIGHT)
+        tab_state(browser, "docx", tab, labels)
+        assert_stationary(browser, draft_origin, f"switch to {tab} with drafted text")
+        assert_narrow(browser)
     assert browser.evaluate("return document.querySelector('#core-stage').disabled")
     browser.keys(HOME)
+    tab_state(browser, "docx", "Home", labels)
+    assert_stationary(browser, draft_origin, "switch to Home with drafted text")
     assert browser.evaluate("return document.querySelector('#paragraph-draft').value;") == before_switch
-    narrow_group(browser, "docx", "home", "Font", origin)
+    narrow_group(browser, "docx", "home", "Font", draft_origin)
     disabled_bold_reason(browser, "apply or cancel|draft")
     browser.click("#paragraph-cancel")
     assert browser.evaluate("return document.querySelector('[data-core-index=\"0\"]').textContent;") == PARAGRAPH
