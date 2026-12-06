@@ -3,7 +3,7 @@ import init from "./pkg/rocx.js";
 import { createApi } from "./generate.js";
 
 export const {
-  generateDocx, resolveDocument, resolveComponent, resolveValue,
+  generateDocx, editorDemo, resolveDocument, resolveComponent, resolveValue,
   openDocx, compileTemplate, inlineText, createResolvedInline, createResolvedBlockControl,
   validateValue, validateAuthoringId, bookmarkStart, bookmarkEnd,
 } = createApi(async () => {

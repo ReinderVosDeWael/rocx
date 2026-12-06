@@ -331,6 +331,13 @@ fn table_nodes(directory: &std::path::Path, pair: &rocx::ResolvedTable) -> Vec<u
 
 fn main() {
     let directory = PathBuf::from(env::args_os().nth(1).expect("fixture directory"));
+    let source = fs::read(directory.join("text-copy-source.docx")).unwrap();
+    let model = rocx::editor_demo::open_docx(&source).unwrap();
+    fs::write(
+        directory.join("native-textCopy.docx"),
+        rocx::editor_demo::export_docx(&model).unwrap(),
+    )
+    .unwrap();
     fs::write(
         directory.join("native-structuralResources.docx"),
         structural_resources(&directory),

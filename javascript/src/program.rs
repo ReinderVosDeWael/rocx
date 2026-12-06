@@ -62,7 +62,8 @@ impl Hooks {
 }
 
 use crate::{
-    drawings, editor, inspection, resolution, structured, styles, tables, template, text_layout,
+    drawings, editor, editor_demo, inspection, resolution, structured, styles, tables, template,
+    text_layout,
 };
 const MODULES: &[Hooks] = &[
     text_layout::HOOKS,
@@ -74,6 +75,7 @@ const MODULES: &[Hooks] = &[
     template::HOOKS,
     inspection::HOOKS,
     editor::HOOKS,
+    editor_demo::HOOKS,
 ];
 
 fn find<T: Copy>(entries: Named<T>, key: &str) -> Option<T> {

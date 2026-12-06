@@ -60,8 +60,16 @@
 mod showcase;
 
 fn main() -> rocx::Result<()> {
-    let output = std::env::args()
-        .nth(1)
-        .unwrap_or("examples/all_features-rust.docx".into());
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next();
+    if first.as_deref() == Some(std::ffi::OsStr::new("--text-copy")) {
+        // Companion sample: deliberately rebuild a new DOCX without anchors.
+        let source = args.next().expect("--text-copy INPUT.docx OUTPUT.docx");
+        let output = args.next().expect("--text-copy INPUT.docx OUTPUT.docx");
+        let model = rocx::editor_demo::open_docx(&std::fs::read(source)?)?;
+        std::fs::write(output, rocx::editor_demo::export_docx(&model)?)?;
+        return Ok(());
+    }
+    let output = first.unwrap_or("examples/all_features-rust.docx".into());
     futures::executor::block_on(showcase::generate(std::path::Path::new(&output)))
 }

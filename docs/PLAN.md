@@ -2,6 +2,20 @@
 
 ## Webapp first, backed by rocx-core
 
+**Native editor migration ([#261](http://forgejo.home/reinder/rocx/issues/261)).**
+The `rocx::editor_demo` text-copy path owns the built-in proposal, bounded
+main-story extraction in XML order (including table cells), and fresh
+formatted DOCX export. It does not produce anchors or replace
+`ImportedDocument`. The preserving adapter can use its conventional-main
+upload envelope and direct-leading-Title check plus an exact ZIP-payload
+comparison for no-op layout edits. See the
+[Python DOCX audit](NATIVE-EDITOR-DOCX-AUDIT.md) for the handoff and the
+remaining formatting and integration checks.
+Local qualification matched the entire fresh DOCX across native Rust,
+installed Python and packed Node/Wasm, including independent python-docx
+readback. Installed Chromium matched the Node bytes. The native HTTP cutover
+and exact hosted gates are still separate in #262 and #260.
+
 **Product milestone: saved version history and restore.** The Recent saved
 documents panel lists durable PostgreSQL revisions newest first, with the
 current saved version marked. Restoring an older version appends a new head
@@ -10,6 +24,16 @@ document identity and earlier receipts stay unchanged. Save and restore both
 compare the expected head before advancing it, and an exact restore retry
 replays the receipt without appending again. Restoring does not change an
 open editor: reopen separately to use the new head.
+
+[#263](http://forgejo.home/reinder/rocx/issues/263): `rocx-library` ports
+the product storage and offline importer to Rust without changing the
+deployed PostgreSQL schema or receipt fingerprints. Eight Rust tests passed
+on Rust 1.88 against PostgreSQL 19.0, including independent save/restore
+connections, receipt replay, exact DOCX bytes and migration rollback.
+The Rust CLI also migrated an independent python-docx fixture, preserving
+exact original and saved payloads, header and receipts. The integration
+branch still needs to wire this crate into the native web server and run
+the full product gates before retiring the Python product entry points.
 
 The single-user web library is independent of the expiring edit session.
 PostgreSQL replaces the earlier local-file backend; only the separate offline
@@ -35,6 +59,26 @@ wrapped that panel to make it inert during a draft. Scope the selector to
 the preserving workspace and require a fresh Firefox gate. Paragraph
 boundaries and an OS-level IME are separate qualification gates.
 
+**Native editor host ([#262](http://forgejo.home/reinder/rocx/issues/262)).**
+`rocx-web` now serves the preserving opening, direct-write, review,
+undo, transient history/restore and exact download routes on loopback.
+Its HTTP tests use a python-docx-authored fixture and compare untouched
+package payloads and restored downloads byte for byte. The host also serves
+the core text-copy helpers, guarded range formatting and paragraph
+styles/spacing, PostgreSQL library, and optional rewrite/proofreading bridge.
+Native HTTP checks passed with PostgreSQL 19.0 (save, conflict, replay,
+restart, history, restore, and exact edited/original recovery) and real
+LanguageTool 6.6 (UTF-16 correction, deterministic rewrite without model
+credentials, and editing while the bridge is unavailable). The deployed
+runtime smoke and unchanged Svelte journeys remain separate gates. The
+[HTTP and toolbar parity inventory](NATIVE-EDITOR-HTTP-PARITY.md) records
+the route coverage, the native toolbar adapters and the compatibility
+checks. The #274 Writer tab witness passed independently against the native
+host, and both PostgreSQL 19 Firefox save/restore/recovery and two-tab
+conflict journeys passed. Leave the existing launcher in place until the
+packaged full candidate `57c03f25` is qualified. Keep
+`/tmp/opencode/rocx-no-python-262` until the parent has integrated the branch
+and the packaged verification is finished; its build outputs are disposable.
 
 PostgreSQL 16 qualification: 157 Python tests passed, including independent
 concurrent connections, save receipt replay, conflict rejection and the
